@@ -141,10 +141,25 @@ public final class FilePaths {
     }
 
     /**
-     * The part of {@code path} below {@code folder} as it is written in {@code path} (its own case),
-     * with {@code /}, when it is inside the folder under {@code platform}'s rule and not the folder
-     * itself; else {@code null}. For a name shown shortened: window folder {@code /ws/App} and file
-     * {@code /ws/app/src/A.java} give {@code src/A.java} on macOS.
+     * The part of {@code path} below {@code folder}, with {@code /}, when it is inside the folder under
+     * {@code platform}'s rule and not the folder itself; else {@code null}. Where {@code path} is written
+     * under {@code folder} as written (case aside, where names ignore it), the part as written (its own
+     * case, its links kept); else, inside only through a link, the part below the folder's real path
+     * in the path's real one. Examples: window folder {@code /ws/App} and file
+     * {@code /ws/app/src/A.java} give {@code src/A.java} on macOS; folder {@code C:/work} (a junction
+     * to {@code C:/ws}) and file {@code C:/ws/p/A.java} give {@code p/A.java}.
+     *
+     * <p>Why two ways: the depth below the folder is not the same in the two spellings when a link
+     * under the folder changes it. Folder {@code /ws/app} holding {@code deep -> a/b}: written,
+     * {@code /ws/app/deep/x.txt} is {@code deep/x.txt}; real, {@code /ws/app/a/b/x.txt} is
+     * {@code a/b/x.txt}. Both name the file below the folder; counting the real depth (3) off the
+     * written path gave {@code app/deep/x.txt}, a file that is not there.
+     *
+     * <p>Either answer is kept only if the folder and it name the same file as {@code path} under the
+     * rule ({@link #same}): one check of where the result ends, whatever way it was found. Example: on
+     * a disk that keeps case after all (a case-sensitive APFS volume), folder {@code /ws/App} and
+     * {@code /ws/app} a link to {@code /ws/App/sub}: {@code /ws/app/x.txt} is {@code sub/x.txt}, not
+     * {@code x.txt}, which would be another file.
      */
     public static String below(String path, String folder, Platform platform) {
         String c = canonical(path, platform);
@@ -152,10 +167,45 @@ public final class FilePaths {
         if (c.equals(f) || !within(c, f)) {
             return null;
         }
-        int depth = segments(c).size() - segments(f).size();
-        List<String> written = segments(normalize(absolute(path, platform), platform.windows()));
-        return depth <= 0 || depth > written.size() ? null
-                : String.join("/", written.subList(written.size() - depth, written.size()));
+        String writtenPath = normalize(absolute(path, platform), platform.windows());
+        String writtenFolder = normalize(absolute(folder, platform), platform.windows());
+        String rest = rest(writtenPath, writtenFolder, platform.ignoreCase());
+        if (!namesPath(writtenFolder, rest, path, platform)) {
+            rest = rest(linksResolved(writtenPath, platform), linksResolved(writtenFolder, platform),
+                    platform.ignoreCase());
+            if (!namesPath(writtenFolder, rest, path, platform)) {
+                return null;
+            }
+        }
+        return rest;
+    }
+
+    /** Whether {@code folder} and below it {@code rest} name the file {@code path}, under the rule. */
+    private static boolean namesPath(String folder, String rest, String path, Platform platform) {
+        if (rest == null || rest.isEmpty()) {
+            return false;
+        }
+        String joined = folder.endsWith("/") ? folder + rest : folder + "/" + rest;
+        return same(joined, path, platform);
+    }
+
+    /** The segments of normalized {@code path} after those of {@code folder}, joined by {@code /}, or {@code null}. */
+    private static String rest(String path, String folder, boolean ignoreCase) {
+        List<String> p = segments(path);
+        List<String> f = segments(folder);
+        if (p.size() < f.size()) {
+            return null;
+        }
+        for (int i = 0; i < f.size(); i++) {
+            String a = p.get(i);
+            String b = f.get(i);
+            // Case folded as canonical() folds it (toLowerCase, not equalsIgnoreCase, which also
+            // takes some letters for one that lower-casing keeps apart, such as ϑ and θ).
+            if (ignoreCase ? !a.toLowerCase(Locale.ROOT).equals(b.toLowerCase(Locale.ROOT)) : !a.equals(b)) {
+                return null;
+            }
+        }
+        return String.join("/", p.subList(f.size(), p.size()));
     }
 
     /** Whether canonical form {@code c} is the canonical folder {@code f} or inside it. */

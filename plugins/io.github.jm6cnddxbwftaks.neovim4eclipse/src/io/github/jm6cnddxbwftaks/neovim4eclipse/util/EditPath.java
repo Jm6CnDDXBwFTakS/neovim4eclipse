@@ -202,7 +202,8 @@ public final class EditPath {
      * {@link #shown(Path, Path, Path)} under {@code platform}'s rule for "inside" ({@link FilePaths}:
      * case ignored on Windows and macOS, links resolved), so a window folder {@code /ws/App} still
      * shortens {@code /ws/app/src/A.java} to {@code src/A.java} on macOS. The part shown keeps the
-     * file's own spelling, with the system's separators.
+     * file's own spelling where it is written under the folder, else (inside only through a link) the
+     * real path's ({@link FilePaths#below}), with the system's separators.
      */
     static String shown(Path file, Path home, Path windowFolder, FilePaths.Platform platform) {
         Path normal = file.normalize();

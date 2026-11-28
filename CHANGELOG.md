@@ -55,6 +55,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `:keeppatterns s/foo`), its pattern is highlighted, as in Neovim, not the last search.
 - A search pattern that names the regexp engine (`/\%#=1foo`) is highlighted; before, it showed no
   highlights.
+- A file reached through a link inside a project folder that changes the depth (`deep` pointing to
+  `a/b`), or a project recorded through a Windows junction and reached by the real path, is found as
+  the right workspace file; before, a wrong one could be named (`app/deep/x.txt`), in `[New]` and
+  `:file` messages too, and a `:w ++p` could make folders in the wrong place.
 
 ## [0.3.4] - 2026-11-28
 

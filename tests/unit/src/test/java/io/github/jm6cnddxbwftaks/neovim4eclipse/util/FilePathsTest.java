@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -104,6 +105,56 @@ class FilePathsTest {
         assertNull(FilePaths.below("/ws/app", "/ws/app", macos), "the folder itself");
         assertNull(FilePaths.below("/ws/app2/a", "/ws/app", macos));
         assertNull(FilePaths.below("/ws/App/a", "/ws/app", platform("linux")), "Linux keeps case");
+    }
+
+    @Test
+    void aLinkUnderTheFolderThatChangesTheDepthGivesThePartBelowIt() {
+        // /ws/app/deep is a link to /ws/app/a/b: the real path is one name deeper than the written one.
+        FilePaths.Platform linux = new FilePaths.Platform(false, false,
+                path -> path.startsWith("/ws/app/deep") ? "/ws/app/a/b" + path.substring("/ws/app/deep".length()) : path);
+        assertEquals("deep/x.txt", FilePaths.below("/ws/app/deep/x.txt", "/ws/app", linux), "as written");
+        assertEquals("a/b/x.txt", FilePaths.below("/ws/app/a/b/x.txt", "/ws/app", linux));
+        // And the folder named through the link: the written path is not under it, the real one is.
+        assertEquals("x.txt", FilePaths.below("/ws/app/a/b/x.txt", "/ws/app/deep", linux));
+        assertEquals("x.txt", FilePaths.below("/ws/app/deep/x.txt", "/ws/app/a/b", linux));
+    }
+
+    @Test
+    void thePartIsOnlyGivenWhenTheFolderAndItNameThePathsFile() {
+        // A disk that keeps case after all, under a rule that ignores it: /ws/app is another folder,
+        // a link to /ws/App/sub. Written, /ws/app/x.txt looks like x.txt below /ws/App, which is not it.
+        FilePaths.Platform caseKept = new FilePaths.Platform(false, true,
+                path -> path.startsWith("/ws/app/") ? "/ws/App/sub" + path.substring("/ws/app".length()) : path);
+        assertEquals("sub/x.txt", FilePaths.below("/ws/app/x.txt", "/ws/App", caseKept));
+        // A link under the folder that leads out of it: not below it at all.
+        FilePaths.Platform out = new FilePaths.Platform(false, false,
+                path -> path.startsWith("/ws/app/out") ? "/elsewhere" + path.substring("/ws/app/out".length()) : path);
+        assertNull(FilePaths.below("/ws/app/out/x.txt", "/ws/app", out));
+        // The root as the folder.
+        assertEquals("a/b", FilePaths.below("/a/b", "/", platform("linux")));
+        assertEquals("x/y", FilePaths.below("C:\\x\\y", "C:\\", platform("windows")));
+    }
+
+    @Test
+    void aFolderRecordedThroughAJunctionGivesThePartBelowItsTarget() {
+        FilePaths.Platform windows = platform("windows");
+        assertEquals("p/A.java", FilePaths.below("C:\\ws\\p\\A.java", "C:\\link", windows));
+        assertEquals("p/A.java", FilePaths.below("c:/link/p/A.java", "C:\\WS", windows), "case and the junction");
+    }
+
+    @Test
+    void aRealLinkUnderTheFolder(@TempDir Path dir) throws IOException {
+        Path app = Files.createDirectories(dir.resolve("app"));
+        Files.createDirectories(app.resolve("a/b"));
+        Files.writeString(app.resolve("a/b/x.txt"), "x");
+        try {
+            Files.createSymbolicLink(app.resolve("deep"), Path.of("a/b"));
+        } catch (IOException | UnsupportedOperationException e) {
+            Assumptions.assumeTrue(false, "no symbolic links here (Windows without the privilege): " + e);
+        }
+        FilePaths.Platform here = FilePaths.Platform.current();
+        assertEquals("deep/x.txt", FilePaths.below(app.resolve("deep/x.txt").toString(), app.toString(), here));
+        assertEquals("x.txt", FilePaths.below(app.resolve("a/b/x.txt").toString(), app.resolve("deep").toString(), here));
     }
 
     @Test
