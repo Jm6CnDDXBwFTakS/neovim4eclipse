@@ -246,11 +246,41 @@ local PATTERN_COMMANDS = {
   { 's', 'substitute' }, { 'g', 'global' }, { 'v', 'vglobal' }, { 'sm', 'smagic' }, { 'sno', 'snomagic' },
 }
 
+-- The command modifiers in front of a command, by their shortest names, which Neovim's own
+-- incsearch skips (parse_command_modifiers): `:silent %s/foo` and `:keeppatterns s/foo` show foo.
+-- Not :filter, which takes a pattern of its own.
+local MODIFIERS = {
+  { 'abo', 'aboveleft' }, { 'be', 'belowright' }, { 'bo', 'botright' }, { 'bro', 'browse' },
+  { 'conf', 'confirm' }, { 'hid', 'hide' }, { 'ho', 'horizontal' }, { 'keepa', 'keepalt' },
+  { 'keepj', 'keepjumps' }, { 'kee', 'keepmarks' }, { 'keepp', 'keeppatterns' },
+  { 'lefta', 'leftabove' }, { 'loc', 'lockmarks' }, { 'noa', 'noautocmd' }, { 'nos', 'noswapfile' },
+  { 'rightb', 'rightbelow' }, { 'san', 'sandbox' }, { 'sil', 'silent' }, { 'tab', 'tab' },
+  { 'to', 'topleft' }, { 'uns', 'unsilent' }, { 'vert', 'vertical' }, { 'verb', 'verbose' },
+}
+
+--- rest without the command modifiers in front of it (`silent! 3verbose s/x` gives `s/x`; with no
+--- space after one too, as Neovim reads `sil!%s/x`).
+local function without_modifiers(rest)
+  while true do
+    local name, after = rest:match('^%d*(%a+)!?%s*(.*)$')
+    local modifier = false
+    for _, m in ipairs(MODIFIERS) do
+      if name and #name >= #m[1] and m[2]:sub(1, #name) == name then
+        modifier = true
+      end
+    end
+    if not modifier then
+      return rest
+    end
+    rest = after
+  end
+end
+
 -- The pattern of a :s, :g or :v line being typed ('%s/foo/bar' gives 'foo'), or nil, and the magic
 -- it is read with. A range with a pattern of its own (:/x/s/y/) is not read: nil, and the last
 -- search shows instead.
 local function ex_pattern(line)
-  local rest = line:gsub('^[%s:]*', '')
+  local rest = without_modifiers((line:gsub('^[%s:]*', '')))
   rest = rest:gsub("^[%d%s,;%.%$%%<>+%-]*", ''):gsub("^'.", ''):gsub("^[%d%s,;%.%$%%'<>+%-]*", '')
   local name, after = rest:match('^(%a+)!?(.*)$')
   if not name then

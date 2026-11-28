@@ -51,6 +51,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `:keepalt e name`, `:keepjumps e name` and the like keep their modifier when another editor has
   the file open.
 - `` :e `cmd` `` runs `cmd` once, not twice.
+- While a `:s`, `:g` or `:v` line with a modifier in front is typed (`:silent %s/foo`,
+  `:keeppatterns s/foo`), its pattern is highlighted, as in Neovim, not the last search.
 
 ## [0.3.4] - 2026-11-28
 
