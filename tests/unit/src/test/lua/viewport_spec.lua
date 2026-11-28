@@ -98,6 +98,22 @@ t.test('a modeline that sets nolinebreak is set back too', function()
   t.eq(true, wo('linebreak'), 'OptionSet fires for a modeline, so it is set back')
 end)
 
+t.test("a floating window keeps its own 'wrap', 'linebreak' and 'breakindent', and Eclipse is not told", function()
+  start()
+  wrap(true) -- the editor's word wrap is on: the float is still left alone
+  -- As a hover or diagnostic float sets its options: 'wrap', then 'linebreak' and 'breakindent'.
+  local buf = vim.lsp.util.open_floating_preview({ 'a long line of hover text' }, 'plaintext')
+  local float = vim.iter(vim.api.nvim_list_wins()):find(function(w)
+    return vim.api.nvim_win_get_buf(w) == buf
+  end)
+  vim.wo[float].linebreak = true
+  vim.wo[float].breakindent = true
+  t.eq(true, vim.wo[float].breakindent, 'the float kept its breakindent')
+  t.eq(nil, vim.w[float].neovim4eclipse_saved, 'nothing kept for the float')
+  t.eq({}, t.sent('eclipse_wrap'))
+  t.ok(not messages():find('stays as it is'), 'no message')
+end)
+
 t.test('an option that changes the overhead tells Eclipse once per batch', function()
   start()
   t.type(':set number relativenumber<CR>')

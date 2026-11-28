@@ -32,7 +32,9 @@
 -- in `w:neovim4eclipse_saved` and come back when wrap goes off. A change of one of the three while
 -- wrap is on is set back, with a message the first time in each Neovim session only: a filetype
 -- plug-in or a modeline that sets them would otherwise show it for every file. The value the user
--- asked for is remembered, so it applies once wrap is off.
+-- asked for is remembered, so it applies once wrap is off. Only in the editor's windows: a floating
+-- window keeps its own (a hover or diagnostic float, `vim.lsp.util.open_floating_preview`, sets
+-- `'wrap'`, then `'linebreak'` and `'breakindent'` for itself); Eclipse draws no word wrap there.
 --
 -- Changes made in Neovim reach Eclipse by notification, on the plug-in's channel
 -- (`g:neovim4eclipse_channel`):
@@ -65,6 +67,11 @@ local function getlocal(win, name)
 end
 local function setlocal(win, name, value)
   vim.api.nvim_set_option_value(name, value, { scope = 'local', win = win })
+end
+-- A window whose 'wrap' is the editor's word wrap: not a floating one (OptionSet of
+-- vim.wo[float].wrap = true runs with the float as the current window).
+local function editor_window(win)
+  return vim.api.nvim_win_get_config(win).relative == ''
 end
 local function notify(...)
   local chan = vim.g.neovim4eclipse_channel
@@ -117,10 +124,10 @@ vim.api.nvim_create_autocmd('OptionSet', {
   group = group,
   pattern = 'wrap',
   callback = function()
-    if applying then
+    local win = vim.api.nvim_get_current_win()
+    if applying or not editor_window(win) then
       return
     end
-    local win = vim.api.nvim_get_current_win()
     local on = vim.wo[win].wrap
     applying = true
     pcall(apply_break, win, on)
@@ -134,7 +141,7 @@ vim.api.nvim_create_autocmd('OptionSet', {
   callback = function(ev)
     local win = vim.api.nvim_get_current_win()
     local saved = vim.w[win].neovim4eclipse_saved
-    if applying or not saved or not vim.wo[win].wrap then
+    if applying or not saved or not vim.wo[win].wrap or not editor_window(win) then
       return
     end
     local name = ev.match

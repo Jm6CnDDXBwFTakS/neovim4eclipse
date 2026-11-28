@@ -29,6 +29,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `:e` of a file another editor has open keeps the line as typed in the history, not `buffer 2`.
 - `:wincmd q` and `:wincmd c` in a floating window close the window, as `Ctrl-W q` does, not the
   editor.
+- A hover or diagnostic float keeps its own `'breakindent'`, and no longer shows the message that
+  `'linebreak'` stays as it is while word wrap is on.
 
 ## [0.3.4] - 2026-11-28
 
