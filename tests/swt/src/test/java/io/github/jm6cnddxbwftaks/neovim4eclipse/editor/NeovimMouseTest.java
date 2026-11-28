@@ -193,6 +193,15 @@ class NeovimMouseTest {
     }
 
     @Test
+    void theRightHalfOfAnEmojiIsTheEmojiNotTheMiddleOfIt() {
+        widget.setText("\uD83D\uDE00b"); // a grinning face (a surrogate pair), then b
+        Point face = widget.getLocationAtOffset(0);
+        Point b = widget.getLocationAtOffset(2);
+        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, b.x - 1, face.y + 1));
+        assertEquals(2, NeovimMouse.widgetOffsetAt(widget, b.x + 1, face.y + 1), "b itself");
+    }
+
+    @Test
     void rightOfTheTextIsTheLinesEnd() {
         Point a = widget.getLocationAtOffset(0);
         assertEquals(10, NeovimMouse.widgetOffsetAt(widget, 390, a.y + 1), "past \"alpha beta\"");

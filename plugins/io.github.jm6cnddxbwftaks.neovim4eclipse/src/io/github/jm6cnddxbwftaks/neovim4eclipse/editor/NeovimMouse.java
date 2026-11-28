@@ -236,9 +236,14 @@ final class NeovimMouse {
         int offset = widget.getOffsetAtPoint(new Point(Math.max(0, x), probeY));
         if (offset >= 0) {
             // getOffsetAtPoint gives the nearest caret position: on the right half of "a" that is the
-            // offset after it. The character is the one whose left edge is at or left of x.
+            // offset after it. The character is the one whose left edge is at or left of x: one code
+            // point back, so that the right half of an emoji (two UTF-16 chars, a surrogate pair) is
+            // the emoji, not the middle of it (which the byte column would count as the next one).
             boolean leftOfIt = offset > start && widget.getLocationAtOffset(offset).x > x;
-            return leftOfIt ? offset - 1 : offset;
+            if (!leftOfIt) {
+                return offset;
+            }
+            return offset - Character.charCount(widget.getLine(line).codePointBefore(offset - start));
         }
         Point lineStart = widget.getLocationAtOffset(start);
         return x < lineStart.x ? start : start + length;
