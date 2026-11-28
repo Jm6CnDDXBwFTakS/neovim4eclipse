@@ -136,6 +136,17 @@ class FilePathsTest {
     }
 
     @Test
+    void aFolderOnANetworkShareGivesThePartBelowIt() {
+        // A UNC path (\\server\share\...): two slashes start it, the server's name ignores case, and
+        // either separator works.
+        FilePaths.Platform windows = platform("windows");
+        assertEquals("dir/x.txt", FilePaths.below("\\\\srv\\share\\dir\\x.txt", "//SRV/share", windows));
+        assertEquals("x.txt", FilePaths.below("//srv/share/dir/x.txt", "\\\\srv\\share\\Dir", windows));
+        assertNull(FilePaths.below("\\\\srv\\other\\x.txt", "\\\\srv\\share", windows), "another share");
+        assertNull(FilePaths.below("\\\\other\\share\\x.txt", "\\\\srv\\share", windows), "another server");
+    }
+
+    @Test
     void aFolderRecordedThroughAJunctionGivesThePartBelowItsTarget() {
         FilePaths.Platform windows = platform("windows");
         assertEquals("p/A.java", FilePaths.below("C:\\ws\\p\\A.java", "C:\\link", windows));
