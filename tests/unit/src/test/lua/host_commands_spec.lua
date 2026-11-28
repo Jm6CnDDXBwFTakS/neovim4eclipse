@@ -724,3 +724,93 @@ t.test(':e with a backtick expression in its name runs it once', function()
   t.eq(1, vim.g.counted, 'expanded once, by the open-file check and the :Eclipse line together')
   t.eq({ { 'edit', false, { sent_path(vim.fn.getcwd() .. '/counted.txt') } } }, t.commands())
 end)
+
+t.test('a file name after a | is read when its command runs: :cd first, then :e', function()
+  start()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir .. '/sub', 'p')
+  vim.cmd.cd(dir)
+  t.type(':cd sub | e x.txt<CR>')
+  t.eq({ { 'edit', false, { sent_path(dir .. '/sub/x.txt') } } }, t.commands(), 'sub/x.txt, as in Vim')
+  t.eq('cd sub | e x.txt', vim.fn.histget(':', -1), 'the history keeps the line as typed')
+end)
+
+t.test(':e two | e # comes back: # is read after the first :e ran', function()
+  start()
+  local _, one_name = t.document('one.txt')
+  local two, two_name = t.document('two.txt')
+  vim.cmd('buffer ' .. vim.fn.bufnr(one_name)) -- in one.txt, its alternate file two.txt
+  t.forget()
+  t.type(':e ' .. vim.fn.fnameescape(two_name) .. ' | e #<CR>')
+  t.eq(vim.fn.bufnr(one_name), vim.api.nvim_get_current_buf(), 'into two.txt (open in another editor) and back')
+  t.eq({}, t.commands(), 'both :buffer, Neovim\'s, nothing for Eclipse to open')
+  t.eq(two, vim.fn.bufnr('#'), 'read at Enter, # was two.txt, and the line ended there')
+end)
+
+t.test('an error of an Eclipse command stops the rest of the line; :silent! lets it go on', function()
+  start()
+  vim.g.after = nil
+  pcall(t.type, ':e # | let g:after = 1<CR>') -- no alternate file: E194
+  t.eq(nil, vim.g.after, 'the let did not run')
+  t.ok(vim.v.errmsg:find('E194', 1, true), vim.v.errmsg)
+  t.type(':silent! e # | let g:after = 2<CR>')
+  t.eq(2, vim.g.after, ':silent! goes on, as in Vim')
+  t.eq({}, t.commands())
+end)
+
+t.test('a refusal belongs to its own command only, wherever it is on the line', function()
+  start()
+  local host = package.loaded['neovim4eclipse.host_commands']
+  host.refuse('tabonly', function()
+    return 'refused here'
+  end)
+  t.forget()
+  pcall(t.type, ':tabn 2 | tabonly | tabn 3<CR>')
+  t.eq({ { 'tabnext', false, { '2' } } }, t.commands(), 'tabn 2 ran; tabonly refused; tabn 3 not run after the error')
+  t.ok(vim.v.errmsg:find('tabonly: refused here', 1, true), vim.v.errmsg)
+end)
+
+t.test('a Ctrl-V before a | in a name runs no second command (the text rides as hex)', function()
+  start()
+  vim.g.pwn = nil
+  t.type(':e x<C-v><C-v>|let g:pwn = 2<CR>')
+  t.eq(nil, vim.g.pwn, 'nothing after the escaped | ran')
+  t.eq('edit', t.commands()[1][1])
+end)
+
+t.test('a line break between two commands: the name is expanded once, and the next one runs', function()
+  start()
+  vim.g.counted = 0
+  vim.cmd([[
+    function! CountedName()
+      let g:counted += 1
+      return 'counted.txt'
+    endfunction
+  ]])
+  vim.g.after = nil
+  t.type(':e `=CountedName()`<C-v><C-j>let g:after = 1<CR>')
+  t.eq(1, vim.g.counted)
+  t.eq(1, vim.g.after)
+end)
+
+t.test('a name\'s escaped space before a | stays in the name', function()
+  start()
+  t.type(':e a\\ | tabn 2<CR>')
+  t.eq({ { 'edit', false, { sent_path(vim.fn.getcwd() .. '/a ') } }, { 'tabnext', false, { '2' } } }, t.commands())
+end)
+
+t.test('whether a command is Neovim\'s is decided when it runs: :b 3 | file x renames buffer 3\'s file', function()
+  start()
+  local doc = t.document('a.txt')
+  vim.cmd('enew') -- a scratch buffer: :file here would be Neovim's own
+  t.forget()
+  t.type(':b ' .. doc .. ' | file new.txt<CR>')
+  t.eq(doc, vim.api.nvim_get_current_buf())
+  t.eq('file', (t.commands()[1] or {})[1], 'Eclipse renames the document\'s file')
+end)
+
+t.test('an escaped | at the end of a name, before a line break and another command, stays in the name', function()
+  start()
+  t.type(':e a\\|<C-v><C-j>tabn 2<CR>')
+  t.eq({ { 'edit', false, { sent_path(vim.fn.getcwd() .. '/a|') } }, { 'tabnext', false, { '2' } } }, t.commands())
+end)

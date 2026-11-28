@@ -302,7 +302,8 @@ t.test(':fold is refused there, with a range and abbreviated', function()
   for _, line in ipairs({ ':10,12fold<CR>', ':10,12fo<CR>', ':fold<CR>' }) do
     vim.v.errmsg = ''
     t.type(line)
-    t.eq('fold: ' .. REFUSED, vim.v.errmsg, line)
+    -- Neovim puts its own words in front of an error a Lua command raises (host_commands' fail).
+    t.eq('Lua :command callback: fold: ' .. REFUSED, vim.v.errmsg, line)
     t.eq({ '3-8' }, shown_closed(), line)
     t.eq(0, vim.fn.foldlevel(11), line .. ' made no fold')
   end

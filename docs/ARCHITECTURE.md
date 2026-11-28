@@ -1043,9 +1043,11 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
 - **Host commands are parsed by Neovim** (`LuaScripts.HOST_COMMANDS`): Enter on a `:` line goes to Neovim
   like any key. Just before the line runs, a `CmdlineLeavePre` autocommand parses it with
   `nvim_parse_cmd()`; a command Eclipse carries out (`:q`, `:wq`, `:e`, `:tabn` ..., the table in
-  `util/HostCommand`) is replaced with `setcmdline()` by `:Eclipse[!] {full name} {args}`, a user command
-  that sends `eclipse_command` and puts the typed line back in the history. Example: `:tabn 3` runs as
-  `:Eclipse tabnext 3`. Since this happens on Neovim's command line, a mapping's `:q<CR>`, a macro,
+  `util/HostCommand`) is replaced with `setcmdline()` by `:Eclipse ++run {the command's text, in hex}`, a user command
+  that decides it when it runs, after the commands before it on the line (so `:cd sub | e x` opens
+  `sub/x`), runs its form `:Eclipse[!] {full name} {args}`, which sends `eclipse_command`, and puts
+  the typed line back in the history. Example: `:tabn 3` runs as `:Eclipse tabnext 3`. An error of
+  one stops the rest of the line, as in Vim. Since this happens on Neovim's command line, a mapping's `:q<CR>`, a macro,
   `:normal` and `@:` go the same way. Replacing the line rather than cancelling it (`v:event.abort`) keeps
   `@:` working: a cancelled line is no "last command line" (E30), as an experiment on Neovim 0.12 showed.
 - **Safety nets** for what Neovim runs itself (`<Cmd>bd`, `vim.cmd.quit()`, `:bufdo bd`, a command after

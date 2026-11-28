@@ -30,8 +30,14 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   (`'noignorecase'`); add `vim.o.ignorecase = true` and `vim.o.smartcase = true` for the old
   behavior.
 
+- An error of a command Eclipse carries out (`:e #` with no alternate file, a refused `:fold`)
+  stops the rest of its `|` line, as in Vim; before, the rest ran. `:silent!` in front still lets
+  it go on. Neovim shows such an error after `Lua :command callback: `.
+
 ### Fixed
 
+- A file name after a `|` is read when its command runs, after the commands before it: `:cd sub |
+  e x.txt` opens `sub/x.txt`, and `:e two.txt | e #` comes back to the first file, as in Vim.
 - A `:` line that a mapping or a macro ran (`nnoremap <Space>w :w<CR>`, `@a`) no longer takes your
   last typed line out of the `:` history.
 - `:e` of a file another editor has open keeps the line as typed in the history, not `buffer 2`.

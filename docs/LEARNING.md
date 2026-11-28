@@ -948,8 +948,9 @@ group's (`IncSearch`) background and text color, read with `nvim_get_hl`, sent a
 
 1. Neovim's `CmdlineLeavePre` parses the line (`nvim_parse_cmd()`: `cmd = 'vsplit'`). Its
    `translate` hook, from `LuaScripts.WINDOW_COMMANDS`, reads `'splitright'` (off: the left) and
-   sees no file, so the line becomes `:Eclipse window split left same`, which sends
-   `eclipse_command` with those words. No Neovim window opens.
+   sees no file, so its form is `:Eclipse window split left same`, which sends
+   `eclipse_command` with those words (the line itself runs as `:Eclipse ++run 7673706c6974`, `vsplit`
+   in hex, which asks for that form when it runs, after any command before it on the line). No Neovim window opens.
 2. `HostCommand.of` makes it a `WINDOW` command, `util/WindowCommand` reads the words, and
    `HostCommands` hands it to `EditorSplits.run` on the UI thread.
 3. `same` means a clone: *Window › Editor › Clone* opens a second editor on the file, in the same

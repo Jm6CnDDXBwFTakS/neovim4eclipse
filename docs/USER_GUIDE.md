@@ -520,9 +520,12 @@ work wherever a `:` line runs: typed on the line, from a mapping in your `init.l
 `:q<CR>`), from a macro, with `:normal`, and repeated with `@:`. Neovim hands each one to Eclipse as
 `:Eclipse quit`, `:Eclipse! edit file` ..., a command you can also use in your own mappings (a
 file name in it is read as `:e` reads one, so a mapping built in Lua spells it with
-`vim.fn.fnameescape()`, as for `:e`); the history keeps what you typed. Each command of a `|` chain is handed over the same way: `:w | q`
-writes, then closes the editor (asking first if the save failed), and `:w | echo "saved"` runs the
-`echo` after the write. Not handed over, so Neovim's: a line run by `<Cmd>` or Lua
+`vim.fn.fnameescape()`, as for `:e`); the history keeps what you typed. Each command of a `|` chain is handed over the same way, when it runs: `:w | q`
+writes, then closes the editor (asking first if the save failed), `:w | echo "saved"` runs the
+`echo` after the write, and `:cd sub | e x.txt` opens `sub/x.txt`, as in Vim. An error of one of
+these commands stops the rest of the line, as in Vim (`:silent!` in front lets it go on); Neovim
+shows it after its own words for a Lua command: `Lua :command callback: edit: E194: No
+alternate file name to substitute for '#'`. Not handed over, so Neovim's: a line run by `<Cmd>` or Lua
 (`vim.cmd.quit()`), the commands `:bufdo` runs, the rest of a line whose command takes `|` as part of
 its argument (`:normal`, `:g`, `:let x = 1 | q`), and a range a command does not take (`:5,10w`).
 
