@@ -44,8 +44,8 @@ In normal mode, by default every letter goes to Neovim **except these two**, on 
 Vim's window commands, which work on Eclipse's editors, each Vim window being an editor and each split
 an editor stack (docs/USER_GUIDE.md, "Splits"; docs/design/SPLITS.md). `Ctrl+W s` and `v` split, `Ctrl+W h/j/k/l`
 move, `Ctrl+W +` sizes, `Ctrl+W o` is `:only`; `Ctrl+W q`, `Ctrl+W Ctrl+Q` and `Ctrl+W c` close the
-editor (as `:q` and `:close` do; in a floating window you entered, they close that window, as in
-Neovim); `Ctrl+W T` moves the editor out of its split, as a tab. Your own mappings of these keys win.
+editor (as `:q` and `:close` do; in a floating window you entered, they and `:wincmd q` close that
+window, as in Neovim); `Ctrl+W T` moves the editor out of its split, as a tab. Your own mappings of these keys win.
 Eclipse's *Close* is still `Ctrl+F4` (and `Cmd+W` on macOS), the tab's close button, or `:q`; clear
 the Normal box of `Ctrl+W` to give it back its Eclipse meaning (`:wincmd l` and `:split` work either
 way).

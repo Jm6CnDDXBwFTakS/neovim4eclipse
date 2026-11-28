@@ -49,8 +49,8 @@
 -- The keys are mapped only where the user's config maps none of them itself, and reach Neovim only
 -- when Ctrl+W does (the default; its Normal box under Ctrl Keys: docs/KEYBOARD.md). In a side
 -- window (`is_side_window` of LuaScripts.WINDOWS: a floating window the user entered), `:q`,
--- `:close`, `Ctrl-W q` and `Ctrl-W c` are Neovim's again: they close that window, as in Neovim, not
--- the editor.
+-- `:close`, `Ctrl-W q`, `Ctrl-W c`, `:wincmd q` and `:wincmd c` are Neovim's again: they close that
+-- window, as in Neovim, not the editor.
 --
 -- A window opened some other way (a plug-in's `vim.cmd.split()`) reaches the `WinNew` safety net of
 -- LuaScripts.WINDOWS: on a file it becomes an editor through `open_beside`, on anything else it is
