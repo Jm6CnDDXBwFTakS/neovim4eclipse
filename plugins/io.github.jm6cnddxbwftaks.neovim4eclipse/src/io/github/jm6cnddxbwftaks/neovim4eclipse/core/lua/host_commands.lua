@@ -21,7 +21,11 @@
 --    (`:normal`, `:g`, `:let`; `nvim_parse_cmd()` gives it no next command) keeps the rest of its
 --    line.
 -- 3. `:Eclipse` puts the line as typed back into the history, in place of its own, so Up in the `:`
---    box recalls `tabn 3`.
+--    box recalls `tabn 3`. Only when Neovim put the line into the history: it does for a line you
+--    typed, not for one a mapping (`nnoremap <Space>w :w<CR>`) or a macro (`@a`) ran, and then the
+--    entry last in the history is an earlier line of yours, which stays. The `:` line is read anew
+--    each time one ends, so what one line left (an error before its `:Eclipse`) never reaches the
+--    history at another's.
 -- 4. Refused commands. Other scripts can make a built-in command an error where it must not run,
 --    through `package.loaded['neovim4eclipse.host_commands'].refuse(name, why)`: `why(p)`
 --    returns the reason, or `nil` to let the command run; `p` is the command as
@@ -78,7 +82,10 @@ local rules = {} -- { quit = 'none', edit = 'any', ... }
 for name, rule in select(1, ...):gmatch('(%a+)=(%a+)') do
   rules[name] = rule
 end
-local typed -- the line as typed while its :Eclipse replacement runs (for the history)
+-- The : line as typed while its replacement runs (for the history): { line = 'tabn 3', hist = n },
+-- hist being histnr(':') before Neovim recorded the line. Neovim records the line (a new number,
+-- also for a line already in the history, which moves to the end) only when it was typed.
+local typed
 local refusals = {} -- built-in command name -> function(p) returning why it may not run, or nil
 local leaves = {} -- functions(name) returning true to leave that command to Neovim
 -- built-in command name -> function(p) returning the :Eclipse words to run instead
@@ -99,6 +106,9 @@ local LINE_BREAK = '[' .. string.char(13, 10) .. ']'
 -- The first word of :Eclipse's arguments when eclipse_form wrote the line: the words after
 -- it are final (++opt words, a +cmd, the full path) and are not expanded again.
 local FINAL = '++expanded'
+-- :Eclipse ++buffer N: Neovim's :buffer N, for :e of a file another editor has open
+-- (open_document_edited). Eclipse is told nothing: it follows Neovim into that editor.
+local BUFFER = '++buffer'
 package.loaded['neovim4eclipse.host_commands'] = {
   refuse = function(name, why)
     refusals[name] = why
@@ -198,12 +208,22 @@ local file_words
 
 vim.api.nvim_create_user_command('Eclipse', function(o)
   if typed then
-    vim.fn.histdel(':', -1) -- the replacement
-    vim.fn.histadd(':', typed)
-    show_typed(typed)
+    if vim.fn.histnr(':') ~= typed.hist then -- Neovim recorded the replacement: put back the line
+      vim.fn.histdel(':', -1)
+      vim.fn.histadd(':', typed.line)
+    end
+    show_typed(typed.line)
     typed = nil
   end
   local name = o.fargs[1]
+  if name == BUFFER and #o.fargs == 2 then
+    -- :e of a file another editor has open (open_document_edited): Neovim's :buffer of it.
+    local ok, err = pcall(vim.cmd.buffer, tonumber(o.fargs[2]))
+    if not ok then
+      vim.api.nvim_echo({ { (tostring(err):gsub('^Vim:', '')) } }, true, { err = true })
+    end
+    return
+  end
   local why = refusing[name] or refused(name)
   refusing[name] = nil
   if why then
@@ -437,7 +457,9 @@ local function eclipse_form(p)
   end
   local open = open_document_edited(p)
   if open then
-    return 'buffer ' .. open -- :e of a file another editor has open: Neovim enters it (see above)
+    -- :e of a file another editor has open: Neovim enters it (see above). Through :Eclipse, like
+    -- every replaced line, so that the history keeps the :e as typed.
+    return 'Eclipse ' .. BUFFER .. ' ' .. open
   end
   local rule = rules[p.cmd]
   if not rule then
@@ -554,11 +576,12 @@ vim.api.nvim_create_autocmd('CmdlineLeavePre', {
       return
     end
     local line = vim.fn.getcmdline()
+    typed = nil -- a line that never got to its :Eclipse (an error before it) left one
     open_commands = {} -- +cmds whose files Eclipse never showed
     refusing = {} -- a line that never got to its :Eclipse (an error before it) left some
     local cmd = replacement(line)
     if cmd then
-      typed = line
+      typed = { line = line, hist = vim.fn.histnr(':') }
       vim.fn.setcmdline(cmd)
     end
   end,

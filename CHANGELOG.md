@@ -22,6 +22,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `ECLIPSE` is not set (`/opt/eclipse/current`, `%USERPROFILE%\bin\eclipse\current` on Windows,
   the Eclipse Installer's folders, `/Applications/Eclipse*.app`).
 
+### Fixed
+
+- A `:` line that a mapping or a macro ran (`nnoremap <Space>w :w<CR>`, `@a`) no longer takes your
+  last typed line out of the `:` history.
+- `:e` of a file another editor has open keeps the line as typed in the history, not `buffer 2`.
+
 ## [0.3.4] - 2026-11-28
 
 ### Added
