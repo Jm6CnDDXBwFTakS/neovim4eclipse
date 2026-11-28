@@ -225,7 +225,7 @@ still handles counts, the `g` prefix and arguments (`fZ` finds a `Z`; it is not 
 | `Ctrl-]` | the same as `gd` (Vim's jump to the tag under the cursor; Neovim's language-server setup sends it to the definition too) |
 | `K` | Show Tooltip Description (`F2`): the hover information |
 | `grn` | Rename: the command bound to `Alt+Shift+R` in this editor (Java's Rename refactoring) |
-| `gra` | Quick Fix (`Ctrl+1`), in every text editor; in visual mode (`v`, `V`) on the selection, so Quick Assists such as *Extract Local Variable* work on it |
+| `gra` | Quick Fix (`Ctrl+1`), in every text editor; in visual mode (`v`, `V`) on the selection, so Quick Assists such as *Extract Local Variable* work on it. The selection Eclipse shows is Neovim's, as `'selection'` makes it: with `exclusive`, the character under the cursor at the end is left out |
 | `grr` | References: the command bound to `Ctrl+Shift+G` (Java's References in Workspace; the Generic Editor's Find References for Language Server files) |
 | `gri` | Open Implementation (Java) |
 | `grt` | Open Declared Type (Java): the type of the variable or expression under the cursor, as `Ctrl`+click offers it |

@@ -56,6 +56,12 @@ final class LuaScripts {
      * <p>The cursor is {@code nvim_win_get_cursor} (1-based line, 0-based byte column); the visual
      * bounds are {@code getpos} (1-based lines and byte columns) and only meaningful in visual mode.
      * {@code recording} is the register being recorded into ({@code reg_recording()}), or "".
+     * With {@code 'selection'} {@code exclusive}, in characterwise visual mode the later bound is
+     * moved one character back, to the last character Neovim's selection holds (exclusive leaves
+     * out the one under the end; at a line's start that is the line break before it), so that the
+     * bounds are always inclusive, as {@code util/VisualSelectionGeometry} reads them. Example:
+     * {@code vll} on {@code "abcdef"} selects {@code "ab"}, as {@code getregion()} says. Equal bounds
+     * stay: Neovim's region is then the one character.
      *
      * <p>{@code block}, in blockwise visual mode only ({@code mode()} is Ctrl-V,
      * {@code string.char(22)}), is what each line of the block covers, from {@code getregionpos()}
@@ -86,6 +92,21 @@ final class LuaScripts {
               statusline, stamp = lines.line(vim.api.nvim_get_current_win())
             end
             local mode = vim.fn.mode()
+            if mode == 'v' and vim.o.selection == 'exclusive' and (s[2] ~= e[2] or s[3] ~= e[3]) then
+              local later = (s[2] > e[2] or (s[2] == e[2] and s[3] > e[3])) and s or e
+              if later[3] > 1 then
+                local text = vim.fn.getline(later[2])
+                local before = math.min(later[3] - 1, #text) -- the character before it, its first byte
+                if before > 0 then -- 0: a line emptied since (a plug-in's edit); its start then
+                  later[3] = before + vim.str_utf_start(text, before)
+                else
+                  later[3] = 1
+                end
+              elseif later[2] > 1 then
+                later[2] = later[2] - 1 -- the line break at the end of the line before
+                later[3] = #vim.fn.getline(later[2]) + 1
+              end
+            end
             local block = {}
             if mode == string.char(22) then -- Ctrl-V, spelled so because a backslash escape is Java's too
               for _, line in ipairs(vim.fn.getregionpos(s, e, { type = mode, eol = true })) do

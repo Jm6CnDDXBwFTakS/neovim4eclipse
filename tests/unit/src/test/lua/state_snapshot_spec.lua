@@ -73,3 +73,21 @@ t.test('the status line comes with its evaluation\'s number, -1 without a line',
   t.ok(later[STAMP] > snap[STAMP], 'a later snapshot\'s line has a higher number')
   t.eq(-1, t.run('STATE_SNAPSHOT', '0')[STAMP], 'no line, no number')
 end)
+
+--- The visual bounds of the answer: { start line, start col, end line, end col } (getpos, 1-based).
+local function bounds(snap)
+  return { snap[3], snap[4], snap[5], snap[6] }
+end
+
+t.test("with 'selection' exclusive the later bound is the last character Neovim selects", function()
+  vim.o.selection = 'exclusive'
+  local lines = { 'abcdef', 'aé', 'xy' }
+  t.eq({ 1, 1, 1, 2 }, bounds(snapshot_after(lines, '<Esc>gg0vll')), 'vll on abcdef: ab')
+  t.eq({ 1, 2, 1, 1 }, bounds(snapshot_after(lines, '<Esc>gg0llvhh')), 'backwards: the anchor is the later one')
+  t.eq({ 1, 1, 1, 6 }, bounds(snapshot_after(lines, '<Esc>gg0v$')), '$: up to f, not the line break')
+  t.eq({ 2, 1, 2, 2 }, bounds(snapshot_after(lines, '<Esc>ggj0v$')), 'é is two bytes: its first')
+  t.eq({ 1, 1, 1, 7 }, bounds(snapshot_after(lines, '<Esc>gg0vj')), 'at a line start: the line break before it')
+  t.eq({ 1, 1, 1, 1 }, bounds(snapshot_after(lines, '<Esc>gg0v')), 'one position: the one character')
+  vim.o.selection = 'inclusive'
+  t.eq({ 1, 1, 1, 3 }, bounds(snapshot_after(lines, '<Esc>gg0vll')), 'inclusive: as getpos gives them')
+end)

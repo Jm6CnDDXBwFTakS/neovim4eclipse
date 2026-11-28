@@ -46,6 +46,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   the cursor on it, not on the character after it.
 - Search highlights follow `'magic'`: while `:snomagic` is typed, or with `set nomagic`, a `.` in
   the pattern is highlighted as a plain dot, as Neovim finds it.
+- With `'selection'` set to `exclusive`, the selection Eclipse shows (and that `gra` acts on) leaves
+  out the character under the cursor at its end, as Neovim's does.
 
 ## [0.3.4] - 2026-11-28
 
