@@ -48,14 +48,17 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.RepositoryFiles;
 class SpdxHeaderTest {
 
     /** The extensions of files that need the header (after the last dot, case as written). */
-    private static final Set<String> NEED_HEADER = Set.of("java", "lua", "xml", "sh", "yml", "css", "html", "ini",
+    private static final Set<String> NEED_HEADER = Set.of("java", "lua", "xml", "sh", "bash", "yml", "css", "html", "ini",
             "svg", "properties", "txt", "example");
 
     /**
-     * Files with no extension that need the header: Git's and the editors' settings, which take
-     * {@code #} comments. Paths relative to the root, with {@code /}.
+     * Files with no extension that need the header: Git's and the editors' settings, and the Neovim
+     * for Eclipse Prompt's zsh launcher and start-up files, which take {@code #} comments. Paths
+     * relative to the root, with {@code /}.
      */
-    private static final Set<String> NEED_HEADER_FILES = Set.of(".editorconfig", ".gitattributes", ".gitignore");
+    private static final Set<String> NEED_HEADER_FILES = Set.of(".editorconfig", ".gitattributes", ".gitignore",
+            "releng/tools/shell/n4e-shell", "releng/tools/shell/n4e-bashrc", "releng/tools/shell/n4e-zshrc",
+            "releng/tools/shell/zdotdir/.zshenv");
 
     /**
      * Kinds that have no header, and why: Markdown by the project's rule; pictures but SVG (binary);

@@ -1,0 +1,53 @@
+# shellcheck shell=bash
+# SPDX-FileCopyrightText: 2026 Jm6CnDDXBwFTakS
+# SPDX-License-Identifier: EPL-2.0
+#
+# The Neovim for Eclipse Prompt's bash start-up file (n4e-shell.bash starts bash with --rcfile
+# pointing here, in place of ~/.bashrc): yours first, then the prompt's part: the JDK first on PATH
+# again (your ~/.bashrc may have set PATH), the n4e- commands, the cyan (neovim4eclipse) mark, the
+# checkout as the folder, and what the prompt runs with.
+#
+# Git Bash draws its usual prompt (user, host, folder, branch) from /etc/profile.d/git-prompt.sh,
+# which a login shell reads; this shell is not one, so it reads that file itself if the prompt is
+# still bash's bare default (Git's /etc/bash.bashrc, which bash reads before this file, may have
+# read it already).
+
+if [ -n "${MSYSTEM:-}" ] && [ -f /etc/profile.d/git-prompt.sh ]; then
+    case ${PS1:-} in
+        '' | '\s-\v\$ ')
+            # shellcheck source=/dev/null
+            . /etc/profile.d/git-prompt.sh
+            ;;
+    esac
+fi
+if [ -f "$HOME/.bashrc" ]; then
+    # shellcheck source=/dev/null
+    . "$HOME/.bashrc"
+fi
+if [ -n "${JAVA_HOME:-}" ]; then
+    if command -v cygpath >/dev/null 2>&1; then
+        PATH="$(cygpath -u "$JAVA_HOME")/bin:$PATH"
+    else
+        PATH="$JAVA_HOME/bin:$PATH"
+    fi
+fi
+# shellcheck disable=SC1091 # n4e-commands.sh is linted on its own
+. "$N4E_SHELL_DIR/n4e-commands.sh"
+
+# The mark, put back before each prompt if something drew the prompt anew without it: last in
+# PROMPT_COMMAND, after what yours runs (bash 5.1 makes it a list when you set it as one). Added
+# on a line of its own, since yours may end in a ";" ("history -a; ").
+__n4e_mark() {
+    case $PS1 in
+        *'(neovim4eclipse)'*) ;;
+        *) PS1='\[\e[36m\](neovim4eclipse)\[\e[0m\] '"$PS1" ;;
+    esac
+}
+if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
+    PROMPT_COMMAND+=(__n4e_mark)
+else
+    # shellcheck disable=SC2128,SC2178 # a string here: the list case is the branch above
+    PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}__n4e_mark"
+fi
+
+builtin cd "$N4E_REPO" && n4e-env

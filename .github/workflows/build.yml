@@ -143,8 +143,9 @@ jobs:
           nvim=$(java releng/UpdateNeovimDownloads.java install auto "$RUNNER_TEMP")
           echo "NVIM=$nvim" >> "$GITHUB_ENV"
       # The release scripts run only at a tag (signing, the update site), so a mistake in one shows
-      # up late; shellcheck reads them for the usual shell traps in a second: unquoted variables,
-      # bash syntax under #!/bin/sh, GNU-only flags. LikeCi runs the same. It comes with the runner
+      # up late; the Neovim for Eclipse Prompt's bash files are linted with them. shellcheck reads
+      # them for the usual shell traps in a second: unquoted variables, bash syntax under #!/bin/sh,
+      # GNU-only flags. LikeCi runs the same. It comes with the runner
       # image today; installed if a new image drops it. Not at a release (skip-tests): the branch's
       # Build linted this very commit, and a newer shellcheck in a new runner image, with a warning
       # the old one did not have, must not stop a tagged release.
@@ -152,7 +153,7 @@ jobs:
         if: ${{ !inputs.skip-tests }}
         run: |
           command -v shellcheck || { sudo apt-get update && sudo apt-get install -y shellcheck; }
-          shellcheck releng/*.sh mvnw
+          shellcheck releng/*.sh releng/tools/shell/*.sh releng/tools/shell/n4e-shell.bash releng/tools/shell/n4e-bashrc mvnw
       # xvfb-run comes with the runner image today; installed if a new image drops it. Its screen is
       # given, not left to the xvfb-run script's default, which differs between versions and decides
       # how much room the UI tests' windows get. java releng/tools/ci/LikeCi.java uses the same.

@@ -174,4 +174,55 @@ class EclipseCopyTest {
         Path elsewhere = Path.of("/usr/lib/z").toAbsolutePath();
         assertEquals(elsewhere, EclipseCopy.linkTarget(elsewhere, source, copy));
     }
+
+    /**
+     * With no Eclipse named, the tools look where Eclipse is usually installed: on Linux the
+     * {@code eclipse} on {@code PATH}, then {@code /opt/eclipse/current} (a link kept pointing at
+     * the one in use) before any other folder there, newest name first, then the Eclipse
+     * Installer's folder in your home; with none there, the bare name, for {@code program} to say so.
+     */
+    @Test
+    void onLinuxTheDefaultEclipseIsLookedForWhereItIsUsuallyInstalled(@TempDir Path root, @TempDir Path home) throws IOException {
+        assertEquals("eclipse", EclipseCopy.defaultEclipse("linux", home, root, ""), "none anywhere: the bare name");
+        program(home.resolve("eclipse/java-2025-12/eclipse/eclipse"));
+        assertEquals(home.resolve("eclipse/java-2025-12/eclipse/eclipse").toString(), EclipseCopy.defaultEclipse("linux", home, root, ""),
+                "the Eclipse Installer's folder in your home");
+        program(root.resolve("opt/eclipse/eclipse-committers-2025-06/eclipse"));
+        program(root.resolve("opt/eclipse/eclipse-committers-2026-09/eclipse"));
+        assertEquals(root.resolve("opt/eclipse/eclipse-committers-2026-09/eclipse").toString(),
+                EclipseCopy.defaultEclipse("linux", home, root, ""), "in /opt/eclipse before your home, the newest name first");
+        program(root.resolve("opt/eclipse/current/eclipse"));
+        assertEquals(root.resolve("opt/eclipse/current/eclipse").toString(), EclipseCopy.defaultEclipse("linux", home, root, ""),
+                "current before the others");
+        Path bin = program(root.resolve("usr/bin/eclipse")).getParent();
+        assertEquals("eclipse", EclipseCopy.defaultEclipse("linux", home, root, bin.toString()), "on PATH first, as before");
+    }
+
+    /** On macOS the installer's /Applications/Eclipse.app first, then any Eclipse*.app, in /Applications or yours. */
+    @Test
+    void onMacOsTheDefaultEclipseIsAnyEclipseApp(@TempDir Path root, @TempDir Path home) throws IOException {
+        Path installer = root.resolve("Applications/Eclipse.app/Contents/MacOS/eclipse");
+        assertEquals(installer.toString(), EclipseCopy.defaultEclipse("mac os x", home, root, ""), "none: the installer's place");
+        Path yours = program(home.resolve("Applications/Eclipse Java.app/Contents/MacOS/eclipse"));
+        assertEquals(yours.toString(), EclipseCopy.defaultEclipse("mac os x", home, root, ""), "an Eclipse*.app in your Applications");
+        program(installer);
+        assertEquals(installer.toString(), EclipseCopy.defaultEclipse("mac os x", home, root, ""), "the installer's first");
+    }
+
+    /** On Windows C:\eclipse first, then the Eclipse Installer's folder in your home. */
+    @Test
+    void onWindowsTheDefaultEclipseIsTheInstallersFolder(@TempDir Path root, @TempDir Path home) throws IOException {
+        Path plain = root.resolve("eclipse").resolve("eclipse.exe");
+        assertEquals(plain.toString(), EclipseCopy.defaultEclipse("windows 11", home, root, ""), "none: C:\\eclipse");
+        Path installer = program(home.resolve("eclipse/java-2026-09/eclipse/eclipse.exe"));
+        assertEquals(installer.toString(), EclipseCopy.defaultEclipse("windows 11", home, root, ""));
+    }
+
+    /** An empty program file that may run, with its folders. */
+    private static Path program(Path file) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "");
+        file.toFile().setExecutable(true);
+        return file;
+    }
 }

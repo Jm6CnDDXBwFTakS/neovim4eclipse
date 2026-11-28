@@ -90,6 +90,7 @@ java releng/tools/plugins/TestPlugins.java fetch  # the pinned Neovim plug-ins t
 java releng/tools/dependencies/Dependencies.java  # move libraries, Maven plug-ins and GitHub Actions to their newest releases, by dependabot.yml's rules (docs/UPGRADING.md)
 java releng/tools/marketplace/Marketplace.java    # the Marketplace listing page; pictures takes the screenshots and records demo.gif, logo renders the PNGs (docs/design/MARKETPLACE.md)
 java releng/tools/release/Release.java            # a release, step by step: status and next step (a JDK of release 22 or newer; CONTRIBUTING.md, "Releasing")
+releng/tools/shell/n4e-shell                      # the Neovim for Eclipse Prompt: your zsh set up for these tools (n4e-shell.bash for bash; CONTRIBUTING.md)
 ./mvnw test -f tests/unit/pom.xml                 # unit tests (no Eclipse, no Neovim)
 ./mvnw test -f tests/text/pom.xml                 # text-model tests (IDocument; no workbench, no display)
 ./mvnw test -f tests/swt/pom.xml                  # SWT widget tests (a display, no workbench)

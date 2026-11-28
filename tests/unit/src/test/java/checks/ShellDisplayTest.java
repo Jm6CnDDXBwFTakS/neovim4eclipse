@@ -204,19 +204,19 @@ class ShellDisplayTest {
         assertEquals(List.of(), wrong, "a program's main starts with Shell.requireSupportedShell(\"<Tool>\") (common/Shell)");
         // The copies are one method, word for word, so a condition changed in one shows here.
         List<String> bodies = new ArrayList<>();
-        for (String single : List.of("ci/LikeCi.java", "checks/Proxy.java", "neovim/ArchiveCheck.java")) {
+        for (String single : List.of("ci/LikeCi.java", "checks/Proxy.java", "neovim/ArchiveCheck.java", "shell/ToolShell.java")) {
             String text = Files.readString(tools.resolve(single));
             int start = text.indexOf("    private static void requireSupportedShell(String tool) {");
             assertTrue(start >= 0, single + " has no copy of requireSupportedShell");
             bodies.add(text.substring(start, text.indexOf("\n    }\n", start)));
         }
-        assertEquals(1, bodies.stream().distinct().count(), "LikeCi, Proxy and ArchiveCheck hold the same requireSupportedShell");
+        assertEquals(1, bodies.stream().distinct().count(), "LikeCi, Proxy, ArchiveCheck and ToolShell hold the same requireSupportedShell");
         assertTrue(bodies.get(0).contains(Shell.GIT_BASH_PARENTS.stream().map(n -> "\"" + n + "\"").collect(java.util.stream.Collectors.joining(", "))),
                 "the copies allow the parents Shell.GIT_BASH_PARENTS names");
         assertEquals(List.of("checks/InstallCheckTool.java", "checks/ManualChecksTool.java", "checks/Proxy.java", "ci/LikeCi.java",
                 "dependencies/DependenciesTool.java", "eclipse/EclipseUpgradeTool.java", "javarelease/JavaUpgradeTool.java",
                 "marketplace/MarketplaceTool.java", "maven/MavenUpgradeTool.java", "neovim/ArchiveCheck.java",
-                "neovim/NeovimUpgradeTool.java", "plugins/TestPluginsTool.java", "release/ReleaseTool.java", "runner/UbuntuUpgradeTool.java"), checked,
+                "neovim/NeovimUpgradeTool.java", "plugins/TestPluginsTool.java", "release/ReleaseTool.java", "runner/UbuntuUpgradeTool.java", "shell/ToolShell.java"), checked,
                 "the programs found; a new one joins this list");
     }
 

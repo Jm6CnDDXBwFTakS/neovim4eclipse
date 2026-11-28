@@ -71,8 +71,11 @@ Build the version under test first: `./mvnw verify -DskipTests` makes the update
 (`releng/io.github.jm6cnddxbwftaks.neovim4eclipse.updatesite/target/neovim4eclipse-<version>-SNAPSHOT.zip`).
 `launch` then installs it for you, into a copy of your Eclipse, never into your Eclipse itself:
 
-- **The copy.** Your Eclipse (`--eclipse <program>`, else the `ECLIPSE` environment variable, else the usual place for
-  the platform: `eclipse` on `PATH`, `/Applications/Eclipse.app`, `C:\eclipse\eclipse.exe`) is
+- **The copy.** Your Eclipse (`--eclipse <program>`, else the `ECLIPSE` environment variable, else the
+  first of the usual places that has one: `eclipse` on `PATH`, `/opt/eclipse/current/eclipse` and
+  the other folders in `/opt/eclipse`, the Eclipse Installer's `~/eclipse/<package>/eclipse/`,
+  `/Applications/Eclipse*.app`, `C:\eclipse\eclipse.exe`; `common/EclipseCopy.defaultEclipse` lists
+  them all) is
   copied to `~/var/n4e-checks/eclipse/` the first time. Its `plugins/` and `features/` are hard links
   to yours (the same bytes under a second name), so the copy takes a few hundred MB at most, not the 1 GB or
   more of a whole Eclipse, and a few seconds. Most of what is copied is what lies outside those
@@ -636,6 +639,39 @@ java releng/tools/checks/Proxy.java
 ```
 
 **Expect:** each step's result, after its ⇒, on each platform.
+
+## Developer tools
+
+### `tl-prompt` The Neovim for Eclipse Prompt in your own shell
+
+- **On:** linux, macos, windows
+- **Launch:** none
+- **Areas:** /releng/tools/shell/**, /releng/tools/common/EclipseCopy.java
+
+The finder's rule, the commands' names and the docs' table of them, and both launchers' start-up (your startup files first,
+the JDK first on `PATH`, the mark, the checkout) are tested, with a home folder of the test's own
+(`ToolShellTest`). What only you see is the prompt in your own terminal, with your own startup
+files and prompt theme. From the repository's root, start the one for your shell (on Linux either):
+
+```sh linux macos
+releng/tools/shell/n4e-shell
+```
+
+```sh linux windows
+releng/tools/shell/n4e-shell.bash
+```
+
+1. Start the prompt.
+   ⇒ Your own prompt, theme and aliases, with a cyan `(neovim4eclipse)` in front. Above it,
+   *Neovim for Eclipse Prompt* lists the checkout (branch and commit) and a `JAVA_HOME` of release
+   22 or newer, and the folder is the checkout.
+2. `cd ~`, then `n4e-mc due`, then `pwd`.
+   ⇒ The cards due are listed (the tool ran from the checkout), and `pwd` is still your home.
+3. Type `exit`, then open a new terminal window and press the Up arrow a few times.
+   ⇒ The commands you typed in the prompt are in its history: they went to your usual history
+   file. (The shell you started the prompt from keeps its own history until it exits.)
+
+**Expect:** each step's result, after its ⇒.
 
 ## Release
 

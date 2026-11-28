@@ -105,8 +105,12 @@ public final class LikeCi {
             + " dpkg-query -W -f='${Package} ${Version}\\n' 'libgtk-3-0*' 'libpango-1.0-0*' 'libfontconfig1*'"
             + " 'libfreetype6*' 'libcairo2*'; } || true";
 
-    /** The build job's lint of the shell scripts (the glob as the shell expands it: every {@code releng/*.sh}). */
-    public static final String SHELLCHECK = "shellcheck releng/*.sh mvnw";
+    /**
+     * The build job's lint of the shell scripts, as a line for {@code bash}, which expands its globs:
+     * every {@code releng/*.sh}, the Neovim for Eclipse Prompt's bash files ({@code releng/tools/shell};
+     * its zsh files shellcheck cannot read), and the Maven wrapper.
+     */
+    public static final String SHELLCHECK = "shellcheck releng/*.sh releng/tools/shell/*.sh releng/tools/shell/n4e-shell.bash releng/tools/shell/n4e-bashrc mvnw";
 
     /** Every test group, for {@code --all}. */
     public static final String ALL = "-B -ntp verify -Pall";
@@ -222,21 +226,21 @@ public final class LikeCi {
     }
 
     /**
-     * Runs {@link #SHELLCHECK} as the build job does, if shellcheck is installed (CI has it; on
-     * Windows and macOS the scripts are not run, so it is not needed there); its exit status.
+     * Runs {@link #SHELLCHECK} with {@code bash}, as the build job does (the same line, its globs
+     * expanded the same way), if shellcheck is installed (CI has it); its exit status. Not on
+     * Windows: the scripts do not run there, and the {@code bash} Windows finds first can be WSL's
+     * ({@code common/Shell.bash} says why), without shellcheck or a distribution.
      */
     private static int lint(Path root) throws Exception {
+        if (WINDOWS) {
+            return 0;
+        }
         if (!onPath("shellcheck")) {
             System.out.println("LikeCi: no shellcheck here, so the shell scripts are not linted (CI lints them)");
             return 0;
         }
-        List<String> command = new ArrayList<>(List.of("shellcheck"));
-        try (Stream<Path> files = Files.list(root.resolve("releng"))) {
-            files.map(f -> "releng/" + f.getFileName()).filter(n -> n.endsWith(".sh")).sorted().forEach(command::add);
-        }
-        command.add("mvnw");
-        System.out.println("LikeCi: " + String.join(" ", command));
-        return new ProcessBuilder(command).directory(root.toFile()).inheritIO().start().waitFor();
+        System.out.println("LikeCi: " + SHELLCHECK);
+        return new ProcessBuilder("bash", "-c", SHELLCHECK).directory(root.toFile()).inheritIO().start().waitFor();
     }
 
     /**

@@ -310,12 +310,94 @@ public final class EclipseCopy {
     }
 
     /**
-     * The Eclipse program used when none is named (with {@code --eclipse} or {@code ECLIPSE}): where
-     * the installers put it on macOS and Windows, and {@code eclipse} on {@code PATH} on Linux.
+     * The Eclipse program used when none is named (with {@code --eclipse} or {@code ECLIPSE}): the
+     * first of the places an Eclipse is usually installed that holds one, so that the tools (and the
+     * Neovim for Eclipse Prompt, {@code shell/n4e-shell}) need no setting on most machines.
+     * {@link #defaultEclipse(String, Path, Path, String)} lists the places.
      */
     public static String defaultEclipse() {
         String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
-        return os.startsWith("mac") ? "/Applications/Eclipse.app/Contents/MacOS/eclipse"
-                : os.startsWith("windows") ? "C:\\eclipse\\eclipse.exe" : "eclipse";
+        Path root = os.startsWith("windows") ? Path.of(Shell.env("SystemDrive", "C:") + "\\") : Path.of("/");
+        return defaultEclipse(os, Path.of(System.getProperty("user.home")), root, Shell.env("PATH", ""));
+    }
+
+    /**
+     * {@link #defaultEclipse()} on any system, for tests: the first of these that is a program,
+     * names in reverse order where there are several (so the newer of one package first,
+     * {@code java-2026-09} before {@code java-2025-06});
+     * else the installer's place, for {@link #program} to say that nothing is there.
+     * <ul>
+     *   <li>macOS: {@code /Applications/Eclipse.app}, then any {@code Eclipse*.app} in
+     *       {@code /Applications} and {@code ~/Applications} (the Eclipse Installer names one after
+     *       its package, {@code Eclipse Java.app}); the program is {@code Contents/MacOS/eclipse}.</li>
+     *   <li>Windows: {@code C:\eclipse\eclipse.exe}, then the Eclipse Installer's
+     *       {@code ~\eclipse\<package>\eclipse\eclipse.exe}.</li>
+     *   <li>Linux: {@code eclipse} on {@code PATH} (returned as the bare name, as before), then
+     *       {@code /opt/eclipse/eclipse}, {@code /opt/eclipse/current/eclipse} (a link you keep
+     *       pointing at the one you use), any {@code /opt/eclipse/<folder>/eclipse}, the Eclipse
+     *       Installer's {@code ~/eclipse/<package>/eclipse/eclipse}, and {@code ~/eclipse/eclipse}.</li>
+     * </ul>
+     * Example: on Linux with no {@code eclipse} on {@code PATH} and
+     * {@code /opt/eclipse/current -> eclipse-committers-2026-09-R-linux-gtk-aarch64}, it gives
+     * {@code /opt/eclipse/current/eclipse}.
+     *
+     * @param os      {@code os.name} in lower case
+     * @param home    your home folder
+     * @param root    the file system's root ({@code /}, {@code C:\}), a test's folder in a test
+     * @param pathEnv {@code PATH}
+     */
+    public static String defaultEclipse(String os, Path home, Path root, String pathEnv) {
+        if (os.startsWith("mac")) {
+            Path installer = root.resolve("Applications/Eclipse.app/Contents/MacOS/eclipse");
+            List<Path> places = new java.util.ArrayList<>(List.of(installer));
+            places.addAll(newestFirst(root.resolve("Applications"), "Eclipse", ".app", "Contents/MacOS/eclipse"));
+            places.addAll(newestFirst(home.resolve("Applications"), "Eclipse", ".app", "Contents/MacOS/eclipse"));
+            return firstProgram(places, false).orElse(installer).toString();
+        }
+        if (os.startsWith("windows")) {
+            Path installer = root.resolve("eclipse").resolve("eclipse.exe");
+            List<Path> places = new java.util.ArrayList<>(List.of(installer));
+            places.addAll(newestFirst(home.resolve("eclipse"), "", "", "eclipse/eclipse.exe"));
+            return firstProgram(places, true).orElse(installer).toString();
+        }
+        for (String folder : pathEnv.split(java.io.File.pathSeparator)) {
+            if (!folder.isEmpty() && isProgram(Path.of(folder, "eclipse"), false)) {
+                return "eclipse";
+            }
+        }
+        Path opt = root.resolve("opt/eclipse");
+        List<Path> places = new java.util.ArrayList<>(List.of(opt.resolve("eclipse"), opt.resolve("current/eclipse")));
+        places.addAll(newestFirst(opt, "", "", "eclipse"));
+        places.addAll(newestFirst(home.resolve("eclipse"), "", "", "eclipse/eclipse"));
+        places.add(home.resolve("eclipse/eclipse"));
+        return firstProgram(places, false).map(Path::toString).orElse("eclipse");
+    }
+
+    /**
+     * The entries of {@code folder} whose names start with {@code prefix} and end with
+     * {@code suffix}, newest name first, each with {@code below} added. Nothing when the folder
+     * cannot be read.
+     */
+    private static List<Path> newestFirst(Path folder, String prefix, String suffix, String below) {
+        if (!Files.isDirectory(folder)) {
+            return List.of();
+        }
+        try (Stream<Path> list = Files.list(folder)) {
+            return list.filter(p -> {
+                String name = p.getFileName().toString();
+                return name.startsWith(prefix) && name.endsWith(suffix) && !name.startsWith(".");
+            }).sorted(java.util.Comparator.reverseOrder()).map(p -> p.resolve(below)).toList();
+        } catch (IOException | RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    private static Optional<Path> firstProgram(List<Path> places, boolean windows) {
+        return places.stream().filter(p -> isProgram(p, windows)).findFirst();
+    }
+
+    /** A file that runs: on Windows any file (it has no executable bit), elsewhere one with that bit set. */
+    private static boolean isProgram(Path file, boolean windows) {
+        return Files.isRegularFile(file) && (windows || Files.isExecutable(file));
     }
 }

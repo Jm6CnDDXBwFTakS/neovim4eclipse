@@ -1,0 +1,72 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Jm6CnDDXBwFTakS
+# SPDX-License-Identifier: EPL-2.0
+#
+# The Neovim for Eclipse Prompt, in zsh (macOS and Linux): your own zsh, with your startup files,
+# set up for the developer tools. It finds a JDK of release 22 or newer (ToolShell.java), puts it
+# first on PATH, starts in the checkout, marks the prompt with a cyan (neovim4eclipse), and adds
+# the n4e- commands (n4e-commands.sh). CONTRIBUTING.md, "The Neovim for Eclipse Prompt".
+#
+#   releng/tools/shell/n4e-shell                 the prompt
+#   releng/tools/shell/n4e-shell -c 'n4e-mc due' one command in that setting, then back (no
+#                                                startup file of yours is read for it)
+#
+# Run it from anywhere, or through a link in a folder on your PATH (ln -s .../n4e-shell ~/bin):
+# it finds the checkout from its own place, links resolved. A JAVA_HOME you set is kept.
+#
+# The next line is sh's only: it starts zsh -f on this file, which reads none of your startup
+# files, so that they run once, in the prompt, in zsh's usual order (zdotdir/.zshenv says how).
+# From there on zsh reads the file; sh never gets further.
+[ -n "$ZSH_VERSION" ] || { command -v zsh >/dev/null 2>&1 && exec zsh -f "$0" "$@"; echo "n4e-shell: zsh is not installed; use n4e-shell.bash" >&2; exit 1; }
+emulate -R zsh # zsh's own rules, also where /bin/sh is zsh in sh emulation
+
+here=${0:A:h}
+repo=${here:h:h:h}
+if [[ ! -f $repo/releng/tools/ci/LikeCi.java ]]; then
+    print -ru2 -- "n4e-shell: $repo is not a neovim4eclipse checkout (this file belongs in its releng/tools/shell)"
+    exit 1
+fi
+if [[ $# -ne 0 && ( $# -ne 2 || $1 != -c ) ]]; then
+    print -ru2 -- "Usage: n4e-shell [-c 'command']"
+    exit 2
+fi
+
+# The finder runs on any java of release 11 or newer: the one on PATH, else JAVA_HOME's.
+finder=java
+if ! whence -p java >/dev/null; then
+    if [[ -n $JAVA_HOME && -x $JAVA_HOME/bin/java ]]; then
+        finder=$JAVA_HOME/bin/java
+    else
+        print -ru2 -- "n4e-shell: no java on PATH to look for a JDK with (any Java of release 11 or newer runs it); install a JDK of release 22 or newer, or set JAVA_HOME to one"
+        exit 1
+    fi
+fi
+found=$("$finder" "$here/ToolShell.java") || exit 1
+# Only the one name the finder prints, taken as a value, never run.
+for line in "${(@f)found}"; do
+    line=${line%$'\r'}
+    if [[ $line == JAVA_HOME=* ]]; then
+        export JAVA_HOME=${line#JAVA_HOME=}
+    fi
+done
+export N4E_REPO=$repo
+if [[ -n $JAVA_HOME ]]; then
+    path=("$JAVA_HOME/bin" "${(@)path:#${(b)JAVA_HOME}/bin}")
+fi
+
+if [[ $1 == -c ]]; then
+    source "$here/n4e-commands.sh"
+    builtin cd "$repo" || exit 1
+    eval "$2"
+    exit
+fi
+
+# zsh reads its startup files from $ZDOTDIR: pointed at zdotdir/ for the first one only, whose
+# .zshenv puts yours back (N4E_USER_ZDOTDIR, unset if you had none) and reads your .zshenv.
+export N4E_SHELL_DIR=$here
+if [[ -n ${ZDOTDIR+set} ]]; then
+    export N4E_USER_ZDOTDIR=$ZDOTDIR
+else
+    unset N4E_USER_ZDOTDIR
+fi
+ZDOTDIR=$here/zdotdir exec zsh -i

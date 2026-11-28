@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 Jm6CnDDXBwFTakS
+# SPDX-License-Identifier: EPL-2.0
+#
+# The Neovim for Eclipse Prompt's part of zsh's start (zdotdir/.zshenv reads it once, before the
+# first prompt, after your .zshrc): the JDK first on PATH again (your .zshrc may have set PATH),
+# the n4e- commands, the cyan (neovim4eclipse) mark, the checkout as the folder, and what the
+# prompt runs with.
+if [[ -n $JAVA_HOME ]]; then
+    path=("$JAVA_HOME/bin" "${(@)path:#${(b)JAVA_HOME}/bin}")
+fi
+source "$N4E_SHELL_DIR/n4e-commands.sh"
+
+# The mark, put back before each prompt if a theme drew the prompt anew without it.
+__n4e_mark() {
+    [[ $PROMPT == *'(neovim4eclipse)'* ]] || PROMPT="%F{cyan}(neovim4eclipse)%f $PROMPT"
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook precmd __n4e_mark
+__n4e_mark
+# The first prompt: this runs in zsh's first round of precmd hooks, and a theme's hook after it
+# may draw PROMPT anew (__n4e_mark joins the hooks only from the next round). So once, when the
+# first line is about to be read, after every hook: the mark again, and the prompt redrawn if it
+# changed.
+__n4e_first_line() {
+    add-zle-hook-widget -d zle-line-init __n4e_first_line
+    local before=$PROMPT
+    __n4e_mark
+    [[ $PROMPT == "$before" ]] || zle reset-prompt
+}
+autoload -Uz add-zle-hook-widget
+add-zle-hook-widget zle-line-init __n4e_first_line
+
+builtin cd "$N4E_REPO" && n4e-env

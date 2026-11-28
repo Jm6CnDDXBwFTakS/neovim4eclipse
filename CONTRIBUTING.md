@@ -628,9 +628,50 @@ say Git Bash: `MSYSTEM` is set (Git Bash sets it), and the program that started 
 `sh.exe` or `java.exe` (a tool another tool starts); anything else is refused, a cmd or PowerShell
 opened from Git Bash, which inherits `MSYSTEM`, included. Refusing those two shells is one check,
 `Shell.requireSupportedShell`, which every program's `main` calls first (the single-file programs
-LikeCi, Proxy and ArchiveCheck, which cannot import it, hold a copy); `ShellDisplayTest` checks
+LikeCi, Proxy, ArchiveCheck and the prompt's ToolShell, which cannot import it, hold a copy); `ShellDisplayTest` checks
 each. Quoting for cmd and PowerShell would be a rule for every word of every printed line. Maven
 itself (`mvnw.cmd`) runs from any shell; the commands in "Tests on a loaded machine" are Maven's.
+
+### The Neovim for Eclipse Prompt
+
+One command opens your own shell set up for the tools, so nothing has to be set by hand first:
+
+```sh
+releng/tools/shell/n4e-shell         # zsh: macOS and Linux
+releng/tools/shell/n4e-shell.bash    # bash: Linux, and Git Bash on Windows
+```
+
+It finds a JDK of release 22 or newer (the tools need one; `shell/ToolShell.java`) and puts it
+first on `PATH`, starts in the checkout, marks your prompt with a cyan `(neovim4eclipse)`, and adds
+commands that run a tool from the checkout's root wherever you are:
+
+| Command | Runs |
+| --- | --- |
+| `n4e-mc due` | `java releng/tools/checks/ManualChecks.java due` |
+| `n4e-likeci --all` | `java releng/tools/ci/LikeCi.java --all` |
+| `n4e-release` | `java releng/tools/release/Release.java` |
+| `n4e-installcheck` | `java releng/tools/checks/InstallCheck.java` |
+| `n4e-plugins fetch` | `java releng/tools/plugins/TestPlugins.java fetch` |
+| `n4e-mvn verify -Pui` | `./mvnw -Dnvim.path=<pinned Neovim> verify -Pui` |
+| `n4e-env` | what the prompt runs with |
+
+`n4e-shell -c 'n4e-mc due'` runs one command in that setting and returns, without reading your
+startup files (bash still reads a `BASH_ENV` you set). The prompt itself runs yours first (zsh's from your `ZDOTDIR`, in zsh's usual order;
+bash's `~/.bashrc`), so your aliases, prompt theme and history are as always. It is no login shell:
+`.zprofile`, `.zlogin` and `~/.bash_profile` are not read, which matters only if you start it from
+something other than a terminal (whose login shell has read them already). In zsh the prompt's
+part runs from a `precmd` hook it adds before your `.zshrc`: a `.zshrc` that sets
+`precmd_functions` outright, rather than adding to it, or a system `zshenv` that sets `ZDOTDIR`
+itself, leaves it out (no mark, no `n4e-` commands). Nothing is overridden: a `JAVA_HOME` you set is kept (with a warning if it is older
+than 22), `ECLIPSE` and `N4E_NVIM` too. The prompt sets neither: the tools find your Eclipse
+themselves (`common/EclipseCopy.defaultEclipse`, the usual install folders), and `n4e-mvn` takes the
+pinned Neovim as LikeCi installs it, unless `N4E_NVIM` names another. Starting it takes about a
+second, while Java finds the JDK.
+
+Run it from anywhere, or put a link to it in a folder on your `PATH`
+(`ln -s "$PWD/releng/tools/shell/n4e-shell" ~/bin/`): it finds the checkout from its own place.
+The finder runs on any `java` of release 11 or newer on `PATH` (or `JAVA_HOME`'s); with none, the
+launcher says so, and an older one stops with Java's own message (it cannot run a source file).
 
 ### Where the tools keep their files
 
