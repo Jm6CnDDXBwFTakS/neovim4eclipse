@@ -44,6 +44,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   unmapped, it does nothing, as in a terminal.
 - A click on the right half of an emoji, a flag, or a letter written with a separate accent puts
   the cursor on it, not on the character after it.
+- Search highlights follow `'magic'`: while `:snomagic` is typed, or with `set nomagic`, a `.` in
+  the pattern is highlighted as a plain dot, as Neovim finds it.
 
 ## [0.3.4] - 2026-11-28
 

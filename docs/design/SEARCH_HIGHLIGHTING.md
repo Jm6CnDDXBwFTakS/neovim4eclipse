@@ -114,6 +114,17 @@ for nothing. Left over: a search typed to the very pattern `*` made (`/\<Foo\>` 
 `Foo`) still counts as the star's. A spike compared the rules with Neovim's own `searchcount()` in
 seven cases (`/Foo`, `/foo`, `*`, `n` after `*`, `:s`, `#`, `noignorecase`); all agreed.
 
+### Magic
+
+`matchbufline()` reads every pattern with `'magic'` on, whatever the option says (probed on
+Neovim 0.12.6: with `nomagic`, `a.b` still finds `axb`), while Neovim's search reads it with the
+magic in effect. So the pattern also gets an explicit `\m` or `\M`: off while `:snomagic` is typed,
+on for `:smagic`, else as `'magic'` is; a `\v` or `\V` in the pattern still wins, as in Neovim.
+Example: with `:sno/a.b` typed on `axb a.b`, `\Ma.b` paints only the literal `a.b`. The last search
+(register `/`) is read with `'magic'` as it is now: Neovim remembers the magic a `:snomagic` used
+for its pattern, and no function tells it, so after `:sno/a.b/x/` the highlights show `.` as any
+character.
+
 ### In Eclipse: behind the text
 
 `editor/SearchHighlighter` turns the byte columns into document offsets
@@ -215,7 +226,7 @@ Two more kinds of highlight users set up in their `init.lua` reach the editor th
 - **Window matches** (`getmatches()`): `:match`, `:2match`, `matchadd()` with a pattern,
   `matchaddpos()` with positions. Example: `:match Error /\s\+$/` marks trailing white space. A
   pattern is found with `matchbufline()` after `\C` and `\m`, since a match ignores
-  `'ignorecase'` and `'magic'`, which `matchbufline()` follows.
+  `'ignorecase'` (which `matchbufline()` follows) and `'magic'`.
 - **Not matchparen** (group `MatchParen`), on by default: Eclipse's code editors mark the matching
   bracket themselves, and two marks would clash.
 
@@ -313,11 +324,13 @@ plug-ins the tests run").
 - **Other highlights:** other plug-ins' extmarks (LSP document highlights, vim-illuminate), and
   matchparen (see above).
 - **`'inccommand'`'s live preview of `:s`** is not shown, as before.
+- **The magic of the last search** is not known (see "Magic"): after a `:snomagic` has run, its
+  pattern is highlighted with `'magic'` as it is now.
 
 ## Tests
 
 - `tests/unit/src/test/lua/search_spec.lua`: which pattern (`/`, `?`, `:s`, `:g`, the last search
-  before anything is typed), smartcase and `*` (kept after `:w` and a cancelled search, not set by
+  before anything is typed), magic (`:snomagic`, `:smagic`, `'nomagic'`), smartcase and `*` (kept after `:w` and a cancelled search, not set by
   `f*`, not given to a search in the same batch of keys), Vim's capitals, offsets, byte columns,
   matches across lines (one beginning above the view too), only the visible lines and the
   editor's reported ones (two ranges apart searched apart, a match between them sent once), only

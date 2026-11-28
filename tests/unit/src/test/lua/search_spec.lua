@@ -114,9 +114,9 @@ t.test('the letter after a backslash does not count for smartcase', function()
   local m = start({ 'a1 b2' })
   vim.o.ignorecase = true
   vim.o.smartcase = true
-  t.eq('\\ca\\S', m.effective('a\\S', false), '\\S is a class, not a capital S')
-  t.eq('\\CA\\S', m.effective('A\\S', false))
-  t.eq('\\cA', m.effective('A', true), 'from *')
+  t.eq('\\c\\ma\\S', m.effective('a\\S', false), '\\S is a class, not a capital S')
+  t.eq('\\C\\mA\\S', m.effective('A\\S', false))
+  t.eq('\\c\\mA', m.effective('A', true), 'from *')
 end)
 
 t.test('while a search is typed, the matches of what is typed so far, without the offset', function()
@@ -353,8 +353,8 @@ t.test('an escaped backslash before c is not the case flag', function()
   local m = start({ '' })
   vim.o.ignorecase = true
   vim.o.smartcase = true
-  t.eq('\\CC:\\\\Code', m.effective('C:\\\\Code', false), 'a literal backslash, then a capital C: exact case')
-  t.eq('a\\cB', m.effective('a\\cB', false), 'a real \\c is kept as it is')
+  t.eq('\\C\\mC:\\\\Code', m.effective('C:\\\\Code', false), 'a literal backslash, then a capital C: exact case')
+  t.eq('\\ma\\cB', m.effective('a\\cB', false), 'a real \\c is kept as it is')
 end)
 
 t.test('a delimiter inside a [] collection does not end the pattern, as Neovim reads it', function()
@@ -401,4 +401,29 @@ t.test('with ? as the delimiter an escaped ? is a plain ?, as Neovim reads it', 
   t.eq({ { 2, 4, 2, 7 } }, typing, 'after / an escaped / is a plain / already')
   t.eq('a?b', m.ex_pattern('%s?a\\?b?X?'), ':s?..? too: the pattern Neovim substitutes')
   t.eq('a\\/b', m.ex_pattern('s/a\\/b/c'), 'another delimiter stays escaped, as the regexp reads it')
+end)
+
+t.test(":snomagic and 'nomagic' highlight what Neovim finds: a . is a plain dot", function()
+  local m = start({ 'axb a.b' })
+  local typing
+  t.during(':sno/a.b', function()
+    typing = matches(m)
+  end)
+  t.eq({ { 1, 4, 1, 7 } }, typing, ':sno/a.b finds only the literal a.b')
+  t.during(':sno/a\\.b', function()
+    typing = matches(m)
+  end)
+  t.eq({ { 1, 0, 1, 3 }, { 1, 4, 1, 7 } }, typing, ':sno/a\\.b: \\. is any character there')
+  t.during(':sm/a.b', function()
+    typing = matches(m)
+  end)
+  t.eq({ { 1, 0, 1, 3 }, { 1, 4, 1, 7 } }, typing, ':smagic reads it with magic, whatever the option')
+  vim.o.magic = false
+  t.during('/a.b', function()
+    typing = matches(m)
+  end)
+  t.eq({ { 1, 4, 1, 7 } }, typing, "'nomagic' while typing")
+  t.type('/a.b<CR>')
+  t.eq({ { 1, 4, 1, 7 } }, matches(m), "'nomagic' after the search")
+  vim.o.magic = true
 end)

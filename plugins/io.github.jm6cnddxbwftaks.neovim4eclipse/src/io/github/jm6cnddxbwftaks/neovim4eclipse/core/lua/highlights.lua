@@ -14,7 +14,7 @@
 -- - The window's matches (`getmatches()`): `:match`, `:2match`, `matchadd()` with a pattern,
 --   `matchaddpos()` with positions. Example: `:match Error /\s\+$/` marks trailing white space. A
 --   pattern is found with `matchbufline()` after `\C` and `\m`, since a match ignores
---   `'ignorecase'` and `'magic'`, which `matchbufline()` follows.
+--   `'ignorecase'` (which `matchbufline()` follows) and `'magic'`.
 -- - Not the matches of matchparen (group `MatchParen`), on by default: Eclipse's code editors mark
 --   the matching bracket themselves, and two marks would clash.
 -- - The marks of a jump plug-in (flash, leap, hop, mini.jump2d): see "Jump labels" below.

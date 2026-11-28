@@ -18,6 +18,14 @@
 --   last search pattern, register `/`;
 -- - else none: an empty list is sent once, and Eclipse clears the highlights.
 --
+-- Magic. `matchbufline()` reads every pattern with `'magic'` on, whatever the option says, so the
+-- pattern gets an explicit `\m` or `\M` for the magic it is read with: `:smagic` on, `:snomagic`
+-- off, else `'magic'` (a `\v` or `\V` in the pattern still wins, as in Neovim). Example: with
+-- `:sno/a.b` typed, `\Ma.b` finds only the literal `a.b`, as Neovim's own highlight. The last search
+-- (register `/`) is read with `'magic'` as it is now: Neovim remembers the magic a `:snomagic` used
+-- for its pattern, and no function tells it (a `:sno` run, then `:set magic`, shows its `.` as any
+-- character here).
+--
 -- Upper and lower case. `matchbufline()` follows `'ignorecase'` but not `'smartcase'`, so the
 -- pattern gets an explicit `\c` or `\C` as Neovim's own search would: a `\c` or `\C` in it wins
 -- (not a `c` after an escaped backslash: `C:\\Code` is a literal backslash and `Code`); then
@@ -238,8 +246,9 @@ local PATTERN_COMMANDS = {
   { 's', 'substitute' }, { 'g', 'global' }, { 'v', 'vglobal' }, { 'sm', 'smagic' }, { 'sno', 'snomagic' },
 }
 
--- The pattern of a :s, :g or :v line being typed ('%s/foo/bar' gives 'foo'), or nil. A range
--- with a pattern of its own (:/x/s/y/) is not read: nil, and the last search shows instead.
+-- The pattern of a :s, :g or :v line being typed ('%s/foo/bar' gives 'foo'), or nil, and the magic
+-- it is read with. A range with a pattern of its own (:/x/s/y/) is not read: nil, and the last
+-- search shows instead.
 local function ex_pattern(line)
   local rest = line:gsub('^[%s:]*', '')
   rest = rest:gsub("^[%d%s,;%.%$%%<>+%-]*", ''):gsub("^'.", ''):gsub("^[%d%s,;%.%$%%'<>+%-]*", '')
@@ -264,34 +273,38 @@ local function ex_pattern(line)
     return nil
   end
   local pat = until_delimiter(after:sub(2), delimiter, magic)
-  return pat ~= '' and pat or nil
+  if pat == '' then
+    return nil
+  end
+  return pat, magic
 end
 
--- The pattern Neovim highlights now and whether * made it; nil when there is none.
+-- The pattern Neovim highlights now, whether * made it, and the magic it is read with; nil when there
+-- is none.
 local function current_pattern()
   local kind = vim.fn.getcmdtype()
   if vim.o.incsearch then
     if kind == '/' or kind == '?' then
       local typed = until_delimiter(vim.fn.getcmdline(), kind, vim.o.magic)
       if typed ~= '' then
-        return typed, false
+        return typed, false, vim.o.magic
       end
       -- Nothing typed yet: Neovim still shows the last search's matches.
     elseif kind == ':' then
-      local pat = ex_pattern(vim.fn.getcmdline())
+      local pat, magic = ex_pattern(vim.fn.getcmdline())
       if pat then
-        return pat, false
+        return pat, false, magic
       end
     end
   end
   if vim.v.hlsearch == 1 and vim.o.hlsearch then
     local pat = vim.fn.getreg('/')
-    return pat, pat == star_pattern
+    return pat, pat == star_pattern, vim.o.magic
   end
   return nil
 end
 
---- The pattern as Neovim's search would apply it, with \c or \C (see above).
+--- The pattern as Neovim's search would apply it, with \m or \M (magic; see above) and \c or \C.
 -- Whether pat holds Vim's \c or \C flag; a backslash that is itself escaped (\\c, a literal
 -- backslash and c) is not one.
 local function has_case_flag(pat)
@@ -310,17 +323,18 @@ local function has_case_flag(pat)
   return false
 end
 
-function M.effective(pat, star)
+function M.effective(pat, star, magic)
+  local read = (magic == false and '\\M' or '\\m') .. pat
   if has_case_flag(pat) then
-    return pat
+    return read
   end
   if not vim.o.ignorecase then
-    return '\\C' .. pat
+    return '\\C' .. read
   end
   if vim.o.smartcase and not star and has_upper(pat) then
-    return '\\C' .. pat
+    return '\\C' .. read
   end
-  return '\\c' .. pat
+  return '\\c' .. read
 end
 
 M.has_upper = has_upper
@@ -462,11 +476,11 @@ function M.update(win)
   if not vim.api.nvim_win_is_valid(win) then
     return {}
   end
-  local pat, star = current_pattern()
+  local pat, star, magic = current_pattern()
   local ranges = {}
   local buf = vim.api.nvim_win_get_buf(win)
   if pat and pat ~= '' then
-    local effective = M.effective(pat, star)
+    local effective = M.effective(pat, star, magic)
     local top, bottom = vim.fn.line('w0', win), vim.fn.line('w$', win)
     local view = views[win]
     if view then
