@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -154,15 +153,11 @@ class FilePathsTest {
     }
 
     @Test
-    void aRealLinkUnderTheFolder(@TempDir Path dir) throws IOException {
+    void aRealLinkUnderTheFolder(@TempDir Path dir) throws IOException, InterruptedException {
         Path app = Files.createDirectories(dir.resolve("app"));
         Files.createDirectories(app.resolve("a/b"));
         Files.writeString(app.resolve("a/b/x.txt"), "x");
-        try {
-            Files.createSymbolicLink(app.resolve("deep"), Path.of("a/b"));
-        } catch (IOException | UnsupportedOperationException e) {
-            Assumptions.assumeTrue(false, "no symbolic links here (Windows without the privilege): " + e);
-        }
+        TestLinks.folderLink(app.resolve("deep"), app.resolve("a/b")); // a junction on Windows without the right
         FilePaths.Platform here = FilePaths.Platform.current();
         assertEquals("deep/x.txt", FilePaths.below(app.resolve("deep/x.txt").toString(), app.toString(), here));
         assertEquals("x.txt", FilePaths.below(app.resolve("a/b/x.txt").toString(), app.resolve("deep").toString(), here));

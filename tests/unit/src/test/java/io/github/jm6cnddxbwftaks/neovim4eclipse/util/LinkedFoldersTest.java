@@ -12,14 +12,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
-
-import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
 /**
  * The walks that change files below the plug-in's Neovim folder ({@link NeovimInstaller#deleteTree},
@@ -61,16 +58,6 @@ class LinkedFoldersTest {
         } catch (UnsupportedOperationException | IOException e) {
             assumeTrue(false, "no symbolic links here: " + e); // Windows without Developer Mode
         }
-    }
-
-    /** A Windows junction at {@code link} to {@code target}, by {@code mklink /J}. */
-    private static void junction(Path link, Path target) throws IOException, InterruptedException {
-        Process p = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
-                .redirectErrorStream(true).start();
-        assertTrue(p.waitFor(TestWait.millis(), TimeUnit.MILLISECONDS), "mklink did not finish");
-        String output = new String(p.getInputStream().readAllBytes());
-        assertEquals(0, p.exitValue(), "mklink /J failed: " + output);
-        assertTrue(Files.isDirectory(link), "the junction reads as a folder");
     }
 
     /** An install folder {@code la} whose {@code share} folder holds {@code linked}, made by the caller. */
@@ -121,7 +108,7 @@ class LinkedFoldersTest {
     void deletingAFolderDeletesAJunctionInItNotWhatItPointsTo() throws Exception {
         Path theirs = usersFolder();
         Path home = home();
-        junction(home.resolve("share/linked"), theirs);
+        TestLinks.junction(home.resolve("share/linked"), theirs);
         NeovimInstaller.deleteTree(home);
         assertFalse(Files.exists(home, LinkOption.NOFOLLOW_LINKS));
         assertUntouched(theirs);
@@ -133,7 +120,7 @@ class LinkedFoldersTest {
         Path theirs = usersFolder();
         Path old = tmp.resolve("neovim/wa.old");
         Files.createDirectories(old.getParent());
-        junction(old, theirs);
+        TestLinks.junction(old, theirs);
         NeovimInstaller.deleteTree(old);
         assertFalse(Files.exists(old, LinkOption.NOFOLLOW_LINKS));
         assertUntouched(theirs);
@@ -144,7 +131,7 @@ class LinkedFoldersTest {
     void systemFilesBehindAJunctionAreKept() throws Exception {
         Path theirs = usersFolder();
         Path home = home();
-        junction(home.resolve("share/linked"), theirs);
+        TestLinks.junction(home.resolve("share/linked"), theirs);
         InstallTree.removeSystemFiles(home);
         assertFalse(Files.exists(home.resolve("share/desktop.ini")), "the install's own is deleted");
         assertUntouched(theirs);
