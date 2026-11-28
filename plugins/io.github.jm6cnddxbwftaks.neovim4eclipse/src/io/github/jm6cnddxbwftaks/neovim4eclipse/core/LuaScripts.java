@@ -1755,7 +1755,10 @@ final class LuaScripts {
      * ({@code nvim_paste}, which never reads text as keys, was tried instead and dropped: in the
      * plug-in's session {@code .} no longer repeated the insert.) {@code mode} starts with {@code i} in Insert mode and its completion submodes
      * ({@code ic}, {@code ix}), with {@code R} in Replace and Virtual Replace ({@code Rv}); after
-     * insert-mode {@code Ctrl-O} it is {@code niI}, Normal mode, and nothing is typed.
+     * insert-mode {@code Ctrl-O} it is {@code niI}, Normal mode, and nothing is typed. No check of
+     * {@code blocking} (a key pending after {@code Ctrl-R} or {@code Ctrl-V}) is needed: Neovim runs
+     * no {@code nvim_exec_lua} until it has that key, so this never runs then, and {@link KeyInput}
+     * leaves the rest of such an insert to Neovim ({@code neovimDrivenInsert}).
      */
     static final String TYPE_TEXT = """
             local first = vim.api.nvim_get_mode().mode:sub(1, 1)
