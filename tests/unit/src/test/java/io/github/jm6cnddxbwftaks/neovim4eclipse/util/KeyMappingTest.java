@@ -49,9 +49,12 @@ class KeyMappingTest {
     }
 
     @Test
-    void shiftTabStaysPlainTab() {
-        // Documented existing behavior: Shift is not encoded for Tab.
-        assertEquals("<Tab>", KeyMapping.toNeovimKey(KeyMapping.SWT_TAB, KeyMapping.SWT_SHIFT, NONE));
+    void shiftTabIsShiftTab() {
+        // Shift+Tab goes back in the : line's completion (USER_GUIDE), as a terminal's ESC [ Z.
+        assertEquals("<S-Tab>", KeyMapping.toNeovimKey(KeyMapping.SWT_TAB, KeyMapping.SWT_SHIFT, NONE));
+        assertEquals("<S-Tab>", KeyMapping.toNeovimKey(0, KeyMapping.SWT_SHIFT, '\t'));
+        assertEquals("<C-S-Tab>", KeyMapping.toNeovimKey(KeyMapping.SWT_TAB, KeyMapping.SWT_CTRL | KeyMapping.SWT_SHIFT, NONE));
+        assertEquals("<CR>", KeyMapping.toNeovimKey(KeyMapping.SWT_CR, KeyMapping.SWT_SHIFT, NONE), "CR stays plain");
     }
 
     @Test

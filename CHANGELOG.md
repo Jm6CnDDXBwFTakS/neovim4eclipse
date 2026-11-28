@@ -39,6 +39,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   editor.
 - A hover or diagnostic float keeps its own `'breakindent'`, and no longer shows the message that
   `'linebreak'` stays as it is while word wrap is on.
+- Shift+Tab reaches Neovim as `<S-Tab>`, so it goes back in the `:` line's completion and in a
+  completion plug-in's list. In Normal mode it no longer acts as Tab (`Ctrl-I`, jump forward):
+  unmapped, it does nothing, as in a terminal.
 
 ## [0.3.4] - 2026-11-28
 

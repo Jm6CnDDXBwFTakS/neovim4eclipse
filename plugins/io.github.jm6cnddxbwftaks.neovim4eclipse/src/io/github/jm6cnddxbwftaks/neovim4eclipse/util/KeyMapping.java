@@ -245,17 +245,22 @@ public final class KeyMapping {
         };
     }
 
-    /** Whether Neovim understands an {@code S-} prefix for this key (navigation and function keys). */
+    /**
+     * Whether Neovim gets an {@code S-} prefix for this key: navigation and function keys, and Tab,
+     * as a terminal sends them. {@code <S-Tab>} goes back in the {@code :} line's completion and in a
+     * completion plug-in's list (a terminal sends it as {@code ESC [ Z}); unmapped, Neovim treats it
+     * as {@code <Tab>} in Insert mode. CR, BS and Del stay plain, as most terminals send them.
+     */
     private static boolean acceptsShift(String key) {
         return switch (key) {
-            case "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown" -> true;
+            case "Up", "Down", "Left", "Right", "Home", "End", "PageUp", "PageDown", "Tab" -> true;
             default -> key.startsWith("F");
         };
     }
 
     private static String wrapModifiers(String key, boolean ctrl, boolean alt, boolean shift) {
-        // Shift is only encoded for navigation/function keys. Shift+Tab is intentionally
-        // left as plain <Tab> (existing behavior); Shift on other keys is already in the character.
+        // Shift is encoded only for the keys acceptsShift names; on a printable key it is already in
+        // the character (Shift+a is A).
         String name = shift && acceptsShift(key) ? "S-" + key : key;
         if (ctrl && alt) {
             return "<C-A-" + name + ">";
