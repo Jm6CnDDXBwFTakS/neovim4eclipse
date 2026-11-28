@@ -2041,9 +2041,10 @@ t.test('only floating and special windows are side windows', function()
   t.ok(not side(home), 'the home window')
 end)
 
-t.test(':q, :close, Ctrl-W q and Ctrl-W c in a floating window close it, not the editor', function()
+t.test(':q, :close, Ctrl-W q, Ctrl-W c and :wincmd q in a floating window close it, not the editor', function()
   local win = commands()
-  for _, keys in ipairs({ ':q<CR>', ':close<CR>', '<C-w>q', '<C-w>c' }) do
+  for _, keys in ipairs({ ':q<CR>', ':close<CR>', '<C-w>q', '<C-w>c', ':wincmd q<CR>', ':wincmd c<CR>',
+                          ':wincmd <C-v><C-q><CR>' }) do
     local float = enter_float()
     t.type(keys)
     t.ok(not vim.api.nvim_win_is_valid(float), keys .. ' closed the float')

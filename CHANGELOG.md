@@ -27,6 +27,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - A `:` line that a mapping or a macro ran (`nnoremap <Space>w :w<CR>`, `@a`) no longer takes your
   last typed line out of the `:` history.
 - `:e` of a file another editor has open keeps the line as typed in the history, not `buffer 2`.
+- `:wincmd q` and `:wincmd c` in a floating window close the window, as `Ctrl-W q` does, not the
+  editor.
 
 ## [0.3.4] - 2026-11-28
 

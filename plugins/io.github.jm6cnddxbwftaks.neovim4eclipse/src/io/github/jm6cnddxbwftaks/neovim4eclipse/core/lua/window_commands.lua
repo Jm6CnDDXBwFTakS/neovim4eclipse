@@ -343,6 +343,9 @@ host.translate('wincmd', function(p)
   if #key == 1 and byte and byte < 32 then -- :exe "wincmd \<C-W>": a control character
     key = byte == 30 and '^' or byte == 31 and '_' or byte == 29 and ']' or string.char(byte + 96)
   end
+  if (key == 'q' or key == 'c') and windows.is_side_window(0) then
+    return -- in a floating window, as Ctrl-W q there (quit below): Neovim closes the window
+  end
   local count = p.count and p.count > 0 and p.count or (p.range and p.range[1]) or 0
   local words, why = M.wincmd(key, count)
   if not words and not why then
