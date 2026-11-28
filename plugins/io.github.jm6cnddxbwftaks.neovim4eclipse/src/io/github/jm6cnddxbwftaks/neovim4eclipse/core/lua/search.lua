@@ -353,18 +353,31 @@ local function has_case_flag(pat)
   return false
 end
 
+--- A leading \%#=0, \%#=1 or \%#=2 (which regexp engine) and the rest of pat: Neovim takes
+--- it only at the very start of a pattern (E1281), so anything put in front of pat goes after it.
+--- Example: '\%#=1foo' gives '\%#=1', 'foo'.
+local function engine_first(pat)
+  local engine = pat:match('^\\%%#=%d')
+  if engine then
+    return engine, pat:sub(#engine + 1)
+  end
+  return '', pat
+end
+M.engine_first = engine_first
+
 function M.effective(pat, star, magic)
-  local read = (magic == false and '\\M' or '\\m') .. pat
-  if has_case_flag(pat) then
-    return read
+  local engine, body = engine_first(pat)
+  local read = (magic == false and '\\M' or '\\m') .. body
+  if has_case_flag(body) then
+    return engine .. read
   end
   if not vim.o.ignorecase then
-    return '\\C' .. read
+    return engine .. '\\C' .. read
   end
-  if vim.o.smartcase and not star and has_upper(pat) then
-    return '\\C' .. read
+  if vim.o.smartcase and not star and has_upper(body) then
+    return engine .. '\\C' .. read
   end
-  return '\\c' .. read
+  return engine .. '\\c' .. read
 end
 
 M.has_upper = has_upper
@@ -404,8 +417,9 @@ local function matches(win, pat, top, bottom)
   -- group, from the last character with 'c'. The \m before \) closes the group in any
   -- mode, after a \v or \V in pat. Example: pat \n. at line 1 of "ab" is
   -- \m\%1l\%3c\%(\n.\m\).
+  local engine, body = engine_first(pat) -- a \%#=N stays first (engine_first)
   local function at_break(l, len)
-    return '\\m\\%' .. l .. 'l\\%' .. (len + 1) .. 'c\\%(' .. pat .. '\\m\\)'
+    return engine .. '\\m\\%' .. l .. 'l\\%' .. (len + 1) .. 'c\\%(' .. body .. '\\m\\)'
   end
   vim.api.nvim_win_call(win, function()
     local view = vim.fn.winsaveview()

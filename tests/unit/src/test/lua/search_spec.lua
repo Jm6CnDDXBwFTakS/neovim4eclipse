@@ -362,6 +362,7 @@ t.test('an escaped backslash before c is not the case flag', function()
   vim.o.smartcase = true
   t.eq('\\C\\mC:\\\\Code', m.effective('C:\\\\Code', false), 'a literal backslash, then a capital C: exact case')
   t.eq('\\ma\\cB', m.effective('a\\cB', false), 'a real \\c is kept as it is')
+  t.eq('\\%#=1\\c\\mfoo', m.effective('\\%#=1foo', false), 'a regexp engine stays first (E1281 otherwise)')
 end)
 
 t.test('a delimiter inside a [] collection does not end the pattern, as Neovim reads it', function()
@@ -433,4 +434,12 @@ t.test(":snomagic and 'nomagic' highlight what Neovim finds: a . is a plain dot"
   t.type('/a.b<CR>')
   t.eq({ { 1, 4, 1, 7 } }, matches(m), "'nomagic' after the search")
   vim.o.magic = true
+end)
+
+t.test('a pattern that names the regexp engine (\\%#=1) is still highlighted, in a line and across lines', function()
+  local m = start({ 'foo', 'bar foo' })
+  t.type('/\\%#=1foo<CR>')
+  t.eq({ { 1, 0, 1, 3 }, { 2, 4, 2, 7 } }, matches(m))
+  t.type('gg/\\%#=2o\\nb<CR>')
+  t.eq({ { 1, 2, 2, 1 } }, matches(m), 'across lines')
 end)
