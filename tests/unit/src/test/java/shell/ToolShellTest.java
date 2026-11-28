@@ -338,13 +338,29 @@ class ToolShellTest {
         return System.getProperty("os.name").toLowerCase().startsWith("windows");
     }
 
-    /** A path as bash prints it: in Git Bash {@code C:\x} is {@code /c/x}. */
-    private static String bashPath(Path path) {
-        String s = path.toString();
+    /**
+     * A path as bash prints it: in Git Bash as its {@code cygpath -u} writes it, with the drive
+     * under the prefix Git Bash mounts drives at ({@code /c/x} by default, {@code /mnt/c/x} with
+     * another prefix in its {@code /etc/fstab}); elsewhere as it is.
+     */
+    private static String bashPath(Path path) throws Exception {
         if (!windows()) {
-            return s;
+            return path.toString();
         }
-        return "/" + Character.toLowerCase(s.charAt(0)) + s.substring(2).replace('\\', '/');
+        Process p = new ProcessBuilder(onPath("cygpath.exe"), "-u", path.toString()).redirectErrorStream(true).start();
+        p.getOutputStream().close();
+        CompletableFuture<byte[]> read = CompletableFuture.supplyAsync(() -> {
+            try {
+                return p.getInputStream().readAllBytes();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        if (!p.waitFor(TestWait.millis(), TimeUnit.MILLISECONDS)) {
+            p.destroyForcibly();
+            fail("cygpath did not finish");
+        }
+        return new String(read.get(TestWait.millis(), TimeUnit.MILLISECONDS), StandardCharsets.UTF_8).strip();
     }
 
     /** {@code path} with its links resolved, as the launchers see it ({@code ${0:A}}, {@code readlink -f}). */

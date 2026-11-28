@@ -74,7 +74,8 @@ Build the version under test first: `./mvnw verify -DskipTests` makes the update
 - **The copy.** Your Eclipse (`--eclipse <program>`, else the `ECLIPSE` environment variable, else the
   first of the usual places that has one: `eclipse` on `PATH`, `/opt/eclipse/current/eclipse` and
   the other folders in `/opt/eclipse`, the Eclipse Installer's `~/eclipse/<package>/eclipse/`,
-  `/Applications/Eclipse*.app`, `C:\eclipse\eclipse.exe`; `common/EclipseCopy.defaultEclipse` lists
+  `/Applications/Eclipse*.app`, `C:\eclipse\eclipse.exe`, `%USERPROFILE%\bin\eclipse\current`;
+  `common/EclipseCopy.defaultEclipse` lists
   them all) is
   copied to `~/var/n4e-checks/eclipse/` the first time. Its `plugins/` and `features/` are hard links
   to yours (the same bytes under a second name), so the copy takes a few hundred MB at most, not the 1 GB or

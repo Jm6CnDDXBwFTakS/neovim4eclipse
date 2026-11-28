@@ -330,8 +330,9 @@ public final class EclipseCopy {
      *   <li>macOS: {@code /Applications/Eclipse.app}, then any {@code Eclipse*.app} in
      *       {@code /Applications} and {@code ~/Applications} (the Eclipse Installer names one after
      *       its package, {@code Eclipse Java.app}); the program is {@code Contents/MacOS/eclipse}.</li>
-     *   <li>Windows: {@code C:\eclipse\eclipse.exe}, then the Eclipse Installer's
-     *       {@code ~\eclipse\<package>\eclipse\eclipse.exe}.</li>
+     *   <li>Windows: {@code C:\eclipse\eclipse.exe}, then {@code ~\bin\eclipse\current\eclipse.exe}
+     *       (a link you keep pointing at the one you use, in your own folder), then the Eclipse
+     *       Installer's {@code ~\eclipse\<package>\eclipse\eclipse.exe}.</li>
      *   <li>Linux: {@code eclipse} on {@code PATH} (returned as the bare name, as before), then
      *       {@code /opt/eclipse/eclipse}, {@code /opt/eclipse/current/eclipse} (a link you keep
      *       pointing at the one you use), any {@code /opt/eclipse/<folder>/eclipse}, the Eclipse
@@ -356,7 +357,7 @@ public final class EclipseCopy {
         }
         if (os.startsWith("windows")) {
             Path installer = root.resolve("eclipse").resolve("eclipse.exe");
-            List<Path> places = new java.util.ArrayList<>(List.of(installer));
+            List<Path> places = new java.util.ArrayList<>(List.of(installer, home.resolve("bin/eclipse/current/eclipse.exe")));
             places.addAll(newestFirst(home.resolve("eclipse"), "", "", "eclipse/eclipse.exe"));
             return firstProgram(places, true).orElse(installer).toString();
         }

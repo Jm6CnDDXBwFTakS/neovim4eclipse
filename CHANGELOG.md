@@ -19,8 +19,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   tools: a JDK of release 22 or newer first on `PATH`, the checkout as the folder, a cyan
   `(neovim4eclipse)` before your prompt, and `n4e-` commands that run a tool from anywhere
   (`n4e-mc due`, `n4e-likeci`, `n4e-mvn`). The tools also find your Eclipse in more places when
-  `ECLIPSE` is not set (`/opt/eclipse/current`, the Eclipse Installer's folders,
-  `/Applications/Eclipse*.app`).
+  `ECLIPSE` is not set (`/opt/eclipse/current`, `%USERPROFILE%\bin\eclipse\current` on Windows,
+  the Eclipse Installer's folders, `/Applications/Eclipse*.app`).
 
 ## [0.3.4] - 2026-11-28
 

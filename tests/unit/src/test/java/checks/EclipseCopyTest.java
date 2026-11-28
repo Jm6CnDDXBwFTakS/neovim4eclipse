@@ -209,13 +209,15 @@ class EclipseCopyTest {
         assertEquals(installer.toString(), EclipseCopy.defaultEclipse("mac os x", home, root, ""), "the installer's first");
     }
 
-    /** On Windows C:\eclipse first, then the Eclipse Installer's folder in your home. */
+    /** On Windows C:\eclipse first, then ~\bin\eclipse\current, then the Eclipse Installer's folder in your home. */
     @Test
     void onWindowsTheDefaultEclipseIsTheInstallersFolder(@TempDir Path root, @TempDir Path home) throws IOException {
         Path plain = root.resolve("eclipse").resolve("eclipse.exe");
         assertEquals(plain.toString(), EclipseCopy.defaultEclipse("windows 11", home, root, ""), "none: C:\\eclipse");
         Path installer = program(home.resolve("eclipse/java-2026-09/eclipse/eclipse.exe"));
         assertEquals(installer.toString(), EclipseCopy.defaultEclipse("windows 11", home, root, ""));
+        Path current = program(home.resolve("bin/eclipse/current/eclipse.exe"));
+        assertEquals(current.toString(), EclipseCopy.defaultEclipse("windows 11", home, root, ""), "current before the installer's");
     }
 
     /** An empty program file that may run, with its folders. */
