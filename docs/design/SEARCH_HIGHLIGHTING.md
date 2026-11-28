@@ -22,9 +22,9 @@ group.
   (`:/x/s/y/`) is not read; the last search shows instead.
 - **Nothing** otherwise, and in Eclipse mode. Back in Neovim mode, the matches come back.
 
-The plug-in follows the user's options and `:noh`, and adds no preference of its own. The plug-in's
-start-up settings turn `'hlsearch'` and `'incsearch'` on (`LuaScripts.SETUP`); `:set nohlsearch`
-in Neovim turns the highlights off.
+The plug-in follows the user's options and `:noh`, and adds no preference of its own. It sets none
+of the search options: `'hlsearch'` and `'incsearch'` are on by Neovim's defaults, and `init.lua`
+decides; `:set nohlsearch` in Neovim turns the highlights off.
 
 ### Turning it off
 

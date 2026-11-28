@@ -22,6 +22,14 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `ECLIPSE` is not set (`/opt/eclipse/current`, `%USERPROFILE%\bin\eclipse\current` on Windows,
   the Eclipse Installer's folders, `/Applications/Eclipse*.app`).
 
+### Changed
+
+- The search options `'hlsearch'`, `'incsearch'`, `'ignorecase'`, `'smartcase'`, `'wrapscan'` and
+  `'magic'` are yours: the plug-in no longer sets them at start, over what your `init.lua` set. With
+  no setting of yours, Neovim's defaults apply, as in a terminal: searches match case exactly
+  (`'noignorecase'`); add `vim.o.ignorecase = true` and `vim.o.smartcase = true` for the old
+  behavior.
+
 ### Fixed
 
 - A `:` line that a mapping or a macro ran (`nnoremap <Space>w :w<CR>`, `@a`) no longer takes your

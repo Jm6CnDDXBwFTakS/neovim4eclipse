@@ -378,3 +378,15 @@ t.test('the mode is reported at SafeState, also one no ModeChanged told', functi
   vim.api.nvim_exec_autocmds('SafeState', {})
   t.eq({ { 'v', false } }, t.sent('eclipse_mode'), 'the same mode again')
 end)
+
+t.test('the search options stay as init.lua set them', function()
+  -- As a user's init.lua, which runs before SETUP.
+  vim.o.hlsearch = false
+  vim.o.ignorecase = false
+  vim.o.smartcase = false
+  vim.o.wrapscan = false
+  vim.o.incsearch = false
+  t.setup()
+  t.eq({ false, false, false, false, false },
+    { vim.o.hlsearch, vim.o.ignorecase, vim.o.smartcase, vim.o.wrapscan, vim.o.incsearch })
+end)

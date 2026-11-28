@@ -751,7 +751,8 @@ Counts and multi-key sequences rely on Neovim typeahead across sequential RPCs.
 | Word under cursor | `*` `#` |
 | Viewport | `H M L` `Ctrl-d` `Ctrl-u` (when mapped as keys) |
 
-Search options set at session start: `hlsearch`, `incsearch`, `ignorecase`, `smartcase`, `wrapscan`.
+The search options (`hlsearch`, `incsearch`, `ignorecase`, `smartcase`, `wrapscan`, `magic`) are
+the user's: `init.lua` and Neovim's defaults set them, as in a terminal; the plug-in sets none.
 
 The matches Neovim highlights are painted in the editor too: `LuaScripts.SEARCH` finds them in the
 window's visible lines at each redraw (a decoration provider's `on_win`) and sends

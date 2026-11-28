@@ -69,12 +69,9 @@ local function without_working_folder(path)
 end
 package.path = without_working_folder(package.path)
 package.cpath = without_working_folder(package.cpath)
-vim.opt.hlsearch = true
-vim.opt.incsearch = true
-vim.opt.ignorecase = true
-vim.opt.smartcase = true
-vim.opt.wrapscan = true
-vim.opt.magic = true
+-- The search options ('hlsearch', 'incsearch', 'ignorecase', 'smartcase', 'wrapscan', 'magic')
+-- are left as init.lua and Neovim's defaults have them, as in a terminal: this runs after
+-- init.lua, so a value set here would undo the user's (LuaScripts.SEARCH follows each of them).
 vim.opt.showcmd = true
 vim.opt.showmode = false
 -- The user's insert-mode mappings and abbreviations stay: the text Eclipse typed is

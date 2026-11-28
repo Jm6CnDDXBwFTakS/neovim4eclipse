@@ -185,6 +185,9 @@ class SearchGalleryTest extends EndToEndTestBase {
                     "the dark run's editor is light (" + bg + "): the dark theme did not apply (-cssTheme)");
         }
         try {
+            // 'smartcase' as a user's init.lua sets it (the plug-in leaves the search options to the
+            // user, and these tests read no init.lua), so that FOX matches the lower-case search.
+            SessionProbe.lua(session, "vim.o.ignorecase = true vim.o.smartcase = true");
             session.inputAsync("gg0/fox<CR>"); // from the start: the first fox is the current match
             settle();
             waitForMatches(textWidget, 16);
