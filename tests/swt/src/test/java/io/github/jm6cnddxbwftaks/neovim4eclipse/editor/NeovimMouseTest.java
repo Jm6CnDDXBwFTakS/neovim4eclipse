@@ -202,6 +202,16 @@ class NeovimMouseTest {
     }
 
     @Test
+    void theRightHalfOfACharacterOfSeveralCodePointsIsThatCharacter() {
+        // e and a combining acute accent, then a flag (two regional indicators, four UTF-16 chars).
+        String text = "e\u0301\uD83C\uDDE9\uD83C\uDDEAb";
+        widget.setText(text);
+        int y = widget.getLocationAtOffset(0).y + 1;
+        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, widget.getLocationAtOffset(2).x - 1, y), "the accented e");
+        assertEquals(2, NeovimMouse.widgetOffsetAt(widget, widget.getLocationAtOffset(6).x - 1, y), "the flag");
+    }
+
+    @Test
     void rightOfTheTextIsTheLinesEnd() {
         Point a = widget.getLocationAtOffset(0);
         assertEquals(10, NeovimMouse.widgetOffsetAt(widget, 390, a.y + 1), "past \"alpha beta\"");
