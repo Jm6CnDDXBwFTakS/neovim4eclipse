@@ -684,8 +684,17 @@ t.test(':keepalt and :keepjumps before :e of a file another editor has open stil
   t.type(':keepalt e ' .. vim.fn.fnameescape(a_name) .. '<CR>')
   t.eq(a, vim.api.nvim_get_current_buf())
   t.eq(other, vim.fn.bufnr('#'), 'keepalt: the alternate file is still other.txt')
-  t.type(':silent! keepjumps e #<CR>')
+  local jumps = #vim.fn.getjumplist()[1]
+  t.type(':keepjumps e #<CR>')
   t.eq(other, vim.api.nvim_get_current_buf(), ':e # is other.txt: keepalt kept it')
+  t.eq(jumps, #vim.fn.getjumplist()[1], 'keepjumps: no jump added')
+  -- silent!: an error of the :buffer (E37, a changed buffer) is not shown and does not stop the
+  -- line, as Vim's :silent! e does.
+  vim.bo[other].modified = true
+  vim.o.hidden = false
+  t.type(':silent! e ' .. vim.fn.fnameescape(a_name) .. ' | let g:after = 1<CR>')
+  t.eq({ other, 1 }, { vim.api.nvim_get_current_buf(), vim.g.after }, 'E37 kept other.txt, the line went on')
+  vim.bo[other].modified = false
   t.eq({}, t.commands())
 end)
 
