@@ -50,6 +50,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   out the character under the cursor at its end, as Neovim's does.
 - `:keepalt e name`, `:keepjumps e name` and the like keep their modifier when another editor has
   the file open.
+- `` :e `cmd` `` runs `cmd` once, not twice.
 
 ## [0.3.4] - 2026-11-28
 

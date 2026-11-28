@@ -708,3 +708,19 @@ t.test(':noautocmd e of a file another editor has open still lets Eclipse follow
   t.eq(a, vim.api.nvim_get_current_buf())
   t.eq({ a }, entered, 'BufEnter fired, which Eclipse follows')
 end)
+
+t.test(':e with a backtick expression in its name runs it once', function()
+  start()
+  t.document('b.txt')
+  vim.g.counted = 0
+  vim.cmd([[
+    function! CountedName()
+      let g:counted += 1
+      return 'counted.txt'
+    endfunction
+  ]])
+  t.forget()
+  t.type(':e `=CountedName()`<CR>')
+  t.eq(1, vim.g.counted, 'expanded once, by the open-file check and the :Eclipse line together')
+  t.eq({ { 'edit', false, { sent_path(vim.fn.getcwd() .. '/counted.txt') } } }, t.commands())
+end)

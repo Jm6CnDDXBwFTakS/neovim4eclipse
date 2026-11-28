@@ -285,17 +285,36 @@ end, { nargs = '+', bang = true, bar = true, desc = 'Eclipse carries out an ex c
 -- root.txt, :e #, :e #: root.txt, Nested.txt, root.txt. Eclipse still opens a file
 -- with no editor yet (only Eclipse can make an editor), and runs :e! name, :e +cmd name
 -- and :e ++opt name, and :e of the current file (Neovim's would re-read the buffer).
--- The name is read as :Eclipse reads it (expandcmd, fnamemodify ':p'); a # with no
--- alternate file stays '#' and matches nothing, so Eclipse reports it.
+-- The name is read as :Eclipse reads it (expandcmd, fnamemodify ':p'), and expanded once for
+-- both (expand); a # with no alternate file is an error there and matches nothing, so the
+-- :Eclipse edit reports it.
 -- :buffer, not :edit: the one rule (PATHS) found the buffer, so Neovim must not match the
 -- name again its own way. It would not always agree: on Windows a junction to a file not
 -- on disk yet gives a new buffer, since Neovim matches such a name as written (found
 -- 2026-10-29). :buffer is a jump and sets the alternate file as :edit does.
+-- expandcmd() of a file name, once per : line: open_document_edited and file_words both read the
+-- name of the same :e, and a second expandcmd() would run a `cmd` in it a second time
+-- (`:e `date +%s`.txt` ran date twice). `expansions` is a table only while CmdlineLeavePre reads a
+-- line; any other call (a hand-typed :Eclipse edit) expands anew. Returns ok, and the expansion or
+-- the error.
+local expansions
+local function expand(raw)
+  local known = expansions and expansions[raw]
+  if known then
+    return known[1], known[2]
+  end
+  local ok, expanded = pcall(vim.fn.expandcmd, raw, { errmsg = true })
+  if expansions then
+    expansions[raw] = { ok, expanded }
+  end
+  return ok, expanded
+end
+
 local function open_document_edited(p)
   if p.cmd ~= 'edit' or p.bang or #p.args ~= 1 or p.args[1]:sub(1, 1) == '+' then
     return nil
   end
-  local ok, expanded = pcall(vim.fn.expandcmd, p.args[1])
+  local ok, expanded = expand(p.args[1])
   if not ok or expanded == '' then
     return nil
   end
@@ -377,7 +396,7 @@ function file_words(raw, cmd) -- the local declared above the :Eclipse command
   if rest:find(LINE_BREAK) then
     return nil, 'a file name with a line break is not supported'
   end
-  local ok, expanded = pcall(vim.fn.expandcmd, rest, { errmsg = true })
+  local ok, expanded = expand(rest)
   if not ok then
     return nil, (tostring(expanded):gsub('^Vim:', ''))
   end
@@ -604,7 +623,12 @@ vim.api.nvim_create_autocmd('CmdlineLeavePre', {
     typed = nil -- a line that never got to its :Eclipse (an error before it) left one
     open_commands = {} -- +cmds whose files Eclipse never showed
     refusing = {} -- a line that never got to its :Eclipse (an error before it) left some
-    local cmd = replacement(line)
+    expansions = {}
+    local ok, cmd = pcall(replacement, line)
+    expansions = nil
+    if not ok then
+      error(cmd, 0)
+    end
     if cmd then
       typed = { line = line, cmd = cmd, hist = vim.fn.histnr(':') }
       vim.fn.setcmdline(cmd)
