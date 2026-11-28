@@ -82,9 +82,10 @@ local rules = {} -- { quit = 'none', edit = 'any', ... }
 for name, rule in select(1, ...):gmatch('(%a+)=(%a+)') do
   rules[name] = rule
 end
--- The : line as typed while its replacement runs (for the history): { line = 'tabn 3', hist = n },
--- hist being histnr(':') before Neovim recorded the line. Neovim records the line (a new number,
--- also for a line already in the history, which moves to the end) only when it was typed.
+-- The : line as typed while its replacement runs (for the history):
+-- { line = 'tabn 3', cmd = 'Eclipse tabnext 3', hist = n }, hist being histnr(':') before Neovim
+-- recorded the line. Neovim records the line (a new number, also for a line already in the
+-- history, which moves to the end) only when it was typed; then the last entry is cmd.
 local typed
 local refusals = {} -- built-in command name -> function(p) returning why it may not run, or nil
 local leaves = {} -- functions(name) returning true to leave that command to Neovim
@@ -106,9 +107,12 @@ local LINE_BREAK = '[' .. string.char(13, 10) .. ']'
 -- The first word of :Eclipse's arguments when eclipse_form wrote the line: the words after
 -- it are final (++opt words, a +cmd, the full path) and are not expanded again.
 local FINAL = '++expanded'
--- :Eclipse ++buffer N: Neovim's :buffer N, for :e of a file another editor has open
--- (open_document_edited). Eclipse is told nothing: it follows Neovim into that editor.
-local BUFFER = '++buffer'
+-- :Eclipse ++history: only puts the line as typed back into the history, for a replacement
+-- that is not an :Eclipse command of its own. :e of a file another editor has open becomes
+-- `Eclipse ++history | buffer 3` (open_document_edited): Neovim's own :buffer then runs, and an
+-- error of it stops the rest of the line, as in Vim. Eclipse is told nothing: it follows Neovim
+-- into that editor.
+local HISTORY = '++history'
 package.loaded['neovim4eclipse.host_commands'] = {
   refuse = function(name, why)
     refusals[name] = why
@@ -208,7 +212,8 @@ local file_words
 
 vim.api.nvim_create_user_command('Eclipse', function(o)
   if typed then
-    if vim.fn.histnr(':') ~= typed.hist then -- Neovim recorded the replacement: put back the line
+    -- Neovim recorded the replacement (and nothing has been added since): put back the line.
+    if vim.fn.histnr(':') ~= typed.hist and vim.fn.histget(':', -1) == typed.cmd then
       vim.fn.histdel(':', -1)
       vim.fn.histadd(':', typed.line)
     end
@@ -216,13 +221,8 @@ vim.api.nvim_create_user_command('Eclipse', function(o)
     typed = nil
   end
   local name = o.fargs[1]
-  if name == BUFFER and #o.fargs == 2 then
-    -- :e of a file another editor has open (open_document_edited): Neovim's :buffer of it.
-    local ok, err = pcall(vim.cmd.buffer, tonumber(o.fargs[2]))
-    if not ok then
-      vim.api.nvim_echo({ { (tostring(err):gsub('^Vim:', '')) } }, true, { err = true })
-    end
-    return
+  if name == HISTORY and #o.fargs == 1 then
+    return -- the history is done above; the command after the | runs on
   end
   local why = refusing[name] or refused(name)
   refusing[name] = nil
@@ -457,9 +457,9 @@ local function eclipse_form(p)
   end
   local open = open_document_edited(p)
   if open then
-    -- :e of a file another editor has open: Neovim enters it (see above). Through :Eclipse, like
-    -- every replaced line, so that the history keeps the :e as typed.
-    return 'Eclipse ' .. BUFFER .. ' ' .. open
+    -- :e of a file another editor has open: Neovim enters it (see above), after an :Eclipse that
+    -- puts the :e as typed back into the history, as for every replaced line.
+    return 'Eclipse ' .. HISTORY .. ' | buffer ' .. open
   end
   local rule = rules[p.cmd]
   if not rule then
@@ -581,7 +581,7 @@ vim.api.nvim_create_autocmd('CmdlineLeavePre', {
     refusing = {} -- a line that never got to its :Eclipse (an error before it) left some
     local cmd = replacement(line)
     if cmd then
-      typed = { line = line, hist = vim.fn.histnr(':') }
+      typed = { line = line, cmd = cmd, hist = vim.fn.histnr(':') }
       vim.fn.setcmdline(cmd)
     end
   end,

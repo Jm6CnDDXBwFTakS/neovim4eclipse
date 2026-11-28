@@ -644,3 +644,30 @@ t.test('a line that never got to its :Eclipse leaves nothing for the history at 
   vim.cmd('Eclipse tabnext') -- as <Cmd>Eclipse tabnext<CR> runs it
   t.eq('echo 1', vim.fn.histget(':', -1), 'your last line stays')
 end)
+
+t.test(':e of a file another editor has open is Neovim\'s :buffer: its error stops the rest of the line', function()
+  start()
+  local a, a_name = t.document('a.txt')
+  local b = t.document('b.txt')
+  vim.bo[b].modified = true
+  vim.o.hidden = false -- so that leaving the changed b.txt is E37, as in Vim
+  t.forget()
+  local line = 'e ' .. vim.fn.fnameescape(a_name) .. ' | let g:after = 1'
+  pcall(t.type, ':' .. line .. '<CR>')
+  t.eq(b, vim.api.nvim_get_current_buf(), 'E37: still in b.txt')
+  t.eq(nil, vim.g.after, 'the command after the | did not run')
+  t.eq(line, vim.fn.histget(':', -1), 'the history keeps the line as typed')
+  vim.bo[b].modified = false
+  vim.o.hidden = true
+  t.type(':e ' .. vim.fn.fnameescape(a_name) .. ' | let g:after = 1<CR>')
+  t.eq({ a, 1 }, { vim.api.nvim_get_current_buf(), vim.g.after }, 'without the error both run')
+  t.eq({}, t.commands())
+end)
+
+t.test('an entry a plug-in added since is not taken for the replacement', function()
+  start()
+  t.type(':foo | tabn 3<CR>') -- E492 for foo: its :Eclipse tabnext never runs
+  vim.fn.histadd(':', 'from a plug-in')
+  vim.cmd('Eclipse tabnext')
+  t.eq('from a plug-in', vim.fn.histget(':', -1))
+end)
