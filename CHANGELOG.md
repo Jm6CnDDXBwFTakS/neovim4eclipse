@@ -48,6 +48,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   the pattern is highlighted as a plain dot, as Neovim finds it.
 - With `'selection'` set to `exclusive`, the selection Eclipse shows (and that `gra` acts on) leaves
   out the character under the cursor at its end, as Neovim's does.
+- `:keepalt e name`, `:keepjumps e name` and the like keep their modifier when another editor has
+  the file open.
 
 ## [0.3.4] - 2026-11-28
 

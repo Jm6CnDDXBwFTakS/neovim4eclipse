@@ -428,6 +428,31 @@ end
 
 -- The :Eclipse form of one parsed command (p, from nvim_parse_cmd; what follows a | is
 -- not part of it), or nil to leave the command to Neovim.
+-- The modifiers of p that :buffer takes, as text in front of it: `:keepalt e a.txt` of an open
+-- file runs `keepalt buffer 3`, which keeps the alternate file, as Vim's :keepalt e would.
+-- Example: { keepalt = true, silent = true, emsg_silent = true } gives 'keepalt silent! '.
+-- Not :noautocmd: Eclipse follows Neovim into the file's editor at BufEnter (SETUP's
+-- eclipse_buf_enter), so without it Neovim's window would show the file and Eclipse the old editor.
+local BUFFER_MODS = { 'keepalt', 'keepjumps', 'keepmarks', 'keeppatterns', 'lockmarks',
+                      'hide', 'confirm', 'unsilent', 'sandbox' }
+local function mods_prefix(mods)
+  local words = {}
+  for _, name in ipairs(BUFFER_MODS) do
+    if mods[name] then
+      words[#words + 1] = name
+    end
+  end
+  if mods.emsg_silent then
+    words[#words + 1] = 'silent!'
+  elseif mods.silent then
+    words[#words + 1] = 'silent'
+  end
+  if (mods.verbose or -1) >= 0 then
+    words[#words + 1] = mods.verbose .. 'verbose'
+  end
+  return #words > 0 and table.concat(words, ' ') .. ' ' or ''
+end
+
 local function eclipse_form(p)
   local why = refused(p.cmd, p)
   if why then
@@ -459,7 +484,7 @@ local function eclipse_form(p)
   if open then
     -- :e of a file another editor has open: Neovim enters it (see above), after an :Eclipse that
     -- puts the :e as typed back into the history, as for every replaced line.
-    return 'Eclipse ' .. HISTORY .. ' | buffer ' .. open
+    return 'Eclipse ' .. HISTORY .. ' | ' .. mods_prefix(p.mods or {}) .. 'buffer ' .. open
   end
   local rule = rules[p.cmd]
   if not rule then
