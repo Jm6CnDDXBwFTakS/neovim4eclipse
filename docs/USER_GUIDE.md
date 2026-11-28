@@ -248,7 +248,8 @@ as your system reports (its speed and momentum, so as far as Eclipse would scrol
 `'mouse'` and `'mousescroll'` are not used over the text, so the wheel scrolls even with
 `set mouse=`, as in any Eclipse editor. The cursor is dragged into the view as `Ctrl-E` drags it,
 `'scrolloff'` lines from the edge: the caret moves when you scroll it off the screen, as in Vim.
-The wheel with Ctrl or Shift held, and the sideways wheel, stay Eclipse's. Scrolling the editor otherwise (the
+The wheel with a modifier held (Ctrl, Shift, Alt, or Cmd on macOS), and the sideways wheel, stay
+Eclipse's. Scrolling the editor otherwise (the
 scroll bar, Eclipse showing a search hit) scrolls Neovim's window to the same line and drags the
 cursor the same way. In insert mode Eclipse scrolls alone and the caret stays where you type; at
 `Esc` the view stays where you scrolled, and a caret you scrolled off the screen is dragged into it,
