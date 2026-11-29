@@ -528,6 +528,12 @@ shows it after its own words for a Lua command: `Lua :command callback: edit: E1
 alternate file name to substitute for '#'`. Not handed over, so Neovim's: a line run by `<Cmd>` or Lua
 (`vim.cmd.quit()`), the commands `:bufdo` runs, the rest of a line whose command takes `|` as part of
 its argument (`:normal`, `:g`, `:let x = 1 | q`), and a range a command does not take (`:5,10w`).
+`:w !cmd` and `:r !cmd` give the rest of the line, `|` and all, to the shell, as in Vim, and a
+comment (`" note | q`) takes it too. A line with a line break between commands (`Ctrl-V Ctrl-J`)
+stops with an error when any part of it is a command for Eclipse; put `|` between them instead. A part of a line that Neovim cannot read on its own with a `|`
+after it, such as a bare line number (`:3 | q`), a mark the same line sets first (`:2mark a |
+'a,'ad | q`), a search no line matches yet, or `:r!cmd` without a space, stops the line with an
+error, since what follows might be a command for Eclipse; type the commands on lines of their own.
 
 A buffer that Neovim deletes by itself (a Lua plug-in, `<Cmd>bd<CR>`, `:bufdo bd`) closes its
 editor too, and so does a `:quit` Neovim runs itself; Eclipse asks about changes as for `:q`.

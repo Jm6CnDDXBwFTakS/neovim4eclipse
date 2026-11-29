@@ -1047,7 +1047,16 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   that decides it when it runs, after the commands before it on the line (so `:cd sub | e x` opens
   `sub/x`), runs its form `:Eclipse[!] {full name} {args}`, which sends `eclipse_command`, and puts
   the typed line back in the history. Example: `:tabn 3` runs as `:Eclipse tabnext 3`. An error of
-  one stops the rest of the line, as in Vim. Since this happens on Neovim's command line, a mapping's `:q<CR>`, a macro,
+  one stops the rest of the line, as in Vim. The line is cut only where `nvim_parse_cmd()` says
+  the next command begins, and each command's text is the line's own up to there, its `|`
+  included; every other command stays byte for byte, so Neovim runs the line by its own rules (an
+  error from an autocommand lets `:w | q` go on, a `:try` on one line catches). The cut adds a short
+  list to Neovim's parse, each case with a spec in `host_commands_spec.lua`: a bare `|` (`:print`)
+  is skipped, `:w !cmd` and `:r !cmd` keep the rest for the shell and a comment the rest of the
+  line, and a part Neovim cannot parse with a `|` after it (`:3 | q`, `:r!cmd`) is refused, since
+  what follows could be Eclipse's. A line with a line break is never cut: when any part of it
+  between its line breaks and `|`s may be Eclipse's, it is refused, since there Neovim's parser and its run
+  disagree (`:g/x/p`, a line break, `q`). Since this happens on Neovim's command line, a mapping's `:q<CR>`, a macro,
   `:normal` and `@:` go the same way. Replacing the line rather than cancelling it (`v:event.abort`) keeps
   `@:` working: a cancelled line is no "last command line" (E30), as an experiment on Neovim 0.12 showed.
 - **Safety nets** for what Neovim runs itself (`<Cmd>bd`, `vim.cmd.quit()`, `:bufdo bd`, a command after

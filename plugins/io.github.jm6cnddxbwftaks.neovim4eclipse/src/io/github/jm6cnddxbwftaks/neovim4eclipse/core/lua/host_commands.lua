@@ -11,14 +11,39 @@
 --    (`:Eclipse tabnext 3`) with the name, the `!`, the arguments and the window it ran in (the
 --    command's origin, `HostCommand.origin`: `:q` typed in a page's window is the page's). Anyone
 --    can use it, in a mapping too.
--- 2. Just before a `:` line runs, `CmdlineLeavePre` parses it with `nvim_parse_cmd()`. Each command
---    of it that may be Eclipse's is replaced, with `setcmdline()`, by `:Eclipse ++run {the command's
---    text, in hex}`, which Neovim then runs instead; each command after a `|` gets the same treatment
---    (`:Eclipse` is defined with `bar`): `:w | q` becomes `:w | Eclipse ++run 71`, so Neovim writes
---    through the write hook (LuaScripts.DOCUMENT_BUFFER_MODULE) and Eclipse then closes the editor,
---    asking first if the save failed. Left to Neovim, that `q` would end the embedded Neovim on its
---    last window. A command that reads `|` as part of its argument (`:normal`, `:g`, `:let`;
---    `nvim_parse_cmd()` gives it no next command) keeps the rest of its line.
+-- 2. Just before a `:` line runs, `CmdlineLeavePre` cuts it into its commands where Neovim's own
+--    parser (`nvim_parse_cmd()`) says the next one begins (replacement()). Each command that may be
+--    Eclipse's is replaced, with `setcmdline()`, by `:Eclipse ++run {its text, in hex} |`, and
+--    every other one stays byte for byte; Neovim then runs the line, with its own rules (an error
+--    stops the rest, a `:try` on one line catches): `:w | q` becomes `:w | Eclipse ++run 71`
+--    (`q`), so Neovim writes through the write hook (LuaScripts.DOCUMENT_BUFFER_MODULE) and
+--    Eclipse then closes the editor, asking first if the save failed. Left to Neovim, that `q`
+--    would end the embedded Neovim on its last window. A command that reads `|` as part of its
+--    argument (`:normal`, `:g`, `:let`, `:if`; `nvim_parse_cmd()` gives it no next command) keeps
+--    the rest of its line.
+--
+--    Why cut where Neovim's parser says, and never trim: a command's text is the line's own, up
+--    to where the next command begins, its `|` and the spaces after it included (`w  |  q` is
+--    `w  |  ` and `q`), so no rule of Vim's command line (a `|` in a string, an escaped `\|`,
+--    Ctrl-V) can come out differently here. Each replacement parses as one command
+--    that ends at its own `|` (`:Eclipse` is defined with `bar`, and hex holds only [0-9a-f]), so
+--    Neovim splits the new line where it split the old one. What the cut adds to Neovim's parse is
+--    a short list: leading spaces, `:`, and a `|` with no command before it (`q | | q`, which
+--    Neovim runs as `:print`) are kept as they are and skipped; `:w !cmd` and `:r !cmd` take
+--    the rest of the line, as their run gives a `|` to the shell (`:help :bar`) though
+--    `nvim_parse_cmd()` splits there, and so does a comment (`" note | q`); a part
+--    `nvim_parse_cmd()` cannot read with a `|` after it (a bare range, `:3 | q`; a mark the line
+--    sets first, `:2mark a | 'a,'ad | q`; `:r!cmd`, whose `!` the parse loses) becomes an
+--    `:Eclipse ++run` of the whole rest, which refuses it when it runs, since what follows could
+--    be Eclipse's (next_command).
+--
+--    A line break (Ctrl-V Ctrl-J) also separates commands, but where it ends one, Neovim's parser
+--    and its run do not always agree (`:g/x/p`, a line break, `q`: the parse keeps the q in :g's
+--    argument, the run splits there). So the cut never sees one: a line with a line break is read
+--    part by part between its line breaks and `|`s (every place a command can begin), and when
+--    any part may be Eclipse's, the whole line is refused (`:Eclipse ++linebreak`); else Neovim
+--    runs it as typed. One check on the line's own
+--    text, at the cost of a line break between commands on such a line (`|` does the same).
 --
 --    When each command is decided. `:Eclipse ++run` decides its command when it runs, after the
 --    commands before it on the line: it parses it again and gives its `:Eclipse` form, run at once
@@ -29,7 +54,8 @@
 --    could change: not the buffer (`:b 3 | file new.txt` renames buffer 3's file), nor the window
 --    (a `:q` left to Neovim in a float). The command's text rides in the :Eclipse line as hex
 --    (`:Eclipse ++run 7120` for `q `), so that no character of it can end that line or begin
---    another command there: it comes back byte for byte, and must parse again as one command.
+--    another command there: it comes back byte for byte, and must parse again as one command
+--    (its own `|` at the end is part of it, and begins none).
 --    `:reg :` shows that hex form; the history shows the line as typed (step 3).
 --
 --    An error of an `:Eclipse` command (a refusal, E194 for a `#` with no alternate file,
@@ -40,7 +66,8 @@
 --    typed, not for one a mapping (`nnoremap <Space>w :w<CR>`) or a macro (`@a`) ran, and then the
 --    entry last in the history is an earlier line of yours, which stays. The `:` line is read anew
 --    each time one ends, so what one line left (an error before its `:Eclipse`) never reaches the
---    history at another's.
+--    history at another's; such a line is put back once it has run (put_back), so `:b 999 | q`,
+--    stopped by E86 before its `:Eclipse`, is in the history as typed too.
 -- 4. Refused commands. Other scripts can make a built-in command an error where it must not run,
 --    through `package.loaded['neovim4eclipse.host_commands'].refuse(name, why)`: `why(p)`
 --    returns the reason, or `nil` to let the command run; `p` is the command as
@@ -125,8 +152,14 @@ local LINE_BREAK = '[' .. string.char(13, 10) .. ']'
 local FINAL = '++expanded'
 -- :Eclipse ++run {command}: the one command of a : line, as typed, decided when it runs (see
 -- "When each command is decided" above). Written by CmdlineLeavePre for each command of the
--- line that may be Eclipse's; the word after it is that command's text (fargs_word).
+-- line that may be Eclipse's; the word after it is that command's text, in hex.
 local RUN = '++run'
+-- :Eclipse ++linebreak: what a : line with a line break and a command that may be Eclipse's runs
+-- instead (see NL below): it only refuses the line.
+local BROKEN = '++linebreak'
+-- :Eclipse ++uncut: what a : line runs instead when the cut fails its own check (replacement()):
+-- it only refuses the line.
+local UNCUT = '++uncut'
 -- An error of an :Eclipse command stops the rest of its | line, as an error does in Vim (`:e #
 -- | echo 1` with no alternate file echoes nothing); :silent! in front still lets it go on.
 -- Raised as an error whose value is not a string, so Neovim shows only its text, after its
@@ -257,17 +290,31 @@ local file_words
 local eclipse_form
 local expansions -- defined below with expand(): one expansion per name while a command is decided
 
+-- Puts the line as typed back into the history in place of its replacement (step 3), when Neovim
+-- recorded the replacement and nothing has been added since. Twice for each line, harmlessly: in
+-- its :Eclipse, so that the line it runs sees the history right, and once the line has run (a
+-- scheduled call from CmdlineLeavePre), for a line whose :Eclipse never ran (`:b 999 | q`: E86
+-- stops the line before it).
+local function put_back(entry)
+  if vim.fn.histnr(':') ~= entry.hist and vim.fn.histget(':', -1) == entry.cmd then
+    vim.fn.histdel(':', -1)
+    vim.fn.histadd(':', entry.line)
+  end
+end
+
 vim.api.nvim_create_user_command('Eclipse', function(o)
   if typed then
-    -- Neovim recorded the replacement (and nothing has been added since): put back the line.
-    if vim.fn.histnr(':') ~= typed.hist and vim.fn.histget(':', -1) == typed.cmd then
-      vim.fn.histdel(':', -1)
-      vim.fn.histadd(':', typed.line)
-    end
+    put_back(typed)
     show_typed(typed.line)
     typed = nil
   end
   local name = o.fargs[1]
+  if name == BROKEN and #o.fargs == 1 then
+    fail('a line break is not supported on a line with a command for Eclipse; put | between commands')
+  end
+  if name == UNCUT and #o.fargs == 1 then
+    fail('this line cannot be split into its commands safely; put them on lines of their own')
+  end
   if name == RUN and #o.fargs == 2 then
     -- One command of the line, decided now that the commands before it have run: the same
     -- decision as at Enter (eclipse_form), but with its file names read now. Its :Eclipse form
@@ -297,10 +344,25 @@ vim.api.nvim_create_user_command('Eclipse', function(o)
     -- repository's file completed into :file in a scratch buffer (Neovim's), ran that Lua.
     local ran, err = pcall(vim.api.nvim_command, form or text)
     if not ran then
-      if not (p.mods and p.mods.emsg_silent) then
-        fail(error_text(err))
+      local message = error_text(err)
+      -- An error of an autocommand the command set off (a plug-in's QuitPre, a BufEnter on the
+      -- `buffer N` of :e) begins with Neovim's own context, the event first and then any function
+      -- it called: `QuitPre Autocommands for "*"..function F, line 1: Vim(echoerr):boom`. Read at
+      -- the start of the text only, up to the first `: Vim(`, where only Neovim writes; a file
+      -- name or an argument can only come after it, in the message.
+      local event, where, rest = tostring(err):match('^(%u%a+ Autocommands for "[^"]*")([^' .. string.char(10) .. ']-): Vim%(%a*%):(.*)$')
+      if event then
+        -- A typed line goes on after one, as `:w | q` does after a failed save, so this one does
+        -- too. Shown as Neovim shows one (its header, then the message), and in v:errmsg; not as
+        -- an error, which would stop the line here. Only :silent! hides it, as in Neovim.
+        message = error_text(rest)
+        if not (p.mods and p.mods.emsg_silent) then
+          vim.api.nvim_echo({ { 'Error in ' .. event .. where .. ':' .. string.char(10) .. message, 'ErrorMsg' } }, true, {})
+        end
+      elseif not (p.mods and p.mods.emsg_silent) then
+        fail(message)
       end
-      vim.v.errmsg = error_text(err) -- :silent! hides it and goes on, and v:errmsg has it, as in Vim
+      vim.v.errmsg = message -- :silent! hides it and goes on, and v:errmsg has it, as in Vim
     end
     return
   end
@@ -658,42 +720,148 @@ function eclipse_form(p, dry)
   return cmd
 end
 
--- The line to run instead of `line`, or nil to leave it alone. Each command of a | chain
--- is looked at, not just the first: in `:w | q` Neovim writes (through Eclipse, the write
--- hook), then Eclipse closes the editor, asking first if the save failed. Without this
--- the q would be Neovim's, and on its last window Neovim would end.
--- Example: `w | q` becomes `w | Eclipse ++run 71` (q), `q | echo 1` `Eclipse ++run 71 | echo 1`.
--- nvim_parse_cmd gives what follows the | as nextcmd, the end of the line as typed
--- (`w  |  q` has nextcmd `q`); a command that takes | as an argument (:normal, :g,
--- :let) has none, so the rest of its line stays as typed.
-local function replacement(line)
-  local ok, p = pcall(vim.api.nvim_parse_cmd, line, {})
+-- What the cut keeps as it is and skips before a command: spaces, tabs, colons, and a | with no
+-- command before it (`q | | q`), which nvim_parse_cmd would not read. Neovim runs that | as
+-- `:print` (`:|`, as in Vi), and so it still does: the text stays. The cut never sees a line
+-- break (see NL below), so | is its one separator.
+local SKIP = '^[ ' .. string.char(9) .. ':|]+'
+local SEPARATOR = '|'
+-- A line break, which on a : line (typed as Ctrl-V Ctrl-J) separates commands as | does. Where
+-- it ends a command, Neovim's parser and Neovim's run do not always agree (`:g/x/p`, a line break,
+-- `q`: the parse keeps the q in :g's argument, the run splits there), so the cut leaves line
+-- breaks out altogether: a line with one is refused when any part of it, read between its line
+-- breaks and |s, may be Eclipse's (CmdlineLeavePre), and else left to Neovim whole.
+local NL = string.char(10)
+
+-- The number of ! in s.
+local function bangs(s)
+  return select(2, s:gsub('!', ''))
+end
+-- Whether :write's or :read's arguments are a shell command: a ! first, after any ++opt words
+-- (`:w ++enc=utf-8 !cmd`, `:r ++bin !cmd`). A ++opt word ends as Neovim's own reading ends it
+-- (getargopt): its name at the first character that is no letter, then a value only after a =,
+-- up to white space. So `:r ++bin!cmd` is ++bin and the shell command !cmd, and `:w
+-- ++enc=a!b x` writes the file x.
+local function shell_args(args)
+  local a = table.concat(args, ' ')
+  while a:match('^%+%+%a') do
+    a = a:gsub('^%+%+%a+', '', 1)
+    if a:sub(1, 1) == '=' then
+      a = a:gsub('^=%S*', '', 1)
+    end
+    a = a:gsub('^%s+', '', 1)
+  end
+  return a:sub(1, 1) == '!'
+end
+
+-- The next command of `rest` (the line from where the commands before it end, past SKIP): its
+-- text, its parse, what follows it, and whether it is a comment. Neovim's parser decides where
+-- it ends (nextcmd). The text is the line's own, up to where the next command begins, its |
+-- included. Example: `w  |  q` gives `w  |  `, then `q`. The exceptions, where Neovim's run reads
+-- the line otherwise than nvim_parse_cmd says:
+-- - :w !cmd and :r !cmd give a | after them to the shell (:help :bar), though nvim_parse_cmd
+--   splits there: they take the rest of the line.
+-- - :r!cmd is a shell command too, but its parse keeps no trace of the ! (no bang, args without
+--   it). A ! in a :read's or :write's text that neither its arguments, its bang nor :silent! hold
+--   is taken as such a one, and the rest of the line is given no parse, so that it is refused if
+--   a | follows (below), rather than guessed where it ends.
+-- - A comment (`" note | q`) takes the rest of the line; nvim_parse_cmd cannot read it.
+-- When nvim_parse_cmd cannot read the command (a bare range with a | after it, `3 | q`; an
+-- unknown command), the text is the whole rest, with no parse; so it is when the next command is
+-- not where the line ends, which Neovim's parser has never given (checked on 0.12.6): no guess
+-- where it is.
+local function next_command(rest)
+  local ok, p = pcall(vim.api.nvim_parse_cmd, rest, {})
   if not ok then
-    return nil -- Neovim reports it when it runs the line
+    return rest, nil, '', rest:sub(1, 1) == '"'
   end
-  local rest -- the rest of the chain rewritten, or nil if none of it changed
   local after = p.nextcmd
-  local whole = after ~= '' and line:sub(-#after) == after
-  if whole then
-    rest = replacement(after)
+  if after ~= '' and rest:sub(-#after) ~= after then
+    return rest, nil, ''
   end
-  local own
-  if eclipse_form(p, true) then
-    -- This command's text: without the | (or line break) after it, the spaces, tabs and colons
-    -- nvim_parse_cmd skips after that (not a line break: `e a\|`, a line break, `q` keeps its
-    -- escaped |), and the rest; a name's escaped space before the | stays
-    -- (`e a\ | q` is `e a\ `). What :Eclipse ++run decides when it runs, in hex (see above).
-    local separator = '[|' .. string.char(10) .. '][ ' .. string.char(9) .. ':]*$'
-    local text = whole and (line:sub(1, #line - #after):gsub(separator, '')) or line
-    own = 'Eclipse ' .. RUN .. ' ' .. hex(text)
+  local text = rest:sub(1, #rest - #after)
+  if p.cmd == 'write' or p.cmd == 'read' then
+    if shell_args(p.args) then
+      return rest, p, ''
+    end
+    local held = bangs(table.concat(p.args, ' ')) + (p.bang and 1 or 0) + (p.mods.emsg_silent and 1 or 0)
+    if after ~= '' and bangs(text) > held then
+      return rest, nil, ''
+    end
   end
-  if own then
-    return after == '' and own or (own .. ' | ' .. (rest or after))
+  return text, p, after
+end
+
+-- The line to run instead of `line`, or nil to leave it alone. Each command of a | chain is looked
+-- at, not just the first: in `:w | q` Neovim writes (through Eclipse, the write hook), then Eclipse
+-- closes the editor, asking first if the save failed. Without this the q would be Neovim's, and on
+-- its last window Neovim would end. Each command that may be Eclipse's becomes `Eclipse ++run
+-- {its text, in hex} | ` (no | after the last), and the rest of the line stays byte for byte.
+-- Example: `w | q` becomes `w | Eclipse ++run 71`, `q | echo 1` `Eclipse ++run 71207c20 | echo 1`
+-- (`q | `: its own | rides in the hex, and the added one ends the :Eclipse), and `q | | q`
+-- `Eclipse ++run 71207c20 | | Eclipse ++run 71` (the bare |, Neovim's :print, kept as it was).
+-- A part nvim_parse_cmd cannot read with a separator after it becomes one `Eclipse ++run` of the
+-- whole rest, which refuses it when it runs (see step 2 above); a comment stays as it is.
+-- The line cut into its commands: a list of { skip = the text SKIP took before it, text = its
+-- text, p = its parse (nil when it has none), after = what follows it, comment = whether it is a
+-- comment }, and last, when the line ends in skipped text, { skip = that text }. Joined, the skips
+-- and texts give the line back; replacement() checks it. Example: `q | | q` gives { skip = '', text
+-- = 'q | ' }, { skip = '| ', text = 'q' }.
+local function cut(line)
+  local list, rest = {}, line
+  while true do
+    local skipped = rest:match(SKIP) or ''
+    rest = rest:sub(#skipped + 1)
+    if rest == '' then
+      if skipped ~= '' then
+        list[#list + 1] = { skip = skipped }
+      end
+      return list
+    end
+    local text, p, after, comment = next_command(rest)
+    list[#list + 1] = { skip = skipped, text = text, p = p, after = after, comment = comment }
+    rest = after
   end
-  if rest then
-    return line:sub(1, #line - #after) .. rest -- this command as typed, its | included
+end
+package.loaded['neovim4eclipse.host_commands'].cut = cut -- for the specs (host_commands_spec.lua)
+
+-- The texts of a cut, skips included, in order: { '', 'q | ', '| ', 'q' } for `q | | q`.
+local function cut_texts(list)
+  local texts = {}
+  for _, c in ipairs(list) do
+    texts[#texts + 1] = c.skip
+    texts[#texts + 1] = c.text
   end
-  return nil
+  return texts
+end
+
+--
+-- The self-check: the old line's pieces must join to the line itself, and the new line must cut,
+-- by Neovim's parser, into the same pieces, each replaced or kept, in order. What it proves is that
+-- each replacement (`Eclipse ++run {hex} | `) parses as one command ending at its own |, and that
+-- the pieces around it parse as they did, so the new line splits where the old one did by the
+-- same parser. It does not compare the parser with Neovim's run of the line: where those disagree
+-- (`:w !cmd`, a line break), the rules above decide. When it fails, the line is refused
+-- (`:Eclipse ++uncut`), never run cut wrongly.
+local function replacement(line)
+  local old = cut(line)
+  local new, changed = {}, false
+  for _, c in ipairs(old) do
+    local text = c.text
+    if text and ((c.p and eclipse_form(c.p, true)) or (not c.p and not c.comment and text:find(SEPARATOR))) then
+      text = 'Eclipse ' .. RUN .. ' ' .. hex(text) .. (c.after ~= '' and ' | ' or '')
+      changed = true
+    end
+    new[#new + 1] = { skip = c.skip, text = text }
+  end
+  if not changed then
+    return nil
+  end
+  local new_line = table.concat(cut_texts(new))
+  if table.concat(cut_texts(old)) ~= line or not vim.deep_equal(cut_texts(cut(new_line)), cut_texts(new)) then
+    return 'Eclipse ' .. UNCUT
+  end
+  return new_line
 end
 
 -- Safety net: a :quit that Neovim runs itself (<Cmd>q, vim.cmd.quit(), :let x = 1 | q) closes the
@@ -723,9 +891,29 @@ vim.api.nvim_create_autocmd('CmdlineLeavePre', {
     typed = nil -- a line that never got to its :Eclipse (an error before it) left one
     open_commands = {} -- +cmds whose files Eclipse never showed
     refusing = {} -- a line that never got to its :Eclipse (an error before it) left some
-    local cmd = replacement(line)
+    local cmd
+    if line:find(NL, 1, true) then
+      -- Each part between line breaks and |s is read as a line of its own: a command can begin only
+      -- at the line's start, after a | or after a line break, so every place one may begin is
+      -- read. One that may be Eclipse's refuses the line. This is stricter than Neovim's own
+      -- reading (a | or line break in a string or an escaped name splits a part too), never
+      -- looser: a part read out of context (`" | q`, after `:echo "a<line break>`) would hide
+      -- the q behind what looks like a comment. A line with none of them runs as typed.
+      for part in (line .. NL):gmatch('([^|' .. NL .. ']*)[|' .. NL .. ']') do
+        if replacement(part) then
+          cmd = 'Eclipse ' .. BROKEN
+          break
+        end
+      end
+    else
+      cmd = replacement(line)
+    end
     if cmd then
       typed = { line = line, cmd = cmd, hist = vim.fn.histnr(':') }
+      local entry = typed
+      vim.schedule(function()
+        put_back(entry)
+      end)
       vim.fn.setcmdline(cmd)
     end
   end,

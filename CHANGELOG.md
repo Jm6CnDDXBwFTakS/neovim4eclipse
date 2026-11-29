@@ -33,6 +33,13 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - An error of a command Eclipse carries out (`:e #` with no alternate file, a refused `:fold`)
   stops the rest of its `|` line, as in Vim; before, the rest ran. `:silent!` in front still lets
   it go on. Neovim shows such an error after `Lua :command callback: `.
+- A `:` line with a part Neovim cannot read on its own and a `|` after it, such as a bare line
+  number (`:3 | q`) or `:r!cmd`, stops with an error there, since what follows might be a command
+  for Eclipse; before, Neovim ran the rest itself, so a `q` there could end Neovim on its last
+  window. `:r !cmd`, with a space, gives the rest to the shell.
+- A `:` line with a line break between commands (`Ctrl-V Ctrl-J`) stops with an error when any
+  part of it is a command for Eclipse; put `|` between them instead. Before, some of them (`:g/x/p`,
+  a line break, `q`) left the `q` to Neovim, which on its last window ended Neovim.
 
 ### Fixed
 
@@ -40,6 +47,14 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   in a buffer that is no editor's file) no longer runs what follows the line break as a command.
 - A file name after a `|` is read when its command runs, after the commands before it: `:cd sub |
   e x.txt` opens `sub/x.txt`, and `:e two.txt | e #` comes back to the first file, as in Vim.
+- In `:q | | q` the second `q` goes to Eclipse too; before, it was Neovim's, and on its last
+  window it ended Neovim.
+- `:w !cmd | ...` and `:r !cmd | ...` give the rest of the line to the shell, as Vim does; before,
+  the shell got the plug-in's own text after the `|`.
+- After an error early in a `:` line (`:b 999 | q`), the `:` history holds the line as typed, not
+  the plug-in's own form of it.
+- An error of an autocommand that a command left to Neovim sets off (a plug-in's `QuitPre` on `:q`
+  in a floating window) no longer stops the rest of the `:` line, as in Vim.
 - A `:` line that a mapping or a macro ran (`nnoremap <Space>w :w<CR>`, `@a`) no longer takes your
   last typed line out of the `:` history.
 - `:e` of a file another editor has open keeps the line as typed in the history, not `buffer 2`.
