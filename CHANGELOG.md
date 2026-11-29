@@ -49,7 +49,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   completion plug-in's list. In Normal mode it no longer acts as Tab (`Ctrl-I`, jump forward):
   unmapped, it does nothing, as in a terminal.
 - A click on the right half of an emoji, a flag, or a letter written with a separate accent puts
-  the cursor on it, not on the character after it.
+  the cursor on it, not on the character after it. On macOS a click after such an accented letter
+  no longer lands one character too early. With word wrap, a click on the text of a later row of
+  the file's last line lands there, not on its first row, and a click beside a wrapped row lands on
+  that row's first or last character, as Neovim has it in a terminal, not on the line's start or
+  end. A click on right-to-left text (Hebrew, Arabic) is on the letter clicked, not its neighbor,
+  and a drag down out of the editor keeps the column the pointer is at.
 - Search highlights follow `'magic'`: while `:snomagic` is typed, or with `set nomagic`, a `.` in
   the pattern is highlighted as a plain dot, as Neovim finds it.
 - With `'selection'` set to `exclusive`, the selection Eclipse shows (and that `gra` acts on) leaves

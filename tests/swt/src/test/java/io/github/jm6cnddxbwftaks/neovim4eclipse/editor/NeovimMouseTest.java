@@ -13,6 +13,7 @@ import org.eclipse.jface.text.Document;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Shell;
@@ -195,20 +196,199 @@ class NeovimMouseTest {
     @Test
     void theRightHalfOfAnEmojiIsTheEmojiNotTheMiddleOfIt() {
         widget.setText("\uD83D\uDE00b"); // a grinning face (a surrogate pair), then b
-        Point face = widget.getLocationAtOffset(0);
-        Point b = widget.getLocationAtOffset(2);
-        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, b.x - 1, face.y + 1));
-        assertEquals(2, NeovimMouse.widgetOffsetAt(widget, b.x + 1, face.y + 1), "b itself");
+        Rectangle face = widget.getTextBounds(0, 1);
+        Rectangle b = widget.getTextBounds(2, 2);
+        int y = face.y + 1;
+        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, face.x + face.width - 2, y),
+                "its right edge, one pixel in");
+        assertEquals(2, NeovimMouse.widgetOffsetAt(widget, b.x + 1, y), "b itself");
+    }
+
+    /**
+     * Each part of a character of several code points is that character. The places come from each
+     * character's drawn box (getTextBounds), not from getLocationAtOffset: on macOS that puts every
+     * offset after the combining accent too far right, so its numbers would test nothing real.
+     */
+    @Test
+    void everyPartOfACharacterOfSeveralCodePointsIsThatCharacter() {
+        // e and a combining acute accent, then a flag (two regional indicators, four UTF-16 chars).
+        widget.setText("e\u0301\uD83C\uDDE9\uD83C\uDDEAb");
+        Rectangle e = widget.getTextBounds(0, 1);
+        Rectangle flag = widget.getTextBounds(2, 5);
+        Rectangle b = widget.getTextBounds(6, 6);
+        int y = e.y + 1;
+        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, e.x, y), "the accented e, its left edge");
+        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, e.x + e.width - 2, y), "the accented e, its right edge");
+        // Two boxes may share their edge's pixel (on macOS the e's is 0+8, the flag's 7+20, b's
+        // 26+9), and either character may win it: one pixel in is a character's alone.
+        assertEquals(2, NeovimMouse.widgetOffsetAt(widget, flag.x + 1, y), "the flag, its left edge");
+        assertEquals(2, NeovimMouse.widgetOffsetAt(widget, flag.x + flag.width / 2, y), "the flag, its middle");
+        assertEquals(2, NeovimMouse.widgetOffsetAt(widget, flag.x + flag.width - 2, y), "the flag, its right edge");
+        assertEquals(6, NeovimMouse.widgetOffsetAt(widget, b.x + 1, y), "b, its left edge");
+        assertEquals(7, NeovimMouse.widgetOffsetAt(widget, b.x + b.width + 5, y), "right of the text: its end");
     }
 
     @Test
-    void theRightHalfOfACharacterOfSeveralCodePointsIsThatCharacter() {
-        // e and a combining acute accent, then a flag (two regional indicators, four UTF-16 chars).
+    void aWrappedLineIsReadRowByRow() {
+        widget.setWordWrap(true);
+        widget.setText("aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp");
+        int last = widget.getText().length() - 1;
+        Rectangle first = widget.getTextBounds(0, 0);
+        Rectangle lastChar = widget.getTextBounds(last, last);
+        assertTrue(lastChar.y > first.y, "the line wraps: " + first + " " + lastChar);
+        assertEquals(last, NeovimMouse.widgetOffsetAt(widget, lastChar.x + 1, lastChar.y + 1), "on the last row");
+        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, first.x + 1, first.y + 1), "on the first row");
+        assertEquals(last, NeovimMouse.widgetOffsetAt(widget, lastChar.x + 1, lastChar.y + lastChar.height + 20),
+                "below the text: its last row");
+    }
+
+    /** Beside a wrapped row, as Neovim with 'wrap' in a terminal: that row's first or last character. */
+    @Test
+    void besideAWrappedRowIsThatRowsFirstOrLastCharacter() {
+        widget.setWordWrap(true);
+        widget.setLeftMargin(10);
+        String text = "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr";
+        widget.setText(text);
+        Rectangle first = widget.getTextBounds(0, 0);
+        int secondRow = 0;
+        while (secondRow < text.length() - 1 && widget.getTextBounds(secondRow, secondRow).y == first.y) {
+            secondRow++;
+        }
+        Rectangle second = widget.getTextBounds(secondRow, secondRow);
+        assertTrue(second.y > first.y, "the line wraps");
+        int y = second.y + 1;
+        assertEquals(secondRow, NeovimMouse.widgetOffsetAt(widget, 3, y),
+                "left of the second row: its first character");
+        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, 3, first.y + 1), "left of the first row: the line's start");
+        assertEquals(secondRow - 1, NeovimMouse.widgetOffsetAt(widget, 399, first.y + 1),
+                "right of the first row: its last character");
+        int last = text.length() - 1;
+        Rectangle lastBox = widget.getTextBounds(last, last);
+        assertEquals(text.length(), NeovimMouse.widgetOffsetAt(widget, lastBox.x + lastBox.width + 5, lastBox.y + 1),
+                "right of the last row: the line's end");
+    }
+
+    @Test
+    void theLinesSpacingIsReadByXAlone() {
+        widget.setLineSpacing(12);
+        widget.setText("ab\ncd");
+        Rectangle a = widget.getTextBounds(0, 0);
+        Rectangle d = widget.getTextBounds(4, 4);
+        int gap = widget.getLinePixel(1) - 2; // in line 0, below its characters
+        int rightHalf = a.x + a.width * 3 / 4;
+        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, rightHalf, gap),
+                "the right half of a, in the spacing: " + a);
+        assertEquals(4, NeovimMouse.widgetOffsetAt(widget, d.x + 1, d.y + 1), "d itself");
+    }
+
+    /** In the spacing under a wrapped row, a point is that row's, not the next one's. */
+    @Test
+    void theSpacingUnderAWrappedRowIsThatRows() {
+        widget.setWordWrap(true);
+        widget.setLineSpacing(12);
+        String text = "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr";
+        widget.setText(text);
+        int firstY = widget.getTextBounds(0, 0).y;
+        int secondRow = 0;
+        while (secondRow < text.length() - 1 && widget.getTextBounds(secondRow, secondRow).y == firstY) {
+            secondRow++;
+        }
+        assertTrue(widget.getTextBounds(secondRow, secondRow).y > firstY, "the line wraps");
+        int rowLast = secondRow - 1;
+        while (text.charAt(rowLast) == ' ') {
+            rowLast--; // the last letter of the first row
+        }
+        Rectangle letter = widget.getTextBounds(rowLast, rowLast);
+        int gap = widget.getTextBounds(secondRow, secondRow).y - 2; // under the first row
+        assertEquals(rowLast, NeovimMouse.widgetOffsetAt(widget, letter.x + letter.width * 3 / 4, gap),
+                "the right half of the first row's last letter, in the spacing under it");
+        assertEquals(secondRow - 1, NeovimMouse.widgetOffsetAt(widget, 399, gap),
+                "right of the first row, in the spacing under it: that row's last character");
+    }
+
+    /** Below a wrapped line's last row, in its spacing: that row, not only the line's last character. */
+    @Test
+    void theSpacingUnderAWrappedLinesLastRowIsThatRows() {
+        widget.setWordWrap(true);
+        widget.setLeftMargin(10);
+        widget.setLineSpacing(12);
+        String text = "aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp qqqq rrrr";
+        widget.setText(text);
+        int lastY = widget.getTextBounds(text.length() - 1, text.length() - 1).y;
+        assertTrue(lastY > widget.getTextBounds(0, 0).y, "the line wraps");
+        int lastRow = text.length() - 1;
+        while (lastRow > 0 && widget.getTextBounds(lastRow - 1, lastRow - 1).y == lastY) {
+            lastRow--;
+        }
+        int under = widget.getLinePixel(1) - 2; // the spacing under the last row
+        assertEquals(lastRow, NeovimMouse.widgetOffsetAt(widget, 3, under),
+                "left of the last row: its first character");
+        assertEquals(text.length(), NeovimMouse.widgetOffsetAt(widget, 399, under), "right of it: the line's end");
+    }
+
+    /** Flags pair up from the start of their run: a long run is never read split, wherever it is clicked. */
+    @Test
+    void aClickInALongRunOfFlagsIsNeverInsideAFlag() {
+        String flag = "\uD83C\uDDE9\uD83C\uDDEA"; // two regional indicators, four UTF-16 chars
+        String text = "a" + flag.repeat(40);
+        widget.setText(text);
+        Rectangle all = widget.getTextBounds(0, text.length() - 1);
+        int y = all.y + 1;
+        for (int x = 0; x <= all.x + all.width + 5; x++) {
+            int offset = NeovimMouse.widgetOffsetAt(widget, x, y);
+            assertTrue(offset == 0 || (offset - 1) % 4 == 0, "x " + x + " gave " + offset);
+        }
+    }
+
+    @Test
+    void aDragBelowWhatTheWidgetShowsKeepsTheColumn() {
+        widget.setText("alpha beta\nsecond line\nthird line");
+        widget.setSize(400, widget.getLineHeight() + widget.getLineHeight() / 2);
+        int h = widget.getText().indexOf("third") + 2; // the i of third
+        Rectangle box = widget.getTextBounds(h, h);
+        assertEquals(h, NeovimMouse.widgetOffsetAt(widget, box.x + 1, box.y + 1), "under the i, out of sight");
+    }
+
+    @Test
+    void leftOfTheTextIsTheLinesStart() {
+        widget.setLeftMargin(10); // as every Eclipse text editor has one, of at least 2 pixels
+        int y = widget.getTextBounds(0, 0).y + 1;
+        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, 3, y));
+        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, -20, y), "a drag out to the left");
+    }
+
+    @Test
+    void aDragOutToTheLeftOfAScrolledLineStaysAtItsVisibleEdge() {
+        widget.setText("x".repeat(400));
+        widget.setHorizontalPixel(1000);
+        int y = widget.getTextBounds(0, 0).y + 1;
+        int offset = NeovimMouse.widgetOffsetAt(widget, -20, y);
+        assertTrue(offset > 50, "the character at the visible left edge, not the line's start: " + offset);
+    }
+
+    @Test
+    void rightToLeftTextIsTheCharacterClicked() {
+        String text = "a \u05D0\u05D1\u05D2 b"; // a, alef bet gimel (drawn right to left), b
+        widget.setText(text);
+        for (int i = 0; i < text.length(); i++) {
+            Rectangle box = widget.getTextBounds(i, i);
+            int y = box.y + 1;
+            assertEquals(i, NeovimMouse.widgetOffsetAt(widget, box.x + 1, y), "the left part of " + i + " " + box);
+            assertEquals(i, NeovimMouse.widgetOffsetAt(widget, box.x + box.width - 2, y),
+                    "the right part of " + i + " " + box);
+        }
+    }
+
+    @Test
+    void aClickIsNeverInsideACharacter() {
         String text = "e\u0301\uD83C\uDDE9\uD83C\uDDEAb";
         widget.setText(text);
-        int y = widget.getLocationAtOffset(0).y + 1;
-        assertEquals(0, NeovimMouse.widgetOffsetAt(widget, widget.getLocationAtOffset(2).x - 1, y), "the accented e");
-        assertEquals(2, NeovimMouse.widgetOffsetAt(widget, widget.getLocationAtOffset(6).x - 1, y), "the flag");
+        Rectangle all = widget.getTextBounds(0, text.length() - 1);
+        int y = all.y + 1;
+        for (int x = 0; x <= all.x + all.width + 10; x++) {
+            int offset = NeovimMouse.widgetOffsetAt(widget, x, y);
+            assertTrue(offset == 0 || offset == 2 || offset == 6 || offset == 7, "x " + x + " gave " + offset);
+        }
     }
 
     @Test
