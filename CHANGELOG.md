@@ -36,6 +36,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- A file name with an escaped line break in it (a cloned repository's file, completed into `:file`
+  in a buffer that is no editor's file) no longer runs what follows the line break as a command.
 - A file name after a `|` is read when its command runs, after the commands before it: `:cd sub |
   e x.txt` opens `sub/x.txt`, and `:e two.txt | e #` comes back to the first file, as in Vim.
 - A `:` line that a mapping or a macro ran (`nnoremap <Space>w :w<CR>`, `@a`) no longer takes your

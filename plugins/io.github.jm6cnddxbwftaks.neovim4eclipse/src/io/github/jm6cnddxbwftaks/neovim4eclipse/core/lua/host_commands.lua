@@ -151,7 +151,7 @@ local function unhex(word)
     return string.char(tonumber(h, 16))
   end))
 end
--- An error's text as fail() gave it, from what vim.cmd() raised: without Neovim's "Vim:" and
+-- An error's text as fail() gave it, from what vim.cmd() or nvim_command() raised: without Neovim's "Vim:" and
 -- "Lua :command callback: " in front, nor a traceback after it.
 local function error_text(err)
   local text = tostring(err):gsub('%s*stack traceback:.*$', '')
@@ -291,7 +291,11 @@ vim.api.nvim_create_user_command('Eclipse', function(o)
     if not decided then
       fail(error_text(form)) -- a hook's error: one line, as the others
     end
-    local ran, err = pcall(vim.cmd, form or text)
+    -- nvim_command, not vim.cmd: it runs the text as one command line, as Neovim runs a typed
+    -- one, so a line break escaped in a name stays in it. vim.cmd (nvim_exec2) reads the text as
+    -- a script and splits at every line break: `:file a\<line break>lua=...`, a cloned
+    -- repository's file completed into :file in a scratch buffer (Neovim's), ran that Lua.
+    local ran, err = pcall(vim.api.nvim_command, form or text)
     if not ran then
       if not (p.mods and p.mods.emsg_silent) then
         fail(error_text(err))

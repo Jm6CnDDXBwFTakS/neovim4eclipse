@@ -819,3 +819,18 @@ t.test('an escaped | at the end of a name, before a line break and another comma
   t.type(':e a\\|<C-v><C-j>tabn 2<CR>')
   t.eq({ { 'edit', false, { sent_path(vim.fn.getcwd() .. '/a|') } }, { 'tabnext', false, { '2' } } }, t.commands())
 end)
+
+t.test('a command left to Neovim keeps an escaped line break in its name: no second command runs', function()
+  start()
+  vim.cmd('enew') -- a scratch buffer: :file here is Neovim's own
+  vim.g.pwn = nil
+  -- :Eclipse ++run, as the : line's rewrite writes it, runs the text as one command line
+  -- (nvim_command), where vim.cmd split it at the line break and ran the second line.
+  local text = 'file a' .. string.char(92, 10) .. 'let g:pwn = 1'
+  local hex = text:gsub('.', function(c)
+    return ('%02x'):format(c:byte())
+  end)
+  pcall(t.type, ':Eclipse ++run ' .. hex .. '<CR>')
+  t.eq(nil, vim.g.pwn, 'nothing after the escaped line break ran')
+  t.eq({}, t.commands())
+end)
