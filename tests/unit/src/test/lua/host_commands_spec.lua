@@ -731,7 +731,12 @@ t.test('a file name after a | is read when its command runs: :cd first, then :e'
   vim.fn.mkdir(dir .. '/sub', 'p')
   vim.cmd.cd(dir)
   t.type(':cd sub | e x.txt<CR>')
-  t.eq({ { 'edit', false, { sent_path(dir .. '/sub/x.txt') } } }, t.commands(), 'sub/x.txt, as in Vim')
+  -- :cd resolves the folder (on macOS /var/... becomes /private/var/...), so the sent name is
+  -- compared by the path rule, not as text.
+  local sent = t.commands()
+  t.eq({ { 'edit', false } }, vim.tbl_map(function(c) return { c[1], c[2] } end, sent), vim.inspect(sent))
+  t.eq(1, #sent[1][3], vim.inspect(sent[1][3]))
+  t.same_file(dir .. '/sub/x.txt', sent[1][3][1], 'sub/x.txt, as in Vim')
   t.eq('cd sub | e x.txt', vim.fn.histget(':', -1), 'the history keeps the line as typed')
 end)
 
