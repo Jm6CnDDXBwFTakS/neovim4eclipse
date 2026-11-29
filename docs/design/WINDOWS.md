@@ -75,10 +75,18 @@ The Neovim side:
 - **`'showtabline'` 0** is set once, after the user's config.
 - **The home window** stays: it is the window Neovim starts in, shows the home buffer, and shows
   a document shown without a token (`NeovimSession.showBuffer`, which only tests use). It is never
-  closed by the plug-in, and opened again if the user closed it. The home buffer, unlisted, is
+  closed by the plug-in, and opened again at once, quietly in a tab of its own, if the user or a
+  plug-in closed it (`M.home_closed`, from the `WinClosed` net): Neovim ends when its last window
+  closes, so while the home window is there, a `:q` in the last editor closes only that editor's
+  tab (`:exe "1tabclose" | q`). It reopens at once only for the first close in a pass of the event
+  loop; a second close in the same pass (a script's `:tabonly`, which would close each new one too)
+  reopens it once the pass is over.
+  `:qa` and a `:q` in the home window itself, the last window, still end Neovim. The home buffer, unlisted, is
   safe from `:%bwipeout`; one wiped by number (a plug-in's `:bwipeout 2`, the number `:ls!`
   shows for it; Neovim's own buffer 1 is wiped at start) is made anew, an unlisted scratch buffer
-  again, the next time Eclipse goes back to it or closes a window: every close shows the home
+  again, and the home window, which the wipe closed, opens on it once the pass is over (the wipe
+  closes the window reopened at once too); likewise the next time Eclipse goes back to it or
+  closes a window: every close shows the home
   buffer, made anew, in place of a fallback buffer that is gone (`M.home_buffer`, `fallback_buf`;
   `DocumentBuffers.adoptHome`).
 - **No stray jumps.** Buffers are put in windows with `:keepjumps buffer!` (`put_buf`); see E2.

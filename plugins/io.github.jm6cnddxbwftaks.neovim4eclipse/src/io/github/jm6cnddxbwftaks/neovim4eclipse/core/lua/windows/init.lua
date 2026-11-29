@@ -32,7 +32,10 @@
 -- The safety net: `WinClosed` sends `eclipse_window_closed(win)`, so that a window the user closed
 -- in Neovim (`:tabclose`, a plug-in's `nvim_win_close`) is forgotten, and its editor gets a new one
 -- at its next attach. The plug-in's own closes are quiet and do not send it. A home window closed
--- that way is opened again by the next `show` of it.
+-- that way is opened again at once, in a tab of its own, before the command that closed it goes
+-- on (M.home_closed): Neovim ends when its last window closes, and while the home window's tab is
+-- there, a `:q` in the last editor closes only that editor's tab. Example: `:exe "1tabclose" | q`
+-- closes the home window, then quits the editor; without the new home window, Neovim would end.
 --
 -- The second net, `WinNew`, closes a window Eclipse cannot show (a stray split, the quickfix
 -- window) once the command that opened it is over; floats are left to `close_undrawn`
@@ -179,16 +182,55 @@ function M.home_buffer()
   return S.home_buf
 end
 
---- The home window, opened again (quietly, in a new tab) if the user closed it.
+--- Opens a new home window, quietly, in a tab of its own after the others, showing the home
+--- buffer; the current window stays. No autocommand fires, so Eclipse sees no jump.
+local function open_home()
+  local buf = M.home_buffer()
+  S.home = quietly(function()
+    return vim.api.nvim_tabpage_get_win(vim.api.nvim_open_tabpage(buf, false, {}))
+  end)
+  own[S.home] = true
+end
+
+--- The home window, opened again if it was closed.
 function M.home()
   if not vim.api.nvim_win_is_valid(S.home) then
-    local buf = M.home_buffer()
-    S.home = quietly(function()
-      return vim.api.nvim_tabpage_get_win(vim.api.nvim_open_tabpage(buf, false, {}))
-    end)
-    own[S.home] = true
+    open_home()
   end
   return S.home
+end
+
+-- Whether M.home_closed opened a home window in this pass of the event loop (cleared by a
+-- scheduled call): see below.
+local reopened_this_pass = false
+
+--- The home window is closing (net.lua's WinClosed, before Neovim frees it, so it is still valid
+--- here and M.home would keep it): a new one opens at once, so that the rest of the command that
+--- closed it (`:exe "1tabclose" | q`) finds a window to keep Neovim alive. Not while Neovim ends
+--- (`v:exiting`; `:qa` and the last window's `:q` fire no WinClosed anyway, so they still end it).
+--- At once only once in a pass of the event loop; a second close in the same pass (a script's
+--- `:tabonly`, which closes every other tab, the new home's too, and would close each new one
+--- again) leaves the reopen to M.home once the pass is over.
+function M.home_closed()
+  if vim.v.exiting ~= vim.NIL then
+    return
+  end
+  if reopened_this_pass then
+    vim.schedule(function()
+      if vim.v.exiting == vim.NIL then
+        M.home()
+      end
+    end)
+    return
+  end
+  reopened_this_pass = true
+  vim.schedule(function()
+    reopened_this_pass = false
+  end)
+  -- Should Neovim refuse a new tab page here (a layout lock), M.home tries again after the pass.
+  if not pcall(open_home) then
+    vim.schedule(M.home)
+  end
 end
 
 --- Shows buf in win without adding to win's jump history (:keepjumps). nvim_win_set_buf

@@ -40,6 +40,9 @@ vim.api.nvim_create_autocmd('WinClosed', {
     opened_from[tonumber(ev.match)] = nil
     from_editor[tonumber(ev.match)] = nil
     vim.rpcnotify(vim.g.neovim4eclipse_channel or 0, 'eclipse_window_closed', tonumber(ev.match))
+    if tonumber(ev.match) == S.home then
+      M.home_closed() -- a new home window, at once (init.lua)
+    end
   end,
 })
 -- The second safety net: a window opened next to an editor's, in its tab, by something the

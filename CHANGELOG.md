@@ -43,6 +43,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- Closing the hidden window Neovim started in (`:exe "1tabclose"`, a plug-in's `nvim_win_close`)
+  no longer lets a later `:q` in the last editor end the embedded Neovim: the window opens again at
+  once.
 - A file name with an escaped line break in it (a cloned repository's file, completed into `:file`
   in a buffer that is no editor's file) no longer runs what follows the line break as a command.
 - `:w !cmd | ...` and `:r !cmd | ...` give the rest of the line to the shell, as Vim does, when

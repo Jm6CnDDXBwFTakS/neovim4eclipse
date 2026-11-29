@@ -81,8 +81,9 @@ final class DocumentBuffers {
     /** The editor windows (Java side); the home window is not one of them. */
     private final EditorWindows windows = new EditorWindows();
     /**
-     * The home window's id; {@link EditorWindow#UNKNOWN} after the user closed it, until the next
-     * show of it opens it again ({@link LuaScripts#SHOW_WINDOW} with -1).
+     * The home window's id; {@link EditorWindow#UNKNOWN} after the user closed it. Neovim opens a
+     * new one by itself, at once ({@link LuaScripts#WINDOWS}' {@code M.home_closed}), and the next
+     * show of it ({@link LuaScripts#SHOW_WINDOW} with -1) learns its id.
      */
     private volatile int homeWin;
     /** The window showing the attached buffer; {@link EditorWindow#UNKNOWN} after it was closed in Neovim. */

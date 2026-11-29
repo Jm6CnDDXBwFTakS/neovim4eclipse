@@ -340,6 +340,56 @@ t.test('the home window is never closed, and is opened again when the user close
   t.eq(again, vim.api.nvim_get_current_win())
 end)
 
+--- The windows showing `buf` now, other than `but`.
+local function windows_on(buf, but)
+  return vim.tbl_filter(function(w)
+    return w ~= but and vim.api.nvim_win_get_buf(w) == buf
+  end, vim.api.nvim_list_wins())
+end
+
+--- The home window's tab number.
+local function tab_of(win)
+  return vim.api.nvim_tabpage_get_number(vim.api.nvim_win_get_tabpage(win))
+end
+
+t.test('a home window the user closed is opened again at once, quietly, so a :q after it keeps Neovim', function()
+  local home, home_buf = start()
+  local buf = buffer(3)
+  local win = open(buf)
+  show(win, buf)
+  local entered = {}
+  vim.api.nvim_create_autocmd({ 'BufEnter', 'WinEnter', 'TabEnter', 'WinNew', 'TabNew' }, {
+    callback = function(ev)
+      entered[#entered + 1] = ev.event
+    end,
+  })
+  t.forget()
+  -- On one line, as a typed `:exe "1tabclose" | q` runs: the q comes before any scheduled work,
+  -- so the new home window must be there already. Without it the q would end this Neovim.
+  vim.cmd('exe "' .. tab_of(home) .. 'tabclose" | q')
+  t.eq(false, vim.api.nvim_win_is_valid(home))
+  local again = windows_on(home_buf, home)
+  t.eq(1, #again, 'one new home window, on the home buffer')
+  t.eq(again[1], vim.api.nvim_get_current_win(), 'the q closed the editor\'s window; Neovim is in the new home window')
+  t.eq({ 'WinEnter', 'TabEnter', 'BufEnter' }, entered, 'only the q\'s own move fired events: the reopen is quiet')
+  t.eq({ { home }, { win } }, t.sent('eclipse_window_closed'), 'Eclipse hears of both closes')
+  t.eq(again[1], show(-1, home_buf), 'the next show of the home window finds the new one')
+end)
+
+t.test('a script\'s :tabonly closes the new home window too, which is opened again once, after it', function()
+  local home, home_buf = start()
+  local buf = buffer(3)
+  local win = open(buf)
+  show(win, buf)
+  vim.cmd('tabonly') -- closes the home tab; then the new home's, which waits for the next pass
+  t.eq(1, #vim.api.nvim_list_tabpages(), ':tabonly ended, with no new home tab left to close again')
+  t.wait_for('the home window is opened again once :tabonly is over', function()
+    return #windows_on(home_buf, home) == 1
+  end)
+  t.eq(2, #vim.api.nvim_list_tabpages())
+  t.eq(win, vim.api.nvim_get_current_win())
+end)
+
 t.test("before a buffer is wiped, the editor windows on it close and the home window shows another", function()
   local home, home_buf = start()
   local a, b = buffer(3), buffer(3)
