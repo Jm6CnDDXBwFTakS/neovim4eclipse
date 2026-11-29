@@ -30,31 +30,24 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   (`'noignorecase'`); add `vim.o.ignorecase = true` and `vim.o.smartcase = true` for the old
   behavior.
 
-- An error of a command Eclipse carries out (`:e #` with no alternate file, a refused `:fold`)
-  stops the rest of its `|` line, as in Vim; before, the rest ran. `:silent!` in front still lets
-  it go on. Neovim shows such an error after `Lua :command callback: `.
-- A `:` line with a part Neovim cannot read on its own and a `|` after it, such as a bare line
-  number (`:3 | q`) or `:r!cmd`, stops with an error there, since what follows might be a command
-  for Eclipse; before, Neovim ran the rest itself, so a `q` there could end Neovim on its last
-  window. `:r !cmd`, with a space, gives the rest to the shell.
-- A `:` line with a line break between commands (`Ctrl-V Ctrl-J`) stops with an error when any
-  part of it is a command for Eclipse; put `|` between them instead. Before, some of them (`:g/x/p`,
-  a line break, `q`) left the `q` to Neovim, which on its last window ended Neovim.
+- A command Eclipse carries out (`:q`, `:e`, `:tabn`, `:vsplit` ...) runs only alone on its `:`
+  line. A line with such a command beside another, joined by `|` or a line break (`:w | q`, `:cd
+  sub | e x.txt`, `:echo 1 | tabn 2`), typed or from a mapping (`:w<Bar>bd<CR>`), is refused with an error, and nothing of it runs: type the
+  commands on lines of their own, or `:wq` for `:w | q`. Before, the plug-in split such a line into
+  its commands, and some lines it split otherwise than Vim does (a `|` in a shell command or a
+  comment, a line break after `:g`) left a `q` to Neovim, which on its last window ended Neovim. A
+  line of Neovim's commands alone runs as typed (`:s/a/b/ | update`), and so do a `|` that is part
+  of a command (`:terminal make | tee log`, a `\|` in a file name). Where the line's text only looks
+  like a command for Eclipse (`:echo "a | q"`), it is refused too. An error of a command Eclipse
+  carries out is shown after Neovim's `Lua :command callback: `.
 
 ### Fixed
 
 - A file name with an escaped line break in it (a cloned repository's file, completed into `:file`
   in a buffer that is no editor's file) no longer runs what follows the line break as a command.
-- A file name after a `|` is read when its command runs, after the commands before it: `:cd sub |
-  e x.txt` opens `sub/x.txt`, and `:e two.txt | e #` comes back to the first file, as in Vim.
-- In `:q | | q` the second `q` goes to Eclipse too; before, it was Neovim's, and on its last
-  window it ended Neovim.
-- `:w !cmd | ...` and `:r !cmd | ...` give the rest of the line to the shell, as Vim does; before,
-  the shell got the plug-in's own text after the `|`.
-- After an error early in a `:` line (`:b 999 | q`), the `:` history holds the line as typed, not
-  the plug-in's own form of it.
-- An error of an autocommand that a command left to Neovim sets off (a plug-in's `QuitPre` on `:q`
-  in a floating window) no longer stops the rest of the `:` line, as in Vim.
+- `:w !cmd | ...` and `:r !cmd | ...` give the rest of the line to the shell, as Vim does, when
+  nothing after the `|` looks like a command for Eclipse (then the line is refused); before, the
+  shell got the plug-in's own text after the `|`.
 - A `:` line that a mapping or a macro ran (`nnoremap <Space>w :w<CR>`, `@a`) no longer takes your
   last typed line out of the `:` history.
 - `:e` of a file another editor has open keeps the line as typed in the history, not `buffer 2`.

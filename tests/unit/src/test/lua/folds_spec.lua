@@ -310,18 +310,18 @@ t.test(':fold is refused there, with a range and abbreviated', function()
   t.eq({}, t.commands(), 'nothing reaches Eclipse')
 end)
 
-t.test(':fold after a | is refused too, and an error stops the rest of the line, as in Vim', function()
+t.test(':fold beside another command on a line refuses the whole line, as any command for Eclipse', function()
   enabled_with_host_commands()
   lines(20)
   set_folds({ { 3, 8, false } })
-  t.type(':nohlsearch | 10,12fold<CR>')
-  t.eq(0, vim.fn.foldlevel(11), 'refused after the |')
-  vim.g.after = nil
-  t.type(':10,12fold | let g:after = 2<CR>')
-  t.eq(0, vim.fn.foldlevel(11), 'refused before it')
-  t.eq(nil, vim.g.after, 'the error ended the line, as any error in a | chain does in Vim')
-  -- Not caught, as for every host command: a | that nvim_parse_cmd does not split (:let takes the
-  -- rest of the line as its argument), so the :fold after it reaches Neovim.
+  for _, line in ipairs({ 'nohlsearch | 10,12fold', '10,12fold | let g:after = 2', 'let g:after = 2 | 10,12fold' }) do
+    vim.g.after = nil
+    vim.v.errmsg = ''
+    pcall(t.type, ':' .. line .. '<CR>')
+    t.eq(0, vim.fn.foldlevel(11), line .. ' made no fold')
+    t.eq(nil, vim.g.after, line .. ': nothing of it ran')
+    t.ok(vim.v.errmsg:find('alone on its line', 1, true), line .. ': ' .. vim.v.errmsg)
+  end
 end)
 
 t.test('the folding commands that open and close folds stay Neovim\'s', function()

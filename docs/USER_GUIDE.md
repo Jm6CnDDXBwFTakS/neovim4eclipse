@@ -520,20 +520,26 @@ work wherever a `:` line runs: typed on the line, from a mapping in your `init.l
 `:q<CR>`), from a macro, with `:normal`, and repeated with `@:`. Neovim hands each one to Eclipse as
 `:Eclipse quit`, `:Eclipse! edit file` ..., a command you can also use in your own mappings (a
 file name in it is read as `:e` reads one, so a mapping built in Lua spells it with
-`vim.fn.fnameescape()`, as for `:e`); the history keeps what you typed. Each command of a `|` chain is handed over the same way, when it runs: `:w | q`
-writes, then closes the editor (asking first if the save failed), `:w | echo "saved"` runs the
-`echo` after the write, and `:cd sub | e x.txt` opens `sub/x.txt`, as in Vim. An error of one of
-these commands stops the rest of the line, as in Vim (`:silent!` in front lets it go on); Neovim
-shows it after its own words for a Lua command: `Lua :command callback: edit: E194: No
-alternate file name to substitute for '#'`. Not handed over, so Neovim's: a line run by `<Cmd>` or Lua
-(`vim.cmd.quit()`), the commands `:bufdo` runs, the rest of a line whose command takes `|` as part of
-its argument (`:normal`, `:g`, `:let x = 1 | q`), and a range a command does not take (`:5,10w`).
-`:w !cmd` and `:r !cmd` give the rest of the line, `|` and all, to the shell, as in Vim, and a
-comment (`" note | q`) takes it too. A line with a line break between commands (`Ctrl-V Ctrl-J`)
-stops with an error when any part of it is a command for Eclipse; put `|` between them instead. A part of a line that Neovim cannot read on its own with a `|`
-after it, such as a bare line number (`:3 | q`), a mark the same line sets first (`:2mark a |
-'a,'ad | q`), a search no line matches yet, or `:r!cmd` without a space, stops the line with an
-error, since what follows might be a command for Eclipse; type the commands on lines of their own.
+`vim.fn.fnameescape()`, as for `:e`); the history keeps what you typed. An error of one of these commands is shown after Neovim's own
+words for a Lua command: `Lua :command callback: edit: E194: No alternate file name to substitute
+for '#'` (`:silent!` in front hides it).
+
+**One command for Eclipse to a line.** A command from this table runs only alone on its `:` line.
+A line with one beside another command, joined by `|` or a line break (`Ctrl-V Ctrl-J`), is
+refused with "a command for Eclipse must be alone on its line", and nothing of it runs: `:w | q`,
+`:cd sub | e x.txt`, `:echo 1 | tabn 2`, `:if x | q | endif`. Type them on lines of their own, or
+use the one command that does both (`:wq`). Why: where one command of a line ends is Vim's
+business, with many rules (a `|` given to a shell command, kept by `:g` or `:normal`, inside a
+string), and a `q` read wrongly would be Neovim's, which on its last window ends the embedded
+Neovim and every editor's text with it. So the line is read by its text at every `|`, line break
+and carriage return (`Ctrl-V Ctrl-M`, after which `:help` runs the rest), which never misses a command for Eclipse, but also refuses a line whose text only looks
+like one (`:echo "a | q"`, `:s/a\|e/x/`). A line of Neovim's commands alone runs as typed:
+`:s/a/b/ | update`, `:w | !make`, `:let x = 1 | echo x`. A `|` that is part of a command for
+Eclipse is fine: `:terminal make | tee log`, `:e a\|b` (the file `a|b`). Not handed over, so
+Neovim's: a line run by `<Cmd>` or Lua (`vim.cmd.quit()`), the commands `:bufdo`, `:windo`,
+`:tabdo`, `:g` or `:exe` run, and a range a command does not take (`:5,10w`). A mapping that
+types a `:` line goes through the same gate: `:w<Bar>bd<CR>` is refused; write it as two lines
+(`:w<CR>:bd<CR>`).
 
 A buffer that Neovim deletes by itself (a Lua plug-in, `<Cmd>bd<CR>`, `:bufdo bd`) closes its
 editor too, and so does a `:quit` Neovim runs itself; Eclipse asks about changes as for `:q`.

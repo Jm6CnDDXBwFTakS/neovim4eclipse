@@ -43,7 +43,6 @@ t.test('a typed :terminal starts nothing in Neovim and reaches Eclipse, in every
   t.type(':te<CR>')
   t.type(':vert term<CR>')
   t.type(':tab ter ++close ls<CR>')
-  t.type(':echo 1 | terminal ls<CR>')
   t.type(':terminal make | tee log<CR>') -- | is part of :terminal's command
   t.type('i<C-O>:terminal<CR><Esc>') -- from insert mode, for one command
   vim.cmd('normal :terminal ls\r') -- :normal types the line too
@@ -52,7 +51,6 @@ t.test('a typed :terminal starts nothing in Neovim and reaches Eclipse, in every
     { 'terminal', false, {} },
     { 'terminal', false, {} },
     { 'terminal', false, { '++close', 'ls' } },
-    { 'terminal', false, { 'ls' } },
     { 'terminal', false, { 'make', '|', 'tee', 'log' } },
     { 'terminal', false, {} },
     { 'terminal', false, { 'ls' } },

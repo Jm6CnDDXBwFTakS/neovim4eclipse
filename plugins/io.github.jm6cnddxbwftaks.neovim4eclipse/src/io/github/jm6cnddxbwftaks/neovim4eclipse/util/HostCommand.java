@@ -51,8 +51,10 @@ import java.util.TreeMap;
  *
  * <p>What does not come here, and stays Neovim's: a command with a range it does not take
  * ({@code :5,10w}), arguments it does not take ({@code :q foo}, which Neovim reports), a command
- * {@code :bufdo} runs, the part after {@code |} ({@code :echo 1 | q}), and {@code <Cmd>} or Lua
+ * {@code :bufdo}, {@code :windo}, {@code :g} or {@code :exe} runs, and {@code <Cmd>} or Lua
  * ({@code vim.cmd.quit()}). Neovim's autocommands for buffers being deleted then tell Eclipse.
+ * A typed line with one of these commands beside another ({@code :echo 1 | q}) is refused whole
+ * ({@code LuaScripts.HOST_COMMANDS}, the gate).
  *
  * @param kind            what Eclipse does
  * @param force           whether the command had {@code !}

@@ -81,53 +81,39 @@ local function eclipse_saves(err)
   return asked
 end
 
-t.test('every command of a | chain is looked at: :w | q writes in Neovim, then Eclipse closes', function()
+t.test('a command for Eclipse beside another on a line refuses the whole line: :w | q writes nothing', function()
   start()
   vim.cmd('vsplit') -- if q were Neovim's, it would close a window (on the last one, end Neovim)
   local asked = eclipse_saves()
   local buf = t.document('A.txt', { 'a' })
-  t.type(':w | q<CR>')
-  t.eq({ buf }, asked, 'Neovim wrote, through Eclipse')
-  t.eq({ { 'quit', false, {} } }, t.commands())
+  vim.bo[buf].modified = true
+  vim.v.errmsg = ''
+  pcall(t.type, ':w | q<CR>')
+  t.ok(vim.v.errmsg:find('a command for Eclipse must be alone on its line', 1, true), vim.v.errmsg)
+  t.eq({}, asked, 'nothing of the line ran: not the :w either')
+  t.eq(true, vim.bo[buf].modified)
+  t.eq({}, t.commands())
   t.eq({}, t.sent('eclipse_buffer_closed'), 'no :quit reached Neovim')
   t.eq(2, #vim.api.nvim_list_wins(), 'nothing was closed')
   t.eq('w | q', vim.fn.histget(':', -1), 'the history keeps the line as typed')
+  t.type(':wq<CR>') -- the same in one command, Eclipse's
+  t.eq({ { 'wq', false, {} } }, t.commands())
 end)
-
-t.test('after a failed save, :w | q still hands the quit to Eclipse, which asks about the changes', function()
-  start()
-  vim.cmd('vsplit')
-  local asked = eclipse_saves('Eclipse could not save A.txt: read-only')
-  local buf = t.document('A.txt', { 'a' })
-  t.type(':w | q<CR>')
-  t.eq({ buf }, asked)
-  t.eq(true, vim.bo[buf].modified, 'not saved')
-  -- Eclipse closes a dirty editor only after asking, as for a plain :q (HostCommandRunner).
-  t.eq({ { 'quit', false, {} } }, t.commands())
-  t.eq({}, t.sent('eclipse_buffer_closed'), 'the safety net did not close the editor behind the prompt')
-  t.eq(2, #vim.api.nvim_list_wins())
-end)
-
-t.test('a host command anywhere in a chain goes to Eclipse; the others and refused ones stay Neovim\'s', function()
+t.test('a line of Neovim\'s commands runs as typed; a host command among them refuses it', function()
   start()
   t.type(':let g:a = 1 | echo 2<CR>') -- no host command: the line runs as typed
-  t.type(':echo 1 | bd | let g:after = 1<CR>')
-  t.type(':echo 1 |  tabn 3 | wa<CR>') -- spaces after | are Neovim's to skip
-  t.eq({
-    { 'bdelete', false, {} },
-    { 'tabnext', false, { '3' } },
-    { 'wall', false, {} },
-  }, t.commands())
   t.eq(1, vim.g.a)
-  t.eq(1, vim.g.after, 'the command after the host command ran')
+  vim.g.after = nil
+  pcall(t.type, ':echo 1 | bd | let g:after = 1<CR>')
+  t.eq(nil, vim.g.after, 'refused: nothing of it ran')
+  t.ok(vim.v.errmsg:find('alone on its line', 1, true), vim.v.errmsg)
   vim.cmd('vsplit')
   t.forget()
-  t.type(':echo 1 | q foo<CR>') -- :q takes no argument: E488, from Neovim
+  t.type(':echo 1 | q foo<CR>') -- :q takes no argument: not Eclipse's, so E488 from Neovim
   t.ok(vim.v.errmsg:find('E488', 1, true), vim.v.errmsg)
   t.eq({}, t.commands())
   t.eq(2, #vim.api.nvim_list_wins())
 end)
-
 t.test('a line Eclipse would refuse stays Neovim\'s', function()
   start()
   vim.cmd('vsplit') -- if :q foo were run, it would close a window, not end the test's Neovim
@@ -238,8 +224,8 @@ local function complete_into(cmd, name, prefix)
 end
 
 -- 0.2.1 security review, file by file: nvim_parse_cmd also takes away the backslash before a line
--- break, so a completed name with one ended the :Eclipse line there and ran the rest. Such a name
--- is refused now, for :e, :wq and :x alike. (Not on Windows: a file name there may not hold a line
+-- break, so a completed name with one ended the :Eclipse line there and ran the rest. Such a line
+-- is refused now, for :e, :wq and :x alike: the gate reads a line break as the end of a command. (Not on Windows: a file name there may not hold a line
 -- break, so completion cannot produce one, and the test cannot make the file.)
 for _, cmd in ipairs({ 'e', 'wq', 'x' }) do
   t.test(':' .. cmd .. ' of a completed name with a line break is refused, and nothing in it runs', function()
@@ -249,7 +235,7 @@ for _, cmd in ipairs({ 'e', 'wq', 'x' }) do
     complete_into(cmd, 'notes\nlua=vim.g.ran=1', 'no')
     t.eq(nil, vim.g.ran, 'the Lua after the line break did not run')
     t.eq({}, t.commands(), 'nothing sent to Eclipse')
-    t.ok(vim.fn.execute('messages'):find('line break is not supported', 1, true), 'the refusal is shown')
+    t.ok(vim.fn.execute('messages'):find('alone on its line', 1, true), 'the refusal is shown')
   end)
 end
 
@@ -637,36 +623,36 @@ t.test(':e of a file another editor has open keeps the line as typed in the hist
   t.eq({ { 'tabnext', false, {} } }, t.commands())
 end)
 
-t.test('a line that never got to its :Eclipse leaves nothing for the history at a later one', function()
+t.test('a refused line leaves nothing for the history at a later one', function()
   start()
-  t.type(':foo | tabn 3<CR>') -- E492 for foo: its :Eclipse tabnext never runs
+  pcall(t.type, ':foo | tabn 3<CR>') -- refused whole
   t.type(':echo 1<CR>')
   vim.cmd('Eclipse tabnext') -- as <Cmd>Eclipse tabnext<CR> runs it
   t.eq('echo 1', vim.fn.histget(':', -1), 'your last line stays')
 end)
 
-t.test(':e of a file another editor has open is Neovim\'s :buffer: its error stops the rest of the line', function()
+t.test(':e of a file another editor has open is Neovim\'s :buffer: its error is shown', function()
   start()
   local a, a_name = t.document('a.txt')
   local b = t.document('b.txt')
   vim.bo[b].modified = true
   vim.o.hidden = false -- so that leaving the changed b.txt is E37, as in Vim
   t.forget()
-  local line = 'e ' .. vim.fn.fnameescape(a_name) .. ' | let g:after = 1'
+  local line = 'e ' .. vim.fn.fnameescape(a_name)
+  vim.v.errmsg = ''
   pcall(t.type, ':' .. line .. '<CR>')
   t.eq(b, vim.api.nvim_get_current_buf(), 'E37: still in b.txt')
-  t.eq(nil, vim.g.after, 'the command after the | did not run')
+  t.ok(vim.v.errmsg:find('E37', 1, true), vim.v.errmsg)
   t.eq(line, vim.fn.histget(':', -1), 'the history keeps the line as typed')
   vim.bo[b].modified = false
   vim.o.hidden = true
-  t.type(':e ' .. vim.fn.fnameescape(a_name) .. ' | let g:after = 1<CR>')
-  t.eq({ a, 1 }, { vim.api.nvim_get_current_buf(), vim.g.after }, 'without the error both run')
+  t.type(':' .. line .. '<CR>')
+  t.eq(a, vim.api.nvim_get_current_buf(), 'without the error it enters a.txt')
   t.eq({}, t.commands())
 end)
-
 t.test('an entry a plug-in added since is not taken for the replacement', function()
   start()
-  t.type(':foo | tabn 3<CR>') -- E492 for foo: its :Eclipse tabnext never runs
+  pcall(t.type, ':foo | tabn 3<CR>') -- refused whole
   vim.fn.histadd(':', 'from a plug-in')
   vim.cmd('Eclipse tabnext')
   t.eq('from a plug-in', vim.fn.histget(':', -1))
@@ -688,12 +674,11 @@ t.test(':keepalt and :keepjumps before :e of a file another editor has open stil
   t.type(':keepjumps e #<CR>')
   t.eq(other, vim.api.nvim_get_current_buf(), ':e # is other.txt: keepalt kept it')
   t.eq(jumps, #vim.fn.getjumplist()[1], 'keepjumps: no jump added')
-  -- silent!: an error of the :buffer (E37, a changed buffer) is not shown and does not stop the
-  -- line, as Vim's :silent! e does.
+  -- silent!: an error of the :buffer (E37, a changed buffer) is not shown, as Vim's :silent! e.
   vim.bo[other].modified = true
   vim.o.hidden = false
-  t.type(':silent! e ' .. vim.fn.fnameescape(a_name) .. ' | let g:after = 1<CR>')
-  t.eq({ other, 1 }, { vim.api.nvim_get_current_buf(), vim.g.after }, 'E37 kept other.txt, the line went on')
+  t.type(':silent! e ' .. vim.fn.fnameescape(a_name) .. '<CR>')
+  t.eq(other, vim.api.nvim_get_current_buf(), 'E37 kept other.txt, and no error stopped the test')
   vim.bo[other].modified = false
   t.eq({}, t.commands())
 end)
@@ -725,56 +710,19 @@ t.test(':e with a backtick expression in its name runs it once', function()
   t.eq({ { 'edit', false, { sent_path(vim.fn.getcwd() .. '/counted.txt') } } }, t.commands())
 end)
 
-t.test('a file name after a | is read when its command runs: :cd first, then :e', function()
+t.test('an error of an Eclipse command is shown, and stops the rest of a line of :Eclipse; :silent! hides it', function()
   start()
-  local dir = vim.fn.tempname()
-  vim.fn.mkdir(dir .. '/sub', 'p')
-  vim.cmd.cd(dir)
-  t.type(':cd sub | e x.txt<CR>')
-  -- :cd resolves the folder (on macOS /var/... becomes /private/var/...), so the sent name is
-  -- compared by the path rule, not as text.
-  local sent = t.commands()
-  t.eq({ { 'edit', false } }, vim.tbl_map(function(c) return { c[1], c[2] } end, sent), vim.inspect(sent))
-  t.eq(1, #sent[1][3], vim.inspect(sent[1][3]))
-  t.same_file(dir .. '/sub/x.txt', sent[1][3][1], 'sub/x.txt, as in Vim')
-  t.eq('cd sub | e x.txt', vim.fn.histget(':', -1), 'the history keeps the line as typed')
-end)
-
-t.test(':e two | e # comes back: # is read after the first :e ran', function()
-  start()
-  local _, one_name = t.document('one.txt')
-  local two, two_name = t.document('two.txt')
-  vim.cmd('buffer ' .. vim.fn.bufnr(one_name)) -- in one.txt, its alternate file two.txt
-  t.forget()
-  t.type(':e ' .. vim.fn.fnameescape(two_name) .. ' | e #<CR>')
-  t.eq(vim.fn.bufnr(one_name), vim.api.nvim_get_current_buf(), 'into two.txt (open in another editor) and back')
-  t.eq({}, t.commands(), 'both :buffer, Neovim\'s, nothing for Eclipse to open')
-  t.eq(two, vim.fn.bufnr('#'), 'read at Enter, # was two.txt, and the line ended there')
-end)
-
-t.test('an error of an Eclipse command stops the rest of the line; :silent! lets it go on', function()
-  start()
-  vim.g.after = nil
-  pcall(t.type, ':e # | let g:after = 1<CR>') -- no alternate file: E194
-  t.eq(nil, vim.g.after, 'the let did not run')
+  vim.v.errmsg = ''
+  pcall(t.type, ':e #<CR>') -- no alternate file: E194
   t.ok(vim.v.errmsg:find('E194', 1, true), vim.v.errmsg)
-  t.type(':silent! e # | let g:after = 2<CR>')
-  t.eq(2, vim.g.after, ':silent! goes on, as in Vim')
+  vim.v.errmsg = ''
+  t.type(':silent! e #<CR>')
+  t.ok(vim.v.errmsg:find('E194', 1, true), ':silent! hides it, and v:errmsg has it, as in Vim: ' .. vim.v.errmsg)
+  vim.g.after = nil
+  pcall(t.type, ':Eclipse edit # | let g:after = 1<CR>') -- :Eclipse by hand takes a | after it
+  t.eq(nil, vim.g.after, 'the let did not run')
   t.eq({}, t.commands())
 end)
-
-t.test('a refusal belongs to its own command only, wherever it is on the line', function()
-  start()
-  local host = package.loaded['neovim4eclipse.host_commands']
-  host.refuse('tabonly', function()
-    return 'refused here'
-  end)
-  t.forget()
-  pcall(t.type, ':tabn 2 | tabonly | tabn 3<CR>')
-  t.eq({ { 'tabnext', false, { '2' } } }, t.commands(), 'tabn 2 ran; tabonly refused; tabn 3 not run after the error')
-  t.ok(vim.v.errmsg:find('tabonly: refused here', 1, true), vim.v.errmsg)
-end)
-
 t.test('a Ctrl-V before a | in a name runs no second command (the text rides as hex)', function()
   start()
   vim.g.pwn = nil
@@ -796,154 +744,17 @@ t.test('a line break between two commands, one of them Eclipse\'s: refused, and 
   pcall(t.type, ':e `=CountedName()`<C-v><C-j>let g:after = 1<CR>')
   t.eq(0, vim.g.counted, 'the name was not expanded')
   t.eq(nil, vim.g.after)
-  t.ok(vim.v.errmsg:find('line break is not supported', 1, true), vim.v.errmsg)
+  t.ok(vim.v.errmsg:find('alone on its line', 1, true), vim.v.errmsg)
   t.eq('e `=CountedName()`' .. string.char(10) .. 'let g:after = 1', vim.fn.histget(':', -1),
     'the history keeps the line as typed')
   t.eq({}, t.commands())
 end)
 
-t.test('a name\'s escaped space before a | stays in the name', function()
+t.test('a name\'s escaped space at the end stays in the name', function()
   start()
-  t.type(':e a\\ | tabn 2<CR>')
-  t.eq({ { 'edit', false, { sent_path(vim.fn.getcwd() .. '/a ') } }, { 'tabnext', false, { '2' } } }, t.commands())
+  t.type(':e a\\ <CR>')
+  t.eq({ { 'edit', false, { sent_path(vim.fn.getcwd() .. '/a ') } } }, t.commands())
 end)
-
-t.test('whether a command is Neovim\'s is decided when it runs: :b 3 | file x renames buffer 3\'s file', function()
-  start()
-  local doc = t.document('a.txt')
-  vim.cmd('enew') -- a scratch buffer: :file here would be Neovim's own
-  t.forget()
-  t.type(':b ' .. doc .. ' | file new.txt<CR>')
-  t.eq(doc, vim.api.nvim_get_current_buf())
-  t.eq('file', (t.commands()[1] or {})[1], 'Eclipse renames the document\'s file')
-end)
-
-t.test('a line break anywhere refuses a line with a command for Eclipse; a line without one runs', function()
-  start()
-  vim.cmd('vsplit') -- if a q were Neovim's, it would close a window
-  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'x' })
-  for _, keys in ipairs({
-    ':e a\\|<C-v><C-j>tabn 2<CR>', -- an escaped | before the line break
-    ':q|<C-v><C-j>q<CR>',
-    ':g/x/p<C-v><C-j>q<CR>', -- Neovim's parse keeps the q in :g's argument; its run splits there
-    ':silent !echo<C-v><C-j>q<CR>', -- the same for :!
-    ':echo 1<C-v><C-j>q<CR>', -- the line break first, the Eclipse command after it
-    ':echo "a<C-v><C-j>" | q<CR>', -- in a string: the part after it alone (`" | q`) looks a comment
-    ':let g:s = "a<C-v><C-j>" | q<CR>',
-    ':echo "a<C-v><C-j>b" | q<CR>',
-  }) do
-    vim.v.errmsg = ''
-    pcall(t.type, keys)
-    t.ok(vim.v.errmsg:find('line break is not supported', 1, true), keys .. ': ' .. vim.v.errmsg)
-  end
-  t.eq({}, t.commands())
-  t.eq({}, t.sent('eclipse_buffer_closed'), 'no q reached Neovim')
-  t.eq(2, #vim.api.nvim_list_wins())
-  vim.g.after = nil
-  t.type(':let g:after = 1<C-v><C-j>let g:after += 1<CR>') -- none of Eclipse's: Neovim's, as typed
-  t.eq(2, vim.g.after)
-end)
-
--- ---- where the line is cut: Neovim's parser, and the few cases it does not decide ----
-
-t.test('a | with no command before it (q | | q) leaves both q to Eclipse', function()
-  start()
-  vim.cmd('vsplit') -- if a q were Neovim's, it would close a window
-  -- A | with no command before it is :print in Vim (`:|`), so the buffer needs a line to print:
-  -- on an empty one it fails (E749) and stops the line, as Neovim's own run does.
-  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'x' })
-  t.type(':q | | q<CR>')
-  t.type(':| :  q<CR>') -- :print first, then colons and spaces before the q
-  t.eq({
-    { 'quit', false, {} },
-    { 'quit', false, {} },
-    { 'quit', false, {} },
-  }, t.commands())
-  t.eq({}, t.sent('eclipse_buffer_closed'), 'no :quit reached Neovim')
-  t.eq(2, #vim.api.nvim_list_wins())
-end)
-
-t.test(':r !cmd keeps the | after it for the shell, as Neovim runs it, so nothing after it is cut off', function()
-  start()
-  vim.cmd('vsplit')
-  -- Neovim runs `echo x | q` in the shell (:help :bar), though nvim_parse_cmd splits at the |:
-  -- the q is the shell's, never a command of Eclipse's or Neovim's.
-  pcall(t.type, ':silent r !echo x | q<CR>')
-  t.eq('silent r !echo x | q', vim.fn.getreg(':'), 'the line ran as typed, not cut')
-  t.eq({}, t.commands())
-  t.eq({}, t.sent('eclipse_buffer_closed'))
-  t.eq(2, #vim.api.nvim_list_wins())
-end)
-
-t.test('a part Neovim cannot parse with a | after it is refused, so nothing after it escapes', function()
-  start()
-  vim.cmd('vsplit')
-  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'one', 'two', 'three' })
-  -- A bare range before a |: nvim_parse_cmd cannot read `3 | q`, so the q could be Neovim's.
-  pcall(t.type, ':3 | q<CR>')
-  t.ok(vim.v.errmsg:find('E492', 1, true), vim.v.errmsg)
-  -- A mark the line sets first: unreadable at Enter, refused when it runs (the rest is one :Eclipse).
-  vim.v.errmsg = ''
-  pcall(t.type, ":2mark a | 'a,'ad | q<CR>")
-  t.ok(vim.v.errmsg:find('more than one command', 1, true), vim.v.errmsg)
-  t.eq({ 'one', 'two', 'three' }, vim.api.nvim_buf_get_lines(0, 0, -1, false), 'nothing deleted')
-  t.eq({}, t.commands())
-  t.eq({}, t.sent('eclipse_buffer_closed'))
-  t.eq(2, #vim.api.nvim_list_wins())
-  -- Alone, with nothing after it, such a part is Neovim's as typed.
-  t.type(':3<CR>')
-  t.eq(3, vim.fn.line('.'))
-end)
-
-t.test('Neovim runs the line by its own rules: an error stops it with its own message, a :try catches', function()
-  start()
-  vim.cmd('vsplit')
-  pcall(t.type, ':b 999 | q<CR>')
-  t.eq('E86: Buffer 999 does not exist', vim.v.errmsg, 'Neovim\'s own message, nothing in front')
-  t.eq({}, t.commands(), 'the error stopped the line before the q')
-  vim.g.caught = nil
-  t.type(':try | e # | catch | let g:caught = 1 | endtry<CR>') -- no alternate file: E194
-  t.eq(1, vim.g.caught, 'the :try on one line caught the Eclipse command\'s error')
-  t.type(':try | tabn 3 | endtry<CR>')
-  t.eq({ { 'tabnext', false, { '3' } } }, t.commands(), 'and ran the one inside it')
-end)
-
-t.test(':r!cmd with a | after it is refused (its parse loses the !); ++opt before a !cmd is the shell\'s', function()
-  start()
-  vim.cmd('vsplit')
-  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'x' })
-  vim.v.errmsg = ''
-  pcall(t.type, ':r!echo x | q<CR>')
-  t.ok(vim.v.errmsg:find('more than one command', 1, true), vim.v.errmsg)
-  t.eq({ 'x' }, vim.api.nvim_buf_get_lines(0, 0, -1, false), 'no shell ran')
-  pcall(t.type, ':silent r ++bin !echo y | q<CR>') -- the | q is the shell's, as Neovim runs it
-  t.eq('silent r ++bin !echo y | q', vim.fn.getreg(':'), 'the line ran as typed, not cut')
-  pcall(t.type, ':silent w ++bin!cat | q<CR>') -- ++bin ends at the !, as Neovim reads it
-  t.eq('silent w ++bin!cat | q', vim.fn.getreg(':'), 'the line ran as typed, not cut')
-  pcall(t.type, ':silent r ++edit!echo y | q<CR>')
-  t.eq('silent r ++edit!echo y | q', vim.fn.getreg(':'), 'the line ran as typed, not cut')
-  t.eq({}, t.commands())
-  t.eq({}, t.sent('eclipse_buffer_closed'))
-  t.eq(2, #vim.api.nvim_list_wins())
-  -- A ! the parse holds (a bang, :silent!) is no shell: the line is cut as usual.
-  eclipse_saves()
-  t.document('A.txt', { 'a' })
-  t.type(':w! | tabn 2<CR>')
-  t.type(':silent! w | tabn 3<CR>')
-  t.eq({ { 'tabnext', false, { '2' } }, { 'tabnext', false, { '3' } } }, t.commands())
-end)
-
-t.test('a comment after a | takes the rest of the line, as in Vim', function()
-  start()
-  vim.cmd('vsplit')
-  vim.v.errmsg = ''
-  t.type(':" a note | q<CR>')
-  t.type(':echo 1 | " a note | q<CR>')
-  t.eq('', vim.v.errmsg)
-  t.eq({}, t.commands())
-  t.eq(2, #vim.api.nvim_list_wins())
-end)
-
 t.test('a command left to Neovim keeps an escaped line break in its name: no second command runs', function()
   start()
   vim.cmd('enew') -- a scratch buffer: :file here is Neovim's own
@@ -960,85 +771,90 @@ t.test('a command left to Neovim keeps an escaped line break in its name: no sec
   t.eq({}, t.commands())
 end)
 
-t.test('a shell command or a comment with a line break after it is refused: Neovim ends them there', function()
+t.test('a command run as typed must be one for Neovim\'s run too: :wincmd q | q left to Neovim is refused', function()
   start()
   vim.cmd('vsplit')
-  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'x' })
-  for _, keys in ipairs({
-    ':silent r !echo y<C-v><C-j>q<CR>',
-    ':silent w !cat<C-v><C-j>q<CR>',
-    ':silent r ++bin !echo y<C-v><C-j>q<CR>',
-    ':" a note<C-v><C-j>q<CR>',
-    ':echo 1 | " a note<C-v><C-j>q<CR>',
-  }) do
-    vim.v.errmsg = ''
-    pcall(t.type, keys)
-    t.ok(vim.v.errmsg ~= '', keys .. ' was refused')
-  end
-  t.eq({ 'x' }, vim.api.nvim_buf_get_lines(0, 0, -1, false), 'no shell ran')
+  -- :wincmd's parse keeps `| q` in its argument, its run takes one key and runs the rest. Here a
+  -- translation leaves it to Neovim, so :Eclipse ++run would run the text as typed.
+  package.loaded['neovim4eclipse.host_commands'].translate('wincmd', function() end)
+  vim.v.errmsg = ''
+  pcall(t.type, ':wincmd w | q<CR>')
+  t.ok(vim.v.errmsg:find('alone on its line', 1, true), vim.v.errmsg)
+  t.eq(2, #vim.api.nvim_list_wins(), 'no q reached Neovim')
+  t.eq({}, t.sent('eclipse_buffer_closed'))
+  t.type(':wincmd w<CR>') -- alone it runs as typed
   t.eq({}, t.commands())
-  t.eq({}, t.sent('eclipse_buffer_closed'), 'no q reached Neovim')
-  t.eq(2, #vim.api.nvim_list_wins())
 end)
 
--- ---- the table: every rule of the cut, one line each ----
+-- ---- the table: the gate, one line each ----
 
 -- Each row: the keys after `:`, and what becomes of the line: the names of the commands Eclipse
--- gets (in order), 'refused' and the error it gives (nothing for Eclipse), or 'neovim' (Neovim ran it as typed,
--- nothing for Eclipse). A new case found in a review is one more row. <C-v><C-j> types a line break.
-local CUT_CASES = {
-  { 'tabn 2 | tabn 3', { 'tabnext', 'tabnext' } },
-  { 'echo 1 | tabn 2', { 'tabnext' } }, -- Neovim's command kept, Eclipse's handed over
-  { 'echo "a|b" | tabn 2', { 'tabnext' } }, -- a | in a string is no cut
-  { 'q | | q', { 'quit', 'quit' } }, -- a bare | is :print, kept, and skipped
-  { '| q', { 'quit' } },
+-- gets, 'refused' (the gate refuses it: nothing of it runs, nothing for Eclipse; the error is
+-- "must be alone on its line" unless the row names another), or 'neovim'
+-- (Neovim ran it as typed, nothing for Eclipse). A new case found in a review is one more row.
+-- <C-v><C-j> types a line break, <C-v><C-m> a carriage return, <C-v><C-v> a Ctrl-V.
+local GATE_CASES = {
+  { 'tabn 2', { 'tabnext' } }, -- one command, Eclipse's
   { '  :  tabn 2', { 'tabnext' } },
-  { 'tabn 2 |', { 'tabnext' } },
-  { 'try | tabn 2 | endtry', { 'tabnext' } }, -- Neovim runs the :try
-  { 'tabn 2 " c | q', { 'tabnext' } }, -- a comment after a command hides the q
-  { '" c | q', 'neovim' }, -- a comment line
-  { 'echo 1 | " c | q', 'neovim' }, -- a comment after a |
-  { 'silent r !echo x | q', 'neovim' }, -- the | q is the shell's
-  { 'silent r ++bin!echo x | q', 'neovim' }, -- ++bin ends at the !
-  { 'silent w !cat | q', 'neovim' },
-  { 'r!echo x | q', 'refused', 'more than one command' }, -- the parse loses the !: no guess
-  { '3 | q', 'refused', 'E492' }, -- a bare range: Neovim's parser cannot read it
-  { 'b 999 | q', 'refused', 'E86' }, -- Neovim's own error stops the line (E86)
-  { 'echo 1<C-v><C-j>echo 2', 'neovim' }, -- a line break, nothing for Eclipse
-  { 'echo 1<C-v><C-j>tabn 2', 'refused', 'line break is not supported' }, -- a line break and a command for Eclipse
-  { 'g/x/p<C-v><C-j>q', 'refused', 'line break is not supported' },
-  { 'echo "a<C-v><C-j>" | q', 'refused', 'line break is not supported' }, -- read at every | and line break, so no string hides the q
+  { 'terminal echo a | cat', { 'terminal' } }, -- the parser reads one command: :terminal takes the |
+  { 'e a\\|b', { 'edit' } }, -- an escaped | is part of the name
+  { 'tabn 2 |', { 'tabnext' } }, -- the parser reads one command, as Neovim's run does
+  { 'echo 1 | echo 2', 'neovim' }, -- nothing of Eclipse's: as typed
+  { 'echo "a|b"', 'neovim' },
+  { 's/x/y/ | s/y/z/', 'neovim' },
+  { 'echo 1<C-v><C-j>echo 2', 'neovim' },
+  { 'echo 1 | q foo', 'neovim' }, -- :q with an argument is not Eclipse's: Neovim's E488
+  { 'w | q', 'refused' },
+  { 'tabn 2 | tabn 3', 'refused' },
+  { 'echo 1 | tabn 2', 'refused' },
+  { '| q', 'refused' },
+  { 'q | | q', 'refused' },
+  { 'let g:x = 1 | q', 'refused' }, -- the parser reads one :let; Neovim's run splits it
+  { 'if 1 | q | endif', 'refused' },
+  { 'try | tabn 2 | endtry', 'refused' },
+  { 'echo "a | q"', 'refused' }, -- stricter than Vim: the part ` q"` reads as :q
+  { 's/a\\|e/x/', 'refused' }, -- stricter than Vim: the part `e/x/` reads as :e
+  { '" c | q', 'refused' },
+  { 'silent r !echo x | q', 'refused' },
+  { 'r!echo x | q', 'refused' },
+  { '3 | q', 'refused' },
+  { 'b 999 | q', 'refused' },
+  { 'echo 1<C-v><C-j>tabn 2', 'refused' },
+  { 'g/x/p<C-v><C-j>q', 'refused' }, -- the parser keeps the q in :g's argument; its run splits
+  { 'silent !echo<C-v><C-j>q', 'refused' },
+  { 'echo "a<C-v><C-j>" | q', 'refused' },
+  { 'e a\\|<C-v><C-j>tabn 2', 'refused' },
+  { 'terminal echo a<C-v><C-j>q', 'refused' }, -- a line break: no whole-line read
+  { 'wincmd q | q', 'refused' }, -- the part `q` is Eclipse's (:wincmd itself is window_commands.lua's)
+  { 'e a<C-v><C-v>|q', { 'edit' } }, -- a Ctrl-V on the line makes the | part of the name
+  { 'echo 1<C-v><C-m>q', 'refused' }, -- a carriage return is read as a separator
+  { 'help help<C-v><C-m>q', 'refused' }, -- :help ends its argument at it and runs the q
 }
 
-t.test('the table of cut cases', function()
+t.test('the table of gate cases', function()
   start()
   vim.cmd('vsplit') -- a q left to Neovim would close a window
-  local host = package.loaded['neovim4eclipse.host_commands']
-  for _, case in ipairs(CUT_CASES) do
-    local keys, want, because = case[1], case[2], case[3]
-    local line = keys:gsub('<C%-v><C%-j>', string.char(10))
+  for _, case in ipairs(GATE_CASES) do
+    local keys, want, because = case[1], case[2], case[3] or 'a command for Eclipse must be alone on its line'
+    -- The line as Neovim holds it: Ctrl-V puts the key after it on the line as it is.
+    local line = keys:gsub('<C%-v><C%-j>', string.char(10)):gsub('<C%-v><C%-m>', string.char(13)):gsub('<C%-v><C%-v>', string.char(22))
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'x' }) -- :print and :g need a line
     t.forget()
     vim.v.errmsg = ''
     pcall(t.type, ':' .. keys .. '<CR>')
-    local parts = {}
-    for _, c in ipairs(host.cut(line)) do
-      parts[#parts + 1] = (c.skip or '') .. (c.text or '')
-    end
-    t.eq(line, table.concat(parts), keys .. ': the cut joins back to the line')
     local names = vim.tbl_map(function(c)
       return c[1]
     end, t.commands())
     if want == 'refused' then
       t.eq({}, names, keys)
       t.ok(vim.v.errmsg:find(because, 1, true), keys .. ': refused: ' .. vim.v.errmsg)
+      t.eq({ 'x' }, vim.api.nvim_buf_get_lines(0, 0, -1, false), keys .. ': nothing of it ran')
     elseif want == 'neovim' then
       t.eq({}, names, keys)
       t.eq(line, vim.fn.getreg(':'), keys .. ': Neovim ran it as typed')
     else
       t.eq(want, names, keys)
     end
-    -- Put back once the line has run, also when its :Eclipse never ran (put_back, scheduled).
     t.wait_for(keys .. ': the history keeps the line as typed', function()
       return vim.fn.histget(':', -1) == line
     end)
@@ -1047,28 +863,17 @@ t.test('the table of cut cases', function()
   end
 end)
 
-t.test('a cut that Neovim would split otherwise is refused, not run (the self-check)', function()
-  start()
-  vim.cmd('vsplit')
-  -- A parser that reads the replacement line as one command, as if :Eclipse took the | after it:
-  -- the new line no longer cuts where the old one did.
-  local real = vim.api.nvim_parse_cmd
-  vim.api.nvim_parse_cmd = function(text, opts)
-    local p = real(text, opts)
-    if text:match('^Eclipse') then
-      p.nextcmd = ''
-    end
-    return p
-  end
-  vim.v.errmsg = ''
-  local ok = pcall(t.type, ':q | echo 1<CR>')
-  vim.api.nvim_parse_cmd = real
-  t.ok(vim.v.errmsg:find('cannot be split into its commands safely', 1, true), tostring(ok) .. ' ' .. vim.v.errmsg)
-  t.eq({}, t.commands())
-  t.eq(2, #vim.api.nvim_list_wins())
-end)
+--- Types `:Eclipse ++run {text, in hex} | {rest}`: a :Eclipse line by hand, as a mapping may
+--- write one, so that something follows the ++run on its line (a typed line never has that: the
+--- gate lets a command for Eclipse run only alone on its line).
+local function run_by_hand(text, rest)
+  local hex = text:gsub('.', function(c)
+    return ('%02x'):format(c:byte())
+  end)
+  pcall(t.type, ':Eclipse ++run ' .. hex .. ' | ' .. rest .. '<CR>')
+end
 
-t.test('an autocommand\'s error in a command left to Neovim lets the line go on, as a typed line does', function()
+t.test('an autocommand\'s error in a command left to Neovim lets a hand-written :Eclipse line go on, as in Vim', function()
   start()
   vim.cmd('vsplit') -- a float would be the usual case; here a :q left to Neovim by a hook
   local host = package.loaded['neovim4eclipse.host_commands']
@@ -1078,7 +883,7 @@ t.test('an autocommand\'s error in a command left to Neovim lets the line go on,
   end)
   vim.api.nvim_create_autocmd('QuitPre', { once = true, command = 'echoerr "a plug-in failed"' })
   vim.g.after = nil
-  pcall(t.type, ':q | let g:after = 1<CR>')
+  run_by_hand('q', 'let g:after = 1')
   t.eq(1, vim.g.after, 'the rest of the line ran: ' .. vim.v.errmsg)
   t.eq('a plug-in failed', vim.v.errmsg)
   -- The same from a function the autocommand calls, as plug-ins mostly do.
@@ -1089,21 +894,18 @@ t.test('an autocommand\'s error in a command left to Neovim lets the line go on,
   ]])
   vim.api.nvim_create_autocmd('QuitPre', { once = true, command = 'call PluginFails()' })
   vim.g.after = nil
-  pcall(t.type, ':q | let g:after = 2<CR>')
+  run_by_hand('q', 'let g:after = 2')
   leave = false
   t.eq(2, vim.g.after, 'the rest of the line ran: ' .. vim.v.errmsg)
   t.eq('a function failed', vim.v.errmsg)
   t.eq({}, t.commands())
   -- An error of the command itself still stops the line, as in Vim.
-  vim.g.after = nil
-  vim.cmd('enew') -- a scratch buffer: :file here is Neovim's
-  pcall(t.type, ':file | let g:after = 1<CR>') -- :file alone is Neovim's too: no error
-  vim.g.after = nil
   vim.cmd('new')
   vim.bo.buftype = 'nofile'
   vim.cmd('file taken')
-  vim.cmd('enew')
-  pcall(t.type, ':file taken | let g:after = 2<CR>') -- E95: a buffer with that name exists
+  vim.cmd('enew') -- a scratch buffer: :file here is Neovim's
+  vim.g.after = nil
+  run_by_hand('file taken', 'let g:after = 2') -- E95: a buffer with that name exists
   t.ok(vim.v.errmsg:find('E95', 1, true), vim.v.errmsg)
   t.eq(nil, vim.g.after, 'the error stopped the line')
 end)

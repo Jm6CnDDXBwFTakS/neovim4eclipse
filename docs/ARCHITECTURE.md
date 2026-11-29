@@ -162,7 +162,7 @@ name also leave an empty, unloaded buffer of that name (Vim's alternate file); t
 the command is over, or an editor opened on that file later could not give its buffer that name.
 `:wq`, `:x` and `:wa` stay Eclipse's commands (`util/HostCommand`): they close editors or save editors
 that have no buffer. An error fails the write as a real failed write does
-(`nvim_echo` with `err = true`, which works like `:echoerr`): Neovim shows it, `:w | q` stops before
+(`nvim_echo` with `err = true`, which works like `:echoerr`): Neovim shows it, `vim.cmd('w | q')` stops before
 quitting, and `:bufdo update` stops at that buffer, which stays `'modified'`. `'modified'` follows Eclipse's
 dirty flag: `EditorAttachManager` listens to each editor's `PROP_DIRTY` and calls
 `NeovimSession.setModifiedAsync` (`LuaScripts.SET_MODIFIED`), and every push of Eclipse's text sets it
@@ -1042,25 +1042,25 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   UI thread.
 - **Host commands are parsed by Neovim** (`LuaScripts.HOST_COMMANDS`): Enter on a `:` line goes to Neovim
   like any key. Just before the line runs, a `CmdlineLeavePre` autocommand parses it with
-  `nvim_parse_cmd()`; a command Eclipse carries out (`:q`, `:wq`, `:e`, `:tabn` ..., the table in
-  `util/HostCommand`) is replaced with `setcmdline()` by `:Eclipse ++run {the command's text, in hex}`, a user command
-  that decides it when it runs, after the commands before it on the line (so `:cd sub | e x` opens
-  `sub/x`), runs its form `:Eclipse[!] {full name} {args}`, which sends `eclipse_command`, and puts
-  the typed line back in the history. Example: `:tabn 3` runs as `:Eclipse tabnext 3`. An error of
-  one stops the rest of the line, as in Vim. The line is cut only where `nvim_parse_cmd()` says
-  the next command begins, and each command's text is the line's own up to there, its `|`
-  included; every other command stays byte for byte, so Neovim runs the line by its own rules (an
-  error from an autocommand lets `:w | q` go on, a `:try` on one line catches). The cut adds a short
-  list to Neovim's parse, each case with a spec in `host_commands_spec.lua`: a bare `|` (`:print`)
-  is skipped, `:w !cmd` and `:r !cmd` keep the rest for the shell and a comment the rest of the
-  line, and a part Neovim cannot parse with a `|` after it (`:3 | q`, `:r!cmd`) is refused, since
-  what follows could be Eclipse's. A line with a line break is never cut: when any part of it
-  between its line breaks and `|`s may be Eclipse's, it is refused, since there Neovim's parser and its run
-  disagree (`:g/x/p`, a line break, `q`). Since this happens on Neovim's command line, a mapping's `:q<CR>`, a macro,
+  `nvim_parse_cmd()`. One gate decides it: a command Eclipse carries out (`:q`, `:wq`, `:e`, `:tabn`
+  ..., the table in `util/HostCommand`) runs only alone on its line. A line with no line break that
+  the parser reads as one such command (`:tabn 3`, and `:terminal make | tee log`, whose `|` is the
+  command's) is replaced with `setcmdline()` by `:Eclipse ++run {the line, in hex}`, a user command
+  that decides it when it runs, runs its form `:Eclipse[!] {full name} {args}`, which sends
+  `eclipse_command`, and puts the typed line back in the history. Example: `:tabn 3` runs as
+  `:Eclipse tabnext 3`. Any other line is split by its text alone at every `|`, line break and carriage return (after
+  which `:help` runs the rest), and
+  when a part may be Eclipse's, the whole line is refused (`:w | q`, `:echo 1 | tabn 2`); else
+  Neovim runs it as typed, by its own rules. The split is stricter than Vim's reading (a `|` in a
+  string or a pattern splits too), never looser, so no rule of Vim's command line (a `|` given to
+  a shell, kept by `:g` or `:normal`, a line break the parser and the run read differently) can
+  hide a command for Eclipse; the parser is trusted only to find one, never to clear a line
+  (`:let x = 1 | q` parses as one `:let`, and is refused). The cases are a table in
+  `host_commands_spec.lua`. Since this happens on Neovim's command line, a mapping's `:q<CR>`, a macro,
   `:normal` and `@:` go the same way. Replacing the line rather than cancelling it (`v:event.abort`) keeps
   `@:` working: a cancelled line is no "last command line" (E30), as an experiment on Neovim 0.12 showed.
-- **Safety nets** for what Neovim runs itself (`<Cmd>bd`, `vim.cmd.quit()`, `:bufdo bd`, a command after
-  the `|` of a command that keeps it, such as `:let x = 1 | q`): `BufDelete` / `BufWipeout` on a document buffer and `QuitPre` send `eclipse_buffer_closed`, and
+- **Safety nets** for what Neovim runs itself (`<Cmd>bd`, `vim.cmd.quit()`, `:bufdo bd`, a command
+  that `:windo`, `:g` or `:exe` runs, such as `:exe "q"`): `BufDelete` / `BufWipeout` on a document buffer and `QuitPre` send `eclipse_buffer_closed`, and
   `EditorAttachManager` closes the editor showing that buffer (asking about changes). They cannot stop
   Neovim: on its last window a quit still ends it. Ignored while the session closes (its `:qa!`
   fires `QuitPre` too) and for a buffer no editor shows (a closed file's kept buffer). The buffer
