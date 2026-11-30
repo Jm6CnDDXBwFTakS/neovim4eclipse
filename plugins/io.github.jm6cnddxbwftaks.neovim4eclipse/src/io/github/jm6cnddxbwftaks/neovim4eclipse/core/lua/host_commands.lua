@@ -88,8 +88,7 @@
 --
 -- A file name arrives as a full path (`:e name`, `:wq name`, `:x name`, `:file name`). The rewrite expands it
 -- once, from the parsed line, as Neovim's own command would (`expandcmd()`: `%:h/x`, `#`, `~`,
--- escapes taken out) and makes it absolute against the window's folder (`fnamemodify(':p')`, then
--- `vim.fs.normalize`), so Eclipse uses the file Neovim would, and `:e x`, `:w x` and `:wq x` mean
+-- escapes taken out) and makes it absolute against the window's folder (`paths.full`), so Eclipse uses the file Neovim would, and `:e x`, `:w x` and `:wq x` mean
 -- the same file. `./x` is that folder too, as in Neovim; the file's own folder is `%:h/x`. One
 -- exception: `:file x`, a name with no folder in it, is put beside the file (a rename in place),
 -- its folder joined as a path, not expanded.
@@ -226,6 +225,7 @@ local file_commands = { edit = true, wq = true, xit = true, exit = true, file = 
 -- the file "+foo" and runs no :foo, as in Vim.
 local cmd_commands = { edit = true }
 local canonical = package.loaded['neovim4eclipse.paths'].canonical -- PATHS: case, links, separators
+local full = package.loaded['neovim4eclipse.paths'].full -- absolute, a leading ~ kept
 -- Runs the +cmd of :e +cmd name as Vim does: + alone goes to the last line, +10 to line
 -- 10, +/pat to the first match, any other an Ex command. It is what you typed (a
 -- completed file name has its + escaped, so a name never becomes one).
@@ -462,7 +462,7 @@ local function open_document_edited(p)
   if not ok or expanded == '' then
     return nil
   end
-  local target = canonical(vim.fn.fnamemodify(expanded, ':p'))
+  local target = canonical(full(expanded))
   local current = vim.api.nvim_get_current_buf()
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
     local file = vim.b[b].neovim4eclipse_file -- a document's buffer (DOCUMENT_BUFFER)
@@ -503,10 +503,10 @@ end
 -- The name is expanded here, once, from the parsed form, where a completed name's
 -- escapes are as Neovim wrote them: expandcmd() expands what :edit expands (%, #, ~,
 -- $HOME; E194 when there is no alternate file for #) and takes the backslashes out
--- (an escaped space a space, an escaped backtick a plain one); fnamemodify(':p') makes it
+-- (an escaped space a space, an escaped backtick a plain one); paths.full makes it
 -- absolute against the window's folder (getcwd(0): the project's root, or a folder
--- you went to with :cd or :lcd), as Neovim's :w other.txt does; vim.fs.normalize
--- resolves ../, without expanding $NAME a second time (a file named x$HOME stays so).
+-- you went to with :cd or :lcd), as Neovim's :w other.txt does, and
+-- resolves ../, without expanding $NAME a second time (a file named x$HOME stays so, and one named ~x).
 -- Example, editing src/Main.java in /ws/app: `:e notes.txt` and `:e ./notes.txt` give
 -- /ws/app/notes.txt, `:wq %:h/Copy.java` /ws/app/src/Copy.java, `:x ++p out/a.txt`
 -- { '++p', '/ws/app/out/a.txt' }, `:e +10 a.txt` { '+10', '/ws/app/a.txt' }, and
@@ -547,7 +547,8 @@ function file_words(raw, cmd) -- the local declared above the :Eclipse command
   if expanded:find(LINE_BREAK) then
     return nil, 'a file name with a line break is not supported'
   end
-  if beside and not rest:match('^[~%%#$<`]') and vim.fn.fnamemodify(expanded, ':t') == expanded then
+  -- `~` needs no mention: expanded, it is a path (`~/x`); left, the name's own (`:file ~x`).
+  if beside and not rest:match('^[%%#$<`]') and vim.fn.fnamemodify(expanded, ':t') == expanded then
     -- A name with no folder in it, put beside the file: the folder is joined as a path, never
     -- expanded as text. Not `%:h/` in front of the typed name: expandcmd() would then read the
     -- file's folder as typed text, and a folder named with a backtick (a cloned repository's) ran
@@ -555,7 +556,10 @@ function file_words(raw, cmd) -- the local declared above the :Eclipse command
     words[#words + 1] = vim.fs.normalize(vim.fs.joinpath(beside, expanded), { expand_env = false })
     return words
   end
-  words[#words + 1] = vim.fs.normalize(vim.fn.fnamemodify(expanded, ':p'), { expand_env = false })
+  if expanded:sub(1, 1) == '~' and vim.fn.getcwd() == '' then
+    return nil, 'E187: Directory unknown' -- the folder is gone: joined to it, ~x would be /~x
+  end
+  words[#words + 1] = full(expanded)
   return words
 end
 

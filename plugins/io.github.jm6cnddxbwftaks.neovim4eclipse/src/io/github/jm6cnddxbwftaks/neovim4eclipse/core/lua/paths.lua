@@ -14,7 +14,7 @@
 -- Neovim stores a buffer's name with links resolved, but a written name (`:w`) as typed. Each
 -- script once had its own comparison, and each platform's fix landed in one of them only.
 --
--- The rule (`canonical(path)`): absolute (`fnamemodify(':p')` for a relative name), then resolved
+-- The rule (`canonical(path)`): absolute (`fnamemodify(':p')`, or `full` for a `~`), then resolved
 -- (`fs_realpath`: symbolic links, junctions, 8.3 names, macOS's NFD names; for a file that does not
 -- exist yet, its nearest existing folder resolved plus the rest), with `/` separators and `.` and
 -- `..` resolved (`vim.fs.normalize`, environment variables not expanded: a folder may be named
@@ -23,7 +23,7 @@
 -- is the folder's or starts with it and a `/`. Example on Windows: `C:\link\App\a.txt` and
 -- `c:/ws/app/A.TXT`, with `C:\link` a junction to `C:\ws`, are both `c:/ws/app/a.txt`.
 --
--- For tests, any platform anywhere. `rules(platform)` gives the same three functions for a platform
+-- For tests, any platform anywhere. `rules(platform)` gives the same functions for a platform
 -- given as `{ win32 = bool, ignorecase = bool, realpath = fn }`, so the Windows and macOS rules are
 -- tested on Linux with a fake `realpath`; the module's own functions use this machine's
 -- (`current()`).
@@ -44,6 +44,21 @@ function M.current()
   return { win32 = vim.fn.has('win32') == 1, ignorecase = vim.o.fileignorecase, realpath = vim.uv.fs_realpath }
 end
 
+--- `name` as Eclipse is sent it: absolute against the window's folder, with `/` only. As plain
+--- Neovim reads a name once it is expanded, which is done by then (`expandcmd()`): a leading `~` is
+--- a character of it. Both functions below would expand it: fnamemodify a `~` or `~user` (the file
+--- `~root`, typed `\~root`, became /root), vim.fs.normalize any `~` in front (the file `~x` became
+--- /home/youx). So such a name is joined to the folder first, and neither meets a `~` at the start.
+--- fnamemodify is asked for an absolute name too: it follows a link before a `..` behind it, as the
+--- system does, where normalize takes `lnk/..` away as text. Example, in /ws/app: full('~x') is
+--- /ws/app/~x, full('../a.txt') /ws/a.txt.
+function M.full(name)
+  if name:sub(1, 1) == '~' then
+    name = (vim.fn.getcwd():gsub('[/\\]$', '')) .. '/' .. name -- the root, / or C:\, ends in one
+  end
+  return vim.fs.normalize(vim.fn.fnamemodify(name, ':p'), { expand_env = false })
+end
+
 function M.rules(platform)
   local R = {}
   local opts = { win = platform.win32, expand_env = false }
@@ -51,7 +66,9 @@ function M.rules(platform)
     if path == nil or path == '' then
       return ''
     end
-    if not absolute(path, platform.win32) then
+    if path:sub(1, 1) == '~' then
+      path = M.full(path)
+    elseif not absolute(path, platform.win32) then
       path = vim.fn.fnamemodify(path, ':p')
     end
     local full = vim.fs.normalize(path, opts)

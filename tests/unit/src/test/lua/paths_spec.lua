@@ -61,6 +61,22 @@ t.test('every case of the shared table, on its platform\'s rule', function()
   end
 end)
 
+t.test('full: a leading ~ is the name\'s own, in the root folder too', function()
+  local paths = package.loaded['neovim4eclipse.paths']
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, 'p')
+  vim.cmd.lcd(vim.fn.fnameescape(dir))
+  local here = vim.fs.normalize(vim.fn.getcwd(), { expand_env = false })
+  for _, name in ipairs({ '~', '~x', '~~', '~root', '~/x', 'a/~x', '$HOME' }) do
+    t.eq(here .. '/' .. name, paths.full(name), name)
+    t.eq(paths.canonical(here .. '/' .. name), paths.canonical(name), 'compared the same way: ' .. name)
+  end
+  t.eq(here .. '/~x', paths.full(here .. '/~x'))
+  local root = vim.fn.has('win32') == 1 and here:sub(1, 3) or '/'
+  vim.cmd.lcd(root)
+  t.eq(root .. '~x', paths.full('~x'), 'one slash')
+end)
+
 t.test('this machine\'s rule on real files: a link, a relative name, and a file not there yet', function()
   local paths = package.loaded['neovim4eclipse.paths']
   local dir = vim.fn.tempname()

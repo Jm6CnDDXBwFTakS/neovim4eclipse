@@ -113,6 +113,35 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         return Arrays.stream(project.members()).map(IResource::getName).sorted().toList();
     }
 
+    /** A write to a name that begins with ~ is refused: Neovim gives no folder with it. */
+    @Test
+    void aWriteToANameThatBeginsWithATildeIsRefused() throws Exception {
+        List<String> before = memberNames();
+        try {
+            runCommandLine(widget, "w ~copy.txt");
+            waitUntil("the write refused", TIMEOUT_MS,
+                    () -> String.valueOf(SessionProbe.lua(session, "return vim.v.errmsg")).contains("type ./~copy.txt"));
+            assertEquals(before, memberNames(), "nothing was written");
+        } finally {
+            // Not refused, it lands in Eclipse's own folder: this module's, in the checkout.
+            Files.deleteIfExists(Path.of("~copy.txt"));
+        }
+    }
+
+    /** A file whose name begins with ~ is one of the project, as in Neovim, not one by the home folder. */
+    @Test
+    void aNameThatBeginsWithATildeIsAFileOfTheProject() throws Exception {
+        runCommandLine(widget, "w ./~copy.txt");
+        waitUntil("the copy in the project", TIMEOUT_MS, () -> project.getFile("~copy.txt").exists());
+        assertEquals("alpha\nbeta\ngamma\n", fileText("~copy.txt"));
+
+        runCommandLine(widget, "e ~copy.txt");
+        waitUntil("its editor", TIMEOUT_MS, () -> page().getActiveEditor() != null
+                && page().getActiveEditor().getEditorInput().getAdapter(IFile.class) instanceof IFile file
+                && file.equals(project.getFile("~copy.txt")));
+        page().closeEditor(page().getActiveEditor(), false);
+    }
+
     @Test
     void aWriteUnderAnotherNameIsACopyAndTheEditorKeepsItsChanges() {
         List<String> dialogs = closeModalDialogsWhile(widget);

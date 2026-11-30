@@ -339,6 +339,105 @@ for _, name in ipairs({ 'x$HOME', 'a%b', 'my file.txt' }) do
   end)
 end
 
+-- What plain Neovim opens for each: expandcmd() expands ~/x and ~user, and a ~ still in front after
+-- it is the name's own (`\~` included).
+t.test('a name that begins with ~ after the expansion is that file, not one by the home folder', function()
+  local app = editing_main_in_a_project()
+  local names = { ['~x'] = '~x', ['~x/y'] = '~x/y', ['~'] = '~', ['~~'] = '~~', ['./~x'] = '~x',
+    ['sub/~x'] = 'sub/~x', ['~x/../y'] = 'y' }
+  if vim.fn.has('win32') == 0 then -- there a backslash is a separator
+    names['\\~x'], names['\\~'], names['\\~root'] = '~x', '~', '~root'
+  end
+  for typed, file in pairs(names) do
+    for _, cmd in ipairs({ 'e', 'wq', 'x', 'exit', 'Eclipse edit', 'Eclipse wq' }) do
+      t.forget()
+      t.type(':' .. cmd .. ' ' .. typed .. '<CR>')
+      local sent = t.commands()
+      t.eq(1, #sent, cmd .. ' ' .. typed)
+      t.eq({ sent_path(app .. '/' .. file) }, sent[1][3], cmd .. ' ' .. typed)
+    end
+  end
+  t.forget()
+  t.type(':e ~/x.txt<CR>') -- the home folder's, as before
+  t.same_file(vim.fn.expand('~') .. '/x.txt', t.commands()[1][3][1])
+end)
+
+t.test('.. behind a link goes up from where the link leads, as in Neovim, absolute, relative or named ~l', function()
+  local app = editing_main_in_a_project()
+  local other = vim.fs.dirname(app) .. '/other'
+  vim.fn.mkdir(other .. '/deep', 'p')
+  for _, link in ipairs({ 'lnk', '~l' }) do
+    local made, why = vim.uv.fs_symlink(other .. '/deep', app .. '/' .. link, { dir = true, junction = true })
+    t.ok(made, why)
+  end
+  for _, typed in ipairs({ app .. '/lnk/../z.txt', 'lnk/../z.txt', '~l/../z.txt', app .. '/~l/../z.txt' }) do
+    local plain = vim.fn.fnamemodify(typed:sub(1, 1) == '~' and './' .. typed or typed, ':p') -- Neovim's own reading
+    for _, cmd in ipairs({ 'e', 'wq', 'x', 'Eclipse edit' }) do
+      t.forget()
+      t.type(':' .. cmd .. ' ' .. typed .. '<CR>')
+      local sent = t.commands()
+      t.eq(1, #sent, cmd .. ' ' .. typed)
+      t.eq({ sent_path(vim.fs.normalize(plain, { expand_env = false })) }, sent[1][3], cmd .. ' ' .. typed)
+      if vim.fn.has('win32') == 0 then
+        t.same_file(other .. '/z.txt', sent[1][3][1], cmd .. ' ' .. typed)
+      end
+    end
+  end
+end)
+
+t.test(':e of an open file through a link and .. is that file', function()
+  local app = editing_main_in_a_project()
+  local other = vim.fs.dirname(app) .. '/other'
+  vim.fn.mkdir(other .. '/deep', 'p')
+  local made, why = vim.uv.fs_symlink(other .. '/deep', app .. '/lnk', { dir = true, junction = true })
+  t.ok(made, why)
+  if vim.fn.has('win32') == 1 then
+    t.skip('there a .. takes the link away as text')
+  end
+  local main = vim.api.nvim_get_current_buf()
+  vim.o.hidden = true
+  vim.cmd.edit(vim.fn.fnameescape(other .. '/z.txt'))
+  local open = vim.api.nvim_get_current_buf()
+  t.run('DOCUMENT_BUFFER', tostring(open))
+  vim.b[open].neovim4eclipse_file = other .. '/z.txt'
+  for _, typed in ipairs({ app .. '/lnk/../z.txt', 'lnk/../z.txt' }) do
+    vim.cmd.buffer(main)
+    t.forget()
+    t.type(':e ' .. typed .. '<CR>')
+    t.eq({}, t.commands(), typed .. ': Neovim\'s, since an editor has it open')
+    t.eq(open, vim.api.nvim_get_current_buf(), typed)
+  end
+end)
+
+t.test('in a folder that is gone, a name that begins with ~ is refused, not taken as one of the root folder', function()
+  start()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, 'p')
+  vim.cmd.lcd(vim.fn.fnameescape(dir))
+  local getcwd = vim.fn.getcwd
+  vim.fn.getcwd = function() return '' end -- as Neovim answers then (Windows lets no one remove it)
+  for _, cmd in ipairs({ 'e', 'wq', 'x', 'Eclipse edit' }) do
+    vim.v.errmsg = ''
+    pcall(t.type, ':' .. cmd .. ' ~x<CR>')
+    t.ok(vim.v.errmsg:find('E187', 1, true) ~= nil, cmd .. ': ' .. vim.v.errmsg)
+  end
+  vim.fn.getcwd = getcwd
+  t.eq({}, t.commands())
+end)
+
+t.test(':file ~x renames the file where it is; :file ~/x goes to the home folder', function()
+  local app = editing_main_in_a_project()
+  vim.b.neovim4eclipse_file = app .. '/src/Main.java'
+  for _, typed in ipairs(vim.fn.has('win32') == 1 and { '~x' } or { '~x', '\\~x' }) do
+    t.forget()
+    t.type(':file ' .. typed .. '<CR>')
+    t.eq({ { 'file', false, { sent_path(app .. '/src/~x') } } }, t.commands(), typed)
+  end
+  t.forget()
+  t.type(':file ~/x.txt<CR>')
+  t.same_file(vim.fn.expand('~') .. '/x.txt', t.commands()[1][3][1])
+end)
+
 t.test(':e a b is the one file "a b", as Neovim\'s :edit reads it', function()
   local app = editing_main_in_a_project()
   t.type(':e a b<CR>')

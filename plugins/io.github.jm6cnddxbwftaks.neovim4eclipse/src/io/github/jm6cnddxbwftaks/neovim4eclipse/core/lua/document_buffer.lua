@@ -237,12 +237,39 @@ local function ask(b, kind, name, first, last)
   return true, saved_as
 end
 
+-- The file a write is to, absolute, or nil: refused, with a message. Neovim gives the full name but
+-- for one that begins with `~`, which it takes for absolute (the file `~x`, also `:sav ~x`'s new
+-- name): that one says no folder, and later, after a `:lcd`, would mean another file. So it is
+-- refused rather than guessed, whatever command wrote it (not under `:noautocmd`, which runs
+-- no hook); `./~x` is read like any name. The editor's
+-- own file is known by the buffer's full name, so its `:w` works when it is called `~x`. Own by the
+-- file Eclipse shows, not by the buffer's name alone, which `:sav ~x` has changed by now.
+-- Example: `:w ~x` shows "E212: ... type ./~x", and Eclipse is asked nothing.
+local function write_target(ev)
+  local name = vim.api.nvim_buf_get_name(ev.buf)
+  local renamed = canonical(name) ~= canonical(vim.b[ev.buf].neovim4eclipse_file)
+  if ev.match:sub(1, 1) ~= '~' then
+    return vim.fn.fnamemodify(ev.match, ':p')
+  elseif ev.match == vim.fn.bufname(ev.buf) and not renamed then
+    return name
+  end
+  if renamed then
+    state_of(ev.buf).saveas_tried = true -- the BufFilePost check puts the name back, quietly
+  end
+  fail("E212: Can't open file for writing: for a name that begins with ~, type ./" .. ev.match)
+  wipe_left_over(ev.buf, { ev.match })
+  return nil
+end
+
 -- The hooks, one function each for every document buffer; ev.buf is the buffer the event is
 -- for (each autocommand is local to one buffer).
 
 local function on_write(ev)
   local file = vim.b[ev.buf].neovim4eclipse_file
-  local target = vim.fn.fnamemodify(ev.match, ':p')
+  local target = write_target(ev)
+  if not target then
+    return
+  end
   if canonical(target) == canonical(file) then
     if ask(ev.buf, '', '', 0, 0) then
       vim.bo[ev.buf].modified = false
@@ -290,7 +317,10 @@ end
 -- saves whole: :5,10w! would leave only those lines on disk, and >> would double the file.
 local LINE_WRITES = { FileWriteCmd = 'lines', FileAppendCmd = 'append' }
 local function on_line_write(ev)
-  local target = vim.fn.fnamemodify(ev.match, ':p')
+  local target = write_target(ev)
+  if not target then
+    return
+  end
   if own(ev.buf, target) then
     return fail('Eclipse saves this file only whole; use :w')
   end
@@ -323,6 +353,8 @@ local function after_rename(ev)
           -- Not through :file: a line break would split the command in two (see the
           -- read hook in PROJECT_FILES); the API takes the name as it is.
           pcall(vim.api.nvim_buf_set_name, b, file)
+        elseif file == '' then
+          vim.cmd('keepalt noautocmd 0file') -- no name: `:file` without one would only show it
         else
           vim.cmd('keepalt noautocmd file ' .. vim.fn.fnameescape(file))
         end

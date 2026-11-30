@@ -43,6 +43,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- A file whose name begins with `~` (`~x`) is that file, as in Neovim: `:e ~x`, `:sp ~x`, `:wq ~x`
+  and `:x ~x` used a path by your home folder instead (`/home/youx`), and `:file ~x`, which renames
+  the file, was refused for it. A write, for
+  which Neovim gives no folder with such a name, refuses it (`:w ~x`, `:sav ~x`) and takes `./~x`;
+  it went to Eclipse's own folder before. On Linux and macOS a name with an escaped `~` was expanded too (`:e \~root`, for a file named `~root`). `~/x` and `~user/x` mean the home folder, as before.
 - A quit that Neovim runs itself and refuses (`<Cmd>qa`, `:exe "wqa"` or `vim.cmd.qall()` with a
   buffer not yet written: E162, E141) no longer closes the editor: Eclipse is told of such a quit
   only once Neovim has closed the window or ends.

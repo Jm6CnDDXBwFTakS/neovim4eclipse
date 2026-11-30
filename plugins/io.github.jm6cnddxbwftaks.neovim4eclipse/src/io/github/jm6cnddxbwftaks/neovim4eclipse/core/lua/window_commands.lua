@@ -71,6 +71,7 @@ if not (windows and host and paths) then
     .. 'neovim4eclipse.host_commands (LuaScripts.PATHS, WINDOWS, HOST_COMMANDS) first', 0)
 end
 local canonical = paths.canonical -- PATHS: case, links, separators
+local full = paths.full -- as :e's names are sent: with / only, $NAME and ~ not expanded again
 local M = {}
 
 local JUMP_FIRST = 'a split that jumps to a tag is not supported; Ctrl-] goes to the declaration in this editor'
@@ -119,11 +120,6 @@ local function split(vertical, mods, file)
     words[#words + 1] = file
   end
   return words
-end
-
---- A full path as :e's names are sent: with / only, $NAME not expanded again.
-local function full(name)
-  return vim.fs.normalize(vim.fn.fnamemodify(name, ':p'), { expand_env = false })
 end
 
 --- The file of buffer `buf` for a split (:sbuffer 3, Ctrl-W ^), or nil and why (`what`

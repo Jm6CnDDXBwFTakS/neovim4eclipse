@@ -565,6 +565,8 @@ file the same way (`:5,10w part.txt`), and `>>` adds them to the end of one (`:w
 so `:5,10w!` and `:w >> %` are refused there. `:wq other.txt` writes the copy, then closes the editor,
 as Vim's `:w other.txt | q`: Eclipse asks about the editor's own unsaved changes (where Vim says E37),
 and `:wq!` discards them. `:x other.txt` writes the copy only if the editor has changes.
+A name that begins with `~` and is no home folder's (`:w ~x`, `:sav ~x`) is refused, since Neovim
+gives no folder with it: type `./~x`. `:w ~/x` is in your home folder, as in Vim.
 
 An untitled editor (*File → New → Untitled Text File*) has no file to keep, so there `:w a.txt`
 saves it as `a.txt` and the editor shows `a.txt` from then on, as Vim names a buffer without a file

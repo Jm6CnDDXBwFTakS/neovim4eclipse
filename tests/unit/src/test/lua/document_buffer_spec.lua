@@ -45,6 +45,123 @@ t.test('a write asks Eclipse, passes ++p along, clears modified and shows the an
   t.eq(0, vim.fn.filereadable(name), 'Neovim never writes the file itself')
 end)
 
+t.test('a write to a name that begins with ~ is refused, and writes nothing; ./~x is written', function()
+  t.setup()
+  local asked = eclipse()
+  local names = { '~x', '~', '~~', '~x/y' }
+  if vim.fn.has('win32') == 0 then -- there a backslash is a separator
+    vim.list_extend(names, { '\\~x', '\\~', '\\~root' })
+  end
+  local n = 0
+  for _, cmd in ipairs({ 'w', 'w!', '1w', '1w!', 'w >>', 'w! >>', 'sav', 'sav!', 'sil! w', 'bufdo w!', 'exe "w!"' }) do
+    for _, typed in ipairs(names) do
+      n = n + 1
+      local buf, name = t.document('A' .. n .. '.txt', { 'a' })
+      vim.cmd.lcd(vim.fn.fnameescape(vim.fn.fnamemodify(name, ':h')))
+      local file = vim.b[buf].neovim4eclipse_file
+      local line = cmd == 'bufdo w!' and (buf .. 'bufdo w! ') or cmd
+      if cmd == 'exe "w!"' then
+        line = 'exe "w! ' .. typed:gsub('\\', '\\\\') .. '"'
+      else
+        line = line .. ' ' .. typed
+      end
+      vim.v.errmsg = ''
+      pcall(t.type, ':' .. line .. '<CR>')
+      t.eq({}, asked, line .. ': Eclipse is asked nothing')
+      if cmd ~= 'sil! w' then
+        t.ok(vim.v.errmsg:find('type ./~', 1, true) ~= nil, line .. ': ' .. vim.v.errmsg)
+      end
+      t.wait_for(line .. ': the buffer has its name back', function()
+        return vim.api.nvim_buf_get_name(buf) == name
+      end)
+      t.eq(file, vim.b[buf].neovim4eclipse_file, line)
+      vim.wait(0)
+      vim.cmd('enew') -- leave the document, for the next one's :bufdo
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end
+  end
+  local buf, name = t.document('B.txt', { 'a' })
+  local dir = vim.fn.fnamemodify(name, ':h')
+  vim.cmd.lcd(vim.fn.fnameescape(dir))
+  for _, cmd in ipairs({ 'w', '1w', 'w! >>', 'sav' }) do
+    asked[1] = nil
+    t.type(':' .. cmd .. ' ./~x<CR>')
+    t.ok(asked[1] ~= nil, cmd .. ' ./~x; ' .. vim.v.errmsg)
+    t.eq(1, vim.fn.isabsolutepath(asked[1][4]), asked[1][4])
+    t.same_file(dir .. '/~x', asked[1][4], cmd)
+  end
+end)
+
+t.test('a refused :sav ~x says so once and leaves no buffer behind; a later rename is still explained', function()
+  t.setup()
+  local asked = eclipse()
+  local function refuse(cmd)
+    local buf, name = t.document('A.txt', { 'a' })
+    local dir = vim.fn.fnamemodify(name, ':h')
+    vim.cmd.lcd(vim.fn.fnameescape(dir))
+    vim.cmd('messages clear')
+    pcall(t.type, ':' .. cmd .. ' ~x<CR>')
+    t.wait_for(cmd .. ': the name is back, and no buffer is called ~x', function()
+      return vim.api.nvim_buf_get_name(buf) == name and #vim.tbl_filter(function(b)
+        return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ':t') == '~x'
+      end, vim.api.nvim_list_bufs()) == 0
+    end)
+    return buf, vim.fn.execute('messages')
+  end
+  for _, cmd in ipairs({ 'w', 'sav', '1w' }) do
+    local _, messages = refuse(cmd)
+    t.eq(2, #vim.split(messages, 'type ./~x', { plain = true }), cmd .. ', once: ' .. messages)
+    t.ok(not messages:find('names this buffer', 1, true), cmd .. ': the rename is not explained too: ' .. messages)
+    -- The note that keeps it quiet is used up: a :file Neovim runs itself is explained as ever.
+    vim.cmd('messages clear')
+    pcall(vim.cmd, 'file other.txt')
+    t.wait_for(cmd .. ', then :file: its message', function()
+      return vim.fn.execute('messages'):find('names this buffer', 1, true) ~= nil
+    end)
+  end
+  t.eq({}, asked)
+end)
+
+t.test('a document without a name has none again after a refused :sav ~x, and is written as before', function()
+  t.setup()
+  local asked = eclipse()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, 'p')
+  vim.cmd.lcd(vim.fn.fnameescape(dir))
+  vim.cmd.enew()
+  local buf = vim.api.nvim_get_current_buf()
+  t.run('DOCUMENT_BUFFER', tostring(buf))
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'a' })
+  pcall(t.type, ':sav ~x<CR>')
+  t.wait_for('the buffer to have no name again', function()
+    return vim.api.nvim_buf_get_name(buf) == ''
+  end)
+  t.eq({}, asked)
+  t.type(':w ./~x<CR>')
+  t.eq(1, #asked, vim.v.errmsg)
+  t.same_file(dir .. '/~x', asked[1][4])
+end)
+
+t.test('the editor\'s own file called ~x is written by :w, also after :lcd to another folder', function()
+  t.setup()
+  local asked = eclipse()
+  local dir, away = vim.fn.tempname(), vim.fn.tempname()
+  vim.fn.mkdir(dir, 'p')
+  vim.fn.mkdir(away, 'p')
+  vim.cmd.lcd(vim.fn.fnameescape(dir))
+  vim.cmd.edit('~x') -- Neovim's own naming: the short name ~x, whatever the folder becomes
+  local buf = vim.api.nvim_get_current_buf()
+  t.run('DOCUMENT_BUFFER', tostring(buf))
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'a' })
+  for _, folder in ipairs({ dir, away }) do
+    vim.cmd.lcd(vim.fn.fnameescape(folder))
+    asked[1] = nil
+    vim.bo[buf].modified = true
+    t.type(':w<CR>')
+    t.eq({ { buf, '' } }, asked, 'the editor\'s file, saved by Eclipse, in ' .. folder)
+  end
+end)
+
 t.test(':bufdo update asks only for the modified buffers', function()
   t.setup()
   local asked = eclipse()
