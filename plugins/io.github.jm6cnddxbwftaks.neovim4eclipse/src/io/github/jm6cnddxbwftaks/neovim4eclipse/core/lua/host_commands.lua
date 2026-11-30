@@ -474,6 +474,12 @@ local function expand(raw)
     return known[1], known[2]
   end
   local ok, expanded = pcall(vim.fn.expandcmd, raw, { errmsg = true })
+  -- A bare % is the document's file, by its full name: the name Neovim shows can be relative and read
+  -- in another folder than it was given in (document_buffer.lua, write_target), and `:wq! %` then
+  -- wrote over the file of that name there, and `:e %` went to it.
+  if ok and raw == '%' and vim.b.neovim4eclipse_file then
+    expanded = vim.api.nvim_buf_get_name(0)
+  end
   if expansions then
     expansions[raw] = { ok, expanded }
   end

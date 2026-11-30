@@ -44,6 +44,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- `:w` no longer writes over another file after a change of Neovim's folder. With a name Neovim shows
+  relative (after `:saveas other.txt`, or in an editor opened again), `:lcd` to another folder made
+  the editor's own `:w`, `:wa` or `:update` a copy to the file of that name there, replacing one that
+  was there without asking, and left the editor unsaved; `:wq! %` and `:x! %` wrote there too, and
+  `:e %` went there. In such a state the name as shown is the editor's file: a full path writes the
+  one in the folder.
 - A file whose name begins with `~` (`~x`) is that file, as in Neovim: `:e ~x`, `:sp ~x`, `:wq ~x`
   and `:x ~x` used a path by your home folder instead (`/home/youx`), and `:file ~x`, which renames
   the file, was refused for it. A write, for

@@ -492,6 +492,41 @@ t.test('in a folder that is gone, a name that begins with ~ is refused, not take
   t.eq({}, t.commands())
 end)
 
+t.test('a bare % is the editor\'s file by its full name, whatever the folder', function()
+  local app = editing_main_in_a_project()
+  local other = vim.fs.dirname(app) .. '/other'
+  vim.fn.mkdir(other, 'p')
+  vim.cmd.lcd(vim.fn.fnameescape(app .. '/src'))
+  vim.cmd.edit('Main.java')
+  local buf = vim.api.nvim_get_current_buf()
+  t.run('DOCUMENT_BUFFER', tostring(buf))
+  vim.bo[buf].buftype = '' -- shortened by a :lcd, as a kept buffer's name is
+  vim.cmd.lcd(vim.fn.fnameescape(app .. '/src'))
+  vim.bo[buf].buftype = 'acwrite'
+  t.eq('Main.java', vim.fn.bufname(buf))
+  vim.cmd.lcd(vim.fn.fnameescape(other))
+  -- The other folder's file of that name, open in another editor: :e % does not go to it.
+  local open = vim.fn.bufadd(other .. '/Main.java')
+  vim.fn.bufload(open)
+  vim.b[open].neovim4eclipse_file = other .. '/Main.java'
+  for _, cmd in ipairs({ 'wq!', 'x!', 'exit!', 'Eclipse! wq', 'Eclipse edit', 'e', 'e!' }) do
+    t.forget()
+    t.type(':' .. cmd .. ' %<CR>')
+    local sent = t.commands()
+    t.eq(1, #sent, cmd)
+    t.same_file(app .. '/src/Main.java', sent[1][3][1], cmd)
+    t.eq(buf, vim.api.nvim_get_current_buf(), cmd)
+  end
+  -- In a buffer that is no document, and for % with a modifier, as Neovim expands it.
+  t.forget()
+  t.type(':wq! %:h/x.txt<CR>')
+  t.same_file(other .. '/x.txt', t.commands()[1][3][1])
+  vim.b[buf].neovim4eclipse_file = nil
+  t.forget()
+  t.type(':wq! %<CR>')
+  t.same_file(other .. '/Main.java', t.commands()[1][3][1])
+end)
+
 t.test(':file ~x renames the file where it is; :file ~/x goes to the home folder', function()
   local app = editing_main_in_a_project()
   vim.b.neovim4eclipse_file = app .. '/src/Main.java'

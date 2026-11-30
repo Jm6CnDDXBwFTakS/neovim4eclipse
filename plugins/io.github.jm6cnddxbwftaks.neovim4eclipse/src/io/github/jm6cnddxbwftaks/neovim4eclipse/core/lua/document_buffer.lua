@@ -22,9 +22,11 @@
 -- Neovim 0.12.6).
 --
 -- Which file: the editor's, or a copy
--- `BufWriteCmd` gets the name being written (`ev.match`), and the hook compares it with the file
--- of the editor, kept in `b:neovim4eclipse_file` when the buffer is made a document buffer. Not
--- with the buffer's name: `:saveas` and `:file` change that.
+-- `BufWriteCmd` gets the name being written (`ev.match` in full, `ev.file` as given), and the hook
+-- (write_target) takes the buffer's own name, as Neovim shows it, for the editor's file, whatever
+-- the folder is by now (unless a rename is pending), and compares any other with the editor's file,
+-- kept in `b:neovim4eclipse_file` when the buffer is made a document buffer. Not with the buffer's
+-- name: `:saveas` and `:file` change that.
 -- - The editor's file (`:w`, `:update`): Eclipse saves the editor (request kind `""`), and
 --   `'modified'` is cleared.
 -- - Another file (`:w other.txt`, `:w! other.txt`): a copy, as in Vim (kind `"copy"`, with the full
@@ -202,10 +204,11 @@ end
 -- naming the buffer of an editor opened on that file later (CREATE_DOCUMENT_BUFFER), so it is
 -- wiped once the command is over. A document buffer, or any loaded one, is never touched.
 local function wipe_left_over(keep, names)
+  -- Compared canonically: on Windows Neovim reports a written name with forward slashes
+  -- (C:/tmp/other.txt) while the buffer left behind keeps backslashes. Read now, since a relative
+  -- name (`~x`) means another file after a `:lcd` on the same line.
+  local wanted = vim.tbl_map(canonical, names)
   vim.schedule(function()
-    -- Compared canonically: on Windows Neovim reports a written name with forward slashes
-    -- (C:/tmp/other.txt) while the buffer left behind keeps backslashes.
-    local wanted = vim.tbl_map(canonical, names)
     for _, other in ipairs(vim.api.nvim_list_bufs()) do
       local name = vim.api.nvim_buf_get_name(other)
       if other ~= keep and not vim.api.nvim_buf_is_loaded(other) and not vim.b[other].neovim4eclipse_file
@@ -237,21 +240,45 @@ local function ask(b, kind, name, first, last)
   return true, saved_as
 end
 
--- The file a write is to, absolute, or nil: refused, with a message. Neovim gives the full name but
--- for one that begins with `~`, which it takes for absolute (the file `~x`, also `:sav ~x`'s new
--- name): that one says no folder, and later, after a `:lcd`, would mean another file. So it is
--- refused rather than guessed, whatever command wrote it (not under `:noautocmd`, which runs
--- no hook); `./~x` is read like any name. The editor's
--- own file is known by the buffer's full name, so its `:w` works when it is called `~x`. Own by the
--- file Eclipse shows, not by the buffer's name alone, which `:sav ~x` has changed by now.
--- Example: `:w ~x` shows "E212: ... type ./~x", and Eclipse is asked nothing.
+-- The file a write is to, absolute, or nil: refused, with a message.
+--
+-- The editor's own write comes first, known by the name Neovim shows for the buffer (bufname()) and
+-- gives the hook as the write's (ev.file, as typed or, for a plain `:w`, bufname() itself). That name
+-- can be relative (after `:sav other.txt`, or in a buffer used again for a reopened editor), and
+-- Neovim then never changes it with the folder, as it does a normal buffer's: after a `:lcd` to b,
+-- `:w` comes here with ev.match b/other.txt. Taken as given, Eclipse would copy the text over the file
+-- of that name in b, and leave the editor unsaved. The editor's file is the buffer's full name.
+--
+-- The cost: in b, with such a name, a typed `:w other.txt`, the very same name, saves the editor's
+-- file too; a full path (or `:w ./other.txt`, if that is not the name shown) writes b's. Not while a
+-- `:sav` has renamed the buffer (the file Eclipse shows is another then): its new name is the
+-- write's, where both are one file, as in the `:sav` itself. In another folder by then (`:sav x | lcd
+-- b | w`, the :sav refused by Eclipse) the write would go to b/x: refused, and the editor has its name
+-- back a moment later. `:w! %:p` is a path Neovim made in b, so it is b's file. Why not give the
+-- buffer its full name instead: that line comes before any later correction, and the rename leaves the
+-- buffer "[Not edited]".
+--
+-- `:w! %` there leaves a buffer of b/other.txt, and `#` on it, as Vim does. Not wiped: nothing tells
+-- it from one a quickfix list, `:badd` or `:balt` made.
+--
+-- Neovim gives the full name but for one that begins with `~`, which it takes for absolute (the file
+-- `~x`, also `:sav ~x`'s new name): that one says no folder, and later, after a `:lcd`, would mean
+-- another file. So it is refused rather than guessed, whatever command wrote it (not under
+-- `:noautocmd`, which runs no hook); `./~x` is read like any name. Example: `:w ~x` shows "E212: ...
+-- type ./~x", and Eclipse is asked nothing.
 local function write_target(ev)
   local name = vim.api.nvim_buf_get_name(ev.buf)
   local renamed = canonical(name) ~= canonical(vim.b[ev.buf].neovim4eclipse_file)
+  if ev.file == vim.fn.bufname(ev.buf) then
+    if not renamed then
+      return name
+    elseif canonical(ev.match) ~= canonical(name) then
+      fail("E212: Can't open file for writing: the buffer was renamed and the folder changed since; write again")
+      return nil
+    end
+  end
   if ev.match:sub(1, 1) ~= '~' then
     return vim.fn.fnamemodify(ev.match, ':p')
-  elseif ev.match == vim.fn.bufname(ev.buf) and not renamed then
-    return name
   end
   if renamed then
     state_of(ev.buf).saveas_tried = true -- the BufFilePost check puts the name back, quietly

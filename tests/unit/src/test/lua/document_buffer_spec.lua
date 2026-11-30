@@ -142,6 +142,284 @@ t.test('a document without a name has none again after a refused :sav ~x, and is
   t.same_file(dir .. '/~x', asked[1][4])
 end)
 
+--- A document whose buffer Neovim shows by a relative name, as each way there leaves it, in folder a;
+--- b holds a file of the same name. Returns the buffer, the folders and what Eclipse is asked.
+local function short_named(how, file)
+  t.setup()
+  local asked = eclipse()
+  local a, b = vim.fn.tempname(), vim.fn.tempname()
+  vim.fn.mkdir(a, 'p')
+  vim.fn.mkdir(b, 'p')
+  a, b = vim.uv.fs_realpath(a), vim.uv.fs_realpath(b)
+  for _, folder in ipairs({ a, b }) do
+    vim.fn.mkdir(vim.fs.dirname(folder .. '/' .. file), 'p')
+  end
+  vim.fn.writefile({ 'precious' }, b .. '/' .. file)
+  vim.o.hidden = true
+  vim.cmd.lcd(vim.fn.fnameescape(a))
+  local buf
+  if how == 'sav' then
+    buf = t.document('first.txt', { 'x', 'y' })
+    vim.cmd.lcd(vim.fn.fnameescape(a))
+    t.type(':sav ' .. (file:sub(1, 1) == '~' and './' or '') .. vim.fn.fnameescape(file) .. '<CR>')
+    asked[1] = nil
+    t.wait_for('the buffer under the old name to be wiped (wipe_left_over), or :bufdo would go there', function()
+      return #vim.tbl_filter(function(b)
+        return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ':t') == 'first.txt'
+      end, vim.api.nvim_list_bufs()) == 0
+    end)
+  else -- a buffer Neovim named by itself, made a document's (an editor opened again)
+    vim.cmd.edit(vim.fn.fnameescape(a .. '/' .. file))
+    buf = vim.api.nvim_get_current_buf()
+    vim.cmd.lcd(vim.fn.fnameescape(a)) -- shortens a normal buffer's name
+    t.run('DOCUMENT_BUFFER', tostring(buf))
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'x', 'y' })
+  end
+  t.eq(vim.fs.basename(file), vim.fn.fnamemodify(vim.fn.bufname(buf), ':t'))
+  t.ok(vim.fn.bufname(buf) ~= vim.api.nvim_buf_get_name(buf), how .. ': a relative name')
+  t.same_file(a .. '/' .. file, vim.api.nvim_buf_get_name(buf))
+  return buf, a, b, asked
+end
+
+-- Each own write, after Neovim's folder changed each way. (`:w %` without ! Neovim refuses itself in
+-- the other folder, E13, for the file that is there.)
+local OWN_WRITES = { 'w', 'w!', 'up', 'wa', 'w! %', '<Cmd>w', '<Cmd>wa', 'bufdo update', 'exe "w"', 'lua vim.cmd.write()',
+  'sil w', 'keepalt w', 'lua vim.api.nvim_cmd({ cmd = "write" }, {})' }
+local FOLDER_CHANGES = { 'lcd', 'tcd', 'cd' }
+for _, how in ipairs({ 'sav', 'reopened' }) do
+  -- sub/: Windows's separators, where the hook's name must be spelled as the buffer's.
+  for _, file in ipairs({ 'other.txt', 'a b.txt', '~x', 'sub/other.txt' }) do
+    t.test(how .. ' ' .. file .. ': the editor\'s own write is its own in every folder, never a copy', function()
+      local buf, a, b, asked = short_named(how, file)
+      vim.o.autowriteall = false
+      for _, change in ipairs(FOLDER_CHANGES) do
+        for _, write in ipairs(OWN_WRITES) do
+          for _, folder in ipairs({ b, a }) do
+            vim.cmd(change .. ' ' .. vim.fn.fnameescape(folder))
+            asked[1] = nil
+            vim.bo[buf].modified = true
+            if write:sub(1, 5) == '<Cmd>' then
+              vim.cmd('nnoremap <F20> ' .. write .. '<CR>')
+              t.type('<F20>')
+            else
+              t.type(':' .. write .. '<CR>')
+            end
+            local what = ('%s %s, then %s'):format(change, folder == a and 'a' or 'b', write)
+            t.eq({ { buf, '' } }, asked, what)
+            t.eq(false, vim.bo[buf].modified, what .. ': saved')
+            asked[1] = nil
+          end
+        end
+        -- Lines of it: refused, as of any editor's own file.
+        vim.cmd(change .. ' ' .. vim.fn.fnameescape(b))
+        for _, write in ipairs({ '1w! %', 'w! >> %' }) do
+          vim.v.errmsg = ''
+          pcall(t.type, ':' .. write .. '<CR>')
+          t.eq({}, asked, change .. ', ' .. write)
+          t.ok(vim.v.errmsg:find('only whole', 1, true) ~= nil, write .. ': ' .. vim.v.errmsg)
+        end
+      end
+      t.eq({ 'precious' }, vim.fn.readfile(b .. '/' .. file))
+    end)
+  end
+
+  t.test(how .. ': hidden, in another tab, and from another window\'s folder, :wa saves the editor\'s own file', function()
+    local buf, a, b, asked = short_named(how, 'other.txt')
+    local home = vim.api.nvim_get_current_win()
+    vim.cmd('noautocmd tabnew')
+    vim.cmd.lcd(vim.fn.fnameescape(b))
+    for _, write in ipairs({ 'wa', 'bufdo update', ('lua vim.api.nvim_buf_call(%d, function() vim.cmd.write() end)'):format(buf),
+      ('lua vim.api.nvim_win_call(%d, function() vim.cmd.write() end)'):format(home), ('call win_execute(%d, "w")'):format(home) }) do
+      asked[1], asked[2] = nil, nil
+      vim.bo[buf].modified = true
+      pcall(t.type, ':' .. write .. '<CR>')
+      t.eq({ { buf, '' } }, asked, write)
+      vim.cmd('noautocmd buffer ' .. vim.fn.bufnr('$'))
+      vim.cmd('noautocmd enew')
+      vim.cmd.lcd(vim.fn.fnameescape(b))
+    end
+    vim.api.nvim_win_close(home, true)
+    for _, write in ipairs({ 'wa', 'bufdo update' }) do
+      asked[1], asked[2] = nil, nil
+      vim.bo[buf].modified = true
+      pcall(t.type, ':' .. write .. '<CR>')
+      t.eq({ { buf, '' } }, asked, 'hidden, ' .. write)
+      vim.cmd('noautocmd enew')
+      vim.cmd.lcd(vim.fn.fnameescape(b))
+    end
+    t.eq({ 'precious' }, vim.fn.readfile(b .. '/other.txt'))
+  end)
+
+  t.test(how .. ': a write under another name is a copy as before, in every folder', function()
+    local buf, a, b, asked = short_named(how, 'other.txt')
+    -- In b, by any spelling but the buffer's own name, the file of the same name there is another.
+    vim.cmd.lcd(vim.fn.fnameescape(b))
+    for _, typed in ipairs({ './other.txt', b .. '/other.txt', '../' .. vim.fs.basename(b) .. '/other.txt' }) do
+      for _, w in ipairs({ { 'w! ', 'copy' }, { '1w! ', 'lines' }, { 'w! >> ', 'append' } }) do
+        asked[1] = nil
+        vim.bo[buf].modified = true
+        t.type(':' .. w[1] .. typed .. '<CR>')
+        t.eq(w[2], asked[1] and asked[1][3], w[1] .. typed .. '; ' .. vim.v.errmsg)
+        t.same_file(b .. '/other.txt', asked[1][4], w[1] .. typed)
+        t.eq(true, vim.bo[buf].modified, w[1] .. typed .. ': a copy saves nothing')
+      end
+    end
+    for _, folder in ipairs({ a, b }) do
+      vim.cmd.lcd(vim.fn.fnameescape(folder))
+      for _, w in ipairs({ { 'w new.txt', 'copy' }, { '1w new.txt', 'lines' }, { 'w! >> new.txt', 'append' } }) do
+        asked[1] = nil
+        t.type(':' .. w[1] .. '<CR>')
+        t.eq(w[2], asked[1] and asked[1][3], w[1] .. '; ' .. vim.v.errmsg)
+        t.same_file(folder .. '/new.txt', asked[1][4], w[1])
+      end
+    end
+    vim.cmd.lcd(vim.fn.fnameescape(b))
+    asked[1] = nil
+    t.type(':sav! moved.txt<CR>')
+    t.eq('saveas', asked[1] and asked[1][3])
+    t.same_file(b .. '/moved.txt', asked[1][4])
+    asked[1] = nil
+    vim.cmd.lcd(vim.fn.fnameescape(a))
+    t.type(':w<CR>')
+    t.eq({ { buf, '' } }, asked, 'and its :w, back in a')
+  end)
+end
+
+t.test('renamed, and in another folder since: a write by the name shown is refused, and reaches no file', function()
+  local rename = {
+    ['a refused :sav'] = function(asked, cmd)
+      t.answer('eclipse_write', function(_, _, kind, file)
+        asked[#asked + 1] = kind .. ' ' .. file
+        return kind == 'saveas' and { 'refused', '' } or { '', 'written' }
+      end)
+      pcall(vim.cmd, cmd)
+    end,
+    ['a rename by a plug-in'] = function()
+      vim.api.nvim_buf_set_name(0, 'n.txt')
+    end,
+    [':noautocmd file'] = function()
+      vim.cmd('noautocmd file n.txt')
+    end,
+  }
+  for how, go in pairs(rename) do
+    for _, write in ipairs({ 'w', 'w!', 'up', 'wa', '1w! %', 'bufdo update' }) do
+      local buf, _, b, asked = short_named('reopened', 'other.txt')
+      vim.fn.writefile({ 'precious' }, b .. '/n.txt')
+      go(asked, 'sav! n.txt')
+      for i = #asked, 1, -1 do
+        t.ok(tostring(asked[i]):find('^saveas ') ~= nil, how .. ': ' .. vim.inspect(asked[i]))
+        asked[i] = nil
+      end
+      vim.cmd.lcd(vim.fn.fnameescape(b))
+      vim.bo[buf].modified = true
+      vim.v.errmsg = ''
+      pcall(vim.cmd, 'silent! ' .. (write == 'bufdo update' and buf .. 'bufdo update' or write))
+      t.eq({}, asked, how .. ', ' .. write .. ': Eclipse is asked nothing')
+      t.eq(true, vim.bo[buf].modified, how .. ', ' .. write .. ': saved nothing')
+      t.eq({ 'precious' }, vim.fn.readfile(b .. '/n.txt'))
+      pcall(vim.cmd, 'noautocmd file ' .. vim.fn.fnameescape(vim.b[buf].neovim4eclipse_file))
+      vim.bo[buf].modified = false
+      vim.cmd.enew()
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end
+  end
+end)
+
+t.test('after a refused :sav the editor\'s own write works again once the name is back, in every folder', function()
+  local buf, _, b, asked = short_named('reopened', 'other.txt')
+  t.answer('eclipse_write', function(_, _, kind)
+    asked[#asked + 1] = kind
+    return kind == 'saveas' and { 'refused', '' } or { '', 'written' }
+  end)
+  local file = vim.api.nvim_buf_get_name(buf)
+  pcall(t.type, ':sav! n.txt<CR>')
+  t.wait_for('the name back', function()
+    return vim.api.nvim_buf_get_name(buf) == file
+  end)
+  vim.cmd.lcd(vim.fn.fnameescape(b))
+  vim.bo[buf].modified = true
+  t.type(':w<CR>')
+  t.eq({ 'saveas', '' }, asked)
+  t.eq(false, vim.bo[buf].modified)
+end)
+
+t.test('an own write, and a refused one, wipe no buffer: not a :badd, not #, not one of another folder', function()
+  for _, file in ipairs({ 'other.txt', '~x' }) do
+    local buf, a, b = short_named('reopened', file)
+    vim.cmd.lcd(vim.fn.fnameescape(b))
+    local mine = vim.fn.bufadd(b .. '/' .. file)
+    vim.bo[mine].buflisted = true
+    for _, write in ipairs({ 'w', 'up', 'w! %', '1w! %', 'bufdo w' }) do
+      vim.bo[buf].modified = true
+      vim.cmd('noautocmd buffer ' .. buf)
+      pcall(t.type, ':' .. (write == 'bufdo w' and buf .. 'bufdo w' or write) .. '<CR>')
+      local done = false
+      vim.schedule(function() -- after what the write scheduled
+        done = true
+      end)
+      t.wait_for('what it scheduled', function()
+        return done
+      end)
+      t.ok(vim.api.nvim_buf_is_valid(mine), file .. ', ' .. write)
+    end
+    vim.cmd.lcd(vim.fn.fnameescape(a))
+    vim.cmd.enew()
+    vim.api.nvim_buf_delete(buf, { force = true })
+  end
+  -- A refused ~x, then another folder on the same line: the other folder's ~x is not its left-over.
+  local _, _, b = short_named('reopened', 'other.txt')
+  local mine = vim.fn.bufadd(b .. '/~x')
+  t.type(':sil! w! ~x | lcd ' .. vim.fn.fnameescape(b) .. '<CR>')
+  local done = false
+  vim.schedule(function()
+    done = true
+  end)
+  t.wait_for('what it scheduled', function()
+    return done
+  end)
+  t.ok(vim.api.nvim_buf_is_valid(mine), 'b/~x')
+end)
+
+t.test('autowriteall, autochdir, :windo, :tabdo and a folder that is gone: the own write is the editor\'s', function()
+  local buf, a, b, asked = short_named('reopened', 'other.txt')
+  local function own(what)
+    t.eq({ { buf, '' } }, asked, what)
+    asked[1] = nil
+    vim.cmd('buffer ' .. buf) -- with its autocommands: 'autowriteall' unloaded it
+    vim.cmd.lcd(vim.fn.fnameescape(b))
+  end
+  vim.cmd.lcd(vim.fn.fnameescape(b))
+  for _, write in ipairs({ 'windo w', 'tabdo w', 'silent! windo update' }) do
+    vim.bo[buf].modified = true
+    t.type(':' .. write .. '<CR>')
+    own(write)
+  end
+  vim.o.autowriteall = true
+  vim.o.hidden = false
+  vim.bo[buf].bufhidden = ''
+  vim.bo[buf].modified = true
+  vim.cmd('silent! enew')
+  own('autowriteall')
+  vim.o.autowriteall = false
+  vim.o.hidden = true
+  vim.o.autochdir = true
+  vim.cmd.lcd(vim.fn.fnameescape(b))
+  vim.bo[buf].modified = true
+  t.type(':w<CR>')
+  own('autochdir')
+  vim.o.autochdir = false
+  if vim.fn.has('win32') == 0 then -- Windows lets no one remove a current folder
+    local gone = vim.fn.tempname()
+    vim.fn.mkdir(gone)
+    vim.cmd.lcd(gone)
+    vim.fn.delete(gone, 'd')
+    vim.bo[buf].modified = true
+    t.type(':w<CR>')
+    own('a folder that is gone')
+    vim.cmd.lcd(vim.fn.fnameescape(a))
+  end
+end)
+
 t.test('the editor\'s own file called ~x is written by :w, also after :lcd to another folder', function()
   t.setup()
   local asked = eclipse()

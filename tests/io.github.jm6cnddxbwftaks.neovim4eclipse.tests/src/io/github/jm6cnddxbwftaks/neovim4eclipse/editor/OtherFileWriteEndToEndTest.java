@@ -113,6 +113,32 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         return Arrays.stream(project.members()).map(IResource::getName).sorted().toList();
     }
 
+    /**
+     * After {@code :sav} Neovim shows the buffer by the name as typed, and keeps it when the folder
+     * changes: the editor's own write stays its own, and the file of that name in the other folder is
+     * left alone.
+     */
+    @Test
+    void theEditorsOwnWriteAfterSaveasStaysItsOwnInAnotherFolder() throws Exception {
+        project.getFolder("b").create(true, true, null);
+        IFile other = createFile("b/saved.txt", "precious\n");
+        runCommandLine(widget, "sav saved.txt");
+        waitUntil("the editor on saved.txt", TIMEOUT_MS, () -> project.getFile("saved.txt").equals(
+                page().getActiveEditor().getEditorInput().getAdapter(IFile.class)));
+        settle();
+        assertEquals("saved.txt", SessionProbe.lua(session, "return vim.fn.bufname()"), "the name shown is relative");
+        SessionProbe.lua(session, "vim.cmd.lcd('b')");
+        try {
+            change();
+            runCommandLine(widget, "w");
+            waitUntil("the editor saved", TIMEOUT_MS, () -> !editor.isDirty());
+            assertEquals(CHANGED, fileText("saved.txt"));
+            assertEquals("precious\n", fileText("b/saved.txt"), other + " is another file");
+        } finally {
+            SessionProbe.lua(session, "vim.cmd.lcd('..')");
+        }
+    }
+
     /** A write to a name that begins with ~ is refused: Neovim gives no folder with it. */
     @Test
     void aWriteToANameThatBeginsWithATildeIsRefused() throws Exception {
