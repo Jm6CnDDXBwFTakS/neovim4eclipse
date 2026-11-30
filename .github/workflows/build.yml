@@ -106,7 +106,7 @@ jobs:
       - name: Runner's text stack
         run: |
           { fc-match monospace; fc-match sans-serif; fc-list : family | sort -u; dpkg-query -W -f='${Package} ${Version}\n' 'libgtk-3-0*' 'libpango-1.0-0*' 'libfontconfig1*' 'libfreetype6*' 'libcairo2*'; } || true
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version-file: .java-version   # the JDK version, kept in one file
@@ -209,7 +209,7 @@ jobs:
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version-file: .java-version   # the JDK version, kept in one file
@@ -272,7 +272,7 @@ jobs:
     timeout-minutes: 60
     steps: &platform-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version-file: .java-version   # the JDK version, kept in one file
