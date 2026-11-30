@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-11-30
+
 ### Added
 
 - For contributors: the Neovim for Eclipse Prompt, `releng/tools/shell/n4e-shell` (zsh) and
