@@ -56,7 +56,8 @@ neovim4eclipse/core/lua/folds.lua:120, the file's line):
 
   nvim --clean --headless --cmd "let g:neovim4eclipse=1" -l harness.lua <module> <spec> --number <n>
 
-which runs the spec's n-th test (1 is the first declared). With "--list" instead it prints the
+which runs the spec's n-th test (1 is the first declared). The first line it prints is "TEMP", a tab
+and Neovim's folder for temporary files, gone when the process has ended. With "--list" instead it prints the
 spec's test names, one per line after "TEST\t", in that order. By hand, a test name works in place
 of "--number <n>". JUnit passes the number, not the name, because a name may hold a double quote
 ('"+p asks Eclipse ...'), and Windows splits a command-line argument at such a quote: Java does not
@@ -397,13 +398,34 @@ function t.ok(condition, what)
   end
 end
 
+-- Neovim's folder for this process's temporary files (tempname()), which the tests' files are in.
+-- Named before the spec is loaded, so that LuaScriptsInNeovimTest can check that it is gone at the end.
+io.stdout:write('TEMP\t', vim.fn.fnamemodify(vim.fn.tempname(), ':h'), '\n')
+io.stdout:flush() -- before anything a test prints to the other stream
+
+--- Ends Neovim with `status`, by `:cquit`, after which Neovim deletes that folder: it alone knows for
+--- certain which one it made. os.exit() leaves it behind, thousands of them after a while. Nothing is
+--- deleted here, on purpose: tempname() gives '' when no folder can be made (a full disk), whose
+--- folder is '.', and a recursive delete by name would then empty the folder of the specs. No
+--- autocommand runs on the way out. What a test had queued (vim.schedule) does: a late message can
+--- follow the verdict, and a late quit give another status, which fails the run. The functions are
+--- the ones from before the test, which may have put its own in their place.
+local chdir, set_option, command = vim.uv.chdir, vim.api.nvim_set_option_value, vim.api.nvim_command
+local function finish(status)
+  io.stdout:flush()
+  pcall(chdir, t.spec_dir) -- out of the folder: Windows deletes no process's current one
+  pcall(set_option, 'eventignore', 'all', {})
+  pcall(command, status .. 'cquit')
+  os.exit(status) -- Neovim refused: then the folder stays, and JUnit says so
+end
+
 assert(loadfile(spec_path))(t)
 
 if wanted == '--list' then
   for _, test in ipairs(tests) do
     io.stdout:write('TEST\t', test[1], '\n')
   end
-  os.exit(0)
+  finish(0)
 end
 
 --- The test to run: by number ("--number 3", as JUnit asks) or by name (by hand).
@@ -423,7 +445,7 @@ end
 local test, which = find_test()
 if not test then
   io.stdout:write('FAIL: no test ', which, ' in ', spec_path, ' (it has ', #tests, ')\n')
-  os.exit(1)
+  finish(1)
 end
 local ok, err = xpcall(function()
   test[2]()
@@ -434,11 +456,11 @@ local ok, err = xpcall(function()
 end, debug.traceback)
 if ok then
   io.stdout:write('PASS\n')
-  os.exit(0)
+  finish(0)
 end
 if type(err) == 'table' and err[SKIP] then
   io.stdout:write('SKIP: ', tostring(err[SKIP]), '\n')
-  os.exit(0)
+  finish(0)
 end
 io.stdout:write('FAIL: ', test[1], ': ', tostring(err), '\n')
-os.exit(1)
+finish(1)

@@ -106,23 +106,39 @@ class LuaScriptsInNeovimTest {
             }
         }
         assertFalse(names.isEmpty(), spec + " declares no test (t.test)");
+        assertTemporaryFolderGone(run, spec + " --list");
         return names;
     }
 
     /**
-     * Runs test {@code number} of {@code spec}. The harness's verdict is its last line: {@code PASS},
-     * {@code FAIL: ...}, or {@code SKIP: <why>} from {@code t.skip} (a test that cannot run on this
+     * Runs test {@code number} of {@code spec}. The harness's verdict is a line of its output (a message
+     * Neovim had queued may follow it): {@code PASS}, {@code FAIL: ...}, or {@code SKIP: <why>} from {@code t.skip} (a test that cannot run on this
      * system), which becomes a skipped JUnit test with that reason.
      */
     private static void runOne(Path spec, int number) {
         Run run = nvim(spec, "--number", Integer.toString(number));
-        int skip = run.output().lastIndexOf("SKIP: ");
+        String verdict = run.output().substring(run.output().indexOf('\n') + 1); // without the folder's line
+        int skip = verdict.lastIndexOf("SKIP: ");
         if (run.exit() == 0 && skip >= 0) {
-            Assumptions.abort(run.output().substring(skip + "SKIP: ".length()).strip());
+            assertTemporaryFolderGone(run, spec + " " + number);
+            Assumptions.abort(verdict.substring(skip + "SKIP: ".length()).strip());
         }
-        if (run.exit() != 0 || !run.output().contains("PASS")) {
+        if (run.exit() != 0 || !verdict.contains("PASS")) {
             fail("Lua test failed (exit " + run.exit() + "; module " + module + "):\n" + run.output());
         }
+        assertTemporaryFolderGone(run, spec + " " + number);
+    }
+
+    /**
+     * Checks that the run left no temporary folder behind: the one the harness named in its first line
+     * ({@code TEMP}, a tab, the folder). Neovim deletes it as it ends, but not when the harness's
+     * script ends the process under it ({@code os.exit}); see {@code finish} in harness.lua.
+     */
+    private static void assertTemporaryFolderGone(Run run, String what) {
+        String folder = run.output().lines().filter(line -> line.startsWith("TEMP\t")).findFirst()
+                .map(line -> line.substring("TEMP\t".length())).orElse("");
+        assertFalse(folder.isBlank(), what + " named no temporary folder:\n" + run.output());
+        assertFalse(Files.exists(Path.of(folder)), what + " left its temporary folder behind: " + folder);
     }
 
     private record Run(int exit, String output) {
