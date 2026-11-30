@@ -42,7 +42,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.SyncProbe;
  * </ol>
  *
  * <p>Example of a report: {@code buffer 3 (test.txt): line 2 is "beta" in Eclipse, "BETA" in Neovim
- * (3 lines in Eclipse, 3 in Neovim)}.
+ * (3 lines in Eclipse, 3 in Neovim)}; for a buffer Neovim unloaded, {@code buffer 3 (test.txt) is
+ * unloaded in Neovim (3 lines in Eclipse)}.
  */
 final class TextCheck {
 
@@ -111,6 +112,15 @@ final class TextCheck {
 
     private static String compare(NeovimSession session, int bufnr, IDocument document, String name) {
         List<String> eclipse = SyncProbe.linesNeovimShouldHave(document);
+        // An unloaded buffer has no lines to compare (nvim_buf_get_lines gives none), and an open
+        // editor's buffer is never left unloaded: its window shows it. Said as such, since "line 1
+        // is missing in Neovim" would hide the cause; so is a buffer that no longer exists ("gone").
+        // Example: buffer 3 (test.txt) is unloaded in Neovim (3 lines in Eclipse).
+        Object state = SessionProbe.lua(session, "local b = " + bufnr
+                + " return not vim.api.nvim_buf_is_valid(b) and 'gone' or not vim.api.nvim_buf_is_loaded(b) and 'unloaded' or ''");
+        if (!"".equals(state)) {
+            return "buffer " + bufnr + " (" + name + ") is " + state + " in Neovim (" + eclipse.size() + " lines in Eclipse)";
+        }
         Object answer = SessionProbe.lua(session, "return vim.api.nvim_buf_get_lines(" + bufnr + ", 0, -1, false)");
         List<String> neovim = new ArrayList<>();
         if (answer instanceof List<?> lines) {

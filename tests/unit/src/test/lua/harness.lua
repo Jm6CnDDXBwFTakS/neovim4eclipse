@@ -29,6 +29,17 @@ The Java side of each case (what the plug-in does with a notification) is tested
 without Neovim (NotificationBridgeTest, HostCommandTest, DocumentWriteTest...). What only the
 real session can show stays in the integration tests.
 
+The check after every test
+--------------------------
+Once a test's own code has passed, the harness checks one rule the plug-in depends on: a document
+buffer that Neovim unloaded is loaded again only with Eclipse's text, through its BufReadCmd hook
+(t.unchecked_loads). A load that skips the hook reads the file from disk and loses unsaved changes:
+a show under `eventignore=all` of a buffer a `:bunload` left unloaded, say. Checked after every
+test, not in tests about unloading only, since the route that breaks it is usually in code written
+for something else. A test that breaks the rule on purpose says so with t.loads_unchecked(why).
+The buffers are watched through the module's setup, wrapped below: a spec that installs
+DOCUMENT_BUFFER_MODULE anew and keeps it must restore the harness's module, or nothing is watched.
+
 File names in checks
 --------------------
 Compare file names with t.same_file(expected, actual), never with t.eq: the same file is spelled
@@ -100,9 +111,63 @@ local tests = {} -- { { name, fn }, ... } in the spec's order
 local notifications = {} -- { { name, arg1, ... }, ... } as the scripts sent them
 local answers = {} -- request name -> function(...) returning the answer
 
+-- For the check that ends every test (t.unchecked_loads): when each document buffer was last
+-- unloaded and last given Eclipse's text, as numbers of one count of events, so that "after" is
+-- a comparison. Kept apart from `notifications`, which t.forget empties.
+local events = 0
+local unloaded_at = {} -- buffer -> the event its last unload was
+local reloaded_at = {} -- buffer -> the event its last eclipse_reload was
+
+--- Watches a loaded buffer for its next unload. Through nvim_buf_attach, not a BufUnload
+--- autocommand: Neovim detaches a buffer's listeners at every unload (on_detach), also one under
+--- `:noautocmd` or 'eventignore', which fires no BufUnload. One attach sees one unload, so a
+--- buffer is watched again each time it gets Eclipse's text (eclipse_reload, below). Returns
+--- whether it attached (not to a buffer that is not loaded yet). A buffer
+--- loaded quietly is not watched again, which costs nothing: the check already holds its last
+--- unload against it.
+local function watch(buf)
+  if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_is_loaded(buf) then
+    return vim.api.nvim_buf_attach(buf, false, {
+      on_detach = function(_, b)
+        events = events + 1
+        unloaded_at[b] = events
+      end,
+    })
+  end
+end
+
 vim.rpcnotify = function(_, name, ...)
   notifications[#notifications + 1] = { name, ... }
+  if name == 'eclipse_reload' then
+    local buf = select(1, ...)
+    events = events + 1
+    reloaded_at[buf] = events
+    -- Sent from BufReadCmd, while the buffer loads: watched now if Neovim lets a listener attach
+    -- then, else once the load is done (an unload before that goes unseen: a missed case, never
+    -- a false failure).
+    local ok, attached = pcall(watch, buf)
+    if not (ok and attached) then
+      vim.schedule(function()
+        watch(buf)
+      end)
+    end
+  end
   return true
+end
+
+-- Each buffer made a document buffer (DOCUMENT_BUFFER calls the module's setup, looked up in
+-- package.loaded each time) is watched from then on.
+do
+  local documents = package.loaded['neovim4eclipse.document_buffer']
+  local setup = documents.setup
+  documents.setup = function(buf, ...)
+    local results = { setup(buf, ...) }
+    -- A setup is an editor attaching, whose push gives the buffer Eclipse's text (a reused buffer
+    -- that CREATE_DOCUMENT_BUFFER loaded quietly too): an unload before it counts no more.
+    unloaded_at[buf] = nil
+    watch(buf)
+    return unpack(results)
+  end
 end
 
 vim.rpcrequest = function(_, name, ...)
@@ -270,6 +335,41 @@ function t.pinned_plugin(name)
   return dir
 end
 
+--- The check that ends every test: a document buffer that was unloaded is loaded again only with
+--- Eclipse's text. Why: Neovim keeps no copy of an unloaded buffer, and the document's hooks
+--- (DOCUMENT_BUFFER_MODULE) fill it again through BufReadCmd, which sends eclipse_reload (Eclipse
+--- then puts its text back). A load that skips BufReadCmd (one under 'eventignore', a quiet show
+--- of the buffer) reads the file from disk instead: the buffer no longer holds Eclipse's text, and
+--- unsaved changes are lost at the next sync. Such a route is easy to add and hard to see in a
+--- review, so every test looks for it, not only the ones written about unloading.
+---
+--- Returns the buffers that break it, as text ('buffer 3 (/tmp/x/a.txt) was unloaded and loaded
+--- again without Eclipse's text'), or {} when none does. A buffer still unloaded at the end is
+--- fine: its next load runs BufReadCmd. Example of what it catches:
+---   vim.cmd.bunload(buf); vim.o.eventignore = 'all'; vim.fn.bufload(buf)
+function t.unchecked_loads()
+  local documents = package.loaded['neovim4eclipse.document_buffer']
+  local found = {}
+  for buf, at in pairs(unloaded_at) do
+    if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_is_loaded(buf) and documents.is_document(buf)
+        and not (reloaded_at[buf] and reloaded_at[buf] > at) then
+      found[#found + 1] = ('buffer %d (%s) was unloaded and loaded again without Eclipse\'s text'):format(buf,
+        vim.api.nvim_buf_get_name(buf))
+    end
+  end
+  table.sort(found)
+  return found
+end
+
+local unchecked_because -- why this test leaves t.unchecked_loads out (t.loads_unchecked)
+
+--- Leaves the end-of-test check (t.unchecked_loads) out of this test, for one that breaks it on
+--- purpose, such as the test of the check itself. Example: t.loads_unchecked('loads one quietly
+--- on purpose'). A test that breaks it by accident is a bug to fix, not a reason to call this.
+function t.loads_unchecked(why)
+  unchecked_because = why
+end
+
 --- Fails unless `expected` and `actual` are equal (deeply, for tables).
 function t.eq(expected, actual, what)
   if not vim.deep_equal(expected, actual) then
@@ -325,7 +425,13 @@ if not test then
   io.stdout:write('FAIL: no test ', which, ' in ', spec_path, ' (it has ', #tests, ')\n')
   os.exit(1)
 end
-local ok, err = xpcall(test[2], debug.traceback)
+local ok, err = xpcall(function()
+  test[2]()
+  local found = not unchecked_because and t.unchecked_loads() or {}
+  if #found > 0 then
+    error('a document buffer lost Eclipse\'s text: ' .. table.concat(found, '; '), 0)
+  end
+end, debug.traceback)
 if ok then
   io.stdout:write('PASS\n')
   os.exit(0)

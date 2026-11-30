@@ -692,3 +692,49 @@ t.test(':bufdo goes through a listed scratch buffer to the documents after it', 
   t.eq({ '>' }, vim.api.nvim_buf_get_lines(scratch, 0, -1, true))
   t.eq({ '>banana' }, vim.api.nvim_buf_get_lines(b, 0, -1, true), 'the walk reached B.txt')
 end)
+
+-- The check the harness runs after every test (t.unchecked_loads): a document buffer unloaded and
+-- loaded again without its BufReadCmd (here under 'eventignore', as a quiet show of the buffer
+-- would) holds the file's text from disk, not Eclipse's. The check names it, also when the unload
+-- fired no BufUnload (:noautocmd); a buffer loaded through the hook, or one left unloaded, passes.
+t.test('the check after every test finds a document buffer loaded again without Eclipse\'s text', function()
+  t.setup()
+  local quiet = t.document('Quiet.txt', { 'unsaved' })
+  local hooked = t.document('Hooked.txt', { 'b' })
+  local left = t.document('Left.txt', { 'c' })
+  local silent = t.document('Silent.txt', { 'd' })
+  vim.cmd('enew')
+  vim.cmd('bunload! ' .. quiet .. ' ' .. hooked .. ' ' .. left)
+  vim.cmd('noautocmd bunload! ' .. silent) -- no BufUnload: the check sees it all the same
+  t.eq({}, t.unchecked_loads(), 'unloaded buffers break nothing: their next load runs BufReadCmd')
+
+  vim.fn.bufload(hooked) -- with autocommands: BufReadCmd sends eclipse_reload
+  vim.o.eventignore = 'all'
+  vim.fn.bufload(quiet) -- no BufReadCmd: Neovim reads the file from disk
+  vim.fn.bufload(silent)
+  vim.o.eventignore = ''
+  local found = t.unchecked_loads()
+  t.eq(2, #found, vim.inspect(found))
+  t.ok(found[1]:find('buffer ' .. quiet .. ' ', 1, true), found[1])
+  t.ok(found[2]:find('buffer ' .. silent .. ' ', 1, true), found[2])
+
+  -- An editor attaching (setup again, as CREATE_DOCUMENT_BUFFER's reuse of a buffer does) pushes
+  -- Eclipse's text: the quiet load before it counts no more.
+  t.run('DOCUMENT_BUFFER', tostring(quiet))
+  found = t.unchecked_loads()
+  t.eq(1, #found, vim.inspect(found))
+  t.ok(found[1]:find('buffer ' .. silent .. ' ', 1, true), found[1])
+
+  -- Unloaded again right after a load through the hook, in the same loop, then loaded quietly:
+  -- the hook's load is watched at once (not only on Neovim's next loop), so this unload counts.
+  vim.cmd('bunload! ' .. hooked)
+  vim.fn.bufload(hooked) -- through BufReadCmd
+  vim.cmd('bunload! ' .. hooked)
+  vim.o.eventignore = 'all'
+  vim.fn.bufload(hooked)
+  vim.o.eventignore = ''
+  found = t.unchecked_loads()
+  t.eq(2, #found, vim.inspect(found))
+  t.ok(found[1]:find('buffer ' .. hooked .. ' ', 1, true), found[1])
+  t.loads_unchecked('this test breaks the rule on purpose, to see the check find it')
+end)

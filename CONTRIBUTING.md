@@ -155,6 +155,14 @@ does nothing for these settings on macOS.
      (it needs a real Neovim). `src/test/lua/harness.lua` explains the helpers and the one limit:
      a test cannot show that something stays open. Example:
      `t.type(':wa<CR>'); t.eq({ { 'wall', false, {} } }, t.sent('eclipse_command'))`.
+     After each test's own checks the harness checks one rule more: a document buffer Neovim
+     unloaded is loaded again only with Eclipse's text, through its `BufReadCmd` hook (a load under
+     `'eventignore'` reads the file from disk and loses unsaved changes). It runs after every test,
+     so a route that breaks it fails wherever it shows up; `t.loads_unchecked(why)` leaves it out of
+     a test that breaks it on purpose. Every command Eclipse carries out (`:Eclipse window` aside,
+     which no route of Neovim's runs) goes through every route to Neovim (typed, a mapping, a macro,
+     `@:`, `:normal`, a `<Cmd>` mapping, `:execute`, Lua) in `command_routes_spec.lua`, one test per
+     cell: a command added to `util/HostCommand` needs its row there, or a test fails.
      Test the Java side of the same case (what the plug-in does with the notification) without
      Neovim, and keep one test through the real session only for the connection between the two.
 2. `tests/text` when the code uses `IDocument`, `Document` or `DocumentEvent` but no SWT widget and
