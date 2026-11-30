@@ -304,6 +304,32 @@ local function put_back(entry)
   end
 end
 
+-- What <Tab> offers on an :Eclipse line: the commands of the table (`:Eclipse tabf<Tab>` gives
+-- `tabfirst`), for the first word only. File names never, and that is what keeps completion safe:
+-- every candidate is a name of the table, which is letters, so none can end the line, begin a
+-- command or be expanded. A file's name can (a cloned repository's, with a backtick or a `|`), and a
+-- name after `:Eclipse edit` is read as typed, expanded once; `:e <Tab>` completes files, with
+-- Neovim's own escaping. Not `window`: its words are LuaScripts.WINDOW_COMMANDS's.
+--
+-- Where the word is, Neovim's parser says, as for the command itself: the line up to the word, with
+-- an `x` for it, must be a command with that one argument (Neovim asks only for an :Eclipse).
+-- `silent! Eclipse q` is one, `Eclipse edit q` is not. It only reads: it runs no command and tells
+-- Eclipse nothing.
+local function complete_name(lead, line, pos)
+  local ok, p = pcall(vim.api.nvim_parse_cmd, line:sub(1, pos - #lead) .. 'x', {})
+  while ok and p.nextcmd ~= '' do -- tabnext | Eclipse q
+    ok, p = pcall(vim.api.nvim_parse_cmd, p.nextcmd, {})
+  end
+  if not ok or #p.args ~= 1 then
+    return {}
+  end
+  local names = vim.tbl_filter(function(name)
+    return name ~= 'window' and vim.startswith(name, lead)
+  end, vim.tbl_keys(rules))
+  table.sort(names)
+  return names
+end
+
 vim.api.nvim_create_user_command('Eclipse', function(o)
   if typed then
     put_back(typed)
@@ -395,8 +421,8 @@ vim.api.nvim_create_user_command('Eclipse', function(o)
       -- :Eclipse edit, wq, xit, exit or file typed by hand: the rest of the line as typed
       -- (o.args keeps the escapes, as nvim_parse_cmd's args do; fargs would split the name
       -- at spaces and take a backslash away), read as a : line's name is (file_words), so
-      -- that :Eclipse edit a  b opens the file "a  b", as :e a  b does. The hand-typed form
-      -- has no completion, so only what you typed is expanded, once.
+      -- that :Eclipse edit a  b opens the file "a  b", as :e a  b does. Completion
+      -- adds no file name to this form (complete_name), so only what you typed is expanded, once.
       local words, why = file_words((o.args:gsub('^%S+%s*', '')), name)
       if not words then
         fail(name .. ': ' .. why)
@@ -419,7 +445,7 @@ vim.api.nvim_create_user_command('Eclipse', function(o)
       run_open_command(command) -- :e +10, or :e +10 of this file: here, now
     end
   end
-end, { nargs = '+', bang = true, bar = true, desc = 'Eclipse carries out an ex command (:Eclipse quit)' })
+end, { nargs = '+', bang = true, bar = true, complete = complete_name, desc = 'Eclipse carries out an ex command (:Eclipse quit)' })
 
 -- The buffer of the document another editor has open when :e name is for its file, else
 -- nil: then Neovim runs :buffer of it (not the :edit as typed; see below). It enters that

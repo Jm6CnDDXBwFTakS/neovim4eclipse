@@ -21,6 +21,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   (`n4e-mc due`, `n4e-likeci`, `n4e-mvn`). The tools also find your Eclipse in more places when
   `ECLIPSE` is not set (`/opt/eclipse/current`, `%USERPROFILE%\bin\eclipse\current` on Windows,
   the Eclipse Installer's folders, `/Applications/Eclipse*.app`).
+- `Tab` after `:Eclipse ` completes the command's name (`:Eclipse tabl<Tab>` gives `tablast`).
 
 ### Changed
 

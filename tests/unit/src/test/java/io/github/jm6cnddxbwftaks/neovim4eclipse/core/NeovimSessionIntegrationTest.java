@@ -1510,6 +1510,21 @@ class NeovimSessionIntegrationTest {
         }
     }
 
+    /** {@code :Eclipse <Tab>} completes the table's commands, with real keys; the command runs as if typed. */
+    @Test
+    void tabCompletesTheNameOfAnEclipseCommand() throws Exception {
+        try (NeovimSession s = start()) {
+            List<String> commands = new CopyOnWriteArrayList<>();
+            s.addHostCommandListener(command -> commands.add(command.kind() + " " + command.args()));
+            keys(s, ":", "E", "c", "l", "i", "p", "s", "e", " ", "t", "a", "b", "l", "<Tab>");
+            waitFor(() -> String.valueOf(cmdline(s)).startsWith(":Eclipse tablast|"), "the name completed: " + cmdline(s));
+            assertEquals(List.of(), commands, "completing runs nothing");
+            keys(s, "<CR>");
+            waitFor(() -> !commands.isEmpty(), "the command");
+            assertEquals(List.of("TAB_LAST []"), commands);
+        }
+    }
+
     /** Tab is Neovim's completion; the candidates are Neovim's popup menu, drawn as a float. */
     @Test
     void tabCompletesAndNeovimsMenuListsTheCandidates() throws Exception {

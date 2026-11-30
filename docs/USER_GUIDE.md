@@ -520,7 +520,9 @@ work wherever a `:` line runs: typed on the line, from a mapping in your `init.l
 `:q<CR>`), from a macro, with `:normal`, and repeated with `@:`. Neovim hands each one to Eclipse as
 `:Eclipse quit`, `:Eclipse! edit file` ..., a command you can also use in your own mappings (a
 file name in it is read as `:e` reads one, so a mapping built in Lua spells it with
-`vim.fn.fnameescape()`, as for `:e`); the history keeps what you typed. An error of one of these commands is shown after Neovim's own
+`vim.fn.fnameescape()`, as for `:e`). `Tab` after `:Eclipse ` completes the command's name, as your
+`'wildmode'` says; it completes no file name there (`:e` and `:wq` do), and `'wildoptions'` `fuzzy`
+does not apply, since Neovim leaves the matching to the command. The history keeps what you typed. An error of one of these commands is shown after Neovim's own
 words for a Lua command: `Lua :command callback: edit: E194: No alternate file name to substitute
 for '#'` (`:silent!` in front hides it).
 

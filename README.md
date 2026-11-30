@@ -259,7 +259,7 @@ where the table says otherwise. `0` or `false` turns a part off:
 
 | Name | What it does |
 |------|--------------|
-| `:Eclipse[!] <command>` | Runs one of Eclipse's file and tab commands, named as in Vim: `:Eclipse quit`, `:Eclipse! edit file` ([Command line](docs/USER_GUIDE.md#command-line---)) |
+| `:Eclipse[!] <command>` | Runs one of Eclipse's file and tab commands, named as in Vim: `:Eclipse quit`, `:Eclipse! edit file`; `Tab` completes the command's name ([Command line](docs/USER_GUIDE.md#command-line---)) |
 | `:Eproblems`, `:Etasks` | Put the workspace's problems, or its task comments, in the quickfix list ([The quickfix list](docs/USER_GUIDE.md#the-quickfix-list-eproblems-q)) |
 
 **Startup options**, each a line after `-vmargs` in `eclipse.ini`:

@@ -339,6 +339,73 @@ for _, name in ipairs({ 'x$HOME', 'a%b', 'my file.txt' }) do
   end)
 end
 
+--- The names of the table a user may type after :Eclipse, sorted.
+local function table_names()
+  local names = {}
+  for name in t.host_rules:gmatch('(%a+)=') do
+    if name ~= 'window' then
+      names[#names + 1] = name
+    end
+  end
+  table.sort(names)
+  return names
+end
+
+t.test(':Eclipse <Tab> offers the table\'s commands, for the first word only', function()
+  start()
+  local all = table_names()
+  for _, line in ipairs({ 'Eclipse ', 'Eclipse! ', 'Eclipse   ', 'silent! Eclipse ', 'tabnext | Eclipse ', 'Ecl ' }) do
+    t.eq(all, vim.fn.getcompletion(line, 'cmdline'), line)
+  end
+  t.eq({ 'tabNext', 'tabclose', 'tabfirst', 'tablast', 'tabnext', 'tabprevious', 'tabrewind' },
+    vim.fn.getcompletion('Eclipse tab', 'cmdline'))
+  -- No file, also where the folder has one that fits; nothing after the name; no internal word.
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, 'p')
+  vim.cmd.lcd(vim.fn.fnameescape(dir))
+  for _, file in ipairs({ 'quit.txt', 'edit', 'x`touch pwned`', '+cmd' }) do
+    vim.fn.writefile({}, dir .. '/' .. file)
+  end
+  for _, line in ipairs({ 'Eclipse edit ', 'Eclipse edit q', 'Eclipse! edit ', 'Eclipse file ', 'Eclipse wq x',
+                          'Eclipse terminal ', 'Eclipse edit Eclipse ', 'Eclipse +', 'Eclipse ++', 'Eclipse x`', 'Eclipse quit.' }) do
+    t.eq({}, vim.fn.getcompletion(line, 'cmdline'), line)
+  end
+  t.eq({}, t.commands(), 'completing tells Eclipse nothing')
+end)
+
+t.test('every name <Tab> offers is letters, and a command of the table', function()
+  start()
+  local known = {}
+  for _, name in ipairs(table_names()) do
+    known[name] = true
+  end
+  local offered = 0
+  for byte = 1, 255 do -- each character a word can begin with
+    -- After a line break or a |, Neovim completes another command, by itself; a space or a tab
+    -- begins no word.
+    local ok, found = true, {}
+    if not vim.tbl_contains({ 9, 10, 32, 124 }, byte) then
+      ok, found = pcall(vim.fn.getcompletion, 'Eclipse ' .. string.char(byte), 'cmdline')
+    end
+    for _, name in ipairs(ok and found or {}) do
+      offered = offered + 1
+      t.ok(name:match('^%a+$') and known[name], ('%q after byte %d'):format(name, byte))
+    end
+  end
+  t.eq(#table_names(), offered, 'each once, under its first letter')
+end)
+
+t.test('a command <Tab> completed runs as typed, under each \'wildmode\'', function()
+  start()
+  vim.o.wildcharm = 26
+  for _, mode in ipairs({ 'full', 'longest', 'list:longest', 'longest:full,full' }) do
+    t.forget()
+    vim.o.wildmode = mode
+    t.type(':Eclipse tabf<C-z><CR>')
+    t.eq({ { 'tabfirst', false, {} } }, t.commands(), mode)
+  end
+end)
+
 -- What plain Neovim opens for each: expandcmd() expands ~/x and ~user, and a ~ still in front after
 -- it is the name's own (`\~` included).
 t.test('a name that begins with ~ after the expansion is that file, not one by the home folder', function()
