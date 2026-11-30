@@ -139,17 +139,32 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         }
     }
 
-    /** A write to a name that begins with ~ is refused: Neovim gives no folder with it. */
+    /**
+     * A write to a name that begins with ~ is refused where Neovim takes such a name for absolute and
+     * gives no folder with it (Linux, macOS). Where not (Windows), it is a copy in the project, as any
+     * name's. Which of the two, Neovim is asked.
+     */
     @Test
-    void aWriteToANameThatBeginsWithATildeIsRefused() throws Exception {
+    void aWriteToANameThatBeginsWithATildeIsRefusedWhereNeovimGivesNoFolder() throws Exception {
+        boolean absolute = (Boolean) SessionProbe.lua(session, "return vim.fn.isabsolutepath('~copy.txt') == 1");
         List<String> before = memberNames();
+        change();
         try {
             runCommandLine(widget, "w ~copy.txt");
-            waitUntil("the write refused", TIMEOUT_MS,
-                    () -> String.valueOf(SessionProbe.lua(session, "return vim.v.errmsg")).contains("type ./~copy.txt"));
-            assertEquals(before, memberNames(), "nothing was written");
+            if (absolute) {
+                waitUntil("the write refused", TIMEOUT_MS,
+                        () -> String.valueOf(SessionProbe.lua(session, "return vim.v.errmsg")).contains("type ./~copy.txt"));
+                assertEquals(before, memberNames(), "nothing was written");
+            } else {
+                IFile copy = project.getFile("~copy.txt"); // removed with the project, after the test
+                waitUntil("the copy in the project", TIMEOUT_MS, copy::exists);
+                assertEquals(CHANGED, fileText("~copy.txt"));
+                assertEquals("alpha\nbeta\ngamma\n", fileText("test.txt"), "the editor's file is untouched");
+                assertTrue(editor.isDirty(), "the editor's changes are still unsaved");
+            }
+            assertFalse(Files.exists(Path.of("~copy.txt")), "nothing in Eclipse's own folder");
         } finally {
-            // Not refused, it lands in Eclipse's own folder: this module's, in the checkout.
+            // Neither refused nor given its folder, it lands in Eclipse's own: this module's, in the checkout.
             Files.deleteIfExists(Path.of("~copy.txt"));
         }
     }

@@ -261,11 +261,12 @@ end
 -- `:w! %` there leaves a buffer of b/other.txt, and `#` on it, as Vim does. Not wiped: nothing tells
 -- it from one a quickfix list, `:badd` or `:balt` made.
 --
--- Neovim gives the full name but for one that begins with `~`, which it takes for absolute (the file
--- `~x`, also `:sav ~x`'s new name): that one says no folder, and later, after a `:lcd`, would mean
--- another file. So it is refused rather than guessed, whatever command wrote it (not under
--- `:noautocmd`, which runs no hook); `./~x` is read like any name. Example: `:w ~x` shows "E212: ...
--- type ./~x", and Eclipse is asked nothing.
+-- Neovim gives the full name but, on Linux and macOS, for one that begins with `~`, which it takes for
+-- absolute there (`isabsolutepath('~x')`; the file `~x`, also `:sav ~x`'s new name): that one says no
+-- folder, and later, after a `:lcd`, would mean another file. So it is refused rather than guessed,
+-- whatever command wrote it (not under `:noautocmd`, which runs no hook); `./~x` is read like any name.
+-- Example: `:w ~x` shows "E212: ... type ./~x", and Eclipse is asked nothing. On Windows `~x` is a
+-- relative name like any other: ev.match is its full name, and it is written.
 local function write_target(ev)
   local name = vim.api.nvim_buf_get_name(ev.buf)
   local renamed = canonical(name) ~= canonical(vim.b[ev.buf].neovim4eclipse_file)
