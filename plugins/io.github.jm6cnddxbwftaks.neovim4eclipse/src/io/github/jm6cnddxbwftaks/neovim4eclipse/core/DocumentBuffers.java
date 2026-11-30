@@ -105,10 +105,10 @@ final class DocumentBuffers {
      */
     private volatile BiConsumer<Integer, String> projectFileHandler;
     /**
-     * Called with the document whose buffer Neovim deleted or wiped, or whose window it is quitting,
-     * by itself ({@link #onClosed}).
+     * Called with the document whose buffer Neovim deleted or wiped, or whose window it quit, by
+     * itself, and that editor's window ({@code null}: none, or not known; {@link #onClosed}).
      */
-    private volatile Consumer<DocumentBuffer> closedHandler;
+    private volatile BiConsumer<DocumentBuffer, EditorWindow> closedHandler;
     /**
      * The buffer Neovim entered last ({@code BufEnter}), that is, its current buffer as far as the
      * notifications read so far tell. Written on the RPC thread, read from any thread.
@@ -1083,12 +1083,13 @@ final class DocumentBuffers {
         this.projectFileHandler = handler;
     }
 
-    void setClosedHandler(Consumer<DocumentBuffer> handler) {
+    void setClosedHandler(BiConsumer<DocumentBuffer, EditorWindow> handler) {
         this.closedHandler = handler;
     }
 
     /**
-     * Neovim deleted or wiped buffer {@code bufnr}, or is quitting a window showing it, by itself
+     * Neovim deleted or wiped buffer {@code bufnr}, or quit a window showing it (the window closed, or
+     * Neovim is ending), by itself
      * (the safety nets' {@code eclipse_buffer_closed}, {@link LuaScripts#DOCUMENT_BUFFER_MODULE}
      * and {@link LuaScripts#HOST_COMMANDS}). Hands the closed handler the document that buffer
      * {@code bufnr} belongs to as the notice is read; nothing for a buffer that is no document's
@@ -1106,12 +1107,23 @@ final class DocumentBuffers {
      * before the UI thread gets to the notice, and the editor still closes, as it does for the same
      * wipe a moment later. (A {@code :noautocmd bwipeout} sends no notice: the editor stays, with
      * the buffer made anew.)
+     *
+     * <p>The window's token is looked up here too, for the same reason: the notice that makes Eclipse
+     * forget the window comes right after this one. Not on the input thread, which moves tokens
+     * between windows: a notice waiting there behind other work would be lost when the session closes.
+     * The cost: until the input thread has caught up with Neovim (a window just opened, a jump whose
+     * travel is not carried out yet), it may name another editor or none. It then only chooses among
+     * the editors on this document, else the first opened ({@link EditorBuffers#editorShowing}), so
+     * no other document's editor closes.
+     *
+     * @param winid the window a quit closed, or {@link EditorWindow#UNKNOWN}: of two editors on one
+     *              document, the one to close
      */
-    void onClosed(int bufnr) {
+    void onClosed(int bufnr, int winid) {
         DocumentBuffer document = documents.get(bufnr);
-        Consumer<DocumentBuffer> handler = closedHandler;
+        BiConsumer<DocumentBuffer, EditorWindow> handler = closedHandler;
         if (document != null && handler != null) {
-            handler.accept(document);
+            handler.accept(document, windows.of(winid));
         }
     }
 

@@ -65,7 +65,7 @@ class NotificationBridgeTest {
                         + (s.line().height() == 0 ? "-" : s.line().row(0)) + "#" + s.stamp()).toList());
             }
             @Override public void onEcho(int bufnr, boolean starts) { events.add("echo@" + bufnr + ":" + starts); }
-            @Override public void onBufferClosed(int bufnr) { events.add("closed:" + bufnr); }
+            @Override public void onBufferClosed(int bufnr, int winid) { events.add("closed:" + bufnr + (winid < 0 ? "" : "@" + winid)); }
             @Override public void onWrap(int bufnr, boolean wrap, int winid) { events.add("wrap@" + bufnr + ":" + wrap + (winid == EditorWindow.UNKNOWN ? "" : "#" + winid)); }
             @Override public void onViewportOverheadChanged() { events.add("overhead"); }
             @Override public void onSearchMatches(int bufnr, List<SearchMatch> matches, int winid) { events.add("search@" + bufnr + ":" + matches + "#" + winid); }
@@ -194,8 +194,10 @@ class NotificationBridgeTest {
     @Test
     void bufferClosedCarriesTheBuffer() {
         notify("eclipse_buffer_closed", 4);
+        notify("eclipse_buffer_closed", 4, 1001); // a quit of window 1001
+        notify("eclipse_buffer_closed", 5, null); // a quit that ends Neovim: no window
         notify("eclipse_buffer_closed");
-        assertEquals(List.of("closed:4"), events);
+        assertEquals(List.of("closed:4", "closed:4@1001", "closed:5"), events);
     }
 
     /**

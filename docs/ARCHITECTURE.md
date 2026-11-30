@@ -1062,11 +1062,19 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   Replacing the line rather than cancelling it (`v:event.abort`) keeps
   `@:` working: a cancelled line is no "last command line" (E30), as an experiment on Neovim 0.12 showed.
 - **Safety nets** for what Neovim runs itself (`<Cmd>bd`, `vim.cmd.quit()`, `:bufdo bd`, a command
-  that `:windo`, `:g` or `:exe` runs, such as `:exe "q"`): `BufDelete` / `BufWipeout` on a document buffer and `QuitPre` send `eclipse_buffer_closed`, and
-  `EditorAttachManager` closes the editor showing that buffer (asking about changes). They cannot stop
-  Neovim: on its last window a quit still ends it. Ignored while the session closes (its `:qa!`
-  fires `QuitPre` too) and for a buffer no editor shows (a closed file's kept buffer). The buffer
-  number is turned into its document as the notice is read, on the RPC reader thread
+  that `:windo`, `:g` or `:exe` runs, such as `:exe "q"`): `BufDelete` / `BufWipeout` on a document
+  buffer and a quit send `eclipse_buffer_closed`, and `EditorAttachManager` closes the editor
+  showing that buffer (asking about changes). A quit is told only once Neovim has carried it out:
+  `QuitPre` notes the plain windows showing the buffer (no floating or side window), before
+  Neovim decides, and `WinClosed` (one of them closed) or `VimLeavePre` (Neovim ends) sends the
+  notice. When Neovim next waits for a key in normal mode (`SafeState`), a noted window that went
+  without a `WinClosed` is told of too, and every other note is dropped. A window the plug-in closes
+  itself has its note dropped first (`forget_quit`), and the notice names the window, so that of two
+  editors on one file the one that quit closes. So a quit Neovim refuses (`<Cmd>qa` with a changed
+  buffer, E162) leaves the editor open. They cannot stop Neovim: on
+  its last window a quit still ends it. Ignored while the session closes (its `:qa!` fires
+  `VimLeavePre` too) and for a buffer no editor shows (a closed file's kept buffer). The buffer
+  number is turned into its document, and the window into its editor's, as the notice is read, on the RPC reader thread
   (`DocumentBuffers.onClosed`), and the editor is found by that document, not by the number: a
   show queued before the notice may find a wiped buffer gone and make it anew under another
   number before the UI thread gets to the notice (a plug-in's `:bwipeout 5` just as that editor is

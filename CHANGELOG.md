@@ -43,6 +43,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- A quit that Neovim runs itself and refuses (`<Cmd>qa`, `:exe "wqa"` or `vim.cmd.qall()` with a
+  buffer not yet written: E162, E141) no longer closes the editor: Eclipse is told of such a quit
+  only once Neovim has closed the window or ends.
+- With two editors on one file, a quit that Neovim runs itself (`<Cmd>q`) closes the editor it was
+  typed in, not the first one opened.
 - Closing the hidden window Neovim started in (`:exe "1tabclose"`, a plug-in's `nvim_win_close`)
   no longer lets a later `:q` in the last editor end the embedded Neovim: the window opens again at
   once.

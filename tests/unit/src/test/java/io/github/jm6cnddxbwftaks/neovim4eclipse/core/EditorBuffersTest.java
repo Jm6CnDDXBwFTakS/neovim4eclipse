@@ -101,6 +101,9 @@ class EditorBuffersTest {
 
         assertEquals(new EditorBuffers.Showing<>("A.java", "editor 1"), buffers.editorShowing(a).orElseThrow(),
                 "the first editor opened, as for Neovim's switch");
+        assertEquals("editor 2", buffers.editorShowing(a, "editor 2"::equals).orElseThrow().editor(), "the one wanted");
+        assertEquals("editor 1", buffers.editorShowing(a, "editor 3"::equals).orElseThrow().editor(),
+                "the first, when the one wanted does not show it");
         assertTrue(buffers.editorShowing(5, OPEN).isEmpty(), "by the reported number it is found no more");
         assertTrue(buffers.editorShowing(numbered(new DocumentBuffer("A"), 7)).isEmpty(),
                 "another buffer with the same number and name is not this one");

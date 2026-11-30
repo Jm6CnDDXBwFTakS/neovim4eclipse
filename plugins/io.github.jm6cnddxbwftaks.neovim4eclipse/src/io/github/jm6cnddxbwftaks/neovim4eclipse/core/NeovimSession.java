@@ -1356,13 +1356,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * Handles Neovim deleting a document's buffer, or quitting its window, by itself
      * ({@code <Cmd>bd}, {@code vim.cmd.quit()}; the safety nets of {@link LuaScripts#HOST_COMMANDS}).
      * The handler gets the document whose buffer it was, as Neovim's notice is read
-     * ({@link DocumentBuffers#onClosed}), and should close the editor showing that document, if any:
+     * ({@link DocumentBuffers#onClosed}), and the editor's window a quit closed ({@code null}: none, or
+     * not known), and should close the editor showing that document, of several the one whose window that was:
      * found by the document, not by its buffer number, which a show may have changed since (a
      * buffer wiped in Neovim is made anew). Not called for a buffer that is no document's. Called on
-     * an RPC thread; not while the session is closing (Eclipse's own {@code :qa!} fires
-     * {@code QuitPre} too).
+     * an RPC thread; not while the session is closing (Eclipse's own {@code :qa!} ends Neovim, which
+     * sends the quit's notice too).
      */
-    public void setBufferClosedHandler(Consumer<DocumentBuffer> handler) {
+    public void setBufferClosedHandler(BiConsumer<DocumentBuffer, EditorWindow> handler) {
         buffers.setClosedHandler(handler);
     }
 
@@ -2738,12 +2739,12 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
 
         @Override
-        public void onBufferClosed(int bufnr) {
+        public void onBufferClosed(int bufnr, int winid) {
             if (!closed) {
                 LOG.fine(() -> "Neovim closed buffer " + bufnr + " by itself");
                 // Here on the reader thread, not queued: the number is resolved to its document
                 // before a queued show can make the buffer anew under another one (onClosed).
-                buffers.onClosed(bufnr);
+                buffers.onClosed(bufnr, winid);
             }
         }
 

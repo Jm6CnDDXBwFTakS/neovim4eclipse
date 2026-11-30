@@ -154,8 +154,73 @@ t.test('a :quit Neovim runs itself (<Cmd>q) tells Eclipse through the QuitPre sa
   vim.cmd('vsplit') -- two windows, so the quit closes one instead of ending the test's Neovim
   local buf = vim.api.nvim_get_current_buf()
   vim.cmd('nnoremap <Space>q <Cmd>q<CR>')
+  local win = vim.api.nvim_get_current_win()
   t.type('<Space>q')
   t.eq({}, t.commands(), '<Cmd> lines never reach CmdlineLeavePre')
+  t.eq({ { buf, win } }, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('a quit Neovim runs itself and refuses tells Eclipse nothing, and leaves no note for a later close', function()
+  start()
+  vim.cmd('vsplit')
+  local changed = vim.api.nvim_create_buf(false, false) -- makes :qa fail (E162)
+  vim.api.nvim_buf_set_lines(changed, 0, -1, false, { 'x' })
+  vim.cmd('nnoremap <Space>q <Cmd>qa<CR>')
+  pcall(t.type, '<Space>q')
+  t.ok(vim.v.errmsg:find('E162', 1, true) ~= nil, vim.v.errmsg)
+  t.eq({}, t.sent('eclipse_buffer_closed'), 'the editor stays: Neovim quit nothing')
+  vim.api.nvim_exec_autocmds('SafeState', {}) -- Neovim idle, waiting for a key: the note is dropped
+  vim.cmd('wincmd w') -- the refused :qa showed the changed buffer here: the noted one is in the other window
+  vim.cmd('close') -- a window closed another way
+  t.eq({}, t.sent('eclipse_buffer_closed'), 'a :close is no quit')
+end)
+
+t.test('a quit of another window Neovim runs itself (<Cmd>2q) tells Eclipse that window\'s buffer', function()
+  start()
+  local other = t.document('other.txt', { 'o' })
+  vim.cmd('vsplit')
+  local current = t.document('current.txt', { 'c' })
+  vim.bo[other].modified, vim.bo[current].modified = false, false
+  local closing = vim.fn.win_getid(2)
+  t.eq(other, vim.api.nvim_win_get_buf(closing), 'window 2 shows other.txt')
+  vim.cmd('nnoremap <Space>q <Cmd>2q<CR>')
+  t.type('<Space>q')
+  t.eq({ { other, closing } }, t.sent('eclipse_buffer_closed'), 'the closed window\'s buffer, not the current one')
+end)
+
+t.test('a quit whose hook waits (vim.wait in WinLeave) still tells Eclipse once the window closed', function()
+  start()
+  vim.cmd('vsplit')
+  local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
+  -- As an auto-save on leaving, or an LSP format, that waits: Neovim runs its loop in the wait.
+  vim.api.nvim_create_autocmd('WinLeave', { once = true, callback = function()
+    vim.wait(20)
+  end })
+  vim.cmd('nnoremap <Space>q <Cmd>q<CR>')
+  t.type('<Space>q')
+  t.eq({ { buf, win } }, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('a <Cmd>wq whose write fails closes nothing and tells Eclipse nothing (it fires no QuitPre)', function()
+  start()
+  eclipse_saves('disk full')
+  local doc = t.document('a.txt', { 'changed' })
+  vim.cmd('vsplit')
+  vim.cmd('nnoremap <Space>q <Cmd>wq<CR>')
+  pcall(t.type, '<Space>q')
+  t.eq(2, #vim.api.nvim_tabpage_list_wins(0), 'both windows stay')
+  t.eq(true, vim.bo[doc].modified)
+  t.eq({}, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('a quit Neovim runs itself that ends Neovim tells Eclipse as it ends (VimLeavePre)', function()
+  start()
+  local buf = vim.api.nvim_get_current_buf()
+  -- As :qa that Neovim carries out: QuitPre, then VimLeavePre, with no window closed between
+  -- (run here as events, since a real :qa would end the Neovim running the test).
+  vim.api.nvim_exec_autocmds('QuitPre', {})
+  t.eq({}, t.sent('eclipse_buffer_closed'), 'not before Neovim has decided')
+  vim.api.nvim_exec_autocmds('VimLeavePre', {})
   t.eq({ { buf } }, t.sent('eclipse_buffer_closed'))
 end)
 

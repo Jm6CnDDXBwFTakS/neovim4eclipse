@@ -8,11 +8,13 @@ import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.wait
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
 import org.eclipse.core.resources.IFile;
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.handlers.IHandlerService;
@@ -99,6 +101,45 @@ class TwoEditorsEndToEndTest extends EndToEndTestBase {
         waitForAttach(editor, "the first editor");
         expectText("beta\ngamma\n");
         assertTrue(editor.isDirty(), "the change is still there, unsaved");
+    }
+
+    /**
+     * A quit that Neovim runs itself ({@code <Cmd>}) and refuses closes no editor, and Eclipse asks
+     * nothing about the changes. Then, with the file saved, the control: one that Neovim carries out
+     * closes the editor whose window it was, not the first opened on the file.
+     */
+    @Test
+    void aQuitNeovimRefusesClosesNoEditorAndOneItRunsDoes() throws Exception {
+        ITextEditor second = openSecondEditor();
+        type(widgetOf(second), "ggdd");
+        expectText(second, "beta\ngamma\n");
+        settle();
+        List<String> dialogs = closeModalDialogsWhile(widgetOf(second));
+        SessionProbe.lua(session, "vim.v.errmsg = ''"
+                + " vim.keymap.set('n', '<F7>', '<Cmd>silent! qa<CR>') vim.keymap.set('n', '<F8>', '<Cmd>q<CR>')");
+        try {
+            session.inputAsync("<F7>");
+            settle(); // Neovim has handled the key, and what it sent has reached the UI
+            String error = String.valueOf(SessionProbe.lua(session, "return vim.v.errmsg"));
+            assertTrue(error.contains("E37") || error.contains("E162"), "Neovim refused: " + error);
+            settle();
+            assertEquals(2, page().getEditorReferences().length, "both editors stay");
+            assertEquals(List.of(), dialogs, "and nothing is asked");
+            expectText(second, "beta\ngamma\n");
+
+            second.doSave(new NullProgressMonitor()); // no changes, so no question
+            settle();
+            session.inputAsync("<F8>");
+            waitUntil("an editor to close", TIMEOUT_MS, () -> page().getEditorReferences().length == 1,
+                    () -> "; dialogs: " + dialogs);
+            assertEquals(List.of(), dialogs, "no question");
+            assertSame(editor, page().getEditorReferences()[0].getEditor(false), "the second closed, whose window quit");
+            waitForAttach(editor, "the first editor");
+            expectText("beta\ngamma\n");
+        } finally {
+            page().closeEditor(second, false); // ends the watch for dialogs too, if the test failed
+            SessionProbe.lua(session, "pcall(vim.keymap.del, 'n', '<F7>') pcall(vim.keymap.del, 'n', '<F8>')");
+        }
     }
 
     /**

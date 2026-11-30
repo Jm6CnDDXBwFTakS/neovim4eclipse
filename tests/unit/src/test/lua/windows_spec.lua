@@ -2106,6 +2106,143 @@ t.test(':q, :close, Ctrl-W q, Ctrl-W c and :wincmd q in a floating window close 
   t.eq({ { 'quit', false, {} } }, t.commands())
 end)
 
+t.test('a quit Neovim runs itself (<Cmd>2q) is told by the window it closes, not the current one', function()
+  local win = commands()
+  vim.cmd('noautocmd vsplit')
+  local plain = vim.api.nvim_get_current_win()
+  package.loaded['neovim4eclipse.windows.shared'].own[plain] = true -- an editor's: the WinNew net closes others
+  local document = vim.api.nvim_win_get_buf(plain)
+  local float = vim.api.nvim_open_win(document, false, { relative = 'editor', row = 1, col = 1, width = 9, height = 3 })
+  t.forget()
+  -- From the editor's window, a quit of the float (a preview of the same document): the editor stays.
+  vim.cmd(vim.api.nvim_win_get_number(float) .. 'quit')
+  t.ok(not vim.api.nvim_win_is_valid(float), 'the float closed')
+  t.eq({}, t.sent('eclipse_buffer_closed'), 'a float is no editor')
+  -- From a float, a quit of a plain window: told.
+  enter_float()
+  vim.cmd(vim.api.nvim_win_get_number(plain) .. 'quit')
+  t.ok(not vim.api.nvim_win_is_valid(plain) and vim.api.nvim_win_is_valid(win), 'the plain window closed')
+  t.eq({ { document, plain } }, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('a quit of an editor\'s window with a float of the same document is told, once', function()
+  local win = commands()
+  local document = vim.api.nvim_win_get_buf(win)
+  vim.api.nvim_open_win(document, false, { relative = 'editor', row = 1, col = 1, width = 9, height = 3 })
+  t.eq(win, vim.api.nvim_get_current_win(), 'the editor\'s window, the only plain one of its tab, is current')
+  t.ok(vim.fn.tabpagenr('$') > 1, 'the home window\'s tab keeps Neovim running')
+  t.forget()
+  vim.cmd('quit') -- Neovim closes the float first
+  t.ok(not vim.api.nvim_win_is_valid(win), 'the window closed')
+  t.eq({ { document, win } }, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('a float\'s own quit leaves no note on the editor\'s window it previews', function()
+  local win = commands()
+  local document = vim.api.nvim_win_get_buf(win)
+  local float = vim.api.nvim_open_win(document, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 3 })
+  t.forget()
+  vim.cmd('quit')
+  t.ok(not vim.api.nvim_win_is_valid(float), 'the float closed')
+  vim.api.nvim_win_close(win, true) -- before Neovim is idle: a plug-in's close, which is no quit
+  t.eq({}, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('the notice of a quit comes before the one that makes Eclipse forget its window', function()
+  commands()
+  local order = {}
+  local send = vim.rpcnotify
+  vim.rpcnotify = function(chan, name, ...)
+    if name == 'eclipse_buffer_closed' or name == 'eclipse_window_closed' then
+      order[#order + 1] = name
+    end
+    return send(chan, name, ...)
+  end
+  vim.cmd('quit')
+  t.eq({ 'eclipse_buffer_closed', 'eclipse_window_closed' }, order)
+end)
+
+t.test('a stray split the net closes after a refused quit is no quit', function()
+  local win = commands()
+  vim.o.hidden = true
+  local changed = vim.api.nvim_create_buf(true, false) -- makes :qa fail (E162)
+  vim.api.nvim_buf_set_lines(changed, 0, -1, false, { 'x' })
+  t.forget()
+  local stray
+  -- As a mapping that runs both and waits (a plug-in): the net closes the split in the wait.
+  vim.cmd('split')
+  stray = vim.api.nvim_get_current_win()
+  vim.v.errmsg = ''
+  vim.cmd('silent! qa')
+  t.ok(vim.v.errmsg:find('^E%d+: No write since last change') ~= nil, 'refused: ' .. vim.v.errmsg)
+  t.wait_for('the net to close the split', function()
+    return not vim.api.nvim_win_is_valid(stray)
+  end)
+  t.ok(vim.api.nvim_win_is_valid(win), 'the editor\'s window stays')
+  t.eq({}, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('a stray split the net fails to close keeps its quit\'s note', function()
+  local win = commands()
+  local document = vim.api.nvim_win_get_buf(win)
+  vim.cmd('noautocmd split')
+  local stray = vim.api.nvim_get_current_win()
+  t.forget()
+  vim.api.nvim_create_autocmd('WinLeave', { once = true, callback = function()
+    -- The net's close, run inside a hook of the quit that waits, and failing.
+    local close = vim.api.nvim_win_close
+    vim.api.nvim_win_close = function() error('the close fails') end
+    t.eq(false, package.loaded['neovim4eclipse.windows.shared'].close_stray(stray))
+    vim.api.nvim_win_close = close
+  end })
+  vim.cmd('quit')
+  t.ok(not vim.api.nvim_win_is_valid(stray), 'Neovim closed it')
+  t.eq({ { document, stray } }, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('a window Eclipse gave up with its buffer after a refused quit is not told of when Neovim ends', function()
+  local win = commands()
+  local document = vim.api.nvim_win_get_buf(win)
+  t.forget()
+  vim.api.nvim_exec_autocmds('QuitPre', {})
+  package.loaded['neovim4eclipse.windows'].release(document, -1)
+  t.ok(not vim.api.nvim_win_is_valid(win), 'released')
+  vim.api.nvim_exec_autocmds('VimLeavePre', {})
+  t.eq({}, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('a window Eclipse closed after a refused quit is not told of when Neovim ends', function()
+  local win = commands()
+  local home = package.loaded['neovim4eclipse.windows'].home()
+  t.forget()
+  vim.api.nvim_exec_autocmds('QuitPre', {}) -- a quit noted, and refused
+  package.loaded['neovim4eclipse.windows'].close(win, -1)
+  t.ok(not vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_is_valid(home), 'Eclipse closed the editor')
+  vim.api.nvim_exec_autocmds('VimLeavePre', {})
+  t.eq({}, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('a buffer in two editors\' windows is told once when Neovim ends', function()
+  local win = commands()
+  local document = vim.api.nvim_win_get_buf(win)
+  vim.cmd('noautocmd vsplit')
+  package.loaded['neovim4eclipse.windows.shared'].own[vim.api.nvim_get_current_win()] = true
+  t.forget()
+  vim.api.nvim_exec_autocmds('QuitPre', {})
+  vim.api.nvim_exec_autocmds('VimLeavePre', {})
+  t.eq({ { document } }, t.sent('eclipse_buffer_closed'))
+end)
+
+t.test('a :qa from a floating window that ends Neovim closes no editor', function()
+  local win = commands()
+  local document = vim.api.nvim_win_get_buf(win)
+  vim.api.nvim_open_win(document, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 3 })
+  -- The events of such a :qa, since a real one would end the Neovim running the test.
+  vim.api.nvim_exec_autocmds('QuitPre', {})
+  vim.api.nvim_exec_autocmds('VimLeavePre', {})
+  t.eq({}, t.sent('eclipse_buffer_closed'), 'the float may show a document (a preview)')
+end)
+
 -- :file in a float renames no file, even when the float shows an editor's document buffer (a
 -- plug-in's preview of the real buffer): it would rename the attached editor's file, which is not the
 -- one shown. Neovim's :file there renames the buffer, which the document buffer's check puts back.

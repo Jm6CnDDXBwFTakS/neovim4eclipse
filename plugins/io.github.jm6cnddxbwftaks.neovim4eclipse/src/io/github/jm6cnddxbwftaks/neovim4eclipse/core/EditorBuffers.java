@@ -112,10 +112,20 @@ public final class EditorBuffers<D, E> {
      * finds its editor at 7, where {@code editorShowing(5, ...)} finds none.
      */
     public Optional<Showing<D, E>> editorShowing(DocumentBuffer buffer) {
+        return editorShowing(buffer, editor -> false);
+    }
+
+    /**
+     * The editor showing {@code buffer} that is {@code wanted}, else the first one opened on its
+     * document. Example: {@code A.java} in editors 1 and 2, and Neovim quit the window of editor 2
+     * ({@code <Cmd>q}): {@code wanted} is true for 2, which is the one to close.
+     */
+    public Optional<Showing<D, E>> editorShowing(DocumentBuffer buffer, Predicate<E> wanted) {
         for (Map.Entry<D, Entry<E>> e : documents.entrySet()) {
             Entry<E> entry = e.getValue();
             if (entry.buffer == buffer) {
-                return Optional.of(new Showing<>(e.getKey(), entry.editors.iterator().next()));
+                return Optional.of(new Showing<>(e.getKey(),
+                        entry.editors.stream().filter(wanted).findFirst().orElseGet(() -> entry.editors.iterator().next())));
             }
         }
         return Optional.empty();

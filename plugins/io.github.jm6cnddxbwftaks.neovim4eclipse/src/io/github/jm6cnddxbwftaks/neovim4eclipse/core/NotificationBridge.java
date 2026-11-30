@@ -132,11 +132,14 @@ final class NotificationBridge implements Incoming {
         void onStatusLines(List<StatusLines.Stamped> lines);
 
         /**
-         * Neovim deleted document buffer {@code bufnr}, or is quitting its window, by itself
+         * Neovim deleted document buffer {@code bufnr}, or quit its window, by itself
          * ({@code <Cmd>bd}, {@code vim.cmd.quit()}): the safety nets in {@link LuaScripts#HOST_COMMANDS}
          * and {@link LuaScripts#DOCUMENT_BUFFER_MODULE}.
+         *
+         * @param winid the window the quit closed, or {@link EditorWindow#UNKNOWN} (a deleted buffer, or
+         *              Neovim ending)
          */
-        void onBufferClosed(int bufnr);
+        void onBufferClosed(int bufnr, int winid);
 
         /**
          * Text was yanked or deleted into a register other than {@code "+} and {@code "*}.
@@ -548,7 +551,7 @@ final class NotificationBridge implements Incoming {
     private void onBufferClosed(List<?> args) {
         Integer buf = args.isEmpty() ? null : toInt(args.get(0));
         if (buf != null) {
-            sink.onBufferClosed(buf);
+            sink.onBufferClosed(buf, window(args, 1));
         }
     }
 

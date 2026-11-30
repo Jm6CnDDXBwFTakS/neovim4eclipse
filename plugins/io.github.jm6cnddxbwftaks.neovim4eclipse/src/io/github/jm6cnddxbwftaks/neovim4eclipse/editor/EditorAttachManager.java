@@ -909,14 +909,15 @@ public final class EditorAttachManager {
      * Neovim deleted {@code buffer}'s Neovim buffer, or quit its window, by itself ({@code <Cmd>bd},
      * {@code vim.cmd.quit()}, {@code :bufdo bd}, a plug-in's {@code :bwipeout}): closes the editor
      * showing it, asking about changes as {@code :q} does. Nothing happens when no editor shows it
-     * any more. RPC thread; the closing is done on the UI thread.
+     * any more. Of several editors showing it, the one whose window {@code quit} was ({@code null}:
+     * not known, then the first opened). RPC thread; the closing is done on the UI thread.
      *
      * <p>The editor is found by the document buffer itself, which the session took from the number
      * as Neovim's notice was read ({@code DocumentBuffers.onClosed}), not by that number: a show
      * queued before the notice may have made a wiped buffer anew under another number by the time
      * this runs on the UI thread (see {@link EditorBuffers#editorShowing(DocumentBuffer)}).
      */
-    private void onNeovimClosedBuffer(DocumentBuffer buffer) {
+    private void onNeovimClosedBuffer(DocumentBuffer buffer, EditorWindow quit) {
         NeovimSession session;
         synchronized (this) {
             session = followedSession;
@@ -930,7 +931,8 @@ public final class EditorAttachManager {
             synchronized (this) {
                 // A notice from a Neovim since restarted is ignored: the restarted one makes the
                 // document's buffer anew, and nothing closed that.
-                showing = session != followedSession ? Optional.empty() : documents.editorShowing(buffer);
+                showing = session != followedSession ? Optional.empty()
+                        : documents.editorShowing(buffer, part -> quit != null && windows.get(part) == quit);
             }
             showing.ifPresent(s -> s.editor().getSite().getPage().closeEditor(s.editor(), true));
         });

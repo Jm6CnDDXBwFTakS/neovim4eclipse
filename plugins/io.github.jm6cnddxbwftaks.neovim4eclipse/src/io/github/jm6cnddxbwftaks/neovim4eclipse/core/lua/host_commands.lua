@@ -79,9 +79,8 @@
 --    arguments give them back (a space in a file name is escaped), and they are not expanded again.
 --    `file_name(args)` reads a file argument as `:e` reads its name, for such a script.
 -- 6. Commands left to Neovim. `leave_to_neovim(fn)`: when `fn(name)` returns true, the command is
---    not replaced and runs as Neovim's, and the `QuitPre` safety net below says nothing for a
---    `:quit`. Example: LuaScripts.WINDOW_COMMANDS leaves `:q` and `:close` typed in a floating
---    window to Neovim, which closes that window, not the editor.
+--    not replaced and runs as Neovim's. Example: LuaScripts.WINDOW_COMMANDS leaves `:q` and
+--    `:close` typed in a floating window to Neovim, which closes that window, not the editor.
 --
 -- Why replace the line rather than cancel it (`v:event.abort` in `CmdlineLeave`): a cancelled line
 -- is not "the last command line", so `@:` would fail with E30, while the replaced one is, and `@:`
@@ -109,7 +108,8 @@
 -- run (`:windo q`, `:exe "q"`), for Lua, or for a `:normal` command that is no `:` line (`:normal
 -- ZZ`): those reach Neovim. For the ones that close
 -- something there are safety nets, which tell Eclipse but cannot stop Neovim: `QuitPre` here (a
--- `:quit` Neovim runs; on its last window Neovim ends), and `BufDelete` / `BufWipeout` on each
+-- `:quit` Neovim runs, told once the window closed or Neovim ends; on its last window Neovim
+-- ends), and `BufDelete` / `BufWipeout` on each
 -- document buffer (LuaScripts.DOCUMENT_BUFFER_MODULE). Both send `eclipse_buffer_closed`, and
 -- Eclipse closes the editor showing that buffer.
 --
@@ -764,13 +764,120 @@ package.loaded['neovim4eclipse.host_commands'].gate = gate -- for the specs (hos
 -- editor too. It cannot stop the quit (on the last window Neovim ends anyway). Not for the
 -- command-line window, whose :quit closes only that window, nor
 -- while Eclipse ends Neovim (:qa!), which the session ignores.
+--
+-- QuitPre fires before Neovim decides whether the quit may happen, so it only notes the buffer of
+-- the window the quit closes; Eclipse is told once Neovim has done it: the window closed
+-- (WinClosed), or Neovim ends (VimLeavePre, for :qa and a quit of the last window). A quit Neovim
+-- refuses tells Eclipse nothing: `<Cmd>qa` with a changed buffer (E162), `<Cmd>wqa` with a buffer
+-- that has no name (E141), `<Cmd>q` on a changed buffer's last window with 'nohidden' (E37). (A
+-- `:wq` whose write fails fires no QuitPre at all.)
+--
+-- The note of a refused quit is dropped when Neovim waits for a key in plain normal mode
+-- (SafeState with mode 'n'), so that it is not taken for a window closed later another way
+-- (`:close`). Only there, the one mode in which no quit can be half done: SafeState fires in a
+-- prompt too (`:confirm qa` asking, mode 'r?'), on the command line and in the insert mode of a
+-- hook's own feedkeys(). Not on Neovim's next loop either (vim.schedule): a hook that waits during
+-- the quit (a BufLeave auto-save, an LSP format with vim.wait) runs the loop before the window
+-- closes. Left as it is: a refused quit followed, before that moment, by another close of a window
+-- of that buffer (`:exe "silent! q" | close!`) is told as a quit; Eclipse then closes the editor,
+-- asking about changes.
+--
+-- The note is by window: QuitPre does not say which window the quit closes, only its buffer, so
+-- every plain window showing that buffer is noted, and the one that goes is the one to tell of.
+-- Left as it is: `:2quit` of a float followed, before that moment, by another close of a window of
+-- its buffer is told as a quit; from a float, `:2quit` of a plain window showing the float's
+-- buffer is not told. With a float on the editor's own file, in a tab with one plain window (an
+-- editor's), nothing tells these apart: the editor's own quit closes its float first, with the
+-- same events as `:2quit` of the float, and the float's own `:q` followed by a close looks like
+-- its `:1quit`. (A float on another file could be told apart; left for its rarity.) Eclipse asks
+-- about changes in each case it closes an editor.
+-- A floating or side window is not noted (is_side_window), so its quit says nothing: its buffer may
+-- be a document's (a plug-in's preview of another file), and its editor stays. Example: a peek
+-- float at the editor's own file closes first, since Neovim closes a tab's floats before its last
+-- plain window; the note, which is the editor's window's, waits for that one.
+--
+-- A window the plug-in closes itself is never a quit: whatever closes one in windows/ drops its
+-- note first (forget_quit). Examples: Eclipse closed the editor; the WinNew net closes a plug-in's
+-- stray split, which a refused quit had noted. So a noted window that is gone was closed in Neovim.
+--
+-- WinClosed may not fire for a window that closes: a quit in a hook on WinClosed itself (Neovim
+-- does not nest one event in itself), 'eventignorewin'. So before the notes are dropped, their
+-- windows are looked at, and one that is gone is told of then.
+--
+-- The notice names the window too, so that of two editors on one file the one that quit closes.
+-- net.lua's WinClosed sends it first (quit_closed), before the notice that makes Eclipse forget
+-- the window; without WINDOWS (the specs of this file alone) the autocommand below does.
+--
+-- Example: `<Cmd>q` in one of two windows closes it, WinClosed finds the note, and Eclipse closes
+-- the editor showing that buffer, asking about changes as usual.
+local quits = {} -- window -> its buffer, from QuitPre until it closed, or the quit was refused
+local function tell_quit(buf, win)
+  for win, noted in pairs(quits) do -- told once, whichever of the buffer's windows closed
+    if noted == buf then
+      quits[win] = nil
+    end
+  end
+  vim.rpcnotify(vim.g.neovim4eclipse_channel, 'eclipse_buffer_closed', buf, win)
+end
+local function quit_closed(win)
+  if quits[win] then
+    tell_quit(quits[win], win)
+  end
+end
+package.loaded['neovim4eclipse.host_commands'].quit_closed = quit_closed
+package.loaded['neovim4eclipse.host_commands'].forget_quit = function(win)
+  local buf = quits[win]
+  quits[win] = nil
+  return buf
+end
+package.loaded['neovim4eclipse.host_commands'].keep_quit = function(win, buf) -- a note forget_quit gave
+  quits[win] = buf
+end
 vim.api.nvim_create_autocmd('QuitPre', {
-  desc = 'Eclipse closes the editor',
+  desc = 'a quit noted, until Neovim has run it',
+  callback = function(ev)
+    if vim.fn.getcmdwintype() ~= '' then
+      return
+    end
+    -- ev.buf is the buffer of the window the quit closes, which is not the current one for `:2quit`.
+    local windows = package.loaded['neovim4eclipse.windows'] -- WINDOWS, which a session always has
+    if windows and windows.is_side_window(0) and vim.api.nvim_get_current_buf() == ev.buf then
+      return -- a float's own quit (or :qa): the editor's windows of that buffer are not being quit
+    end
+    for _, win in ipairs(vim.fn.win_findbuf(ev.buf)) do
+      if not (windows and windows.is_side_window(win)) then
+        quits[win] = ev.buf
+      end
+    end
+  end,
+})
+vim.api.nvim_create_autocmd('SafeState', {
+  desc = 'quits that fired no WinClosed told, the notes of refused ones dropped',
   callback = function()
-    -- Nor for a quit left to Neovim (leave_to_neovim): it closes a floating window, whose
-    -- buffer may be a document's (a plug-in's preview of another file).
-    if vim.fn.getcmdwintype() == '' and not left_to_neovim('quit') then
-      vim.rpcnotify(vim.g.neovim4eclipse_channel, 'eclipse_buffer_closed', vim.api.nvim_get_current_buf())
+    if not next(quits) or vim.api.nvim_get_mode().mode ~= 'n' then
+      return
+    end
+    for win in pairs(vim.deepcopy(quits)) do
+      if not vim.api.nvim_win_is_valid(win) then
+        quit_closed(win)
+      end
+    end
+    quits = {}
+  end,
+})
+vim.api.nvim_create_autocmd('WinClosed', {
+  desc = 'Eclipse closes the editor whose window a quit closed',
+  callback = function(ev)
+    quit_closed(tonumber(ev.match))
+  end,
+})
+vim.api.nvim_create_autocmd('VimLeavePre', {
+  desc = 'Eclipse closes the editor whose quit ends Neovim',
+  callback = function()
+    for win, buf in pairs(vim.deepcopy(quits)) do
+      if quits[win] then
+        tell_quit(buf) -- no window closed: Neovim ends with them all
+      end
     end
   end,
 })

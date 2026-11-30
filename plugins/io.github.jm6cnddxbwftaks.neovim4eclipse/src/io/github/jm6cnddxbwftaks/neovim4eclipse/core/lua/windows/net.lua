@@ -33,6 +33,10 @@ local why_closed = {
 vim.api.nvim_create_autocmd('WinClosed', {
   group = group,
   callback = function(ev)
+    local host = package.loaded['neovim4eclipse.host_commands'] -- sent after this script
+    if host then
+      host.quit_closed(tonumber(ev.match)) -- first: Eclipse forgets the window at the notice below
+    end
     own[tonumber(ev.match)] = nil
     page_buf[tonumber(ev.match)] = nil
     page_kind[tonumber(ev.match)] = nil
@@ -103,7 +107,7 @@ local function take_health_report(win)
   if before and own[before] and vim.api.nvim_win_is_valid(before) then
     pcall(vim.api.nvim_set_current_win, before)
   end
-  pcall(vim.api.nvim_win_close, win, true)
+  S.close_stray(win)
   vim.rpcnotify(vim.g.neovim4eclipse_channel or 0, 'eclipse_view_page', 'checkhealth', buf, 1)
   return true
 end
@@ -133,7 +137,7 @@ local function take_help(win)
   if before and own[before] and vim.api.nvim_win_is_valid(before) then
     pcall(vim.api.nvim_set_current_win, before)
   end
-  pcall(vim.api.nvim_win_close, win, true)
+  S.close_stray(win)
   if document then
     S.give_document_back(buf) -- the window closed, no page: the editor keeps its document
   else
@@ -247,7 +251,7 @@ local function take_file_window(win)
   if not M.is_document(buf) then
     vim.bo[buf].bufhidden = 'hide'
   end
-  if not pcall(vim.api.nvim_win_close, win, true) then
+  if not S.close_stray(win) then
     if vim.api.nvim_buf_is_valid(buf) then
       vim.bo[buf].bufhidden = bufhidden
     end
@@ -296,7 +300,7 @@ local function check_new_windows()
     if reason and vim.api.nvim_win_is_valid(win) then
       keep_changes(win)
     end
-    if reason and vim.api.nvim_win_is_valid(win) and pcall(vim.api.nvim_win_close, win, true) then
+    if reason and vim.api.nvim_win_is_valid(win) and S.close_stray(win) then
       if quickfix and (wintype == 'quickfix' or wintype == 'loclist') then
         list = list or wintype
       else

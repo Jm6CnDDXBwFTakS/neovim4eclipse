@@ -323,10 +323,10 @@ class DocumentBuffersTest {
         buffers.show(doc);
         shown("/ws/b.txt", 6); // the active editor's
         List<DocumentBuffer> closed = new ArrayList<>();
-        buffers.setClosedHandler(closed::add);
+        buffers.setClosedHandler((document, window) -> closed.add(document));
         answers.put("SHOW_WINDOW", (Function<List<Object>, Object>) args -> {
             if ("5".equals(args.get(1))) {
-                buffers.onClosed(5); // the BufWipeout notice, read before this answer
+                buffers.onClosed(5, EditorWindow.UNKNOWN); // the BufWipeout notice, read before this answer
                 return -2L;
             }
             return 1000L;
@@ -352,17 +352,32 @@ class DocumentBuffersTest {
     void aCloseNoticeForABufferThatIsNoDocumentsIsDropped() throws Exception {
         DocumentBuffer doc = shown("/ws/a.txt", 5);
         List<DocumentBuffer> closed = new ArrayList<>();
-        buffers.setClosedHandler(closed::add);
+        buffers.setClosedHandler((document, window) -> closed.add(document));
 
-        buffers.onClosed(1); // the home buffer
-        buffers.onClosed(9); // help
+        buffers.onClosed(1, EditorWindow.UNKNOWN); // the home buffer
+        buffers.onClosed(9, EditorWindow.UNKNOWN); // help
         buffers.close(doc);
-        buffers.onClosed(5);
+        buffers.onClosed(5, EditorWindow.UNKNOWN);
 
         assertTrue(closed.isEmpty(), closed.toString());
     }
 
     // ---- closing an editor's window ----
+
+    /** A quit's notice names its editor's window, also when Eclipse is told next that the window is gone. */
+    @Test
+    void aQuitsNoticeNamesTheEditorsWindow() throws Exception {
+        EditorWindow window = shownInWindow("/ws/a.txt", 5);
+        List<EditorWindow> told = new ArrayList<>();
+        buffers.setClosedHandler((document, quit) -> told.add(quit));
+        buffers.onClosed(5, 1001);
+        buffers.onWindowClosed(1001);
+        assertEquals(List.of(window), told);
+        buffers.onClosed(5, 4711); // a split's: no editor's window
+        buffers.onClosed(5, EditorWindow.UNKNOWN);
+        assertNull(told.get(1));
+        assertNull(told.get(2));
+    }
 
     /** A document shown in an editor's own window (1001), as Neovim answers: the window asked for. */
     private EditorWindow shownInWindow(String name, long bufnr) throws Exception {

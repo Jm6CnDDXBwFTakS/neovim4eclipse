@@ -36,7 +36,8 @@ mapping'), and each starts from the same state:
   empty window. Hidden, a changed buffer with no name.
 The current window shows the document, so a command acts on it; the split keeps a `:q` from closing
 the last window of a tab; and the changed buffer makes `:qa`, `:wqa` and `:xa` that Neovim runs
-itself fail (E162, E141) instead of ending the Neovim that runs the test. The document is
+itself fail (E162, E141) instead of ending the Neovim that runs the test (so those rows show a
+refused quit; host_commands_spec shows the net for one that ends Neovim). The document is
 unchanged, so `:bd` and `:q` run without `!`; only the `:wa` row changes it, so that a write
 shows. `'shell'` is a Neovim that ends at once, so `:terminal` runs no shell of the developer's
 (its startup files) on any system.
@@ -47,6 +48,11 @@ of gate cases"), Eclipse's side (NotificationBridgeTest, the UI tests).
 ]]
 
 local t = ...
+
+--- For the rows of a quit Neovim refuses: it gave its error, and every window is still there.
+local function refused_quit(_, before, _, errors)
+  return errors ~= '' and vim.fn.tabpagenr('$') == before.tabs and vim.fn.winnr('$') == before.windows
+end
 
 --- Whether the current window is in tab `n`, for the tab rows' `ran`.
 local function in_tab(n)
@@ -84,11 +90,11 @@ local ROWS = {
   end },
   exit = { line = 'exit', beyond = 'net', quits = true }, -- QuitPre
   file = { line = 'file renamed.txt', beyond = 'refused', because = 'Eclipse names this buffer after its file' },
-  -- Neovim refuses these four quits (the changed buffer, or the one with no name), but the net
-  -- tells Eclipse before it does (QuitPre): the editor is closed all the same.
-  qall = { line = 'qa', beyond = 'net', errors = { 'E162', 'E37' } },
+  -- Neovim refuses the quit (the changed buffer, or the one with no name): no net, since the
+  -- editor stays (the net tells Eclipse only once the window closed or Neovim ends).
+  qall = { line = 'qa', beyond = 'neovim', errors = { 'E162', 'E37' }, ran = refused_quit },
   quit = { line = 'q', beyond = 'net', quits = true },
-  quitall = { line = 'quitall', beyond = 'net', errors = { 'E162', 'E37' } },
+  quitall = { line = 'quitall', beyond = 'neovim', errors = { 'E162', 'E37' }, ran = refused_quit },
   tabNext = { line = 'tabN', beyond = 'neovim', ran = in_tab(1) },
   tabclose = { line = 'tabc', beyond = 'neovim', ran = function()
     return vim.fn.tabpagenr('$') == 2
@@ -109,8 +115,8 @@ local ROWS = {
   window = { skip = 'no command of Neovim\'s: :Eclipse window is what WINDOW_COMMANDS turns'
     .. ' :split and its like into (windows_spec)' },
   wq = { line = 'wq', beyond = 'net', quits = true },
-  wqall = { line = 'wqa', beyond = 'net', errors = { 'E141' } },
-  xall = { line = 'xa', beyond = 'net', errors = { 'E141' } },
+  wqall = { line = 'wqa', beyond = 'neovim', errors = { 'E141' }, ran = refused_quit },
+  xall = { line = 'xa', beyond = 'neovim', errors = { 'E141' }, ran = refused_quit },
   xit = { line = 'x', beyond = 'net', quits = true },
 }
 

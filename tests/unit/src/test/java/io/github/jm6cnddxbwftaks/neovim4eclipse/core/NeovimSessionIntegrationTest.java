@@ -1815,6 +1815,191 @@ class NeovimSessionIntegrationTest {
         }
     }
 
+    // ---- a quit Neovim runs itself: told once it is done (the QuitPre net of HOST_COMMANDS) ----
+
+    /**
+     * A changed buffer in an editor's window, in a tab of its own, and a record of what happens: each
+     * {@code eclipse_buffer_closed} ("closed", when it is that buffer's) and each moment Neovim waits
+     * for a key ("idle" and the mode), written to {@code out}, which outlives a Neovim that ends.
+     * Neovim fires these events itself here; the Lua specs, whose keys never run out of input, fire
+     * them by hand. {@code <F5>} runs {@code command}.
+     */
+    private static void quitScene(NeovimSession s, Path out, String command) throws Exception {
+        s.lua("vim.o.hidden = false"
+                + " vim.cmd('noautocmd tabnew')"
+                // As an editor's window: the WinNew net closes one it does not know.
+                + " package.loaded['neovim4eclipse.windows.shared'].own[vim.api.nvim_get_current_win()] = true"
+                + " vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'changed' })"
+                + " vim.g.quit_buf = vim.api.nvim_get_current_buf()"
+                + " local out = '" + out.toString().replace('\\', '/') + "'"
+                + " local function note(text) vim.fn.writefile({ text }, out, 'a') end"
+                + " local send = vim.rpcnotify"
+                + " vim.rpcnotify = function(chan, name, ...)"
+                + "   if name == 'eclipse_buffer_closed' and (...) == vim.g.quit_buf then note('closed') end"
+                + "   return send(chan, name, ...)"
+                + " end"
+                + " vim.api.nvim_create_autocmd('SafeState', { callback = function() note('idle ' .. vim.api.nvim_get_mode().mode) end })"
+                + " vim.keymap.set('n', '<F5>', '<Cmd>" + command + "<CR>')");
+    }
+
+    private static List<String> noted(Path out) {
+        try {
+            return Files.exists(out) ? Files.readAllLines(out) : List.of();
+        } catch (java.io.IOException e) {
+            return List.of(); // being written: the next look reads it
+        }
+    }
+
+    /** Presses a key that changes nothing and waits until Neovim has been idle in normal mode after it. */
+    private static void nextIdle(NeovimSession s, Path out) throws Exception {
+        NeovimBarrier.pass(s);
+        int before = noted(out).size();
+        s.inputAsync("0");
+        waitFor(() -> noted(out).stream().skip(before).anyMatch("idle n"::equals), "Neovim idle in normal mode");
+    }
+
+    /** Answers the prompt of {@code :confirm} with No, once Neovim is idle in it (the net's drop has run by then). */
+    private static void answerNo(NeovimSession s, Path out) throws Exception {
+        waitFor(() -> noted(out).contains("idle r?"), "the prompt, with Neovim idle in it: " + noted(out));
+        s.inputAsync("n");
+    }
+
+    @Test
+    void aConfirmedQuitIsToldOnceItsWindowClosed(@TempDir Path dir) throws Exception {
+        Path out = dir.resolve("events");
+        try (NeovimSession s = start()) {
+            quitScene(s, out, "confirm q");
+            s.inputAsync("<F5>");
+            answerNo(s, out);
+            waitFor(() -> noted(out).contains("closed"), "the notice: " + noted(out));
+        }
+    }
+
+    @Test
+    void aConfirmedQuitThatEndsNeovimIsToldAsItEnds(@TempDir Path dir) throws Exception {
+        Path out = dir.resolve("events");
+        try (ExpectedLog log = ExpectedLog.of(RpcChannel.class); // "Neovim exited unexpectedly"
+                NeovimSession s = start()) {
+            quitScene(s, out, "confirm qa");
+            s.inputAsync("<F5>");
+            answerNo(s, out);
+            waitFor(() -> !s.isAlive(), "Neovim ended");
+            assertTrue(noted(out).contains("closed"), () -> noted(out).toString());
+        }
+    }
+
+    /** 'eventignorewin' keeps WinClosed from firing; the window is seen gone once Neovim is idle. */
+    @Test
+    void aQuitWithWinClosedIgnoredInItsWindowIsTold(@TempDir Path dir) throws Exception {
+        Path out = dir.resolve("events");
+        try (NeovimSession s = start()) {
+            quitScene(s, out, "q!");
+            s.lua("vim.wo.eventignorewin = 'all'");
+            s.inputAsync("<F5>");
+            waitFor(() -> noted(out).contains("closed"), "the notice: " + noted(out));
+            nextIdle(s, out); // where a second notice would be sent
+            NeovimBarrier.pass(s);
+            assertEquals(1, noted(out).stream().filter("closed"::equals).count(), "told once");
+        }
+    }
+
+    /** A user's own editor window marked 'previewwindow' is an editor's all the same. */
+    @Test
+    void aQuitOfAnEditorsWindowMarkedPreviewIsTold(@TempDir Path dir) throws Exception {
+        Path out = dir.resolve("events");
+        try (NeovimSession s = start()) {
+            quitScene(s, out, "q!");
+            s.lua("vim.wo.previewwindow = true");
+            s.inputAsync("<F5>");
+            waitFor(() -> noted(out).contains("closed"), "the notice: " + noted(out));
+            nextIdle(s, out); // where a second notice would be sent
+            NeovimBarrier.pass(s);
+            assertEquals(1, noted(out).stream().filter("closed"::equals).count(), "told once");
+        }
+    }
+
+    /** A quit inside a hook on WinClosed: Neovim fires no second WinClosed for the window it closes. */
+    @Test
+    void aQuitInsideAWinClosedHookIsTold(@TempDir Path dir) throws Exception {
+        Path out = dir.resolve("events");
+        try (NeovimSession s = start()) {
+            quitScene(s, out, "lua vim.api.nvim_win_close(vim.g.other, true)");
+            s.lua("local w = vim.api.nvim_get_current_win() vim.cmd('noautocmd split') local x = vim.api.nvim_get_current_win() package.loaded['neovim4eclipse.windows.shared'].own[x] = true vim.g.other = x vim.api.nvim_set_current_win(w) vim.api.nvim_create_autocmd('WinClosed', { once = true, nested = true, callback = function() vim.cmd('quit!') end })");
+            s.inputAsync("<F5>");
+            waitFor(() -> noted(out).contains("closed"), "the notice: " + noted(out));
+            nextIdle(s, out); // where a second notice would be sent
+            NeovimBarrier.pass(s);
+            assertEquals(1, noted(out).stream().filter("closed"::equals).count(), "told once");
+        }
+    }
+
+    /**
+     * A refused quit, then Eclipse closes the editor's window itself while Neovim is still in insert
+     * mode, where the note is kept: no quit, so nothing is told (another editor of the file stays).
+     */
+    @Test
+    void aWindowEclipseClosesAfterARefusedQuitIsNoQuit(@TempDir Path dir) throws Exception {
+        Path out = dir.resolve("events");
+        try (NeovimSession s = start()) {
+            quitScene(s, out, "silent! q");
+            s.lua("vim.keymap.set('i', '<F5>', '<Cmd>silent! q<CR>')");
+            s.inputAsync("i<F5>");
+            NeovimBarrier.pass(s);
+            assertTrue(String.valueOf(s.lua("return vim.v.errmsg")).contains("E37"), "Neovim refused the quit");
+            assertEquals(Boolean.TRUE, s.lua("return vim.api.nvim_get_current_buf() == vim.g.quit_buf"), "refused");
+            assertEquals(false, s.lua("local w = vim.api.nvim_get_current_win()"
+                    + " package.loaded['neovim4eclipse.windows'].close(w, -1) return vim.api.nvim_win_is_valid(w)"), "closed");
+            int before = noted(out).size();
+            s.inputAsync("<Esc>0");
+            waitFor(() -> noted(out).stream().skip(before).anyMatch("idle n"::equals), "Neovim idle in normal mode");
+            NeovimBarrier.pass(s);
+            assertFalse(noted(out).contains("closed"), () -> noted(out).toString());
+        }
+    }
+
+    /** A quit is told at once, not behind what the input thread is busy with (a session closed then would drop it). */
+    @Test
+    void aQuitIsToldWhileTheInputThreadIsBusy() throws Exception {
+        List<EditorWindow> told = new CopyOnWriteArrayList<>();
+        EditorWindow window = new EditorWindow();
+        CountDownLatch busy = new CountDownLatch(1);
+        try (NeovimSession s = start()) {
+            s.setBufferClosedHandler((document, quit) -> told.add(quit));
+            s.showWindow(new DocumentBuffer(""), window, "");
+            waitFor(() -> window.isOpenIn(s), "the editor's window");
+            int winid = window.winid();
+            s.runAsync("a long piece of work", () -> {
+                busy.countDown();
+                try {
+                    new CountDownLatch(1).await(); // until the close interrupts it
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            assertTrue(busy.await(TestWait.millis(), TimeUnit.MILLISECONDS), "the input thread is busy");
+            // Not quit!, which also deletes an untitled buffer: that notice waits for no thread.
+            s.lua("vim.api.nvim_win_call(" + winid + ", function() vim.cmd('quit') end)");
+            assertEquals(List.of(window), told, "told before Neovim's answer, with its window");
+        }
+    }
+
+    /** E37: nothing is told, and once Neovim is idle no note is left for a close of that window. */
+    @Test
+    void aRefusedQuitIsNotToldNorTakenForALaterClose(@TempDir Path dir) throws Exception {
+        Path out = dir.resolve("events");
+        try (NeovimSession s = start()) {
+            quitScene(s, out, "silent! q");
+            s.inputAsync("<F5>");
+            NeovimBarrier.pass(s);
+            assertTrue(String.valueOf(s.lua("return vim.v.errmsg")).contains("E37"), "Neovim refused the quit");
+            assertEquals(Boolean.TRUE, s.lua("return vim.api.nvim_get_current_buf() == vim.g.quit_buf"), "refused");
+            nextIdle(s, out); // in normal mode, where the note is dropped
+            s.lua("vim.cmd('close!')");
+            NeovimBarrier.pass(s);
+            assertFalse(noted(out).contains("closed"), () -> noted(out).toString());
+        }
+    }
+
     /** Closed with a command half typed ({@code r}, {@code "}, {@code g}): the history line under the cursor does not run. */
     @Test
     void closingTheCommandLineWindowMidCommandRunsNothing() throws Exception {

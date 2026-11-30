@@ -469,6 +469,28 @@ local function leave(win, fallback)
   end
 end
 
+--- Drops the note of a quit of win (host_commands.lua): the plug-in closes it itself, or Eclipse
+--- does through it, which is no quit. Every close of a plain window in windows/ comes here first:
+--- M.close, M.release and S.close_stray (net.lua).
+local function forget_quit(win)
+  local host = package.loaded['neovim4eclipse.host_commands'] -- sent after this script
+  if host then
+    return host.forget_quit(win)
+  end
+end
+
+--- Closes a window the WinNew net does not leave open; whether it closed. A quit's note is kept
+--- when it did not: the net may run inside a hook of that very quit (one that waits), which then
+--- goes on and closes the window itself.
+function S.close_stray(win)
+  local noted = forget_quit(win)
+  local closed = pcall(vim.api.nvim_win_close, win, true)
+  if noted and vim.api.nvim_win_is_valid(win) then
+    package.loaded['neovim4eclipse.host_commands'].keep_quit(win, noted)
+  end
+  return closed
+end
+
 --- Whether win is an editor's window that M.close and M.release close: still there, and
 --- not the home window, which is never closed (it shows another buffer instead).
 local function closable(win)
@@ -487,6 +509,7 @@ local function close_quietly(win)
 end
 
 function M.close(win, fallback)
+  forget_quit(win) -- also when it is gone already: its editor closes, so there is none to tell of
   if closable(win) then
     S.leave_float_of(win)
     leave(win, fallback)
@@ -501,6 +524,7 @@ function M.release(buf, fallback)
     if win == S.home then
       set_buf(win, fallback_buf(fallback))
     elseif closable(win) then -- leaving a float may have closed one
+      forget_quit(win)
       S.leave_float_of(win)
       leave(win, fallback)
       close_quietly(win)
