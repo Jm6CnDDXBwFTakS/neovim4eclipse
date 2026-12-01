@@ -1806,14 +1806,18 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             return;
         }
         if (pendingSearchView.offer(new View(buffer, top1, bottom1))) {
-            submit("search view", Level.FINE, () -> {
+            // Held while Neovim waits for the rest of a command (whenAnswering), as is resendSearchAsync:
+            // it would not answer, and the key that ends the wait would queue behind this for the RPC
+            // limit. Example: Eclipse changed the text, and the user types ZZ: the editor reports its
+            // new visible lines at the first Z.
+            submit("search view", Level.FINE, () -> whenAnswering("search view", () -> {
                 View latest = pendingSearchView.take();
                 if (latest == null || buffers.handleOf(latest.buffer()) == null || !latest.buffer().loaded) {
                     return; // not created yet, or gone; SEARCH_VIEW itself skips a buffer not shown
                 }
                 await(api.execLua(LuaScripts.SEARCH_VIEW, List.of(String.valueOf(latest.buffer().bufnr),
                         String.valueOf(latest.top1()), String.valueOf(latest.bottom1()))));
-            });
+            }));
         }
     }
 
@@ -1822,12 +1826,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         if (!(searchEnabled || highlightsEnabled)) {
             return;
         }
-        submit("search matches again for " + buffer.name(), Level.FINE, () -> {
+        String what = "search matches again for " + buffer.name();
+        submit(what, Level.FINE, () -> whenAnswering(what, () -> {
             if (buffers.handleOf(buffer) == null || !buffer.loaded) {
                 return; // not created yet, or gone; SEARCH_RESEND itself skips a buffer not shown
             }
             await(api.execLua(LuaScripts.SEARCH_RESEND, List.of(String.valueOf(buffer.bufnr))));
-        });
+        }));
     }
 
     @Override

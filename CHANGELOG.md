@@ -12,6 +12,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Fixed
+
+- `ZZ`, or another mapping of several keys, typed first after Eclipse changed the text or moved the
+  caret itself (a quick fix, an undo from the menu) works at once. The second key waited 5 seconds,
+  and by then Neovim had given up on the mapping and run its own keys.
+
 ## [0.3.5] - 2026-11-30
 
 ### Added
