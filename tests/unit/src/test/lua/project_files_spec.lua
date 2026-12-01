@@ -363,3 +363,44 @@ t.test('a file another BufReadCmd reads (zip.vim browsing an archive) is left to
   t.eq({ '" Browsing', 'inner.txt' }, vim.api.nvim_buf_get_lines(0, 0, -1, false))
   t.eq('', vim.fn.execute('messages'):gsub('^%s+', ''), 'no E21')
 end)
+
+-- A cloned repository can hold a link to anything: a read of a pipe or of /dev/zero never ends, and
+-- the hook's read hung Neovim, for every way into the file (gf, :b, a picker's bufload). The child
+-- is a Neovim of its own, so that one that hangs fails its test instead of stopping them all.
+local ENDLESS = {
+  { 'a pipe', function(path)
+    return vim.system({ 'mkfifo', path }):wait().code == 0
+  end },
+  { 'a link to a pipe', function(path)
+    return vim.system({ 'mkfifo', path .. '.pipe' }):wait().code == 0 and vim.uv.fs_symlink(path .. '.pipe', path)
+  end },
+  { 'a link to /dev/zero', function(path)
+    return vim.uv.fs_stat('/dev/zero') and vim.uv.fs_symlink('/dev/zero', path)
+  end },
+  { "a link to a kernel file, which looks regular", function(path)
+    return vim.uv.fs_stat('/proc/self/pagemap') and vim.uv.fs_symlink('/proc/self/pagemap', path)
+  end },
+  { 'a file in a folder linked to /proc/self', function(path)
+    return vim.uv.fs_stat('/proc/self/pagemap') and vim.uv.fs_symlink('/proc/self', path .. '.d')
+        and path .. '.d/pagemap'
+  end },
+}
+for _, kind in ipairs(ENDLESS) do
+  t.test('the hook does not read ' .. kind[1], function()
+    if vim.fn.has('win32') == 1 then
+      t.skip('Windows has no such files')
+    end
+    local root = project()
+    local path = file(root, 'endless.txt')
+    local made = kind[2](path)
+    if not made then
+      t.skip('this system has no ' .. kind[1])
+    end
+    path = type(made) == 'string' and made or path
+    vim.env.ENDLESS = path
+    t.child_neovim([[
+      vim.cmd('buffer ' .. vim.fn.bufadd(vim.env.ENDLESS))
+      assert(vim.deep_equal({ '' }, vim.api.nvim_buf_get_lines(0, 0, -1, false)), 'nothing was read')
+    ]])
+  end)
+end

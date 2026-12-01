@@ -35,7 +35,7 @@ import java.util.regex.Pattern;
 public final class EditPath {
 
     /** Linux's folders of kernel files, which say they are regular files of size 0. */
-    private static final List<String> KERNEL_FOLDERS = List.of("/proc", "/sys");
+    public static final List<String> KERNEL_FOLDERS = List.of("/proc", "/sys");
 
     /**
      * The names Windows keeps for its devices, in any case and in every folder, as Microsoft lists
@@ -181,10 +181,9 @@ public final class EditPath {
      *
      * <p>What this stops: whatever would reach Eclipse. Neovim refuses a device itself ("is not a
      * file") but keeps a buffer of that name, which a jump ({@code gf}, a picker's Enter) would
-     * then have Eclipse open, so it is checked here. On a pipe or an endless kernel file, a jump or
-     * a plug-in's window runs Neovim's own {@code :edit}, which keeps reading, as in a terminal,
-     * before Eclipse hears of it; only {@code :e} and {@code :split}, which Eclipse carries out,
-     * are stopped here.
+     * then have Eclipse open, so it is checked here. Before Eclipse hears of a jump Neovim has read
+     * the file, so the plug-in's read hook makes the same check first ({@code
+     * LuaScripts.PROJECT_FILES}), with {@link #KERNEL_FOLDERS}.
      *
      * <p>Never on Windows: Java calls every reparse point "other" than a regular file, which may
      * include ordinary files a cloud drive or deduplication keeps that way, and those must still

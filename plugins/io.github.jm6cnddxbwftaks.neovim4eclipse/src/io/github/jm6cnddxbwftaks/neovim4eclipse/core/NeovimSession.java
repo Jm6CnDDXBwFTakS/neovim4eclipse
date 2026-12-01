@@ -39,6 +39,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.MouseOption;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Grids;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
@@ -565,7 +566,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             await(api.execLua(LuaScripts.IDE_KEYS, IdeKeys.toLuaArgs())); // gd, K, gr*: after init.lua
             // Before any document's buffer: each new buffer is checked against the project folders,
             // which Eclipse sends at the first attach (docs/design/BUFFER_NUMBERS.md, 2.3).
-            await(api.execLua(LuaScripts.PROJECT_FILES, List.of()));
+            await(api.execLua(LuaScripts.PROJECT_FILES, List.of(EditPath.KERNEL_FOLDERS)));
             await(api.execLua(LuaScripts.HOST_COMMANDS, List.of(HostCommand.rulesForNeovim())));
             await(api.execLua(LuaScripts.WINDOW_COMMANDS, List.of())); // after HOST_COMMANDS: its refuse hook
             await(api.execLua(LuaScripts.QUICKFIX, List.of())); // :Eproblems, :Etasks; :copen through WINDOWS

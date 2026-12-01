@@ -203,6 +203,9 @@ function t.run(name, ...)
   if not code then
     error('LuaScripts has no script ' .. name, 2)
   end
+  if name == 'PROJECT_FILES' then
+    return assert(load(code, '=LuaScripts.' .. name))(generated.kernel_folders) -- as the session passes them
+  end
   return assert(load(code, '=LuaScripts.' .. name))(...)
 end
 
@@ -334,6 +337,29 @@ function t.pinned_plugin(name)
     t.skip(name .. ' is fetched at another commit or archive than the pin: java releng/tools/plugins/TestPlugins.java fetch')
   end
   return dir
+end
+
+--- Runs Lua `code` in a Neovim of its own, with PATHS, SETUP and PROJECT_FILES installed, and fails
+--- if the code does, or if it has not ended when t.wait_for would give up: for code that may hang its
+--- Neovim, as a read of a pipe does (nothing in this process could then end the test). Example:
+---   t.child_neovim("vim.cmd('buffer 3') assert(vim.fn.line('$') == 1)")
+function t.child_neovim(code)
+  local script = vim.fn.tempname() .. '.lua'
+  vim.fn.writefile(vim.split(table.concat({
+    'vim.rpcnotify = function() return true end',
+    "local generated = dofile(" .. vim.inspect(vim.fn.fnamemodify(module_path, ':p')) .. ")",
+    'local scripts = generated.scripts',
+    "for _, name in ipairs({ 'PATHS', 'SETUP' }) do assert(loadstring(scripts[name]))('7') end",
+    "assert(loadstring(scripts.PROJECT_FILES))(generated.kernel_folders)",
+    'local ok, err = pcall(assert(loadstring(' .. ('%q'):format(code):gsub('\\\n', '\\n') .. ')))',
+    "if not ok then io.stderr:write(tostring(err)) end",
+    "vim.cmd(ok and 'qa!' or 'cquit')",
+  }, '\n'), '\n'), script)
+  local done = vim.system({ vim.v.progpath, '--clean', '--headless', '--cmd', 'let g:neovim4eclipse=1', '-l', script },
+    { timeout = WAIT_MS }):wait()
+  if done.code ~= 0 then
+    error(done.code == 124 and 'the child Neovim hung' or ('the child Neovim failed: ' .. done.stderr), 2)
+  end
 end
 
 --- The check that ends every test: a document buffer that was unloaded is loaded again only with

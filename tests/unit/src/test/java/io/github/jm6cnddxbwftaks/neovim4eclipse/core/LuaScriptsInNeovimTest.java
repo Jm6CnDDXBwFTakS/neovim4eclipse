@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestFactory;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
@@ -205,6 +206,10 @@ class LuaScriptsInNeovimTest {
         lua.append(" },\n  jump_label_prefixes = {");
         for (String prefix : JumpLabels.BUILT_IN_PREFIXES) {
             lua.append(' ').append(LuaModules.longString(prefix)).append(',');
+        }
+        lua.append(" },\n  kernel_folders = {");
+        for (String folder : EditPath.KERNEL_FOLDERS) {
+            lua.append(' ').append(LuaModules.longString(folder)).append(',');
         }
         lua.append(" },\n  scripts = {\n");
         for (Field field : LuaScripts.class.getDeclaredFields()) {

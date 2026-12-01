@@ -24,6 +24,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - A `:` line that a mapping or a macro ends with Esc, which runs it (`nnoremap <Space>q :q<Esc>`), is
   handled as one ended with Enter. Neovim ran such a `:q` or `:e` itself before.
 
+### Security
+
+- Neovim no longer reads what is not a regular file when you go to it with `gf`, `:b`, a quickfix entry
+  or a picker's preview: a pipe, a device (`/dev/zero`), or a link to one, as a cloned repository can
+  hold. Such a read has no end, and Neovim hung. A typed `:e` refused them already.
+
 ## [0.3.5] - 2026-11-30
 
 ### Added

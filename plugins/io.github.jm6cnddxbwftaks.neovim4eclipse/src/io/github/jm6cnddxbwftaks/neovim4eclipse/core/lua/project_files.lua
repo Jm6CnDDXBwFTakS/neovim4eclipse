@@ -43,7 +43,8 @@
 --
 -- The read. `'swapfile'` off first: with a swap file left by an earlier Neovim, the read would stop
 -- at the E325 question, which nothing can answer under `noautocmd` (X18c). Nothing for a file that
--- does not exist. Then `:read ++edit` (Neovim's own decoding of encodings, line endings and a BOM)
+-- does not exist, or whose read may never end (ends). Then `:read ++edit` (Neovim's own decoding of
+-- encodings, line endings and a BOM)
 -- without autocommands, the empty first line removed, under `lockmarks` (the marks stay on their
 -- lines) and with `'undolevels'` -1 (no undo step). A closed document's buffer then has its cursor
 -- put on `'"`, where Vim's `:b` puts it; a mark jump or a quickfix entry moves it on afterwards. A
@@ -86,6 +87,34 @@ function M.inside(path)
   return false
 end
 
+-- Whether reading `name` ends: a regular file, judged by where its links lead, and none of the
+-- kernel's, which say they are regular and may have no end (/proc/self/pagemap). A cloned repository
+-- can hold a link to a pipe, /dev/zero or /dev/stdin, and the read below then hung Neovim. The same
+-- rule as Eclipse's for an editor (EditPath.mayNeverEnd, whose list of kernel folders is this script's
+-- argument), here for the ways into a file that Eclipse hears of only once Neovim has read it: gf,
+-- :b, a quickfix entry, a picker's bufload().
+-- Not on Windows, where an ordinary file can look like something else (a cloud drive's).
+local KERNEL_FOLDERS = (...)
+local function ends(name)
+  if vim.fn.has('win32') == 1 then
+    return true
+  end
+  local stat = vim.uv.fs_stat(name)
+  if not stat or stat.type ~= 'file' then
+    return false
+  end
+  local real = vim.uv.fs_realpath(name)
+  if not real then
+    return false
+  end
+  for _, folder in ipairs(KERNEL_FOLDERS) do
+    if vim.startswith(real, folder .. '/') then
+      return false
+    end
+  end
+  return true
+end
+
 local function read(ev)
   local buf = ev.buf
   vim.bo[buf].swapfile = false -- first: a stale swap file would stop the read at E325
@@ -97,7 +126,7 @@ local function read(ev)
     return
   end
   local name = ev.match
-  if vim.fn.filereadable(name) == 0 then
+  if vim.fn.filereadable(name) == 0 or not ends(name) then
     return
   end
   -- Another reader came first (Neovim's zip.vim or tar.vim browse an archive with a
