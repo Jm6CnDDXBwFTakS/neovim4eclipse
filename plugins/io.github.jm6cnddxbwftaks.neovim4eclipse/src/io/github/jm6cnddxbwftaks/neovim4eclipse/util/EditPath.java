@@ -74,7 +74,7 @@ public final class EditPath {
             }
             Path typed = Path.of(name);
             if (typed.isAbsolute()) {
-                return typed.normalize();
+                return lostOnlySpaces(argument, name) ? typed.normalize() : null;
             }
             return windowFolder == null ? null : windowFolder.resolve(typed).normalize();
         } catch (InvalidPathException e) {
@@ -86,7 +86,9 @@ public final class EditPath {
      * {@code argument} itself when it is an absolute path, else {@code null}. First and unstripped:
      * it is Neovim's answer, and stripping it names another file ({@code :wq! note\\ } wrote over
      * {@code note}). Windows takes no path that ends in a space (Java throws), and its file names end
-     * in none, so there the stripped name {@link #resolve} goes on with is the same file.
+     * in none, so there the stripped name {@link #resolve} goes on with is the same file. It takes no
+     * tab or other control character either, but a name without it is another file
+     * ({@link #lostOnlySpaces}).
      */
     private static Path absolute(String argument) {
         try {
@@ -95,6 +97,16 @@ public final class EditPath {
         } catch (InvalidPathException e) {
             return null;
         }
+    }
+
+    /**
+     * Whether what stripping took from the end of {@code argument}, to give {@code name}, is spaces
+     * only, which Windows drops from a name itself. Java refuses a path that ends in a tab there too,
+     * and Windows has no such file: {@code :wq! note\<Tab>} is refused, as Neovim's {@code :w!} of it
+     * is (E212). Taken as {@code note}, it wrote over that file.
+     */
+    private static boolean lostOnlySpaces(String argument, String name) {
+        return argument.stripLeading().substring(name.length()).chars().allMatch(c -> c == ' ');
     }
 
     /**

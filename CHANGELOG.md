@@ -19,6 +19,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   and by then Neovim had given up on the mapping and run its own keys.
 - An escaped space at the end of a file name is kept: `:wq! note\ ` wrote over `note`, and `:e`,
   `:split` and `:file` used `note` too. A space there that is not escaped is dropped, as in Vim.
+- On Windows, which has no file whose name ends in a tab, `:wq! note\<Tab>` (the tab typed with Ctrl-V)
+  is refused, and so are `:x` with changes to write, `:e`, `:split` and `:file`. They took `note` for
+  it: `:wq!` and `:x!` wrote over that file.
 - What you type ahead after a `:` line that opens or switches editors (`:e name`, `:enew`, a split, a
   tab command), or have after it in a mapping or a macro, goes into the file it opens. Neovim went on
   in the old file while Eclipse opened the editor: `:e new.txt`, `ihello`, `:w` typed quickly changed

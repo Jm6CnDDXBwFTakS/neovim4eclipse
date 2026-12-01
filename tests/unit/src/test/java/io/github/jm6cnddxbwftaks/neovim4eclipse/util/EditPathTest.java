@@ -148,6 +148,32 @@ class EditPathTest {
         }
     }
 
+    /**
+     * Windows drops the spaces at a name's end itself, so {@code "note "} is {@code note} there. It has
+     * no file whose name ends in a tab or another control character: {@code note} is another file, which
+     * {@code :wq! note\<Tab>} wrote over.
+     */
+    @Test
+    void onWindowsAFullPathLosesOnlySpacesAtItsEnd(@TempDir Path folder) {
+        assumeTrue(FilePaths.Platform.current().windows(), "elsewhere a full path keeps them all");
+        Path note = folder.resolve("note");
+        for (String path : List.of(folder + "\\note", (folder + "/note").replace('\\', '/'))) {
+            for (String spaces : List.of("", " ", "   ")) {
+                assertEquals(note, EditPath.resolve(path + spaces, HOME, PROJECT), "[" + spaces + "]");
+            }
+            for (String end : List.of("\t", "\n", "\u000b", "\f", "\r", "\u001c", "\u001f", "\t ", " \t", " \t ")) {
+                for (Path windowFolder : new Path[] { PROJECT, null }) {
+                    assertNull(EditPath.resolve(path + end, HOME, windowFolder), "U+" + Integer.toHexString(end.charAt(0)));
+                }
+            }
+            for (String kept : List.of("\u2003", "\u3000")) { // ordinary characters to Windows
+                assertEquals(folder.resolve("note" + kept), EditPath.resolve(path + kept, HOME, PROJECT));
+            }
+        }
+        assertEquals(Path.of("\\\\server\\share\\note"), EditPath.resolve("//server/share/note ", HOME, PROJECT));
+        assertNull(EditPath.resolve("//server/share/note\t", HOME, PROJECT));
+    }
+
     @Test
     void nothingForABlankNameOrARelativeOneWithoutAFolder() {
         assertNull(EditPath.resolve("a.txt", HOME, null), "a document without a file, outside any project");

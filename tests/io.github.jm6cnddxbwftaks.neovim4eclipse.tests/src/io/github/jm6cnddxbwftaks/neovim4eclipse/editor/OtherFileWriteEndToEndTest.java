@@ -41,6 +41,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 
 /**
  * Writes to a file other than the editor's: {@code :w name}
@@ -299,6 +300,34 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         runCommandLine(widgetOf(opened), "1,1w part.txt"); // the lines written all fit
         waitUntil("the lines that fit", TIMEOUT_MS, () -> project.getFile("part.txt").exists());
         assertEquals("one\n", fileText("part.txt"));
+    }
+
+    /**
+     * Windows has no file whose name ends in a tab: a command that names one is refused, and the file
+     * without the tab is left alone ({@code :wq! note\<Tab>} wrote over {@code note}). A typed tab is
+     * Ctrl-V Tab, with a backslash before it.
+     */
+    @Test
+    void onWindowsANameThatEndsInATabIsNotTheFileWithoutIt() throws Exception {
+        assumeTrue(FilePaths.Platform.current().windows(), "elsewhere a name may end in a tab");
+        createFile("note", "precious\n");
+        change();
+        List<String> before = memberNames();
+        // Each with a part of its refusal: :file has another for an editor with unsaved changes.
+        for (List<String> refused : List.of(List.of("w! note", "E212"), List.of("wq! note", "cannot tell where"),
+                List.of("x! note", "cannot tell where"), List.of("e note", "Can't find file"),
+                List.of("sp note", "Can't find file"), List.of("file fresh", "no such name"),
+                List.of("e fresh", "Can't find file"))) {
+            String command = refused.get(0);
+            SessionProbe.lua(session, "vim.v.errmsg = ''");
+            session.inputAsync(":" + command + "\\<C-v><Tab><CR>");
+            waitUntil("the refusal of " + command, TIMEOUT_MS, () -> errmsg().contains(refused.get(1)), () -> ": " + errmsg());
+            settle();
+            assertEquals("precious\n", fileText("note"), command);
+            assertEquals(before, memberNames(), command);
+            assertEquals(1, page().getEditorReferences().length, command + " opened or closed no editor");
+            assertTrue(editor.isDirty(), command + " leaves the editor as it was");
+        }
     }
 
     /**
