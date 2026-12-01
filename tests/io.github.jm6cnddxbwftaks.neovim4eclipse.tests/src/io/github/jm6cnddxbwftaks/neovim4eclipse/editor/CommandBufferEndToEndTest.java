@@ -8,6 +8,7 @@ import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.wait
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -348,11 +349,14 @@ class CommandBufferEndToEndTest extends EndToEndTestBase {
         assertEquals("lpha\nbeta\ngamma\n", document.get());
     }
 
-    /** The same in a file Neovim did not read (a link to nothing, a pipe), which no editor may ever show. */
+    /**
+     * The same in a file Neovim did not read (a link to nothing, a pipe), which no editor may ever show.
+     * On Windows the link is a junction where the account may not make a symbolic link.
+     */
     @Test
     void aCommandInAFileNeovimDidNotReadIsRefused() throws Exception {
         Path link = project.getLocation().toFile().toPath().resolve("dangling.txt");
-        Files.createSymbolicLink(link, project.getLocation().toFile().toPath().resolve("nowhere"));
+        assumeTrue(FilePathsEndToEndTest.makeLink(link, link.resolveSibling("nowhere")), "a link can be made here");
         SessionProbe.lua(session, "vim.cmd.badd('dangling.txt')");
         for (String command : List.of(":q!<CR>", ":wq<CR>", ":e!<CR>", ":bd!<CR>", "ZQ", "ZZ")) {
             session.inputAsync(":b dangling.txt<CR>" + command);

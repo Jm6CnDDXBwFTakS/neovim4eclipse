@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -80,7 +81,7 @@ class FilePathsEndToEndTest extends EndToEndTestBase {
     }
 
     /** Makes {@code link} a symbolic link to {@code target}, else a junction; whether either worked. */
-    private static boolean makeLink(Path link, Path target) throws IOException {
+    static boolean makeLink(Path link, Path target) throws IOException {
         try {
             Files.createSymbolicLink(link, target);
             return true;
@@ -93,8 +94,8 @@ class FilePathsEndToEndTest extends EndToEndTestBase {
      * Makes {@code link} a Windows junction to the folder {@code target}, for when Java may not make a
      * symbolic link (that needs developer mode or admin rights; a junction needs none, and Java has no
      * API for one). As Neovim's {@code fs_symlink(..., { junction = true })} does in the Lua specs.
-     * Example: {@code cmd /c mklink /J C:\Temp\n4e-link1\proj C:\ws\proj}. {@code false} off Windows
-     * or when it fails.
+     * Example: {@code cmd /c mklink /J C:\Temp\n4e-link1\proj C:\ws\proj}. {@code target} may be
+     * missing. {@code false} off Windows or when it fails.
      */
     private static boolean junction(Path link, Path target) throws IOException {
         if (!FilePaths.Platform.current().windows()) {
@@ -104,7 +105,7 @@ class FilePathsEndToEndTest extends EndToEndTestBase {
                 .redirectErrorStream(true).start();
         try {
             mklink.getInputStream().transferTo(OutputStream.nullOutputStream());
-            return mklink.waitFor() == 0 && Files.isDirectory(link);
+            return mklink.waitFor() == 0 && Files.exists(link, LinkOption.NOFOLLOW_LINKS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
