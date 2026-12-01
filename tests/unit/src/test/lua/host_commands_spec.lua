@@ -1288,19 +1288,109 @@ t.test('a typed line that Esc abandons keeps the +cmd of an :e still opening its
   t.eq(7, vim.fn.line('.'))
 end)
 
-t.test('an abandoned line is in the history as typed before the next line begins, typed ahead too', function()
+-- The wait: a command that opens or switches editors is over once Eclipse says so, and what was typed
+-- ahead comes after. `answer(id)` runs on Neovim's loop, while the command waits, as Eclipse's does.
+local function answer_later(answer)
+  t.leave_commands_unanswered()
+  local send = vim.rpcnotify
+  vim.rpcnotify = function(chan, name, ...)
+    send(chan, name, ...)
+    local id = name == 'eclipse_command' and select(6, ...) or 0
+    if id > 0 then
+      vim.schedule(function()
+        answer(id)
+      end)
+    end
+  end
+end
+local host = function()
+  return package.loaded['neovim4eclipse.host_commands']
+end
+--- Answers as Eclipse does once the new file's editor is attached: in a new buffer, in a tab of its own.
+local function open_new_file(id)
+  vim.cmd('noautocmd tabnew')
+  vim.api.nvim_buf_set_name(0, 'opened.txt')
+  host().answered(id, '', true)
+end
+
+local AHEAD = {
+  { 'typed ahead', function(keys)
+    t.type(keys)
+  end },
+  { 'in a mapping', function(keys)
+    vim.cmd('nnoremap <F20> ' .. keys)
+    t.type('<F20>')
+  end },
+  { 'in a macro', function(keys)
+    vim.fn.setreg('a', vim.keycode(keys))
+    t.type('@a')
+  end },
+}
+for _, ahead in ipairs(AHEAD) do
+  for _, line in ipairs({ 'e /x/new.txt', 'enew', 'tabnext' }) do
+    t.test('keys ' .. ahead[1] .. ' after :' .. line .. ' go into the file it opens', function()
+      start()
+      local old = t.document('a.txt', { 'one' })
+      answer_later(open_new_file)
+      ahead[2](':' .. line .. '<CR>ihello<Esc>')
+      t.eq({ 'one' }, vim.api.nvim_buf_get_lines(old, 0, -1, false), 'the old file')
+      t.eq({ 'hello' }, vim.api.nvim_buf_get_lines(0, 0, -1, false), 'the new file')
+    end)
+  end
+
+  t.test('a command Eclipse refuses stops the keys ' .. ahead[1] .. (ahead[1] == 'typed ahead' and ' as an error does' or ''), function()
+    start()
+    local old = t.document('a.txt', { 'one' })
+    answer_later(function(id)
+      host().answered(id, '"dir" is a directory', true)
+    end)
+    pcall(ahead[2], ':e /x/dir<CR>ihello<Esc>')
+    t.ok(vim.v.errmsg:find('"dir" is a directory', 1, true) ~= nil or ahead[1] ~= 'typed ahead', vim.v.errmsg)
+    if ahead[1] ~= 'typed ahead' then -- Vim drops a failed command's mapping or macro, not typed keys
+      t.eq({ 'one' }, vim.api.nvim_buf_get_lines(old, 0, -1, false))
+    end
+  end)
+
+  t.test('with no answer the keys ' .. ahead[1] .. ' are dropped, and a late answer is for no other command', function()
+    start()
+    local old = t.document('a.txt', { 'one' })
+    t.leave_commands_unanswered()
+    host().wait_ms = 20
+    pcall(ahead[2], ':e /x/new.txt<CR>ihello<Esc>')
+    t.eq({ 'one' }, vim.api.nvim_buf_get_lines(old, 0, -1, false))
+    t.eq('n', vim.api.nvim_get_mode().mode)
+    local id = t.sent('eclipse_command')[1][6]
+    host().answered(id, 'late', true)
+    t.forget()
+    host().wait_ms = 15000
+    answer_later(open_new_file)
+    vim.v.errmsg = ''
+    t.type(':e /x/other.txt<CR>')
+    t.eq('', vim.v.errmsg)
+    t.eq(1, #t.commands())
+  end)
+end
+
+t.test('the commands that close, save or reload wait for nothing', function()
   start()
-  t.type(':tabn 3<Esc>:let g:x = 1<CR>')
-  t.eq('tabn 3', vim.fn.histget(':', -2))
-  t.eq('let g:x = 1', vim.fn.histget(':', -1))
-  t.type(':wa | q<Esc>:<Up><CR>') -- recalls the line as typed, which is refused again
-  t.eq('wa | q', vim.fn.histget(':', -1))
+  t.leave_commands_unanswered()
+  for _, line in ipairs({ 'q', 'q!', 'close', 'bd', 'wq', 'x', 'wa', 'qa', 'wqa', 'e', 'e!', 'file n.txt', 'terminal',
+                          'Eclipse window only', 'Eclipse window size + 5', 'Eclipse window tabclose 2 0' }) do
+    vim.v.errmsg = ''
+    t.forget()
+    t.type(':' .. line .. '<CR>')
+    t.eq('', vim.v.errmsg, line)
+    local sent = t.sent('eclipse_command')
+    if #sent > 0 then
+      t.eq(0, sent[1][6], line)
+    end
+  end
 end)
 
 t.test('in_file: a document, or a file Eclipse opens an editor for', function()
   start()
   t.run('PROJECT_FILES')
-  local ran_in_file = package.loaded['neovim4eclipse.host_commands'].in_file
+  local ran_in_file = host().in_file
   t.document('a.txt', { 'a' })
   t.eq(true, ran_in_file(), 'a document')
   local dir = vim.fn.tempname()
@@ -1313,4 +1403,76 @@ t.test('in_file: a document, or a file Eclipse opens an editor for', function()
   t.eq(true, ran_in_file(), 'a file the hook did not read')
   vim.cmd('enew | setlocal buftype=nofile')
   t.eq(false, ran_in_file(), 'a scratch buffer')
+end)
+
+t.test('what Eclipse has in front is not Neovim\'s: the keys typed ahead are dropped, without an error', function()
+  for _, ahead in ipairs(AHEAD) do
+    start()
+    local old = t.document('a.txt', { 'one' })
+    answer_later(function(id)
+      host().answered(id, '', false)
+    end)
+    vim.v.errmsg = ''
+    ahead[2](':tabnext<CR>ihello<Esc>')
+    t.eq({ 'one' }, vim.api.nvim_buf_get_lines(old, 0, -1, false), ahead[1])
+    t.eq('', vim.v.errmsg, ahead[1])
+  end
+end)
+
+t.test('only a : line waits: not <Cmd>, Lua, an autocommand, the command-line window or what runs while one waits', function()
+  start()
+  t.document('a.txt', { 'one' })
+  t.leave_commands_unanswered()
+  local function ids()
+    return vim.tbl_map(function(c)
+      return c[6]
+    end, t.sent('eclipse_command'))
+  end
+  host().wait_ms = 20 -- a line that waits, and fails, before them: nothing of it is left
+  t.type(':tabnext<CR>')
+  t.ok(ids()[1] > 0, 'the line waits')
+  t.forget()
+  vim.keymap.set('n', '<F20>', '<Cmd>Eclipse tabnext<CR>')
+  t.type('<F20>')
+  vim.cmd('Eclipse tabnext')
+  host().tell('window', false, { 'split', 'below', 'same' })
+  vim.api.nvim_create_autocmd('User', { pattern = 'X', nested = true, callback = function()
+    vim.cmd([[exe "normal :tabnext\r"]])
+  end })
+  vim.cmd('doautocmd User X')
+  t.type('q::tabnext<CR>') -- in the command-line window, a : line
+  vim.cmd('silent! close')
+  t.eq({ 0, 0, 0, 0, 0 }, ids(), '<Cmd>, Lua, tell, the autocommand, the command-line window')
+  host().wait_ms = 15000
+
+  t.forget()
+  answer_later(function(id) -- runs while the first waits, as a timer's would
+    vim.cmd([[exe "normal :tabnext\r"]])
+    host().answered(id, '', true)
+  end)
+  vim.v.errmsg = ''
+  t.type(':tabnext<CR>')
+  local sent = ids()
+  t.ok(sent[1] > 0, 'the line waited')
+  t.eq(0, sent[2])
+  t.eq('', vim.v.errmsg, 'and got its answer')
+end)
+
+t.test(':e +cmd of the current file waits for nothing, and runs there', function()
+  start()
+  local buf, name = t.document('a.txt', { 'one', 'two' })
+  t.leave_commands_unanswered()
+  t.type(':e +2 ' .. vim.fn.fnameescape(name) .. '<CR>')
+  t.eq(0, t.sent('eclipse_command')[1][6])
+  t.eq(2, vim.fn.line('.'))
+  t.eq(buf, vim.api.nvim_get_current_buf())
+end)
+
+t.test('an abandoned line is in the history as typed before the next line begins, typed ahead too', function()
+  start()
+  t.type(':tabn 3<Esc>:let g:x = 1<CR>')
+  t.eq('tabn 3', vim.fn.histget(':', -2))
+  t.eq('let g:x = 1', vim.fn.histget(':', -1))
+  t.type(':wa | q<Esc>:<Up><CR>') -- recalls the line as typed, which is refused again
+  t.eq('wa | q', vim.fn.histget(':', -1))
 end)

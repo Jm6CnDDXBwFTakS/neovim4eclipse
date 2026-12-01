@@ -222,6 +222,12 @@ final class NotificationBridge implements Incoming {
         void onHostCommand(HostCommand command);
 
         /**
+         * Neovim waits until the host command it just sent is carried out, at most {@code limitMs}
+         * milliseconds, for an answer to {@code id}.
+         */
+        void onCommandWait(int id, int limitMs);
+
+        /**
          * {@code :Eproblems[!] [severity]} or {@code :Etasks[!]} ran ({@link LuaScripts#QUICKFIX}):
          * Eclipse fills the quickfix list.
          *
@@ -645,11 +651,19 @@ final class NotificationBridge implements Incoming {
         String name = String.valueOf(args.get(0));
         boolean bang = Boolean.TRUE.equals(args.get(1));
         List<String> commandArgs = toStringList(args.get(2));
+        // The sixth and seventh: Neovim waits for this command, at most so many milliseconds.
+        Integer id = args.size() > 6 ? toInt(args.get(5)) : null;
+        Integer limitMs = args.size() > 6 ? toInt(args.get(6)) : null;
+        boolean waits = id != null && id > 0 && limitMs != null && limitMs > 0;
         HostCommand command = HostCommand.of(name, bang, commandArgs);
         if (command == null) {
             LOG.warning(() -> "Eclipse cannot carry out :" + name + (bang ? "!" : "") + " " + commandArgs);
         } else {
-            sink.onHostCommand(whereItRan(command, args));
+            HostCommand ran = whereItRan(command, args);
+            sink.onHostCommand(waits ? ran.awaited(id) : ran);
+        }
+        if (waits) { // whatever became of the command above: Neovim waits for an answer to each
+            sink.onCommandWait(id, limitMs);
         }
     }
 

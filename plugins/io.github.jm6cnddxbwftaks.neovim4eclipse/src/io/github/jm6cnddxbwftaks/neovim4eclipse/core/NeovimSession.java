@@ -247,6 +247,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private volatile Consumer<DocumentBuffer> reloadHandler;
     /** Pushes the Eclipse document to Neovim just before leaving insert mode. */
     private volatile Runnable leaveInsertPush;
+    /** Answers a command Neovim waits for; see {@link #setCommandWaitHandler}. */
+    private volatile CommandWaitHandler commandWaitHandler;
     /** Saves a document when Neovim writes its buffer; see {@link #setWriteHandler}. */
     private volatile DocumentWrite.Handler writeHandler;
     /** Fills the quickfix lists of {@code :Eproblems} and {@code :Etasks}; see {@link #setQuickfixHandler}. */
@@ -1546,6 +1548,38 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         this.writeHandler = handler;
     }
 
+    /** Answers a command Neovim waits for; see {@link #setCommandWaitHandler}. */
+    @FunctionalInterface
+    public interface CommandWaitHandler {
+        /**
+         * @param id      the command's, for {@link NeovimSession#answerCommandAsync}
+         * @param limitMs how long Neovim waits for the answer
+         */
+        void waits(int id, int limitMs);
+    }
+
+    /**
+     * Handles Neovim waiting until a host command is carried out ({@code :e new.txt}: what was typed
+     * ahead goes into the new file). Called on an RPC thread, right after the command was passed on;
+     * the handler calls {@link #answerCommandAsync} when it is done, whatever became of it. Without a
+     * handler each is answered at once.
+     */
+    public void setCommandWaitHandler(CommandWaitHandler handler) {
+        this.commandWaitHandler = handler;
+    }
+
+    /**
+     * Ends Neovim's wait for command {@code id}, after everything queued before (the attach of the
+     * editor it opened). Any thread.
+     *
+     * @param error the message the command fails with, which stops a mapping or a macro; "" for none
+     * @param goOn  whether Neovim is where the keys typed ahead belong; else it drops them
+     */
+    public void answerCommandAsync(int id, String error, boolean goOn) {
+        submit("the answer to command " + id, Level.FINE,
+                () -> await(api.execLua(LuaScripts.COMMAND_DONE, List.of(String.valueOf(id), error, goOn ? "1" : "0"))));
+    }
+
     /** Number of the buffer mirrored into the attached document. */
     public int getAttachedBufnr() {
         return buffers.attachedBufnr();
@@ -2842,6 +2876,16 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         public void onHostCommand(HostCommand command) {
             LOG.fine(() -> "host command " + command);
             events.hostCommand(command);
+        }
+
+        @Override
+        public void onCommandWait(int id, int limitMs) {
+            CommandWaitHandler handler = commandWaitHandler;
+            if (handler == null) {
+                answerCommandAsync(id, "", true);
+            } else {
+                handler.waits(id, limitMs);
+            }
         }
 
         @Override

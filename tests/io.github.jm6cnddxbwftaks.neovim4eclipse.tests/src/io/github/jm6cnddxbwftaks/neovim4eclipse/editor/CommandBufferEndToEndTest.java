@@ -14,18 +14,21 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.logging.Level;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.ide.IDE;
+import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 
 /**
  * A command acts on the file it was run in. Keys typed ahead, a mapping or a macro can move Neovim to
@@ -195,6 +198,68 @@ class CommandBufferEndToEndTest extends EndToEndTestBase {
         return closed;
     }
 
+    /** {@code keys}, then "hello" put on line 1 and saved, all at once: they are the new editor's. */
+    private void expectHelloIn(String name, String keys, String text) throws Exception {
+        session.inputAsync(keys + "ihello<Esc>:w<CR>");
+        waitUntil(name + " in front, saved", TIMEOUT_MS, () -> {
+            IEditorPart front = page().getActiveEditor();
+            return front != null && front.getTitle().equals(name) && !front.isDirty() && project.getFile(name).exists();
+        });
+        settle();
+        project.getFile(name).refreshLocal(0, null);
+        assertEquals(text, onDisk(project.getFile(name)));
+        assertEquals("lpha\nbeta\ngamma\n", document.get(), "test.txt");
+        assertTrue(editor.isDirty(), "test.txt is not saved");
+        assertEquals("alpha\nbeta\ngamma\n", onDisk(project.getFile("test.txt")));
+    }
+
+    @Test
+    void keysTypedAheadGoIntoTheNewFileOpened() throws Exception {
+        expectHelloIn("new.txt", ":e new.txt<CR>", "hello");
+    }
+
+    @Test
+    void keysTypedAheadGoIntoTheClosedFileOpened() throws Exception {
+        closedFile();
+        expectHelloIn("closed.txt", ":e closed.txt<CR>", "helloone\n");
+    }
+
+    @Test
+    void keysTypedAheadGoIntoTheSplitOpened() throws Exception {
+        closedFile();
+        expectHelloIn("closed.txt", ":sp closed.txt<CR>", "helloone\n");
+    }
+
+    @Test
+    void keysTypedAheadGoToTheLineOfAPlusCommand() throws Exception {
+        closedFile();
+        expectHelloIn("closed.txt", ":e +1 closed.txt<CR>", "helloone\n");
+    }
+
+    /** As Vim's: the mapping ends at its failed command, and nothing of it reaches the old file. */
+    @Test
+    void aMappingStopsAtAnEditEclipseRefuses() throws Exception {
+        project.getFolder("dir").create(true, true, null);
+        SessionProbe.lua(session, "vim.v.errmsg = '' vim.keymap.set('n', '<F7>', ':e dir<CR>ihello<Esc>')");
+        session.inputAsync("<F7>");
+        waitUntil("the refusal", TIMEOUT_MS,
+                () -> String.valueOf(SessionProbe.lua(session, "return vim.v.errmsg")).contains("\"dir\" is a directory"));
+        settle();
+        expectText("lpha\nbeta\ngamma\n");
+    }
+
+    @Test
+    void quitAfterAnEditOfANewFileClosesTheNewFile() throws Exception {
+        session.inputAsync(":e new.txt<CR>:q!<CR>");
+        waitUntil("new.txt opened and closed", TIMEOUT_MS,
+                () -> Boolean.TRUE.equals(SessionProbe.lua(session, "return vim.fn.bufexists('new.txt') == 1"))
+                        && page().getEditorReferences().length == 2);
+        settle();
+        assertFalse(widget.isDisposed(), "test.txt stays open");
+        expectText("lpha\nbeta\ngamma\n");
+        assertTrue(editor.isDirty());
+    }
+
     /**
      * Neovim moves itself into a file no editor shows ({@code :b}, {@code gf}); a command that acts on
      * that file, typed ahead, finds no editor: it is refused, not carried out on the one in front.
@@ -242,6 +307,47 @@ class CommandBufferEndToEndTest extends EndToEndTestBase {
         expectOtherClosedAndTestTxtKept();
     }
 
+    /**
+     * A command that is no {@code :} line does not wait: Eclipse's own Toggle Split Editor would wait
+     * for a script that waits for Eclipse, and hold every key until the request's limit.
+     */
+    @Test
+    void toggleSplitEditorHoldsNoKeys() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(SessionProbe.inputThread(), Level.FINE)) {
+            session.splitWindowAsync(false);
+            waitUntil("the split", TIMEOUT_MS, () -> page().getEditorReferences().length == 3);
+            settle();
+            log.assertNotLoggedAtOrAbove(Level.FINE, "split failed");
+        }
+    }
+
+    /** A {@code :e} from the command-line window: the file's text is in Neovim before anything is typed. */
+    @Test
+    void anEditFromTheCommandLineWindowLoadsTheFile() throws Exception {
+        closedFile();
+        session.inputAsync("q::e closed.txt<CR>");
+        waitUntil("closed.txt in front", TIMEOUT_MS, () -> {
+            IEditorPart front = page().getActiveEditor();
+            return front != null && front.getTitle().equals("closed.txt");
+        });
+        waitForAttach((ITextEditor) page().getActiveEditor(), "closed.txt");
+        settle();
+        assertEquals(List.of("one"), SessionProbe.lua(session, "return vim.api.nvim_buf_get_lines(0, 0, -1, false)"));
+    }
+
+    /** A form page in front is not Neovim's: what was typed ahead is dropped, not typed into the old file. */
+    @Test
+    void keysTypedAheadOfAFormPageAreDropped() throws Exception {
+        file("overview.mpage", "<a/>\n");
+        IDE.openEditor(page(), project.getFile("overview.mpage"), true);
+        page().activate(editor);
+        waitForAttach(editor, "test.txt again");
+        session.inputAsync(":tablast<CR>ihello<Esc>");
+        waitUntil("the form page in front", TIMEOUT_MS, () -> page().getActiveEditor() instanceof TestMultiPageEditor);
+        settle();
+        assertEquals("lpha\nbeta\ngamma\n", document.get());
+    }
+
     /** The same in a file Neovim did not read (a link to nothing, a pipe), which no editor may ever show. */
     @Test
     void aCommandInAFileNeovimDidNotReadIsRefused() throws Exception {
@@ -259,7 +365,54 @@ class CommandBufferEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /** A page's command is carried out too: what follows it goes on where it led. */
+    @Test
+    void keysAfterACommandOfAPageGoOnInTheEditorItLedTo() throws Exception {
+        SessionProbe.lua(session, "vim.cmd('echomsg \"a message, so that there is a page\"')");
+        session.inputAsync(":messages<CR>");
+        waitUntil("the messages page", TIMEOUT_MS, () -> page().getActiveEditor() instanceof NeovimPageEditor);
+        settle();
+        session.inputAsync(":wincmd k<CR>:let g:went_on = bufname()<CR>");
+        waitUntil("an editor in front", TIMEOUT_MS, () -> page().getActiveEditor() instanceof ITextEditor);
+        settle();
+        assertTrue(String.valueOf(SessionProbe.lua(session, "return vim.g.went_on")).endsWith(".txt"),
+                "the line after it ran in the editor");
+    }
+
     // ---- one command after another has closed or moved on ----
+
+    /** What follows a close goes on where Eclipse is then, and never into a file that was not named. */
+    private void expectHelloInClosedTxtOnly(String close) throws Exception {
+        IFile closed = closedFile();
+        session.inputAsync(close + ":e closed.txt<CR>ihello<Esc>:w<CR>");
+        waitUntil("closed.txt saved", TIMEOUT_MS, () -> {
+            try {
+                return "helloone\n".equals(Files.readString(closed.getLocation().toFile().toPath()));
+            } catch (java.io.IOException e) {
+                return false;
+            }
+        }, () -> "; in front: " + (page().getActiveEditor() == null ? "nothing" : page().getActiveEditor().getTitle()));
+        settle();
+        assertEquals("one\ntwo\n", onDisk(project.getFile("other.txt")), "other.txt, which came to the front, is untouched");
+        assertFalse(other.isDirty());
+    }
+
+    @Test
+    void anEditAfterAQuitOpensItsFile() throws Exception {
+        expectHelloInClosedTxtOnly(":q!<CR>");
+    }
+
+    @Test
+    void anEditAfterABufferDeleteInAMappingOpensItsFile() throws Exception {
+        SessionProbe.lua(session, "vim.keymap.set('n', '<F7>', ':bd!<CR>:e closed.txt<CR>')");
+        IFile closed = closedFile();
+        session.inputAsync("<F7>ihello<Esc>:w<CR>");
+        waitUntil("closed.txt saved", TIMEOUT_MS,
+                () -> page().findEditor(new FileEditorInput(closed)) instanceof ITextEditor e && !e.isDirty()
+                        && "helloone\n".equals(documentOf(e).get()));
+        settle();
+        assertEquals("one\ntwo\n", onDisk(project.getFile("other.txt")), "other.txt is untouched");
+    }
 
     /** A help page's buffer is no document's, and no editor shows it yet: not the editor behind it. */
     @Test

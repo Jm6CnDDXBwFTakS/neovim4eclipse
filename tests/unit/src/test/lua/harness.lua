@@ -137,8 +137,17 @@ local function watch(buf)
   end
 end
 
+local unanswered -- t.leave_commands_unanswered
+
 vim.rpcnotify = function(_, name, ...)
   notifications[#notifications + 1] = { name, ... }
+  if name == 'eclipse_command' then
+    -- A command that waits (host_commands.lua, "The wait"): the session's answer, at once.
+    local id = select(6, ...) -- after name, !, arguments, window and buffer
+    if id and id > 0 and not unanswered then
+      package.loaded['neovim4eclipse.host_commands'].answered(id, '', true)
+    end
+  end
   if name == 'eclipse_reload' then
     local buf = select(1, ...)
     events = events + 1
@@ -279,6 +288,12 @@ function t.commands()
     found[#found + 1] = { c[1], c[2], c[3] }
   end
   return found
+end
+
+--- From now on no command that waits is answered (host_commands.lua, "The wait"): for the tests of
+--- the wait itself, which set the module's wait_ms, or answer themselves with its answered(id, err).
+function t.leave_commands_unanswered()
+  unanswered = true
 end
 
 --- Forgets the notifications sent so far.

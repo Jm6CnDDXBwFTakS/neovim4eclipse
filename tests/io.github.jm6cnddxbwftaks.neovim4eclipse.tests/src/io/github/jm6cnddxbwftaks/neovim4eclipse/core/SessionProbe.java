@@ -33,6 +33,11 @@ public final class SessionProbe {
         }
     }
 
+    /** The class that runs the session's queued work and logs what fails, for {@code ExpectedLog.of(...)}. */
+    public static Class<?> inputThread() {
+        return InputThread.class;
+    }
+
     /**
      * The class that opens and closes documents' buffers, for {@code ExpectedLog.of(...)}: it is
      * package-private, and a test in another package needs it to check what a close logs.

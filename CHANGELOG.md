@@ -19,6 +19,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   and by then Neovim had given up on the mapping and run its own keys.
 - An escaped space at the end of a file name is kept: `:wq! note\ ` wrote over `note`, and `:e`,
   `:split` and `:file` used `note` too. A space there that is not escaped is dropped, as in Vim.
+- What you type ahead after a `:` line that opens or switches editors (`:e name`, `:enew`, a split, a
+  tab command), or have after it in a mapping or a macro, goes into the file it opens. Neovim went on
+  in the old file while Eclipse opened the editor: `:e new.txt`, `ihello`, `:w` typed quickly changed
+  and saved the old file. A command Eclipse refuses (`:e` of a folder) stops a mapping or a macro, as in
+  Vim. If Eclipse does not answer for 8 seconds, the keys typed ahead are dropped.
 - `ZZ` and `ZQ` act on the file Neovim is in, and in a floating window on that window. `ZQ` in a hover,
   in the command-line window or right after `:b closed.txt` closed the editor with the focus and threw
   its changes away.

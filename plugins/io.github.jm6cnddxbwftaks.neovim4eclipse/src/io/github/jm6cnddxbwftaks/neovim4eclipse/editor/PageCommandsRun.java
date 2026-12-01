@@ -45,6 +45,10 @@ final class PageCommandsRun {
     }
 
     static void run(NeovimPageEditor page, HostCommand command) {
+        HostCommands.carryOut(command, () -> carryOut(page, command));
+    }
+
+    private static void carryOut(NeovimPageEditor page, HostCommand command) {
         PageCommands.Decision decision = PageCommands.decide(command);
         LOG.fine(() -> "Page command " + command + ": " + decision);
         switch (decision.action()) {
@@ -144,6 +148,9 @@ final class PageCommandsRun {
     }
 
     private static void error(NeovimPageEditor page, String message) {
+        if (HostCommands.goesWithTheAnswer(message)) {
+            return;
+        }
         WindowPane pane = page.windowPane();
         if (pane != null) {
             pane.showMessage(message, true);

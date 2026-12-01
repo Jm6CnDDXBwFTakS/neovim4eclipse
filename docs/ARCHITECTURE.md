@@ -384,6 +384,18 @@ front now (`:q!`, `:e b.txt`). A buffer named after `:bd` is made a number in Ne
 runs (`host_commands.lua`, `tell`): Eclipse, asking later, got the buffer Neovim had gone to since for `%`. `ZZ` and `ZQ` are the host commands
 `:x` and `:q!`.
 
+A `:` line that opens or switches editors (`:e name`, `:enew`, splits, `:tabnext`) waits in Neovim until
+Eclipse has carried it out and Neovim is in the editor in front (`LuaScripts.HOST_COMMANDS`, "The wait";
+`editor/CommandAnswers`): what was typed ahead, or follows in a mapping or a macro, is the new file's, as
+in Vim. The wait is a `vim.wait`, in which Neovim holds typed keys and goes on answering Eclipse; in a
+`vim.rpcrequest` it would not answer the `nvim_get_mode` that follows every key, and the two would wait
+for each other. Only a `:` line waits: a script Eclipse sends must not, since the answer is queued on the
+input thread that waits for the script. Without an answer in time, at `Ctrl-C`, and when Eclipse has
+something in front that Neovim does not drive (a form page), the keys typed ahead are dropped. Not
+covered: `<Cmd>`, the `Ctrl-W` keys, `gt` (they go on at once), a line inside `:normal` whose answer never
+comes, and Neovim moving itself into a file no editor shows (`gf`, `:b closed.txt`), where what is typed
+ahead is lost when the editor attaches with the file's text.
+
 A host command carries the window it ran in (`HostCommand.origin`, the fourth value of
 `eclipse_command`), and `util/CommandOrigin` is the one rule for whose it is: a page with the
 focus takes only its own window's commands, a text editor every command not from a page's window,

@@ -105,8 +105,10 @@ class NotificationBridgeTest {
             @Override public void onHostCommand(HostCommand command) {
                 events.add("command:" + command.kind() + (command.force() ? "!" : "") + ":" + command.args()
                         + (command.origin() == HostCommand.NO_WINDOW ? "" : " in " + command.origin())
-                        + (command.buffer() == HostCommand.NO_BUFFER ? "" : " buffer " + command.buffer()));
+                        + (command.buffer() == HostCommand.NO_BUFFER ? "" : " buffer " + command.buffer())
+                        + (command.waited() ? " awaited " + command.answerTo() : ""));
             }
+            @Override public void onCommandWait(int id, int limitMs) { events.add("wait:" + id + ":" + limitMs); }
             @Override public void onQuickfix(QuickfixEntries.Kind kind, String arg, boolean bang) {
                 events.add("quickfix:" + kind + (bang ? "!" : "") + ":" + arg);
             }
@@ -181,6 +183,19 @@ class NotificationBridgeTest {
         notify("eclipse_command", "quit", false, List.of(), "not a window", 7);
         assertEquals(List.of("command:QUIT!:[] in 1004 buffer 7", "command:QUIT:[] in 1004",
                 "command:QUIT:[] buffer 7"), events);
+    }
+
+    /** Neovim waits for an answer to each command it numbers, also to one Eclipse cannot carry out. */
+    @Test
+    void aCommandNeovimWaitsForIsPassedOnAfterIt() {
+        notify("eclipse_command", "edit", false, List.of("/ws/a.txt"), 1004, 7, 3, 8000);
+        notify("eclipse_command", "quit", false, List.of(), 1004, 7, 0, 8000); // not waited for
+        try (ExpectedLog log = ExpectedLog.of(NotificationBridge.class)) {
+            notify("eclipse_command", "tabnext", false, List.of("1234567"), 1004, 7, 4, 8000);
+            log.assertLogged(Level.WARNING, "Eclipse cannot carry out :tabnext");
+        }
+        assertEquals(List.of("command:EDIT:[/ws/a.txt] in 1004 buffer 7 awaited 3", "wait:3:8000",
+                "command:QUIT:[] in 1004 buffer 7", "wait:4:8000"), events);
     }
 
     /** {@code :Eproblems! warning}, {@code :Etasks}: the kind, the argument, the bang; and {@code :copen}'s view. */

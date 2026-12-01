@@ -586,11 +586,13 @@ public final class EditorAttachManager {
         }
         if (session != followedSession) { // first attach, or Neovim was restarted
             followedSession = session;
+            HostCommands.forgetOutcome();
             session.setBufferEnterHandler(this::onNeovimEnteredBuffer);
             session.setProjectFileHandler(this::onNeovimEnteredProjectFile);
             session.setReloadHandler(this::onNeovimReloadedDocument);
             session.setBufferClosedHandler(this::onNeovimClosedBuffer);
             session.setWriteHandler(this::saveForNeovim);
+            session.setCommandWaitHandler((id, limitMs) -> CommandAnswers.answerWhenDone(session, id, limitMs));
             session.setQuickfixHandler(QuickfixLists.handlerFor(session)); // :Eproblems, :Etasks, :copen
             // Neovim then reads no project's file by itself (docs/design/BUFFER_NUMBERS.md, 2.3).
             ProjectFolders.sendTo(session);

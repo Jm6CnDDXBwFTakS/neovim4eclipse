@@ -72,9 +72,13 @@ import java.util.TreeMap;
  *                        file's editor: {@code :q!} sent right after {@code :e b.txt} closes b.txt,
  *                        also while Eclipse's focus is still in a.txt
  *                        ({@code core/EditorBuffers.ranIn})
+ * @param answerTo        the id Neovim waits for an answer to until this is carried out
+ *                        ({@code :e new.txt}), 0 when it does not wait; its error then
+ *                        goes back with the answer, so that the command fails with it, as Vim's
+ *                        does, and a mapping stops there
  */
 public record HostCommand(Kind kind, boolean force, List<String> args, boolean writesUnchanged, int origin,
-        int buffer) {
+        int buffer, int answerTo) {
 
     /** {@link #origin()} when Neovim did not say where the command ran. Window ids are 1000 and up. */
     public static final int NO_WINDOW = -1;
@@ -214,7 +218,7 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
         if (kind == Kind.WINDOW && WindowCommand.parse(list) == null) {
             return null; // :Eclipse window typed by hand, with words Eclipse does not know
         }
-        return new HostCommand(kind, bang, list, entry.writesUnchanged(), NO_WINDOW, NO_BUFFER);
+        return new HostCommand(kind, bang, list, entry.writesUnchanged(), NO_WINDOW, NO_BUFFER, 0);
     }
 
     /**
@@ -223,12 +227,22 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
      * window 1003.
      */
     public HostCommand from(int win) {
-        return new HostCommand(kind, force, args, writesUnchanged, win, buffer);
+        return new HostCommand(kind, force, args, writesUnchanged, win, buffer, answerTo);
     }
 
     /** This command as run in Neovim buffer {@code bufnr} ({@link #buffer}). */
     public HostCommand in(int bufnr) {
-        return new HostCommand(kind, force, args, writesUnchanged, origin, bufnr);
+        return new HostCommand(kind, force, args, writesUnchanged, origin, bufnr, answerTo);
+    }
+
+    /** This command as one Neovim waits for an answer to ({@link #answerTo}). */
+    public HostCommand awaited(int id) {
+        return new HostCommand(kind, force, args, writesUnchanged, origin, buffer, id);
+    }
+
+    /** Whether Neovim waits until this is carried out. */
+    public boolean waited() {
+        return answerTo > 0;
     }
 
     /**

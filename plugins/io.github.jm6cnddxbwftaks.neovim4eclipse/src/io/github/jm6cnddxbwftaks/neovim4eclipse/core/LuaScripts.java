@@ -1167,6 +1167,16 @@ final class LuaScripts {
 
 
     /**
+     * Ends Neovim's wait for a host command ({@link #HOST_COMMANDS}, "The wait"). Arguments: the
+     * command's id, the error it fails with, {@code ""} for none, and {@code "1"} when what was typed
+     * ahead may go on ({@code "0"}: it is dropped).
+     */
+    static final String COMMAND_DONE = """
+            local id, err, go_on = ...
+            package.loaded['neovim4eclipse.host_commands'].answered(tonumber(id), err, go_on == '1')
+            """;
+
+    /**
      * Leaves the plug-in's float Neovim's cursor is in, closing it, and the float named by the
      * argument too (-1: none) ({@link #WINDOWS}' {@code leave_float}): the user turned Neovim mode
      * off. For clicking away, {@link #MOVE_OUT_OF_FLOAT}. Answers whether one was closed.

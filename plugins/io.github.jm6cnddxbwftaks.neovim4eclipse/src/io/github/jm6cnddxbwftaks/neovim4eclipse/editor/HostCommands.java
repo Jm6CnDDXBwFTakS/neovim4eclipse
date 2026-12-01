@@ -37,7 +37,32 @@ public final class HostCommands {
     /** A command that acts on its file ({@link HostCommand#actsOnItsFile}), which no open editor shows. */
     static final String NO_EDITOR = "Eclipse has no editor open here (yet); nothing was done";
 
+    /** How many commands are being carried out: more than one while a dialog of the first is open. UI thread. */
+    private static int running;
+
+    /** The errors of the command Neovim waits for, while it is carried out, else {@code null}. UI thread. */
+    private static StringBuilder collecting;
+    private static int collectingFor;
+
+    /** The last command Neovim waited for that was carried out, and its error, "" for none. UI thread. */
+    private static int lastAnswerTo;
+    private static String lastError = "";
+
     private HostCommands() {
+    }
+
+    /** Whether a command is being carried out, as from the event loop of a dialog it opened. UI thread. */
+    static boolean isRunning() {
+        return running > 0;
+    }
+
+    /**
+     * How the command Neovim waits for under {@code id} ended, for its answer ({@link CommandAnswers}):
+     * its error, "" for none, or {@code null} when it was never carried out (Neovim mode was switched
+     * off, the part it ran in has lost the focus). UI thread.
+     */
+    static String outcome(int id) {
+        return id == lastAnswerTo ? lastError : null;
     }
 
     /**
@@ -56,14 +81,63 @@ public final class HostCommands {
             return;
         }
         LOG.fine(() -> "host command " + command);
-        runOnUi(() -> {
+        runOnUi(() -> carryOut(command, () -> {
             ITextEditor target = EditorAttachManager.getInstance().editorFor(command, editor);
             if (target == null) {
                 showError(editor, NO_EDITOR);
             } else {
                 new HostCommandRunner(new EditorIde(target), Runnable::run).run(command);
             }
-        });
+        }));
+    }
+
+    /**
+     * Runs {@code work}, which carries {@code command} out, and keeps how it ended for the answer
+     * Neovim waits for ({@link #outcome}). Every command is carried out through here, an editor's and a
+     * page's ({@link PageCommandsRun}); one a page passes on to the code is one command. UI thread.
+     */
+    static void carryOut(HostCommand command, Runnable work) {
+        if (collecting != null && collectingFor == command.answerTo()) {
+            work.run(); // a page's, passed on
+            return;
+        }
+        StringBuilder outer = collecting;
+        int outerFor = collectingFor;
+        collecting = command.waited() ? new StringBuilder() : null;
+        collectingFor = command.answerTo();
+        running++;
+        try {
+            work.run();
+            if (collecting != null) { // not in the finally: one that threw was not carried out
+                lastAnswerTo = command.answerTo();
+                lastError = collecting.toString();
+            }
+        } finally {
+            running--;
+            collecting = outer;
+            collectingFor = outerFor;
+        }
+    }
+
+    /**
+     * Keeps {@code message} for the answer when it is the error of a command Neovim waits for.
+     *
+     * @return whether it was kept, and is not to be shown. UI thread
+     */
+    static boolean goesWithTheAnswer(String message) {
+        if (collecting == null || Display.getCurrent() == null) {
+            return false;
+        }
+        if (collecting.isEmpty()) {
+            collecting.append(message); // the waiting command fails with the first
+        }
+        return true;
+    }
+
+    /** A new Neovim numbers its commands from 1 again: the last one's outcome is not for its. UI thread. */
+    static void forgetOutcome() {
+        lastAnswerTo = 0;
+        lastError = "";
     }
 
     /** {@link HostCommandRunner.Ide} for one editor: Eclipse's save, close, open and tab switching. */
@@ -135,6 +209,9 @@ public final class HostCommands {
      * Without Neovim attached to {@code editor}, it goes to the window's status line instead.
      */
     static void showError(ITextEditor editor, String message) {
+        if (goesWithTheAnswer(message)) {
+            return;
+        }
         showMessage(editor, message, true);
     }
 

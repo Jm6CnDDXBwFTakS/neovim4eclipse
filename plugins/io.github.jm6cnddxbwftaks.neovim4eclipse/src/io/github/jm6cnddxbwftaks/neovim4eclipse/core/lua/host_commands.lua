@@ -11,7 +11,8 @@
 --    (`:Eclipse tabnext 3`) with the name, the `!`, the arguments, the window it ran in (the
 --    command's origin, `HostCommand.origin`: `:q` typed in a page's window is the page's) and the
 --    buffer it ran in (`HostCommand.buffer`: `:q!` right after `:e b.txt` is b.txt's editor's, before
---    Eclipse has followed there). Anyone can use it, in a mapping too.
+--    Eclipse has followed there). One that opens or switches editors then waits until Eclipse has
+--    done it ("The wait", below). Anyone can use it, in a mapping too.
 -- 2. Just before a `:` line runs, `CmdlineLeavePre` passes it through one gate (gate()): a command
 --    that may be Eclipse's runs only alone on its line. Two checks, in order:
 --    a. A line with no line break that Neovim's parser (`nvim_parse_cmd()`) reads as one command,
@@ -298,6 +299,77 @@ end
 -- as a : line's is read.
 local file_words
 
+-- The wait
+-- A command that opens or switches editors is over, in Vim, when the buffer is entered: in
+-- `:e new.txt`, `ihello`, `:w`, all typed ahead or in one mapping, the rest is new.txt's. Eclipse does
+-- these, on its own thread, and Neovim would go on in the old file meanwhile (the hello went into it,
+-- and the :w saved it). So the command waits here until Eclipse answers (answered, below): once
+-- Eclipse has carried it out and Neovim is in the editor in front (editor/CommandAnswers).
+--
+-- vim.wait, not vim.rpcrequest: it holds the keys typed ahead while Neovim goes on answering Eclipse,
+-- which must make the new editor's buffer and window meanwhile. In a vim.rpcrequest Neovim answers no
+-- nvim_get_mode, which Eclipse asks after every key, and the two would wait for each other.
+--
+-- Only for a `:` line, by itself: the command :Eclipse ++run runs (may_wait), whose keys come after it.
+-- Everything else that sends a command goes on at once, as it must:
+-- - A script Eclipse sends (Toggle Split Editor, the +cmd of an attach): Eclipse waits for its end, and
+--   its input thread, held by that, could never send the answer.
+-- - An autocommand, or anything run while another command waits (a timer): Neovim is in the middle of
+--   something Eclipse's answer may need to be over.
+-- - The command-line window: Neovim changes no window while it is open (E11), so no editor could attach.
+-- - `<Cmd>`, the Ctrl-W keys, Lua: as before the wait, what follows may run in the old file.
+--
+-- Not for the commands that close something: Eclipse may ask about changes, and Neovim would wait as
+-- long as the question is open. Which file those act on, the buffer sent along says. (:tabonly is one
+-- that also switches, so it waits; a question it asks ends the wait at the limit.)
+--
+-- Without an answer in time (Eclipse is busy for seconds, or asks something), at Ctrl-C, and when
+-- Eclipse has something in front that Neovim does not drive (a form page), the keys typed ahead are
+-- dropped, never typed into the old file. One exception: in a :normal or a feedkeys(keys, 'x') only the
+-- keys inside can be dropped, since Neovim keeps the ones outside where no script can reach them.
+package.loaded['neovim4eclipse.host_commands'].wait_ms = 8000 -- a field, for the specs of the wait
+local LOOK_MS = 5
+-- Bounded: inside :normal and feedkeys(keys, 'x') getchar(0) never says there is no key left (it
+-- gives an Esc for ever), and the loop would not end.
+local MOST_KEYS = 10000
+local NO_ANSWER = 'Eclipse did not answer in time; the keys typed since were dropped'
+local WAITS = { edit = true, enew = true, tabnext = true, tabprevious = true, tabNext = true,
+                tabfirst = true, tablast = true, tabrewind = true }
+local WINDOW_WAITS = { split = true, tab = true, focus = true, totab = true, tabonly = true } -- :Eclipse window's
+local running_line = false -- while :Eclipse ++run runs its command
+local waiting = nil -- the id of the command that waits now; one at a time (may_wait)
+local last_id = 0
+local answer = nil -- { error, go_on } of the command that waits
+package.loaded['neovim4eclipse.host_commands'].answered = function(id, err, go_on)
+  if id == waiting then -- one that has given up is gone
+    answer = { err, go_on }
+  end
+end
+local function may_wait()
+  return running_line and not waiting and vim.fn.getcmdwintype() == '' and not vim.fn.state('x'):find('x', 1, true)
+end
+local function drop_keys()
+  for _ = 1, MOST_KEYS do
+    if vim.fn.getchar(0) == 0 then
+      return
+    end
+  end
+end
+local function wait_for_answer()
+  local ok, how = vim.wait(package.loaded['neovim4eclipse.host_commands'].wait_ms, function()
+    return answer ~= nil
+  end, LOOK_MS)
+  local err, go_on = unpack(answer or {})
+  waiting, answer = nil, nil
+  if not (ok and go_on) then
+    drop_keys()
+  end
+  if not ok then
+    fail(how == -2 and 'Interrupted' or NO_ANSWER)
+  elseif err ~= '' then
+    fail(err)
+  end
+end
 -- Whether the current buffer is a file's: a document's, or one Eclipse opens an editor for
 -- (PROJECT_FILES). Not a float's scratch buffer, a picker's prompt or a page.
 -- What a float may keep of :bd, :wq, :x and ZZ (window_commands.lua, setup.lua).
@@ -307,7 +379,8 @@ local function in_file()
   local files = package.loaded['neovim4eclipse.project_files']
   return documents ~= nil and documents.is_document(buf) or files ~= nil and files.file_of(buf) ~= ''
 end
--- Sends one command to Eclipse: every command goes through here.
+-- Sends one command to Eclipse: every command goes through here. A command that names the file it runs
+-- in (`:e +10 %`) does not wait: Neovim is there already, and its +cmd runs at once.
 -- A buffer named after :bd is a number from here on: `%`, `#` or part of a name is what it is now, and
 -- Eclipse, asking later, would get the buffer Neovim has gone to since. One bufnr() knows none for, or
 -- more than one, stays as it is, for Eclipse's E94.
@@ -318,8 +391,20 @@ local function tell(name, bang, args)
       return buf > 0 and tostring(buf) or arg
     end, args)
   end
+  local file = args[#args]
+  local here = name == 'edit' and (not file or file:sub(1, 2) == '++'
+      or canonical(file) == canonical(vim.api.nvim_buf_get_name(0)))
+  local opens = WAITS[name] and not here or name == 'window' and WINDOW_WAITS[args[1]] or false
+  local id = 0
+  if opens and may_wait() then
+    last_id = last_id + 1
+    id, waiting, answer = last_id, last_id, nil
+  end
   vim.rpcnotify(vim.g.neovim4eclipse_channel or 0, 'eclipse_command', name, bang, args, vim.api.nvim_get_current_win(),
-    vim.api.nvim_get_current_buf())
+    vim.api.nvim_get_current_buf(), id, package.loaded['neovim4eclipse.host_commands'].wait_ms)
+  if id > 0 then
+    wait_for_answer()
+  end
 end
 package.loaded['neovim4eclipse.host_commands'].tell = tell
 package.loaded['neovim4eclipse.host_commands'].in_file = in_file
@@ -411,7 +496,10 @@ vim.api.nvim_create_user_command('Eclipse', function(o)
     -- one, so a line break escaped in a name stays in it. vim.cmd (nvim_exec2) reads the text as
     -- a script and splits at every line break: `:file a\<line break>lua=...`, a cloned
     -- repository's file completed into :file in a scratch buffer (Neovim's), ran that Lua.
+    local outer = running_line
+    running_line = true -- its :Eclipse command may wait ("The wait")
     local ran, err = pcall(vim.api.nvim_command, form or text)
+    running_line = outer
     if not ran then
       local message = error_text(err)
       -- An error of an autocommand the command set off (a plug-in's QuitPre, a BufEnter on the
@@ -474,14 +562,15 @@ vim.api.nvim_create_user_command('Eclipse', function(o)
       end
     end
   end
+  local here = command -- :e +10, or :e +10 of this file: here, once sent
+  local file = args[#args]
+  if command and file and file:sub(1, 2) ~= '++' and canonical(file) ~= canonical(vim.api.nvim_buf_get_name(0)) then
+    open_commands[canonical(file)] = command -- first: the editor may show the file while this waits
+    here = nil
+  end
   tell(name, o.bang, args)
-  if command then
-    local file = args[#args]
-    if file and file:sub(1, 2) ~= '++' and canonical(file) ~= canonical(vim.api.nvim_buf_get_name(0)) then
-      open_commands[canonical(file)] = command
-    else
-      run_open_command(command) -- :e +10, or :e +10 of this file: here, now
-    end
+  if here then
+    run_open_command(here)
   end
 end, { nargs = '+', bang = true, bar = true, complete = complete_name, desc = 'Eclipse carries out an ex command (:Eclipse quit)' })
 
