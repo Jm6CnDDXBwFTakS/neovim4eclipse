@@ -270,9 +270,9 @@ function t.sent(name)
 end
 
 --- The commands sent to Eclipse (eclipse_command) so far, each as { name, bang, args }: what
---- t.sent('eclipse_command') gives without the fourth value, the window the command ran in
---- (HostCommand.origin), which most tests do not look at. Example: after :wa,
---- t.commands() is { { 'wall', false, {} } }.
+--- t.sent('eclipse_command') gives without the fourth and fifth values, the window and the buffer
+--- the command ran in (HostCommand.origin, HostCommand.buffer), which most tests do not look at.
+--- Example: after :wa, t.commands() is { { 'wall', false, {} } }.
 function t.commands()
   local found = {}
   for _, c in ipairs(t.sent('eclipse_command')) do

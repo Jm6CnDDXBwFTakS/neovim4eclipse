@@ -61,26 +61,6 @@ public final class EclipseFileCommands {
     }
 
     /**
-     * {@code ZZ}: write if needed, then quit; a failed write keeps the editor open, as in Vim (a new
-     * file in a missing folder, a read-only file).
-     *
-     * <p>{@code ZZ} and {@code ZQ} are mappings in Neovim ({@code IdeAction}), so they arrive as a
-     * notification after their key event is over. That matters: closed during the event, the Java
-     * editor's own key listeners, which run after the plug-in's, would find a disposed editor
-     * ("getViewer() is null").
-     */
-    static void zz(ITextEditor editor) {
-        if (save(editor, false, false)) {
-            close(editor, true);
-        }
-    }
-
-    /** {@code ZQ}: quit without writing; see {@link #zz}. */
-    static void zq(ITextEditor editor) {
-        close(editor, true);
-    }
-
-    /**
      * {@code :w}. An editor whose file does not exist yet is saved by creating the file
      * ({@link NewFiles#save}); any other is saved by Eclipse, as {@code Ctrl+S} would.
      *

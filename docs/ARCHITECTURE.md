@@ -372,6 +372,17 @@ something on a buffer no window of the current tab page shows (`bufload()`, `nvi
 autocommands for a hidden buffer), is never reported: the return Eclipse sent for it would arrive
 after the move that followed and undo it (harpoon's jump, `bufload()` then
 `nvim_set_current_buf()`, stayed in the editor jumped from).
+A host command carries the buffer it ran in (`HostCommand.buffer`, the fifth value of
+`eclipse_command`), and `EditorAttachManager.editorFor` is the one place that decides which editor it
+acts on, on the UI thread right before it acts (`core/EditorBuffers.ranIn`): the editor with the focus
+when it shows that buffer, else an open editor that does. So `:e b.txt`, `:q!` from a mapping closes
+b.txt, though Eclipse has not followed Neovim there yet; by the focus alone it closed the old file and
+threw its changes away. When no open editor shows the buffer (a closed file's, a help page's, a
+plug-in's), a command that closes, saves, reverts or renames its file (`HostCommand.actsOnItsFile`) is
+refused, and any other is the focused editor's, or, when a command before it closed that, the one's in
+front now (`:q!`, `:e b.txt`). `ZZ` and `ZQ` are the host commands
+`:x` and `:q!`.
+
 A host command carries the window it ran in (`HostCommand.origin`, the fourth value of
 `eclipse_command`), and `util/CommandOrigin` is the one rule for whose it is: a page with the
 focus takes only its own window's commands, a text editor every command not from a page's window,
@@ -1304,7 +1315,7 @@ keys* and to keep the editor in step with playback.
   `d/foo`); `q` starts or stops a recording or is part of `gqq`; `Z` starts `ZZ` or is the argument of
   `fZ`. A command line is Neovim's, drawn by Neovim (ui2), and the recording
   state comes from Neovim (`reg_recording()` in the snapshot). `ZZ` and `ZQ` are Neovim mappings to
-  Eclipse's save and close (`IdeAction`, below), never Neovim's own, which would quit the embedded
+  Eclipse's `:x` and `:q!` (host commands), never Neovim's own, which would quit the embedded
   Neovim. Nothing on the UI thread guesses this from the keys typed so far (`KeyRouter` once did, with
   a `util/KeyGrammar`, because the `:` box of that time was its own and had to open before Neovim saw the key, and the
   guesses went wrong); see [design/KEY_ROUTING.md](design/KEY_ROUTING.md). Example: `qaihello<Esc>q`

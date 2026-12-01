@@ -43,6 +43,7 @@ import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.commands.ICommandService;
 import org.eclipse.ui.part.MultiPageEditorPart;
+import org.eclipse.ui.part.MultiPageEditorSite;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
@@ -56,6 +57,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.DiagnosticsSync;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.UnattachedDocumentSync;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BufferRefs;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BusyStart;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InputRebind;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LocalFiles;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimNotFoundException;
@@ -483,7 +485,49 @@ public final class EditorAttachManager {
         if (activeController != null && activeController.getEditor() == editor && attachedPart != null) {
             return attachedPart;
         }
-        return editor;
+        // One Neovim is not attached to: its nested site knows the host.
+        return editor.getEditorSite() instanceof MultiPageEditorSite nested ? nested.getMultiPageEditor() : editor;
+    }
+
+    /**
+     * The text editor {@code command} acts on, decided when it is carried out, from the buffer it ran
+     * in ({@link EditorBuffers#ranIn}):
+     * <ul>
+     *   <li>{@code focused}, when that shows the buffer, else the open editor that does.</li>
+     *   <li>When none does (a file whose editor is not open yet, a help page's buffer, a plug-in's), a
+     *       command that acts on the one file it ran in ({@link HostCommand#actsOnItsFile}) has no
+     *       editor: {@code null}. Example: {@code :help}, {@code :q!} at once; by the focus it closed
+     *       the editor behind the help page and threw its changes away.</li>
+     *   <li>Any other command is {@code focused}'s ({@code :wa}, {@code :e b.txt}), or, when a command
+     *       before it closed that, the editor's in front now: {@code :q!}, {@code :e b.txt} goes on
+     *       where Eclipse is, as Vim's goes on in the next window. {@code null} when that is none.</li>
+     * </ul>
+     * {@code null} too when the editor has no text page for the file. UI thread.
+     */
+    ITextEditor editorFor(HostCommand command, ITextEditor focused) {
+        IEditorPart focusedPart = workbenchPartOf(focused);
+        Optional<EditorBuffers.Showing<IDocument, IEditorPart>> ranIn;
+        synchronized (this) {
+            NeovimSession session = followedSession;
+            ranIn = session == null ? Optional.empty()
+                    : documents.ranIn(command.buffer(), buffer -> buffer.isOpenIn(session), focusedPart);
+        }
+        if (ranIn.isEmpty()) {
+            if (command.buffer() != HostCommand.NO_BUFFER && command.actsOnItsFile()) {
+                return null;
+            }
+            if (focused.getSite().getPage() != null) { // a closed editor has none
+                return focused;
+            }
+            IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+            IWorkbenchPage page = window == null ? null : window.getActivePage();
+            IEditorPart front = page == null ? null : page.getActiveEditor();
+            return front == null ? null : textEditorOf(front);
+        }
+        if (documentOf(focused) == ranIn.get().document()) {
+            return focused;
+        }
+        return TextPages.textPage(ranIn.get().editor(), ranIn.get().document());
     }
 
     private synchronized boolean isAttachedTo(IEditorPart editor) {
@@ -1375,7 +1419,7 @@ public final class EditorAttachManager {
         return session != null && buffer != null && buffer.isOpenIn(session) && buffer.bufnr() > 0 ? buffer.bufnr() : 0;
     }
 
-    private static IDocument documentOf(ITextEditor editor) {
+    static IDocument documentOf(ITextEditor editor) {
         return editor.getDocumentProvider() == null ? null
                 : editor.getDocumentProvider().getDocument(editor.getEditorInput());
     }

@@ -349,9 +349,19 @@ end
 -- neovim4eclipse_ide_keys says: Neovim's own ZZ (:x) would quit the embedded Neovim,
 -- which serves every editor. Being mappings, Neovim decides when they apply: fZ, rZ
 -- and "Z in a macro" are Neovim's to read, as for any key (no guessing in Java).
-for key, action in pairs({ ZZ = 'save_and_close', ZQ = 'close' }) do
+-- They are `:x` and `:q!`, and go the same way (LuaScripts.HOST_COMMANDS, looked up when a key is
+-- pressed), so that they act on the file Neovim is in: as actions of the editor with the focus, a ZQ
+-- right after :b closed.txt threw that editor's changes away. In a floating window they are
+-- Neovim's own, as :x and :q! are there (ZZ: one that shows no file).
+for key, command in pairs({ ZZ = { 'xit', false }, ZQ = { 'quit', true } }) do
   vim.keymap.set('n', key, function()
-    vim.rpcnotify(0, 'eclipse_action', action, 0)
+    local windows = package.loaded['neovim4eclipse.windows']
+    local host = package.loaded['neovim4eclipse.host_commands']
+    if windows and windows.is_side_window(0) and (key == 'ZQ' or not host.in_file()) then
+      vim.cmd('normal! ' .. key)
+      return
+    end
+    host.tell(command[1], command[2], {})
   end, { desc = 'Eclipse: ' .. (key == 'ZZ' and 'save and close the editor' or 'close the editor') })
 end
 -- Eclipse's problems arrive as diagnostics in the namespace 'neovim4eclipse' (SET_DIAGNOSTICS),

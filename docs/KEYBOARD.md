@@ -217,7 +217,8 @@ Word Completion stays on `Alt+/`.
 
 Some normal-mode keys mean something only the IDE can do. The plug-in maps them in Neovim to a small
 Lua function that sends an `eclipse_action` notification back to Eclipse (`core/IdeAction`), so Neovim
-still handles counts, the `g` prefix and arguments (`fZ` finds a `Z`; it is not the start of `ZZ`):
+still handles counts, the `g` prefix and arguments (`fZ` finds a `Z`; it is not the start of `ZZ`).
+`ZZ` and `ZQ` send the host commands `:x` and `:q!` instead, which act on the file Neovim is in:
 
 | Key | Eclipse runs |
 |-----|--------------|
@@ -233,8 +234,8 @@ still handles counts, the `g` prefix and arguments (`fZ` finds a `Z`; it is not 
 | `gt`, `{N}gt` | next editor tab, or tab N |
 | `gT`, `{N}gT` | previous editor tab, or N tabs back |
 | `Ctrl-O`, `Ctrl-I` | Neovim's own while its jump history has an older (newer) entry; at its end, Eclipse's Back (`Alt+Left`) or Forward (`Alt+Right`), with the count. Each editor is a Neovim window with its own jump history, and switching editors in Eclipse (a tab click, `Ctrl+F6`, `F3`) is no Neovim jump, so `Ctrl-O` after a tab click goes back through Eclipse's history instead of doing nothing. Back steps over the switches the plug-in made itself for Neovim's jumps (those are in Neovim's history already), and `Ctrl-I` retraces `Ctrl-O` (`editor/NavigationHistorySteps`, [design/WINDOWS.md](design/WINDOWS.md), E2). As Eclipse's Back does, they can reopen an editor you closed (`:bd`); Neovim alone would not. A place whose file was deleted since is stepped over: Eclipse's Back would open an error page there. Not where `init.lua` maps the key itself |
-| `ZZ` | save the editor if it has changes, then close it (Vim's `:x`); a failed save keeps it open |
-| `ZQ` | close the editor without saving (Vim's `:q!`) |
+| `ZZ` | save the editor if it has changes, then close it (Vim's `:x`); a failed save keeps it open. In a floating window that shows no file, Neovim's own |
+| `ZQ` | close the editor without saving (Vim's `:q!`). In a floating window, Neovim's own: it closes that window |
 
 `grn`, `gra`, `grr`, `gri`, `grt` and `gO` are Neovim's own defaults for a language server
 (`:help grn`); here Eclipse is that server, so they run its commands. Where the editor has no such

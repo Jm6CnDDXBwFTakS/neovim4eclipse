@@ -78,10 +78,26 @@ local JUMP_FIRST = 'a split that jumps to a tag is not supported; Ctrl-] goes to
 for _, name in ipairs({ 'stag', 'stjump', 'stselect' }) do
   host.refuse(name, function() return JUMP_FIRST end)
 end
-host.leave_to_neovim(function(name)
+-- What acts on the buffer shown: in a float or side window that is the float's own, and Eclipse would
+-- close, save or discard the editor behind it (:bd! in a hover lost the editor's changes).
+local ON_BUFFER = { bdelete = true, bwipeout = true, bunload = true, wq = true, xit = true, exit = true }
+host.leave_to_neovim(function(name, p)
+  if not windows.is_side_window(0) then
+    return false
+  end
+  if ON_BUFFER[name] then
+    -- Not with a buffer named (:bd 3, :3bd), which may be a document, nor in a float that shows a
+    -- file (a plug-in's preview): the command is then for that file's editor, which Eclipse finds by
+    -- the buffer, or refuses when none is open. Neovim would delete a document's buffer under its
+    -- editor, and :wq of a file it did not read (PROJECT_FILES: a link to a pipe, a name with a line
+    -- break) would write the empty buffer over it.
+    local deletes = name:sub(1, 1) == 'b'
+    local named = deletes and (#p.args > 0 or #(p.range or {}) > 0)
+    return not named and not host.in_file()
+  end
   -- :file too: in a float or side window it would rename the attached editor's file, not the
   -- buffer shown there (a plug-in's float may show another editor's document buffer).
-  return (name == 'quit' or name == 'close' or name == 'file') and windows.is_side_window(0)
+  return name == 'quit' or name == 'close' or name == 'file'
 end)
 
 --- The side a split goes to: Vim's 'splitbelow' and 'splitright', unless a modifier of
@@ -304,8 +320,7 @@ function M.wincmd(key, count)
 end
 
 local function send(words)
-  vim.rpcnotify(vim.g.neovim4eclipse_channel or 0, 'eclipse_command', words[1], false, vim.list_slice(words, 2),
-    vim.api.nvim_get_current_win())
+  host.tell(words[1], false, vim.list_slice(words, 2))
 end
 
 --- How each place of a plug-in's window reads as :split's arguments (WINDOWS' net).

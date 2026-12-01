@@ -34,21 +34,36 @@ public final class HostCommands {
 
     private static final Logger LOG = Logger.getLogger(HostCommands.class.getName());
 
+    /** A command that acts on its file ({@link HostCommand#actsOnItsFile}), which no open editor shows. */
+    static final String NO_EDITOR = "Eclipse has no editor open here (yet); nothing was done";
+
     private HostCommands() {
     }
 
     /**
      * Carries out {@code command} in Eclipse. Any thread: the work is done on the UI thread.
      *
+     * <p>In the editor of the file the command ran in, which may not be the one with the focus: that
+     * is decided here, the one place every command passes, as late as the command itself
+     * ({@link EditorAttachManager#editorFor}). Example: {@code :e b.txt}, {@code :q!} from a mapping
+     * closes b.txt, and leaves a.txt, where the focus still is.
+     *
      * @param command what Neovim handed over
-     * @param editor  the editor whose Neovim ran it
+     * @param editor  the editor with the focus when it arrived
      */
     public static void run(HostCommand command, ITextEditor editor) {
         if (editor == null) {
             return;
         }
         LOG.fine(() -> "host command " + command);
-        new HostCommandRunner(new EditorIde(editor), HostCommands::runOnUi).run(command);
+        runOnUi(() -> {
+            ITextEditor target = EditorAttachManager.getInstance().editorFor(command, editor);
+            if (target == null) {
+                showError(editor, NO_EDITOR);
+            } else {
+                new HostCommandRunner(new EditorIde(target), Runnable::run).run(command);
+            }
+        });
     }
 
     /** {@link HostCommandRunner.Ide} for one editor: Eclipse's save, close, open and tab switching. */

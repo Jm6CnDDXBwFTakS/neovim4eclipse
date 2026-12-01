@@ -648,12 +648,21 @@ final class NotificationBridge implements Incoming {
         HostCommand command = HostCommand.of(name, bang, commandArgs);
         if (command == null) {
             LOG.warning(() -> "Eclipse cannot carry out :" + name + (bang ? "!" : "") + " " + commandArgs);
-            return;
+        } else {
+            sink.onHostCommand(whereItRan(command, args));
         }
-        // The fourth argument, the window the command ran in; a sender that names none (an older
-        // script, a test) leaves the command without an origin, which the attached editor takes.
+    }
+
+    /**
+     * {@code command} with the window (the fourth argument) and the buffer (the fifth) it ran in. A
+     * sender that names none (an older script, a test) leaves the command without, which the attached
+     * editor takes.
+     */
+    private static HostCommand whereItRan(HostCommand command, List<?> args) {
         Integer win = args.size() > 3 ? toInt(args.get(3)) : null;
-        sink.onHostCommand(win == null || win < 1 ? command : command.from(win));
+        HostCommand ran = win == null || win < 1 ? command : command.from(win);
+        Integer buffer = args.size() > 4 ? toInt(args.get(4)) : null;
+        return buffer == null || buffer < 1 ? ran : ran.in(buffer);
     }
 
     /**

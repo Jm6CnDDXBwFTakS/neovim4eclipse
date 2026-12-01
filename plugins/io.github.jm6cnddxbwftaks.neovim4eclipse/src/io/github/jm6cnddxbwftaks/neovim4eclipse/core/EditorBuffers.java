@@ -101,6 +101,26 @@ public final class EditorBuffers<D, E> {
     }
 
     /**
+     * The editor a command run in buffer {@code bufnr} is for: {@code focused} when it shows that
+     * buffer, else the first editor opened on it, or empty when no open editor shows it (a float's
+     * or a picker's own buffer, or a command that names none), and the command is the focused
+     * editor's.
+     *
+     * <p>Why not simply the focused one: Neovim handles keys typed ahead, a mapping or a macro before
+     * Eclipse has followed its first step. Example: a.txt with unsaved changes has the focus and
+     * b.txt is open; {@code :e b.txt}, {@code :q!}. The {@code :q!} ran in b.txt, and by the focus it
+     * closed a.txt and threw its changes away. The window the command ran in cannot tell: the same
+     * window went from one file to the other.
+     *
+     * @param openInSession as for {@link #editorShowing(int, Predicate)}
+     */
+    public Optional<Showing<D, E>> ranIn(int bufnr, Predicate<DocumentBuffer> openInSession, E focused) {
+        return editorShowing(bufnr, openInSession)
+                .map(first -> documents.get(first.document()).editors.contains(focused)
+                        ? new Showing<>(first.document(), focused) : first);
+    }
+
+    /**
      * The editor showing {@code buffer} itself, whatever its number is now: the first one opened on
      * its document that is still open, as for {@link #editorShowing(int, Predicate)}; empty when no
      * open editor shows it (they all closed since, or the document has a new buffer).

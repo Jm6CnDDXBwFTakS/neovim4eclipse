@@ -1250,11 +1250,12 @@ check), and `IdeKeys.pick` runs it over a small port (`IdeKeys.Editor`, implemen
 `editor/IdeActions.EclipseEditor`), so the decision is unit-tested with a fake editor, no waiting. Check the command ids in a running Eclipse first: a temporary UI test that lists
 `ICommandService.getDefinedCommandIds()` with `isHandled()` and `IBindingService.getActiveBindingsFor`
 per editor shows them. A key the plug-in's own key contexts take (`Ctrl+O`) cannot be looked up by
-binding; use the command id. For a key with an action of its own (`ZZ`, `ZQ`), add a
+binding; use the command id. For a key with an action of its own (the history keys), add a
 `vim.keymap.set` in `LuaScripts.SETUP` and a `case` in `editor/IdeActions.run`. Test the mapping in
 Lua (`src/test/lua/setup_spec.lua`: the key sends the notification, with its count), the table in
 `IdeKeysTest`, and the choice per editor in a UI test (`IdeKeysEndToEndTest`, or
-`JavaEditorEndToEndTest` for Java). Example: `ZZ` and `ZQ` (`save_and_close`, `close`). Why
+`JavaEditorEndToEndTest` for Java). A key that is a `:` command for Eclipse sends that instead (`ZZ`
+is `:x`: `host_commands.lua`'s `tell`), so that it acts on the file Neovim is in. Why
 not Java: a `KeyRouter` that follows Vim's grammar itself (an earlier `KeyGrammar` class, 392 lines)
 to know whether a `Z` or `:` starts a command gets every new case (`gqq`, `zfzf`, `g??`) wrong first.
 

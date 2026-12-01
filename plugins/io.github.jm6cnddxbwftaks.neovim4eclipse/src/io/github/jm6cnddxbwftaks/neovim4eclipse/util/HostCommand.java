@@ -67,11 +67,20 @@ import java.util.TreeMap;
  *                        {@link #NO_WINDOW} when Neovim did not say. A command belongs to the part
  *                        shown from that window: {@code :q} typed in a page closes the page, not
  *                        the code editor behind it ({@code core/FocusRouter})
+ * @param buffer          the buffer Neovim was in when the command ran ({@link #in});
+ *                        {@link #NO_BUFFER} when Neovim did not say. The command acts on that
+ *                        file's editor: {@code :q!} sent right after {@code :e b.txt} closes b.txt,
+ *                        also while Eclipse's focus is still in a.txt
+ *                        ({@code core/EditorBuffers.ranIn})
  */
-public record HostCommand(Kind kind, boolean force, List<String> args, boolean writesUnchanged, int origin) {
+public record HostCommand(Kind kind, boolean force, List<String> args, boolean writesUnchanged, int origin,
+        int buffer) {
 
     /** {@link #origin()} when Neovim did not say where the command ran. Window ids are 1000 and up. */
     public static final int NO_WINDOW = -1;
+
+    /** {@link #buffer()} when Neovim did not say. Buffer numbers are 1 and up. */
+    public static final int NO_BUFFER = -1;
 
     public enum Kind {
         /** {@code :wa}: save every modified editor. */
@@ -205,7 +214,7 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
         if (kind == Kind.WINDOW && WindowCommand.parse(list) == null) {
             return null; // :Eclipse window typed by hand, with words Eclipse does not know
         }
-        return new HostCommand(kind, bang, list, entry.writesUnchanged(), NO_WINDOW);
+        return new HostCommand(kind, bang, list, entry.writesUnchanged(), NO_WINDOW, NO_BUFFER);
     }
 
     /**
@@ -214,7 +223,27 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
      * window 1003.
      */
     public HostCommand from(int win) {
-        return new HostCommand(kind, force, args, writesUnchanged, win);
+        return new HostCommand(kind, force, args, writesUnchanged, win, buffer);
+    }
+
+    /** This command as run in Neovim buffer {@code bufnr} ({@link #buffer}). */
+    public HostCommand in(int bufnr) {
+        return new HostCommand(kind, force, args, writesUnchanged, origin, bufnr);
+    }
+
+    /**
+     * Whether this closes, saves, reverts or renames the one file it ran in, and so may act on no
+     * other: {@code :q}, {@code :bd}, {@code :wq}, {@code :e!}, {@code :file name}; not {@code :e b.txt},
+     * {@code :wa} or {@code :tabn}. Example: Neovim is in {@code closed.txt} ({@code :b closed.txt}),
+     * whose editor Eclipse is still opening, and {@code :q!} comes: it is not for the editor still in
+     * front.
+     */
+    public boolean actsOnItsFile() {
+        return switch (kind) {
+            case QUIT, WRITE_QUIT, RENAME -> true;
+            case EDIT -> file().isEmpty();
+            default -> false;
+        };
     }
 
     /**

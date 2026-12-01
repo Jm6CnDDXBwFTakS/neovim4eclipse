@@ -62,6 +62,26 @@ final class TextPages {
         }
     }
 
+    /**
+     * The text editor in which {@code editor} shows {@code document}: itself, or the text page of a
+     * multi-page editor, whichever page is in front; {@code null} when it has none. UI thread.
+     */
+    static ITextEditor textPage(IEditorPart editor, IDocument document) {
+        ITextEditor shown = EditorAttachManager.textEditorOf(editor);
+        if (shown != null && EditorAttachManager.documentOf(shown) == document) {
+            return shown;
+        }
+        IEditorInput input = inputOf(document);
+        if (editor instanceof MultiPageEditorPart multiPage && input != null) {
+            for (IEditorPart page : multiPage.findEditors(input)) {
+                if (page instanceof ITextEditor text && EditorAttachManager.documentOf(text) == document) {
+                    return text;
+                }
+            }
+        }
+        return null;
+    }
+
     /** {@code file} as the editor input a text page for it has. */
     static IEditorInput inputOf(IFile file) {
         return file == null ? null : new FileEditorInput(file);

@@ -104,7 +104,8 @@ class NotificationBridgeTest {
             }
             @Override public void onHostCommand(HostCommand command) {
                 events.add("command:" + command.kind() + (command.force() ? "!" : "") + ":" + command.args()
-                        + (command.origin() == HostCommand.NO_WINDOW ? "" : " in " + command.origin()));
+                        + (command.origin() == HostCommand.NO_WINDOW ? "" : " in " + command.origin())
+                        + (command.buffer() == HostCommand.NO_BUFFER ? "" : " buffer " + command.buffer()));
             }
             @Override public void onQuickfix(QuickfixEntries.Kind kind, String arg, boolean bang) {
                 events.add("quickfix:" + kind + (bang ? "!" : "") + ":" + arg);
@@ -170,6 +171,16 @@ class NotificationBridgeTest {
         notify("eclipse_command", "quit", false, List.of());
         notify("eclipse_command", "quit", false, List.of(), "not a window");
         assertEquals(List.of("command:QUIT:[] in 1004", "command:QUIT:[]", "command:QUIT:[]"), events);
+    }
+
+    /** The fifth value is the buffer the command ran in; without it, or not a number, the command names none. */
+    @Test
+    void hostCommandCarriesTheBufferItRanIn() {
+        notify("eclipse_command", "quit", true, List.of(), 1004, 7);
+        notify("eclipse_command", "quit", false, List.of(), 1004, "not a buffer");
+        notify("eclipse_command", "quit", false, List.of(), "not a window", 7);
+        assertEquals(List.of("command:QUIT!:[] in 1004 buffer 7", "command:QUIT:[] in 1004",
+                "command:QUIT:[] buffer 7"), events);
     }
 
     /** {@code :Eproblems! warning}, {@code :Etasks}: the kind, the argument, the bang; and {@code :copen}'s view. */

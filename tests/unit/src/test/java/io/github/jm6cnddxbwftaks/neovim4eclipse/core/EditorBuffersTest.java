@@ -113,6 +113,33 @@ class EditorBuffersTest {
         assertTrue(buffers.editorShowing(a).isEmpty(), "its editors closed since the report");
     }
 
+    /**
+     * {@code :e b.txt}, {@code :q!} from a mapping in A.java: the {@code :q!} ran in B.java's buffer,
+     * and Eclipse's focus is still in A.java.
+     */
+    @Test
+    void aCommandIsForTheEditorOfTheBufferItRanIn() {
+        numbered(buffers.add("A.java", "editor 1", () -> "A"), 3);
+        numbered(buffers.add("B.java", "editor 2", () -> "B"), 4);
+        buffers.add("B.java", "editor 3", () -> "B"); // a clone
+
+        assertEquals("editor 2", buffers.ranIn(4, OPEN, "editor 1").orElseThrow().editor(), "B's first, not the focus");
+        assertEquals("editor 3", buffers.ranIn(4, OPEN, "editor 3").orElseThrow().editor(), "the focused one, when it is B's");
+        assertEquals(new EditorBuffers.Showing<>("A.java", "editor 1"), buffers.ranIn(3, OPEN, "editor 1").orElseThrow());
+        assertTrue(buffers.ranIn(9, OPEN, "editor 1").isEmpty(), "a float's own buffer: no editor");
+        assertTrue(buffers.ranIn(-1, OPEN, "editor 1").isEmpty(), "Neovim named none");
+        assertTrue(buffers.ranIn(4, b -> false, "editor 1").isEmpty(), "a number from a Neovim since restarted");
+    }
+
+    /** A multi-page editor shows several documents: the command's is the one named, not its first. */
+    @Test
+    void aCommandIsForTheDocumentItRanInOfAnEditorThatShowsSeveral() {
+        numbered(buffers.add("MANIFEST.MF", "manifest editor", () -> "M"), 3);
+        numbered(buffers.add("plugin.xml", "manifest editor", () -> "P"), 4);
+        assertEquals(new EditorBuffers.Showing<>("plugin.xml", "manifest editor"),
+                buffers.ranIn(4, OPEN, "manifest editor").orElseThrow());
+    }
+
     @Test
     void aBufferFromARestartedNeovimIsNotFollowed() {
         DocumentBuffer stale = numbered(buffers.add("A.java", "editor 1", () -> "A"), 3);

@@ -25,8 +25,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TabNavigation;
 
 /**
  * Carries out the keys Neovim hands back to the IDE ({@link IdeAction}): {@code gd}, {@code K}, the
- * {@code gr*} keys, {@code gt}, {@code gT}, {@code ZZ}, {@code ZQ}, and {@code Ctrl-O} /
- * {@code Ctrl-I} past Neovim's jumps.
+ * {@code gr*} keys, {@code gt}, {@code gT}, and {@code Ctrl-O} / {@code Ctrl-I} past Neovim's jumps.
  *
  * <p><b>Commands, not code.</b> "Open Declaration" or "Rename" is different in every kind of editor
  * (Java, C, an LSP editor), so the plug-in does not implement it: it runs the editor's own Eclipse
@@ -81,8 +80,6 @@ final class IdeActions {
                     action.step(), trail);
             case IdeAction.HISTORY_FORWARD -> NavigationHistorySteps.forward(editor.getSite().getPage(), action.count(),
                     action.step());
-            case IdeAction.SAVE_AND_CLOSE -> EclipseFileCommands.zz(editor);
-            case IdeAction.CLOSE -> EclipseFileCommands.zq(editor);
             default -> LOG.fine(() -> "Unknown IDE action ignored: " + action);
         }
     }

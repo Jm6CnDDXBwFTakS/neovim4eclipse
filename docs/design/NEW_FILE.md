@@ -181,7 +181,7 @@ unchanged editor, since Neovim asks only for `:w` or for `:update` of a modified
 reaches Eclipse in the write request. `:wq`, `:x` and `:exit` are host commands (`util/HostCommand`,
 `WRITE_QUIT`): `writesUnchanged()` is true for `:wq`, false for `:x` and `:exit`, and
 `createFolders()` is set by `++p`; `HostCommandRunner.Ide.save(createFolders, evenIfUnchanged)`
-takes both, and closes only after the save worked. `ZZ` (`EclipseFileCommands.zz`) and `:wa`
+takes both, and closes only after the save worked. `ZZ` (which is `:x`) and `:wa`
 (`saveAll`) end in the same `NewFiles.save`.
 
 **The rule, with no state kept:** before saving an editor, `NewFiles.missingFileOf` checks whether

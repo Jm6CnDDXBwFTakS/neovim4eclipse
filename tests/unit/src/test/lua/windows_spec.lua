@@ -598,11 +598,12 @@ t.test('a split of a name with a line break is refused, and nothing of it runs',
   t.eq({}, sent_windows())
 end)
 
-t.test('a Ctrl-W key names the window it was typed in', function()
+t.test('a Ctrl-W key names the window and the buffer it was typed in', function()
   commands()
   t.type('<C-w>l')
   local sent = t.sent('eclipse_command')
-  t.eq({ 'window', vim.api.nvim_get_current_win() }, { sent[1][1], sent[1][4] })
+  t.eq({ 'window', vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf() },
+    { sent[1][1], sent[1][4], sent[1][5] })
 end)
 
 t.test('the Ctrl-W keys send their window command, with the count', function()
@@ -2089,6 +2090,119 @@ t.test('only floating and special windows are side windows', function()
   t.ok(side(float))
   t.ok(not side(win), "an editor's window")
   t.ok(not side(home), 'the home window')
+end)
+
+--- A float the user is in, with its buffer, over the editor of a document. Returns the float, its
+--- buffer and the document's buffer.
+local function float_over_a_document(buf)
+  local win = commands()
+  local doc = t.document('a.txt', { 'one' })
+  buf = buf and buf(doc) or vim.api.nvim_create_buf(true, true)
+  local float = vim.api.nvim_open_win(buf, true, { relative = 'editor', row = 1, col = 1, width = 20, height = 3 })
+  t.ok(win ~= float)
+  t.forget()
+  return float, buf, doc
+end
+
+-- Their editor is not the float's: Eclipse would close, save or discard the one behind it.
+for _, line in ipairs({ 'bd', 'bd!', 'bw!', 'bun!' }) do
+  t.test(':' .. line .. ' in a floating window is Neovim\'s: it deletes the float\'s buffer', function()
+    local float, buf, doc = float_over_a_document()
+    t.type(':' .. line .. '<CR>')
+    t.eq({}, t.commands())
+    t.ok(not vim.api.nvim_win_is_valid(float), 'the float closed')
+    t.ok(not vim.api.nvim_buf_is_loaded(buf))
+    t.ok(vim.api.nvim_buf_is_loaded(doc), 'the document stays')
+  end)
+end
+for _, line in ipairs({ 'wq', 'wq!', 'x', 'exit!' }) do
+  t.test(':' .. line .. ' in a floating window is Neovim\'s: it writes the float\'s buffer and closes the float', function()
+    local float, buf = float_over_a_document()
+    vim.bo[buf].buftype = 'acwrite' -- a commit message, say
+    vim.api.nvim_buf_set_name(buf, 'commit-message')
+    local written = {}
+    vim.api.nvim_create_autocmd('BufWriteCmd', { buffer = buf, callback = function()
+      written[#written + 1] = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+      vim.bo[buf].modified = false
+    end })
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'message' })
+    t.type(':' .. line .. '<CR>')
+    t.eq({}, t.commands())
+    t.eq({ { 'message' } }, written)
+    t.ok(not vim.api.nvim_win_is_valid(float), 'the float closed')
+    t.eq({}, t.sent('eclipse_buffer_closed'), 'no editor closes')
+  end)
+end
+
+t.test("ZZ and ZQ in a floating window are Neovim's: they close it, not the editor behind it", function()
+  for _, key in ipairs({ 'ZZ', 'ZQ' }) do
+    local float = float_over_a_document()
+    t.type(key)
+    t.eq({}, t.commands(), key)
+    t.ok(not vim.api.nvim_win_is_valid(float), key .. ' closed the float')
+  end
+end)
+
+t.test("in a floating window on a document ZZ is that file's, and ZQ closes the window only", function()
+  local function over_itself()
+    return float_over_a_document(function(doc)
+      return doc
+    end)
+  end
+  local float, doc = over_itself()
+  t.type('ZZ')
+  t.eq({ { 'xit', false, {} } }, t.commands())
+  t.eq(doc, t.sent('eclipse_command')[1][5])
+  t.ok(vim.api.nvim_win_is_valid(float), 'Neovim closed nothing')
+  t.forget()
+  t.type('ZQ')
+  t.eq({}, t.commands())
+  t.ok(not vim.api.nvim_win_is_valid(float))
+  t.ok(vim.api.nvim_buf_is_loaded(doc))
+end)
+
+-- A picker's preview of a file no editor shows, and one the hook does not read (a link to nothing, whose
+-- empty buffer Neovim's :wq would write): the command is Eclipse's, which has no editor and refuses it.
+t.test(":bd, :wq, :x and ZZ in a floating window on a file are not Neovim's, whether or not it was read", function()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, 'p')
+  vim.fn.writefile({ 'keep' }, dir .. '/there.txt')
+  vim.uv.fs_symlink(dir .. '/nowhere', dir .. '/dangling.txt')
+  for _, name in ipairs({ 'there.txt', 'dangling.txt' }) do
+    local float = float_over_a_document(function()
+      t.run('PROJECT_FILES')
+      local buf = vim.fn.bufadd(dir .. '/' .. name)
+      vim.fn.bufload(buf)
+      return buf
+    end)
+    t.forget()
+    t.type(':bd!<CR>:wq<CR>:x!<CR>ZZ')
+    t.eq({ { 'bdelete', true, {} }, { 'wq', false, {} }, { 'xit', true, {} }, { 'xit', false, {} } }, t.commands(), name)
+    t.ok(vim.api.nvim_win_is_valid(float), name)
+  end
+  t.eq({ 'keep' }, vim.fn.readfile(dir .. '/there.txt'))
+  t.eq(nil, vim.uv.fs_stat(dir .. '/nowhere'), 'nothing written through the link')
+end)
+
+t.test('a :wq that fails in a floating window closes nothing', function()
+  local float = float_over_a_document() -- a scratch buffer: E382
+  t.type(':wq<CR>')
+  t.eq({}, t.commands())
+  t.ok(vim.api.nvim_win_is_valid(float))
+end)
+
+t.test(':bd of another buffer in a floating window goes to Eclipse, and so does :bd in a document shown there', function()
+  local _, _, doc = float_over_a_document()
+  t.type(':bd ' .. doc .. '<CR>:' .. doc .. 'bd<CR>')
+  t.eq({ { 'bdelete', false, { tostring(doc) } }, { 'bdelete', false, { tostring(doc) } } }, t.commands())
+end)
+
+t.test(':bd, :wq and :x in a floating window on a document go to Eclipse, which has that file\'s editor', function()
+  float_over_a_document(function(doc)
+    return doc
+  end)
+  t.type(':bd!<CR>:wq<CR>:x<CR>')
+  t.eq({ { 'bdelete', true, {} }, { 'wq', false, {} }, { 'xit', false, {} } }, t.commands())
 end)
 
 t.test(':q, :close, Ctrl-W q, Ctrl-W c and :wincmd q in a floating window close it, not the editor', function()

@@ -59,9 +59,11 @@ t.test('ZZ and ZQ close the editor even with the IDE keys off; fZ is Neovim\'s',
   t.type('0fZx')
   t.eq({ 'ab' }, vim.api.nvim_buf_get_lines(0, 0, -1, false), 'fZ found the Z, x deleted it')
   t.eq({}, t.sent('eclipse_action'), 'fZ is no file command')
+  t.run('HOST_COMMANDS', t.host_rules)
   t.type('ZZ')
   t.type('ZQ')
-  t.eq({ { 'save_and_close', 0 }, { 'close', 0 } }, t.sent('eclipse_action'))
+  t.eq({ { 'xit', false, {} }, { 'quit', true, {} } }, t.commands(), ':x and :q!, with the buffer they ran in')
+  t.eq(vim.api.nvim_get_current_buf(), t.sent('eclipse_command')[1][5])
 end)
 
 t.test('a yank goes to Eclipse once: "+y through the provider, other yanks through the hook', function()

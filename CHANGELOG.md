@@ -19,6 +19,18 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   and by then Neovim had given up on the mapping and run its own keys.
 - An escaped space at the end of a file name is kept: `:wq! note\ ` wrote over `note`, and `:e`,
   `:split` and `:file` used `note` too. A space there that is not escaped is dropped, as in Vim.
+- `ZZ` and `ZQ` act on the file Neovim is in, and in a floating window on that window. `ZQ` in a hover,
+  in the command-line window or right after `:b closed.txt` closed the editor with the focus and threw
+  its changes away.
+- A command acts on the file Neovim is in. `:e b.txt` and then `:q!`, typed quickly or in a mapping,
+  closed the file you came from and threw its changes away, and `:e!` reverted it. Where no open editor
+  shows what Neovim is in (right after `:b closed.txt` or `:help`), `:q`, `:wq`, `:x`, `:bd`, `:e!` and
+  `:file name` do nothing but say so; `:help` and then `:q!` closed the editor behind the help page.
+  After `:q!`, an `:e name` typed at once opens the file; it did nothing.
+- `:bd`, `:bw`, `:bun`, `:wq`, `:x` and `:exit` in a floating window (a hover, a plug-in's panel) act on
+  the window's own buffer, as `:q` did already. They closed or saved the editor behind it, and `:bd!`
+  threw its changes away. With a buffer named (`:bd 3`), or where the window shows a file, they
+  are for that file's editor, and refused when none is open.
 - `:w other.txt`, `:wq other.txt`, writing some lines and appending refuse a character the file's
   encoding cannot hold, naming it and its line (E513). They wrote `?` in its place without a word, and
   `:wq!` then closed the editor that had the good text.

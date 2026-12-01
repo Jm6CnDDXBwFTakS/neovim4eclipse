@@ -496,7 +496,7 @@ File and tab commands are carried out by Eclipse, everything else by Neovim.
 | `:w`, `:up[date]` | save the editor, with Vim's message (`"A.java" 12L, 340B written`); these are Neovim's own writes, see below |
 | `:wa[ll]` | *File > Save All* |
 | `:q[uit]` | close the editor (Eclipse asks about changes; `:q!` discards them). When another editor shows the same file (a split, a clone), it closes without asking, as Vim closes one of two windows: the changes stay in the other |
-| `:clo[se]`, `:tabc[lose]` | close the editor, as `:q`: the editor is its Neovim window and tab (`:close!` discards changes). `:tabclose 2` closes another editor tab (see [Splits](#splits-split-vsplit-ctrl-w)). In a floating window you entered (hover documentation), `:q`, `:close`, `Ctrl+W q`, `Ctrl+W c` and `:wincmd q` close that window, as in Neovim |
+| `:clo[se]`, `:tabc[lose]` | close the editor, as `:q`: the editor is its Neovim window and tab (`:close!` discards changes). `:tabclose 2` closes another editor tab (see [Splits](#splits-split-vsplit-ctrl-w)). In a floating window you entered (hover documentation), `:q`, `:close`, `Ctrl+W q`, `Ctrl+W c` and `:wincmd q` close that window, as in Neovim; `:bd`, `:wq` and `:x` act on its own buffer (where it shows a file, on that file's editor, and they are refused when none is open) |
 | `:bd[elete]`, `:bw[ipeout]`, `:bun[load]` | close the editor, as `:q` (each buffer is an editor; `:bd!` discards changes). The buffer is kept, as after Vim's `:bd`: `:b 3` (its number) or Ctrl-^ opens the file again |
 | `:bd N`, `:bd name` (also `:bw`, `:bun`) | close the editor of buffer `N` or of the buffer called `name` (a unique part is enough, as with `:b`); several may follow (`:bd 3 other.txt`). A range closes the editors of the buffers it covers (`:3,5bd`); `:%bd` closes all editors |
 | `:qa[ll]`, `:quita[ll]` | close all editors (`:qa!` without asking) |
@@ -514,6 +514,11 @@ File and tab commands are carried out by Eclipse, everything else by Neovim.
 | `:tabnew`, `:tabe[dit]`, `:tabf[ind]` | a new editor tab: see [Splits](#splits-split-vsplit-ctrl-w) |
 | `:tabo[nly]` | close the other editor tabs: see [Splits](#splits-split-vsplit-ctrl-w) |
 | `:tabonly!`, `:stag` | refused, with a message. A plug-in's own split or tab page (`vim.cmd.split()`) on a file opens as an Eclipse split or editor tab, at the plug-in's cursor; on anything else it is closed again with a message; a help window's page opens in the [help editor](#the-help-editor-help) instead. So is the preview window (`:pedit`). The quickfix and location list windows are closed as well, and shown the Eclipse way instead: `:copen` opens the Problems or Tasks view for Eclipse's lists, else shows the list's `:clist` (see [The quickfix list](#the-quickfix-list-eproblems-q)) |
+
+A command that closes, saves, reverts or renames a file acts on the file Neovim is in. Where no open
+editor shows that (right after `:b closed.txt`, `gf` or `:help`, or in a plug-in's own buffer) it does
+nothing but say so; type it again. Text typed ahead there is lost, since the editor opens with the
+file's own text.
 
 Neovim reads these commands, so they are written as in Neovim (`:wa`, `:wal`, `:wall`), and they
 work wherever a `:` line runs: typed on the line, from a mapping in your `init.lua` (`<leader>q` →
