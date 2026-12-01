@@ -40,7 +40,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   name is no buffer's, or more than one's, nothing is closed (`:bd! my file.txt`, the space not escaped,
   closed what the second word was part of). A backslash in a name is part of it: `:bd! Main.java\\`, for
   a file whose name ends in one, closed `Main.java`, and so did `:bd! {Main,x}.java`, for a file of that
-  name. A number before a name (`:bd 3 nosuch`) is checked with it; its buffer was deleted at once. `:bd! $` closed the last buffer's editor.
+  name. On Windows `:bd! a[1]\'s.txt`, as `<Tab>` writes `a[1]'s.txt`, closed `a1's.txt`; a name
+  with a backslash there is a whole name or path, and part of a path needs a `/` (`:bd ub/x`);
+  another case of it may need one too. A number before a name (`:bd 3 nosuch`) is checked with it; its buffer was deleted at once. `:bd! $` closed the last buffer's editor.
 - `:bd! %` closes the file it ran in. Followed quickly by a move to another file, it closed that one.
 - `:bd`, `:bw`, `:bun`, `:wq`, `:x` and `:exit` in a floating window (a hover, a plug-in's panel) act on
   the window's own buffer, as `:q` did already. They closed or saved the editor behind it, and `:bd!`

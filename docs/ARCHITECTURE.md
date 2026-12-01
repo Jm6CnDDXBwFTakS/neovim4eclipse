@@ -382,8 +382,11 @@ plug-in's), a command that closes, saves, reverts or renames its file (`HostComm
 refused, and any other is the focused editor's, or, when a command before it closed that, the one's in
 front now (`:q!`, `:e b.txt`). A buffer named after `:bd` is made a number in Neovim when the command
 runs (`host_commands.lua`, `tell`): Eclipse, asking later, got the buffer Neovim had gone to since for `%`.
-A name that is no buffer's, or more than one's, refuses the whole command there (E94). `ZZ` and
-`ZQ` are the host commands `:x` and `:q!`.
+A name that is no buffer's, or more than one's, refuses the whole command there (E94). On Windows a
+backslash separates folders and escapes, so a name with one is a buffer's only when each backslash is
+one of the name's separators or one Neovim's `fnameescape()` writes there, or when it is the path of
+its file with every backslash a separator (`buffer_written`): read as a pattern, `a[1]\'s.txt` was
+`a1's.txt`. `ZZ` and `ZQ` are the host commands `:x` and `:q!`.
 
 A `:` line that opens or switches editors (`:e name`, `:enew`, splits, `:tabnext`) waits in Neovim until
 Eclipse has carried it out and Neovim is in the editor in front (`LuaScripts.HOST_COMMANDS`, "The wait";

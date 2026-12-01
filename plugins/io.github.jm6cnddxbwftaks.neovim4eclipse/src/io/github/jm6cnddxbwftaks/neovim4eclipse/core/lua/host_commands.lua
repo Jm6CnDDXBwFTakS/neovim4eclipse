@@ -379,7 +379,50 @@ local function in_file()
   local files = package.loaded['neovim4eclipse.project_files']
   return documents ~= nil and documents.is_document(buf) or files ~= nil and files.file_of(buf) ~= ''
 end
--- The number of the one buffer `name` names after :bd, or -1. Asked in this order:
+-- The number of the one buffer a name with a backslash means after :bd on Windows, or -1. The backslash
+-- separates folders there, and <Tab> writes one before a quote or a space too: `a[1]\'s.txt` is the file
+-- a[1]'s.txt, or 's.txt in the folder a[1]. A buffer is meant when the name is its own, from the current
+-- folder, from ~, in full or as Neovim has it (bufname(), which <Tab> writes: `:cd` leaves some buffers the
+-- name they had, and `..\a.txt` is one until then), with a separator for each separator and, between them, no
+-- backslash that fnameescape() does not write there. It may be missing: the parser takes away the one
+-- before a space, and <Tab> writes none before % and #. A path that ':p' makes the buffer's, every
+-- backslash in it a separator, counts too (`.\two.txt`). With more than one such buffer, none is meant. So `sub\x.txt` is
+-- never subx.txt, and it is never read as a pattern (`a[1]\'s.txt` is a1's.txt to one). Any number of
+-- separators in a row is one: the parser makes one backslash of two. A name that ends in a backslash is
+-- refused: the space after it may be part of the name (`sub\\ x.txt`, as <Tab> writes ` x.txt` in sub),
+-- and the parser made two names of it, `sub\` and another file's x.txt. Part of a name
+-- needs a / instead, and so may another case of it. Ctrl-V is left out, as in buffer_named().
+local function buffer_written(name)
+  local seps = '[' .. BS .. '/]+'
+  local function plain(path)
+    return (path:gsub(string.char(22), ''):gsub(seps, '/'))
+  end
+  local typed = name:gsub(string.char(22), '')
+  if typed:sub(-1) == BS then
+    return -1
+  end
+  local function written(path)
+    local rest = typed
+    -- The path's own separators are / here, so a backslash fnameescape() gives back is its own.
+    for escape, char in vim.fn.fnameescape(plain(path)):gmatch('(' .. BS .. '?)(.)') do
+      local here = rest:match(char == '/' and '^' .. seps or '^' .. (escape ~= '' and BS .. '?' or '') .. vim.pesc(char))
+      if not here then
+        return false
+      end
+      rest = rest:sub(#here + 1)
+    end
+    return rest == ''
+  end
+  local full = plain(vim.fn.fnamemodify(name, ':p'))
+  local meant = vim.tbl_filter(function(buf)
+    local of = vim.api.nvim_buf_get_name(buf)
+    return of ~= '' and (plain(of) == full or written(of) or written(vim.fn.bufname(buf))
+      or written(vim.fn.fnamemodify(of, ':.')) or written(vim.fn.fnamemodify(of, ':~')))
+  end, vim.api.nvim_list_bufs())
+  return #meant == 1 and meant[1] or -1
+end
+-- The number of the one buffer `name` names after :bd, or -1. On Windows a name with a backslash is
+-- buffer_written()'s. Any other is asked in this order:
 -- 1. `%`, `#`, `#3`: bufnr()'s. `$` is no buffer to :bd, and the last one to bufnr().
 -- 2. A buffer's whole name, as <Tab> writes it. With a backslash in it, backslashes are left out on both
 --    sides: only <Tab> and the parser know which of them escape, and the parser took some away. So the
@@ -389,14 +432,16 @@ end
 --    Main.java's too, and `Main.java\\`, for a file whose name ends in a backslash.
 -- 3. Else a unique part of a name, as Vim reads it (bufnr()). Not with a backslash: what it escaped is
 --    not known.
--- Windows has no backslash in a name: it separates folders there, and stays.
 -- The names are compared as text, not as paths (PATHS): <Tab> wrote the one from the other. A path
 -- spelled in another way is 3's.
 local function buffer_named(name)
   if name == '$' then
     return -1
   end
-  local escapes = vim.fn.has('win32') == 0 and name:find(BS, 1, true) ~= nil
+  local escapes = name:find(BS, 1, true) ~= nil
+  if escapes and vim.fn.has('win32') == 1 then
+    return buffer_written(name)
+  end
   if not name:find('^[%%#]') then
     local function text(path)
       path = path:gsub(string.char(22), '') -- Ctrl-V

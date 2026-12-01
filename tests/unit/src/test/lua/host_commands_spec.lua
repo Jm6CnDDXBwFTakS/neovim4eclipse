@@ -186,8 +186,9 @@ t.test('an escaped space after :bd is part of the name', function()
     count = count + 1
     t.eq(count, #sent, line)
   end
-  t.type([[:bd! myx my\ file.txt a\[1].txt<CR>]])
-  t.eq({ 'bdelete', true, { myx, file, tostring(vim.fn.bufnr([[a\[1].txt]])) } }, t.commands()[count + 1])
+  -- Windows's <Tab> escapes no [: a\[1].txt is the file [1].txt in the folder a there.
+  t.type(':bd! myx my\\ file.txt ' .. vim.fn.fnameescape('a[1].txt') .. '<CR>')
+  t.eq({ 'bdelete', true, { myx, file, tostring(vim.fn.bufnr('a[1].txt')) } }, t.commands()[count + 1])
 end)
 
 t.test('a buffer after :bd is sent once, and a number before a name goes along', function()
@@ -226,6 +227,85 @@ t.test('a backslash in a name after :bd is part of it, as <Tab> writes it', func
   t.type(':bd! n<CR>')
   t.eq(#names + 1, #t.commands(), 'n, or the n with a Ctrl-V the parser takes away')
 end)
+
+-- On Windows a backslash separates folders, and <Tab> writes one before a quote or a space too. Read as
+-- a pattern, `a[1]\'s.txt` was a1's.txt, whose editor :bd! closed.
+for _, shellslash in ipairs({ false, true }) do
+  t.test('a backslash in a name after :bd on Windows is as Neovim writes it, shellslash ' .. tostring(shellslash), function()
+    if vim.fn.has('win32') == 0 then
+      t.skip('Windows separates folders with a backslash')
+    end
+    vim.o.shellslash = shellslash
+    local dir = vim.fn.tempname() .. "/it's here"
+    vim.fn.mkdir(dir .. '/other', 'p')
+    dir = vim.uv.fs_realpath(dir) -- as ':p' spells it: %TEMP% may be a short name (RUNNER~1)
+    vim.env.HOME = vim.fn.fnamemodify(dir, ':h')
+    vim.cmd.lcd(vim.fn.fnameescape(dir))
+    local names = { "a[1]'s.txt", "a1's.txt", "{it,x}'s.txt", "it's.txt", "wait's.txt", "sub dir/it's.txt", 'sub/x.txt',
+      'subx.txt', 'src/aMain.java', 'two.txt', "sub'y.txt", "d/'z.txt", "d'z.txt",
+      "it's 50%.txt", '+x.txt', 'sub+x.txt' }
+    start()
+    local number, sent = {}, 0
+    for _, name in ipairs(names) do
+      number[name] = tostring(vim.fn.bufadd(name))
+    end
+    local function names_buffer(typed, name)
+      t.type(':bd! ' .. typed .. '<CR>')
+      sent = sent + 1
+      t.eq(sent, #t.commands(), typed)
+      t.eq({ 'bdelete', true, { number[name] } }, t.commands()[sent], typed)
+    end
+    local function refused(typed)
+      vim.v.errmsg = ''
+      t.type(':bd! ' .. typed .. '<CR>')
+      t.eq(sent, #t.commands(), typed)
+      t.ok(vim.v.errmsg:find('E94: No matching buffer for', 1, true), typed .. ': ' .. vim.v.errmsg)
+    end
+    for _, name in ipairs({ "a[1]'s.txt", "{it,x}'s.txt", "it's.txt" }) do
+      local typed = vim.fn.fnameescape(name)
+      t.ok(typed:find("\\'", 1, true), typed) -- or the test checks nothing
+      names_buffer(typed, name)
+      names_buffer(vim.fn.fnameescape(vim.fn.fnamemodify(name, ':p')), name) -- the full path
+      names_buffer(vim.fn.fnameescape(vim.fn.fnamemodify(name, ':~')), name) -- from the home folder
+    end
+    names_buffer([[sub\ dir/it\'s.txt]], "sub dir/it's.txt")
+    names_buffer([[sub\ dir\it\'s.txt]], "sub dir/it's.txt")
+    names_buffer([[sub\x.txt]], 'sub/x.txt') -- not subx.txt
+    names_buffer([[sub\/x.txt]], 'sub/x.txt') -- two separators in a row are one
+    names_buffer([[it\'s\ 50%.txt]], "it's 50%.txt") -- as <Tab> writes it
+    names_buffer([[it\'s\ 50\%.txt]], "it's 50%.txt") -- as fnameescape() does
+    names_buffer([[\+x.txt]], '+x.txt')
+    refused([[sub\+x.txt]]) -- not sub+x.txt: only a + in front is escaped
+    names_buffer([[sub\'y.txt]], "sub'y.txt")
+    names_buffer([[.\two.txt]], 'two.txt')
+    names_buffer(vim.fn.fnameescape((vim.fn.fnamemodify('two.txt', ':p'):gsub('/', '\\'))), 'two.txt')
+    local inner = vim.fn.bufadd("other/o'x.txt")
+    number.inner = tostring(inner)
+    vim.bo[inner].buftype = 'acwrite' -- a document: Neovim leaves its name of it as it is at :lcd
+    vim.cmd.lcd('other') -- a name is of the folder it is typed in
+    t.eq("other/o'x.txt", (vim.fn.bufname(inner):gsub('\\', '/')))
+    names_buffer([[o\'x.txt]], 'inner')
+    names_buffer([[..\two.txt]], 'two.txt')
+    refused([[.\two.txt]])
+    vim.cmd.lcd('..')
+    refused([[src\a\Main.java]]) -- not src/aMain.java
+    refused([[sub\two.txt]])
+    refused([[d\'z.txt]]) -- two buffers Neovim writes so
+    refused([[ait\'s.txt]])
+    refused([[ub\x.txt]]) -- part of a name is not read with a backslash
+    vim.fn.bufadd('sub/') -- the folder itself
+    vim.fn.bufadd('x.txt')
+    refused([[sub\\ x.txt]]) -- the parser makes two names of it, the folder and x.txt
+    refused([[sub\\<C-v><C-v><C-v><C-v> x.txt]]) -- nor with a Ctrl-V between
+    number.up = tostring(vim.fn.bufadd([[..\it's.txt]])) -- Neovim's own name of it, which <Tab> writes
+    names_buffer([[..\it\'s.txt]], 'up')
+    vim.fn.bufadd([[..\it\'s.txt]])
+    refused([[..\it\'s.txt]]) -- 's.txt in the folder ..\it, or it's.txt as <Tab> writes it
+    refused([[two.txt sub\two.txt]]) -- nor is the one before it closed
+    vim.cmd.bwipeout(number['sub/x.txt'])
+    refused([[sub\x.txt]]) -- only subx.txt is left
+  end)
+end
 
 t.test('a name after :bd that is no buffer\'s, or more than one\'s, closes nothing at all', function()
   buffers('my file.txt', 'myx.txt', 'a1.txt', 'a2.txt')
