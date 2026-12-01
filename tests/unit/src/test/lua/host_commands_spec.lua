@@ -148,9 +148,24 @@ t.test(':bd with a range or numbers names the listed buffers it covers', functio
   t.eq({
     { 'bdelete', false, { tostring(one), tostring(vim.fn.bufnr('two')), tostring(three) } },
     { 'bdelete', false, { tostring(three) } },
-    { 'bdelete', false, { 'two' } },
+    { 'bdelete', false, { tostring(vim.fn.bufnr('two')) } },
   }, t.commands())
   t.eq(3, #vim.fn.getbufinfo({ buflisted = 1 }), 'Neovim deleted none of them: Eclipse closes the editors')
+end)
+
+t.test('a buffer named after :bd is the one it names when the command runs; one it cannot find stays a name', function()
+  start()
+  vim.cmd('badd two | badd trap | badd tray')
+  vim.cmd('edit first | edit two')
+  local two, first = vim.fn.bufnr('two'), vim.fn.bufnr('first')
+  t.type(':bd! %<CR>:bw #<CR>:bun two<CR>:bd nosuchfile<CR>:bd tra<CR>')
+  t.eq({
+    { 'bdelete', true, { tostring(two) } },
+    { 'bwipeout', false, { tostring(first) } },
+    { 'bunload', false, { tostring(two) } },
+    { 'bdelete', false, { 'nosuchfile' } },
+    { 'bdelete', false, { 'tra' } }, -- more than one
+  }, t.commands())
 end)
 
 t.test(':bd of a buffer number nobody has stays Neovim\'s, which says so', function()

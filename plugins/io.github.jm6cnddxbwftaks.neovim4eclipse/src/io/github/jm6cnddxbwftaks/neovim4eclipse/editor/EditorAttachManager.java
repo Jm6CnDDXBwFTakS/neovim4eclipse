@@ -916,14 +916,13 @@ public final class EditorAttachManager {
 
     /**
      * {@code :bd 3 other.txt}: closes the editors of the named buffers, as {@code :bd} alone closes
-     * the current one ({@code HostCommand.Kind.BUFFER_DELETE}). A number is a buffer number; a
-     * name is looked up in Neovim with {@code bufnr()} ({@link BufferRefs}), asynchronously, so its
-     * editor closes a moment later. A buffer no editor shows gets Vim's error, shown by Neovim
-     * (ui2). With two editors on one file (Window > Editor > Clone), the first is closed. UI
-     * thread.
+     * the current one ({@code HostCommand.Kind.BUFFER_DELETE}). Neovim has made each name a buffer
+     * number when the command ran ({@link BufferRefs}); what is still a name is no buffer's. A buffer
+     * no editor shows gets Vim's error, shown by Neovim (ui2). With two editors on one file (Window >
+     * Editor > Clone), the first is closed. UI thread.
      *
      * @param from    the editor the command was typed in, for error messages
-     * @param buffers the arguments as typed: {@code [3, other.txt]}
+     * @param buffers the buffers: {@code [3, 4]}
      * @param force   {@code :bd!}: close without asking about changes
      */
     void closeBuffers(ITextEditor from, List<String> buffers, boolean force) {
@@ -931,20 +930,11 @@ public final class EditorAttachManager {
         synchronized (this) {
             session = followedSession;
         }
-        Display display = Display.getCurrent();
         for (String ref : buffers) {
-            if (session == null || display == null) {
+            if (session == null || !BufferRefs.isNumber(ref)) {
                 HostCommands.showError(from, BufferRefs.notFoundMessage(ref));
-            } else if (BufferRefs.isNumber(ref)) {
-                closeBufferEditor(session, Integer.parseInt(ref), ref, force, from);
             } else {
-                // The answer comes on a session thread; the closing belongs on the UI thread.
-                session.evalAsync(BufferRefs.bufnrExpression(ref), value -> {
-                    if (!display.isDisposed()) {
-                        display.asyncExec(() -> closeBufferEditor(session, BufferRefs.parseBufnr(value), ref,
-                                force, from));
-                    }
-                });
+                closeBufferEditor(session, Integer.parseInt(ref), ref, force, from);
             }
         }
     }

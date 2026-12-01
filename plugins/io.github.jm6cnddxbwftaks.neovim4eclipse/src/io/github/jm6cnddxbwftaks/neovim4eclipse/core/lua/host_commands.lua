@@ -308,7 +308,16 @@ local function in_file()
   return documents ~= nil and documents.is_document(buf) or files ~= nil and files.file_of(buf) ~= ''
 end
 -- Sends one command to Eclipse: every command goes through here.
+-- A buffer named after :bd is a number from here on: `%`, `#` or part of a name is what it is now, and
+-- Eclipse, asking later, would get the buffer Neovim has gone to since. One bufnr() knows none for, or
+-- more than one, stays as it is, for Eclipse's E94.
 local function tell(name, bang, args)
+  if rules[name] == 'buffers' then
+    args = vim.tbl_map(function(arg)
+      local buf = arg:match('^%d+$') and 0 or vim.fn.bufnr(arg)
+      return buf > 0 and tostring(buf) or arg
+    end, args)
+  end
   vim.rpcnotify(vim.g.neovim4eclipse_channel or 0, 'eclipse_command', name, bang, args, vim.api.nvim_get_current_win(),
     vim.api.nvim_get_current_buf())
 end

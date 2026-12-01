@@ -278,4 +278,18 @@ class CommandBufferEndToEndTest extends EndToEndTestBase {
             waitForAttach(editor, "test.txt again");
         }
     }
+
+    /** {@code %} is the buffer Neovim is in when the command runs, not the one it goes to next. */
+    @Test
+    void bufferDeleteOfThisBufferIsOfTheOneItRanIn() {
+        SessionProbe.lua(session, "vim.keymap.set('n', '<F7>', ':bd! %<CR>:e test.txt<CR>')");
+        session.inputAsync(":e other.txt<CR><F7>");
+        expectOtherClosedAndTestTxtKept();
+    }
+
+    @Test
+    void bufferDeleteOfThisBufferTypedAheadIsOfTheOneItRanIn() {
+        session.inputAsync(":b other.txt<CR>:bd! %<CR>:b test.txt<CR>");
+        expectOtherClosedAndTestTxtKept();
+    }
 }

@@ -380,7 +380,8 @@ b.txt, though Eclipse has not followed Neovim there yet; by the focus alone it c
 threw its changes away. When no open editor shows the buffer (a closed file's, a help page's, a
 plug-in's), a command that closes, saves, reverts or renames its file (`HostCommand.actsOnItsFile`) is
 refused, and any other is the focused editor's, or, when a command before it closed that, the one's in
-front now (`:q!`, `:e b.txt`). `ZZ` and `ZQ` are the host commands
+front now (`:q!`, `:e b.txt`). A buffer named after `:bd` is made a number in Neovim when the command
+runs (`host_commands.lua`, `tell`): Eclipse, asking later, got the buffer Neovim had gone to since for `%`. `ZZ` and `ZQ` are the host commands
 `:x` and `:q!`.
 
 A host command carries the window it ran in (`HostCommand.origin`, the fourth value of

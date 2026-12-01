@@ -4,16 +4,15 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 
 /**
- * The buffer arguments of {@code :bd} ({@code :bd 3}, {@code :bd other.txt}): how to find the
- * buffer, and what to say when there is none. Vim accepts a buffer number or a buffer name, of
- * which a unique part is enough ({@code :bd oth} for {@code other.txt}), the same rule as
- * {@code :b}. Numbers are used as they are; names are looked up with Neovim's {@code bufnr()},
- * so the matching is exactly Vim's.
+ * The buffer arguments of {@code :bd} ({@code :bd 3}, {@code :bd other.txt}) as Eclipse gets them, and
+ * what to say when there is no such buffer. Vim accepts a buffer number or a name, of which a unique
+ * part is enough ({@code :bd oth} for {@code other.txt}), {@code %} or {@code #}. Neovim turns each name
+ * into the number with its own {@code bufnr()}, when the command runs ({@code LuaScripts.HOST_COMMANDS},
+ * {@code tell}); what reaches Eclipse as a name matched no buffer, or more than one. Looked up later, on
+ * Eclipse's asking, {@code %} was the buffer Neovim had gone to since: {@code :bd! %}, {@code :e a.txt}
+ * closed a.txt.
  *
- * <p>Example: {@code :bd other} sends {@code echo bufnr('other')} to Neovim, which prints
- * {@code 4} (or {@code -1} when no buffer, or more than one, matches); the editor of buffer 4 is
- * then closed. {@code HostCommand} has the command, {@code EditorAttachManager.closeBuffers}
- * does the closing.
+ * <p>{@code HostCommand} has the command, {@code EditorAttachManager.closeBuffers} does the closing.
  */
 public final class BufferRefs {
 
@@ -22,28 +21,10 @@ public final class BufferRefs {
 
     /**
      * Whether {@code ref} is a buffer number ({@code 3}) rather than a name. Nine digits at most,
-     * so that it fits in an {@code int}; a longer "number" is looked up as a name and not found.
+     * so that it fits in an {@code int}; a longer "number" is no buffer's.
      */
     public static boolean isNumber(String ref) {
         return !ref.isEmpty() && ref.length() <= 9 && ref.chars().allMatch(c -> c >= '0' && c <= '9');
-    }
-
-    /**
-     * The Vim expression that finds the buffer named {@code ref}: {@code bufnr('other.txt')}. In a
-     * single-quoted Vim string only {@code '} is special, written twice: {@code it's} becomes
-     * {@code 'it''s'}.
-     */
-    public static String bufnrExpression(String ref) {
-        return "bufnr('" + ref.replace("'", "''") + "')";
-    }
-
-    /**
-     * The buffer number from {@link #bufnrExpression}'s value, or -1 for anything else (no match,
-     * or an error message).
-     */
-    public static int parseBufnr(String printed) {
-        String number = printed == null ? "" : printed.strip();
-        return isNumber(number) ? Integer.parseInt(number) : -1;
     }
 
     /**

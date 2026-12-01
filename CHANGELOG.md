@@ -27,6 +27,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   shows what Neovim is in (right after `:b closed.txt` or `:help`), `:q`, `:wq`, `:x`, `:bd`, `:e!` and
   `:file name` do nothing but say so; `:help` and then `:q!` closed the editor behind the help page.
   After `:q!`, an `:e name` typed at once opens the file; it did nothing.
+- `:bd! %` closes the file it ran in. Followed quickly by a move to another file, it closed that one.
 - `:bd`, `:bw`, `:bun`, `:wq`, `:x` and `:exit` in a floating window (a hover, a plug-in's panel) act on
   the window's own buffer, as `:q` did already. They closed or saved the editor behind it, and `:bd!`
   threw its changes away. With a buffer named (`:bd 3`), or where the window shows a file, they
