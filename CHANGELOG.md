@@ -19,6 +19,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   and by then Neovim had given up on the mapping and run its own keys.
 - An escaped space at the end of a file name is kept: `:wq! note\ ` wrote over `note`, and `:e`,
   `:split` and `:file` used `note` too. A space there that is not escaped is dropped, as in Vim.
+- A `:` line that a mapping or a macro ends with Esc, which runs it (`nnoremap <Space>q :q<Esc>`), is
+  handled as one ended with Enter. Neovim ran such a `:q` or `:e` itself before.
 
 ## [0.3.5] - 2026-11-30
 

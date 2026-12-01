@@ -101,9 +101,13 @@
 -- (`:3,5bd`, `:%bd`) becomes the listed buffers it covers, and a count in front of a tab command
 -- (`:3tabn`) its argument.
 --
--- `CmdlineLeavePre` fires on Esc too; `v:char` tells which key ended the line, and only Enter runs
--- it. It fires for `:` typed by a mapping, a macro, `:normal` and `feedkeys()` as well, each line
--- on its own, but not for `<Cmd>`, for the commands `:bufdo`, `:windo`, `:tabdo`, `:g` or `:exe`
+-- `CmdlineLeavePre` fires whichever key ends the line (`v:char`). Enter runs it, and so does Esc but
+-- for one that is typed (`:help c_<Esc>`: in a mapping or a macro, and with `x` in 'cpoptions', Esc
+-- runs the line: `nnoremap <Space>q :q<Esc>`). The event does not say which Esc it is, so a line
+-- that ends in any Esc passes the gate: one abandoned is replaced and never runs, and put_back
+-- gives the history the line as typed. No other key runs a line (Ctrl-C, Ctrl-\ Ctrl-N, Backspace
+-- on the empty one). It fires for `:` typed by a mapping, a macro, `:normal` and `feedkeys()` as
+-- well, each line on its own, but not for `<Cmd>`, for the commands `:bufdo`, `:windo`, `:tabdo`, `:g` or `:exe`
 -- run (`:windo q`, `:exe "q"`), for Lua, or for a `:normal` command that is no `:` line (`:normal
 -- ZZ`): those reach Neovim. For the ones that close
 -- something there are safety nets, which tell Eclipse but cannot stop Neovim: `QuitPre` here (a
@@ -147,6 +151,10 @@ local NL = string.char(10)
 -- q). A pattern class, for the gate's split.
 local SEPARATORS = '|' .. string.char(13, 10)
 local LINE_BREAK = '[' .. string.char(13, 10) .. ']'
+-- The keys a : line may run at: Enter (CR or NL), and Esc, which runs it in a mapping or a macro.
+-- Spelled as string.char because a backslash escape is Java's too.
+local ESC = string.char(27)
+local RUNNING_KEYS = { [string.char(13)] = true, [string.char(10)] = true, [ESC] = true }
 -- The first word of :Eclipse's arguments when eclipse_form wrote the line: the words after
 -- it are final (++opt words, a +cmd, the full path) and are not expanded again.
 local FINAL = '++expanded'
@@ -918,22 +926,38 @@ vim.api.nvim_create_autocmd('VimLeavePre', {
   end,
 })
 
+-- An abandoned line has no :Eclipse to put it back in the history, and the next line may come before
+-- Neovim's next loop (`:tabn 3<Esc>:<Up>` typed ahead): put back before that one begins.
+local replaced
+vim.api.nvim_create_autocmd('CmdlineEnter', {
+  pattern = ':',
+  desc = 'the last : line in the history as typed',
+  callback = function()
+    if replaced then
+      put_back(replaced)
+      replaced = nil
+    end
+  end,
+})
+
 vim.api.nvim_create_autocmd('CmdlineLeavePre', {
   desc = 'Eclipse carries out :w, :q, :e, :tabn ...',
   callback = function()
-    -- Only a : line, and only when Enter runs it (v:char is the key that ends the line:
-    -- CR or NL, spelled as string.char because a backslash escape is Java's too).
-    if vim.fn.getcmdtype() ~= ':' or (vim.v.char ~= string.char(13) and vim.v.char ~= string.char(10)) then
+    -- Only a : line, and only when Neovim may run it (v:char is the key that ends the line).
+    if vim.fn.getcmdtype() ~= ':' or not RUNNING_KEYS[vim.v.char] then
       return
     end
     local line = vim.fn.getcmdline()
     typed = nil -- a net: left only by a line whose :Eclipse never ran
-    open_commands = {} -- +cmds whose files Eclipse never showed
-    refusing = {} -- the same net
+    if vim.v.char ~= ESC then -- a line typed and abandoned says nothing of the one before
+      open_commands = {} -- +cmds whose files Eclipse never showed
+      refusing = {} -- the same net
+    end
     local cmd = gate(line)
     if cmd then
       typed = { line = line, cmd = cmd, hist = vim.fn.histnr(':') }
       local entry = typed
+      replaced = entry
       vim.schedule(function()
         put_back(entry)
       end)

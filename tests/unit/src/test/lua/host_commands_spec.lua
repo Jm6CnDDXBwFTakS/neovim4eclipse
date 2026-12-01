@@ -1184,3 +1184,89 @@ t.test('an autocommand\'s error in a command left to Neovim lets a hand-written 
   t.ok(vim.v.errmsg:find('E95', 1, true), vim.v.errmsg)
   t.eq(nil, vim.g.after, 'the error stopped the line')
 end)
+
+-- Esc abandons a : line only when it is typed: in a mapping or a macro, and with 'x' in
+-- 'cpoptions', it runs the line (:help c_<Esc>), so such a line passes the gate as one ended by
+-- Enter does. Once it did not, and Neovim ran the :q of a macro itself.
+local ESC_ROUTES = {
+  { 'a macro', function(line)
+    vim.fn.setreg('a', ':' .. line .. '\27')
+    t.type('@a')
+  end },
+  { 'a mapping', function(line)
+    vim.cmd('nnoremap <F20> :' .. line:gsub('|', '<Bar>') .. '<Esc>')
+    t.type('<F20>')
+  end },
+  { 'a command-line mapping', function(line)
+    vim.cmd('cnoremap <F21> <Esc>')
+    t.type(':' .. line .. '<F21>')
+  end },
+  { 'feedkeys', function(line)
+    vim.api.nvim_feedkeys(':' .. line .. '\27', 'nx', false)
+  end },
+  { ":normal", function(line)
+    vim.cmd('execute "normal :' .. line .. '\\e"')
+  end },
+  { "'cpoptions' x", function(line)
+    vim.o.cpoptions = vim.o.cpoptions .. 'x'
+    t.type(':' .. line .. '<Esc>')
+  end },
+}
+for _, route in ipairs(ESC_ROUTES) do
+  t.test('a line that Esc runs (' .. route[1] .. ') reaches Eclipse', function()
+    start()
+    vim.cmd('split')
+    route[2]('q')
+    t.eq({ { 'quit', false, {} } }, t.commands())
+    t.eq(2, vim.fn.winnr('$'), 'Neovim closed nothing')
+    t.eq({}, t.sent('eclipse_buffer_closed'), 'no safety net was needed')
+  end)
+
+  t.test('a line that Esc runs (' .. route[1] .. ') with a command for Eclipse beside another is refused', function()
+    start()
+    vim.g.ran = 0
+    local _, raised = pcall(route[2], 'let g:ran = 1 | q') -- :normal raises the refusal
+    t.eq({}, t.commands())
+    t.eq(0, vim.g.ran, 'nothing of it ran')
+    local errors = tostring(raised) .. vim.v.errmsg
+    t.ok(errors:find('must be alone on its line', 1, true), 'refused: ' .. errors)
+  end)
+end
+
+t.test('a typed line that Esc abandons runs nothing and is in the history as typed', function()
+  start()
+  t.type(':tabn 2<CR>')
+  t.forget()
+  for _, key in ipairs({ '<Esc>', '<C-[>', '<C-c>' }) do
+    for _, line in ipairs({ 'tabn 3', 'wa | q' }) do
+      t.type(':' .. line .. key)
+      vim.wait(0) -- the put-back scheduled for the end of the line
+      t.eq({}, t.commands(), line .. key)
+      t.eq('', vim.v.errmsg, line .. key)
+      t.eq(line, vim.fn.histget(':', -1), 'the history after ' .. line .. key)
+    end
+  end
+  t.type('@:') -- repeats the last line that ran, not one abandoned since
+  t.eq({ { 'tabnext', false, { '2' } } }, t.commands())
+end)
+
+t.test('a typed line that Esc abandons keeps the +cmd of an :e still opening its file', function()
+  start()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, 'p')
+  local file = dir .. '/a.txt'
+  t.type(':e +7 ' .. file .. '<CR>')
+  t.type(':tabn 3<Esc>')
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.fn['repeat']({ 'x' }, 9))
+  t.ok(package.loaded['neovim4eclipse.host_commands'].take_open_command(file), 'the +7 still waits')
+  t.eq(7, vim.fn.line('.'))
+end)
+
+t.test('an abandoned line is in the history as typed before the next line begins, typed ahead too', function()
+  start()
+  t.type(':tabn 3<Esc>:let g:x = 1<CR>')
+  t.eq('tabn 3', vim.fn.histget(':', -2))
+  t.eq('let g:x = 1', vim.fn.histget(':', -1))
+  t.type(':wa | q<Esc>:<Up><CR>') -- recalls the line as typed, which is refused again
+  t.eq('wa | q', vim.fn.histget(':', -1))
+end)
