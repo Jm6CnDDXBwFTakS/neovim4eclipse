@@ -919,8 +919,7 @@ public final class EditorAttachManager {
     /**
      * {@code :bd 3 other.txt}: closes the editors of the named buffers, as {@code :bd} alone closes
      * the current one ({@code HostCommand.Kind.BUFFER_DELETE}). Neovim has made each name a buffer
-     * number when the command ran ({@link BufferRefs}); what is still a name is no buffer's. A buffer
-     * no editor shows gets Vim's error, shown by Neovim (ui2). With two editors on one file (Window >
+     * number when the command ran ({@link BufferRefs}). A buffer no editor shows gets Vim's error, shown by Neovim (ui2). With two editors on one file (Window >
      * Editor > Clone), the first is closed. UI thread.
      *
      * @param from    the editor the command was typed in, for error messages

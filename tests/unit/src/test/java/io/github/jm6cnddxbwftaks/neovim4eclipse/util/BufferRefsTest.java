@@ -24,8 +24,7 @@ class BufferRefsTest {
     }
 
     @Test
-    void theErrorIsVimsForANumberOrAName() {
+    void theErrorIsVims() {
         assertEquals("E516: No buffers were deleted: bd 99", BufferRefs.notFoundMessage("99"));
-        assertEquals("E94: No matching buffer for nope", BufferRefs.notFoundMessage("nope"));
     }
 }

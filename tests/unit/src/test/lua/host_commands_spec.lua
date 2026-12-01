@@ -153,19 +153,99 @@ t.test(':bd with a range or numbers names the listed buffers it covers', functio
   t.eq(3, #vim.fn.getbufinfo({ buflisted = 1 }), 'Neovim deleted none of them: Eclipse closes the editors')
 end)
 
-t.test('a buffer named after :bd is the one it names when the command runs; one it cannot find stays a name', function()
+t.test('a buffer named after :bd is the one it names when the command runs', function()
   start()
-  vim.cmd('badd two | badd trap | badd tray')
+  vim.cmd('badd two')
   vim.cmd('edit first | edit two')
   local two, first = vim.fn.bufnr('two'), vim.fn.bufnr('first')
-  t.type(':bd! %<CR>:bw #<CR>:bun two<CR>:bd nosuchfile<CR>:bd tra<CR>')
+  t.type(':bd! %<CR>:bw #<CR>:bun two<CR>')
   t.eq({
     { 'bdelete', true, { tostring(two) } },
     { 'bwipeout', false, { tostring(first) } },
     { 'bunload', false, { tostring(two) } },
-    { 'bdelete', false, { 'nosuchfile' } },
-    { 'bdelete', false, { 'tra' } }, -- more than one
   }, t.commands())
+end)
+
+-- Each word is one name, escaped spaces and all: split in two, `a\ file.txt` with no such buffer was
+-- `a` (none) and `file.txt` (part of "my file.txt", whose editor :bd! closed).
+local function buffers(...)
+  start()
+  for _, name in ipairs({ ... }) do
+    vim.cmd.badd(vim.fn.fnameescape(name))
+  end
+end
+
+t.test('an escaped space after :bd is part of the name', function()
+  buffers('my file.txt', 'myx.txt', 'a[1].txt')
+  local file, myx = tostring(vim.fn.bufnr('my file.txt')), tostring(vim.fn.bufnr('myx.txt'))
+  local count = 0
+  for _, line in ipairs({ [[bd! my\ file.txt]], [[bd! my\ file]], [[Eclipse! bdelete my\ file.txt]] }) do
+    t.type(':' .. line .. '<CR>')
+    local sent = t.commands()
+    t.eq({ 'bdelete', true, { file } }, sent[#sent], line)
+    count = count + 1
+    t.eq(count, #sent, line)
+  end
+  t.type([[:bd! myx my\ file.txt a\[1].txt<CR>]])
+  t.eq({ 'bdelete', true, { myx, file, tostring(vim.fn.bufnr([[a\[1].txt]])) } }, t.commands()[count + 1])
+end)
+
+t.test('a buffer after :bd is sent once, and a number before a name goes along', function()
+  buffers('my file.txt', 'myx.txt')
+  local file, myx = tostring(vim.fn.bufnr('my file.txt')), tostring(vim.fn.bufnr('myx.txt'))
+  t.type((':bd! %s myx my\\ file myx.txt %s 0%s<CR>'):format(file, file, file))
+  t.eq({ { 'bdelete', true, { file, myx } } }, t.commands())
+end)
+
+t.test('a backslash in a name after :bd is part of it, as <Tab> writes it', function()
+  if vim.fn.has('win32') == 1 then
+    t.skip('a file name has no backslash on Windows')
+  end
+  -- To a pattern the trailing backslash is nothing, and "\\=" an optional character.
+  local names = { 'm', [[m\=]], [[n\+]], 'n', 'k[1].txt', 'k1.txt', 'i.txt', '{i,x}.txt', [[j\t's]] }
+  buffers(unpack(names))
+  local number = {}
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    number[vim.fs.basename(vim.api.nvim_buf_get_name(buf))] = buf
+  end
+  for i, name in ipairs(names) do
+    t.type(':bd! ' .. vim.fn.fnameescape(name) .. '<CR>')
+    t.eq({ 'bdelete', true, { tostring(number[name]) } }, t.commands()[i], name)
+  end
+  -- Two files the line may name, one with a backslash of its own: neither.
+  for _, name in ipairs({ [[m\]], [[k\[1].txt]], [[\{i,x}.txt]], "jt's" }) do
+    vim.cmd.badd(vim.fn.fnameescape(name))
+    vim.v.errmsg = ''
+    t.type(':bd! ' .. vim.fn.fnameescape(name) .. '<CR>')
+    t.eq(#names, #t.commands(), name)
+    t.ok(vim.v.errmsg:find('E94', 1, true), vim.v.errmsg)
+  end
+  t.type(':bd! m<CR>')
+  t.eq({ 'bdelete', true, { tostring(number.m) } }, t.commands()[#names + 1], 'no backslash: the file m alone')
+  vim.cmd.badd(vim.fn.fnameescape('n' .. string.char(22)))
+  t.type(':bd! n<CR>')
+  t.eq(#names + 1, #t.commands(), 'n, or the n with a Ctrl-V the parser takes away')
+end)
+
+t.test('a name after :bd that is no buffer\'s, or more than one\'s, closes nothing at all', function()
+  buffers('my file.txt', 'myx.txt', 'a1.txt', 'a2.txt')
+  for _, case in ipairs({
+    { [[bd! x\ file.txt]], 'x file.txt' }, -- "file.txt" alone would be my file.txt
+    { [[bd! my\ a1]], 'my a1' },
+    { [[bd! 1 nope]], 'nope' }, -- the 1 is a range to the parser
+    { [[bd! $]], '$' }, -- bufnr()'s last buffer, none of :bd's
+    { [[bd! nope myx]], 'nope' }, -- Vim stops there too
+    { [[bd! myx nope]], 'nope' }, -- Vim has deleted myx by then
+    { [[bw! myx a]], 'a' }, -- a1.txt and a2.txt
+    { [[bun! myx\ ]], 'myx ' }, -- the space is part of the name
+    { [[Eclipse! bdelete x\ file.txt]], 'x file.txt' },
+  }) do
+    local line, name = unpack(case)
+    vim.v.errmsg = ''
+    t.type(':' .. line .. '<CR>')
+    t.eq({}, t.commands(), line)
+    t.ok(vim.v.errmsg:find('E94: No matching buffer for ' .. name, 1, true), line .. ': ' .. vim.v.errmsg)
+  end
 end)
 
 t.test(':bd of a buffer number nobody has stays Neovim\'s, which says so', function()

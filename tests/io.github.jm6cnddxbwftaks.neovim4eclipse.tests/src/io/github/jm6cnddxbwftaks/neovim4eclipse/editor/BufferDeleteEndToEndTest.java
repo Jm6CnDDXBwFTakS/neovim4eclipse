@@ -7,6 +7,7 @@ import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.wait
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 
@@ -44,6 +45,24 @@ class BufferDeleteEndToEndTest extends EndToEndTestBase {
         StyledText other = widgetOf(openOtherAndReturn());
         runCommandLine(widget, "bd other"); // a unique part of the name is enough, as with :b
         expectClosed(other, "other.txt's editor");
+    }
+
+    /**
+     * A name with an escaped space is one name, and one that is no buffer's closes nothing:
+     * {@code other.txt} is the second word of both, and {@code :bd!} threw its changes away.
+     */
+    @Test
+    void aWordOfANameClosesNoOtherEditor() throws Exception {
+        ITextEditor other = openOtherAndReturn();
+        for (String[] line : List.of(new String[] { "bd! no\\ other.txt", "no other.txt" },
+                new String[] { "bd! nosuch other.txt", "nosuch" }, new String[] { "bd! other.txt nix", "nix" })) {
+            runCommandLine(widget, line[0]);
+            expectShown("E94: No matching buffer for " + line[1]);
+            SessionProbe.afterQueuedWork(session, TIMEOUT_MS); // what it would have told Eclipse
+            settle();
+            assertFalse(widgetOf(other).isDisposed(), "other.txt stays open after :" + line[0]);
+        }
+        page().closeEditor(other, false);
     }
 
     @Test

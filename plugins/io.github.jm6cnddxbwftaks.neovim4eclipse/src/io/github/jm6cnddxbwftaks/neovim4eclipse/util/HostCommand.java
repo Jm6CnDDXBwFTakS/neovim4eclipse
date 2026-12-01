@@ -59,7 +59,8 @@ import java.util.TreeMap;
  * @param kind            what Eclipse does
  * @param force           whether the command had {@code !}
  * @param args            the arguments, as Neovim split them: {@code :e my\ file.txt} gives
- *                        {@code [my file.txt]}; for {@link Kind#BUFFER_DELETE} buffer numbers or names
+ *                        {@code [my file.txt]}; for {@link Kind#BUFFER_DELETE} buffer numbers (Neovim has made
+ *                        each name a number, {@link BufferRefs})
  * @param writesUnchanged whether the command writes even when nothing changed, as Vim's
  *                        {@code :wq} does; {@code :x} and {@code :exit} write only changes. Only a new file's editor uses it (an untouched one still creates
  *                        the empty file), since Eclipse saves only modified editors
@@ -105,8 +106,8 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
         QUIT,
         /**
          * {@code :bd 3}, {@code :bd other.txt}, {@code :3,5bw}, {@code :%bd}: close the editors of
-         * the buffers named by number or by name ({@link #args()}). A name is matched as {@code :b}
-         * does (Vim's {@code bufnr()}: a unique part is enough). Neovim's range is turned into the
+         * the buffers, whose numbers are the arguments ({@link #args()}). Neovim has made each name a
+         * number ({@link BufferRefs}; a unique part of the name is enough). Its range is turned into the
          * listed buffers it covers before it gets here, so {@code :%bd} names every listed buffer.
          */
         BUFFER_DELETE,
@@ -173,7 +174,7 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
         ANY,
         /** At most one number: {@code :tabn 3}; a count in front ({@code :3tabn}) is turned into it. */
         COUNT,
-        /** Buffer numbers or names; a range ({@code :3,5bd}, {@code :%bd}) is turned into the buffers it covers. */
+        /** Buffer numbers or names as typed, which Neovim makes numbers; a range ({@code :3,5bd}, {@code :%bd}) is turned into the buffers it covers. */
         BUFFERS,
         /** A name, at least one word ({@code :file a b} is the one name "a b", as Vim reads it); none stays Neovim's. */
         NAME;

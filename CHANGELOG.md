@@ -35,6 +35,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   shows what Neovim is in (right after `:b closed.txt` or `:help`), `:q`, `:wq`, `:x`, `:bd`, `:e!` and
   `:file name` do nothing but say so; `:help` and then `:q!` closed the editor behind the help page.
   After `:q!`, an `:e name` typed at once opens the file; it did nothing.
+- `:bd`, `:bw` and `:bun` read a name with an escaped space as one name. `:bd! a\ file.txt`, with no such
+  file open, closed `my file.txt` and threw its changes away: each word was looked up by itself. When a
+  name is no buffer's, or more than one's, nothing is closed (`:bd! my file.txt`, the space not escaped,
+  closed what the second word was part of). A backslash in a name is part of it: `:bd! Main.java\\`, for
+  a file whose name ends in one, closed `Main.java`, and so did `:bd! {Main,x}.java`, for a file of that
+  name. A number before a name (`:bd 3 nosuch`) is checked with it; its buffer was deleted at once. `:bd! $` closed the last buffer's editor.
 - `:bd! %` closes the file it ran in. Followed quickly by a move to another file, it closed that one.
 - `:bd`, `:bw`, `:bun`, `:wq`, `:x` and `:exit` in a floating window (a hover, a plug-in's panel) act on
   the window's own buffer, as `:q` did already. They closed or saved the editor behind it, and `:bd!`

@@ -148,11 +148,11 @@ class HostCommandRunnerTest {
     @Test
     void bufferDeleteWithBuffersClosesThoseEditors() {
         // :%bd and :3,5bd arrive as the buffers they cover (Neovim's side turns the range into them).
-        run("bdelete 3 other.txt");
+        run("bdelete 3 4");
         run("bwipeout! 3");
         run("bdelete");
         // run() returns every call so far
-        assertEquals(List.of("closeBuffers [3, other.txt]", "closeBuffers! [3]", "close", "closeBuffers [1, 2]"), run("bdelete 1 2"));
+        assertEquals(List.of("closeBuffers [3, 4]", "closeBuffers! [3]", "close", "closeBuffers [1, 2]"), run("bdelete 1 2"));
     }
 
     @Test

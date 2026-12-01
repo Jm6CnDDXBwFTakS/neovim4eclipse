@@ -379,17 +379,64 @@ local function in_file()
   local files = package.loaded['neovim4eclipse.project_files']
   return documents ~= nil and documents.is_document(buf) or files ~= nil and files.file_of(buf) ~= ''
 end
+-- The number of the one buffer `name` names after :bd, or -1. Asked in this order:
+-- 1. `%`, `#`, `#3`: bufnr()'s. `$` is no buffer to :bd, and the last one to bufnr().
+-- 2. A buffer's whole name, as <Tab> writes it. With a backslash in it, backslashes are left out on both
+--    sides: only <Tab> and the parser know which of them escape, and the parser took some away. So the
+--    buffer <Tab> named always counts, and when another one does too (`[id].tsx`, and the same with a
+--    backslash in it), none is meant. Ctrl-V is left out always: the parser takes it away, and <Tab>
+--    writes it as it is. Read as a pattern, such a name is another file's: `{Main,x}.java` is
+--    Main.java's too, and `Main.java\\`, for a file whose name ends in a backslash.
+-- 3. Else a unique part of a name, as Vim reads it (bufnr()). Not with a backslash: what it escaped is
+--    not known.
+-- Windows has no backslash in a name: it separates folders there, and stays.
+-- The names are compared as text, not as paths (PATHS): <Tab> wrote the one from the other. A path
+-- spelled in another way is 3's.
+local function buffer_named(name)
+  if name == '$' then
+    return -1
+  end
+  local escapes = vim.fn.has('win32') == 0 and name:find(BS, 1, true) ~= nil
+  if not name:find('^[%%#]') then
+    local function text(path)
+      path = path:gsub(string.char(22), '') -- Ctrl-V
+      return escapes and path:gsub(BS, '') or path
+    end
+    local meant = text(vim.fn.fnamemodify(name, ':p'))
+    local whole = vim.tbl_filter(function(buf)
+      local of = vim.api.nvim_buf_get_name(buf)
+      return of ~= '' and text(of) == meant
+    end, vim.api.nvim_list_bufs())
+    if #whole > 0 then
+      return #whole == 1 and whole[1] or -1
+    end
+  end
+  return escapes and -1 or vim.fn.bufnr(name)
+end
 -- Sends one command to Eclipse: every command goes through here. A command that names the file it runs
 -- in (`:e +10 %`) does not wait: Neovim is there already, and its +cmd runs at once.
 -- A buffer named after :bd is a number from here on: `%`, `#` or part of a name is what it is now, and
--- Eclipse, asking later, would get the buffer Neovim has gone to since. One bufnr() knows none for, or
--- more than one, stays as it is, for Eclipse's E94.
+-- Eclipse, asking later, would get the buffer Neovim has gone to since. With one that names no buffer, or
+-- more than one, nothing is closed (Vim closes those named before it): `:bd! my file.txt`, its space not
+-- escaped, is two names, and "file.txt" may be part of another file's. A buffer named twice is sent
+-- once: the second close would be its clone's (Window > Editor > Clone).
 local function tell(name, bang, args)
   if rules[name] == 'buffers' then
-    args = vim.tbl_map(function(arg)
-      local buf = arg:match('^%d+$') and 0 or vim.fn.bufnr(arg)
-      return buf > 0 and tostring(buf) or arg
-    end, args)
+    local buffers = {}
+    for _, arg in ipairs(args) do
+      local ref = (arg:gsub('^0+(%d)', '%1')) -- 02 is 2
+      if not arg:match('^%d+$') then
+        local buf = buffer_named(arg)
+        if buf <= 0 then
+          fail('E94: No matching buffer for ' .. arg)
+        end
+        ref = tostring(buf)
+      end
+      if not vim.list_contains(buffers, ref) then
+        buffers[#buffers + 1] = ref
+      end
+    end
+    args = buffers
   end
   local file = args[#args]
   local here = name == 'edit' and (not file or file:sub(1, 2) == '++'
@@ -841,6 +888,8 @@ function eclipse_form(p, dry)
       if #args == 0 then
         return nil -- no such buffer: Neovim says so
       end
+    elseif rule == 'buffers' and #range == 1 then
+      table.insert(args, 1, tostring(range[1])) -- :bd 3 other.txt: the 3 is a range to the parser
     elseif rule == 'count' and #args == 0 and #range == 1 then
       args = { tostring(range[1]) } -- :3tabn is :tabn 3
     else
@@ -869,22 +918,20 @@ function eclipse_form(p, dry)
     return cmd .. ' ' .. FINAL .. ' ' .. table.concat(vim.tbl_map(fargs_word, words), ' ')
   end
   if #args > 0 then
-    -- As typed: a name keeps its backslashes (one before a space or a %), but
-    -- nvim_parse_cmd took away the one before |, " and a line break, so it goes back.
-    -- :Eclipse takes a | after it (bar = true): without the backslash, a cloned
+    -- Each word so that fargs gives it back (fargs_word): `:bd! a\ file.txt` is one word to
+    -- nvim_parse_cmd, and written with its space bare it was two, so part of the name closed
+    -- another file's editor ("file.txt" is part of "my file.txt").
+    -- :Eclipse takes a | after it (bar = true): without a backslash before it, a cloned
     -- repository's file named x|lua(os.execute)(...) ran that Lua when its name was
     -- completed into :e and Enter pressed, and a " began a
-    -- comment. :Eclipse gets the backslashed | and " back as | and ", as any command
-    -- marked -bar does. A line break would end the line there: refused, as for files.
-    local typed_args = {}
-    for i, a in ipairs(args) do
+    -- comment. A line break would end the line there: refused, as for files.
+    for _, a in ipairs(args) do
       if a:find(LINE_BREAK) then
         refusing[p.cmd] = 'a name with a line break is not supported'
         return 'Eclipse ' .. p.cmd
       end
-      typed_args[i] = (a:gsub('[|"]', BS .. '%0'))
     end
-    cmd = cmd .. ' ' .. table.concat(typed_args, ' ')
+    cmd = cmd .. ' ' .. table.concat(vim.tbl_map(fargs_word, args), ' ')
   end
   return cmd
 end

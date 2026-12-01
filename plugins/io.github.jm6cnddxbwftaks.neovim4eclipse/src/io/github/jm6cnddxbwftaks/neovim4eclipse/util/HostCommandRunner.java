@@ -68,10 +68,9 @@ public final class HostCommandRunner {
         void closeAll(boolean force);
 
         /**
-         * {@code :bd 3 other.txt}: closes the editors of the buffers named by number or by (part of
-         * a) name, as typed; {@code force} discards their changes instead of asking. Finding the
-         * buffer needs Neovim, so the editors may close after this returns; a buffer with no editor
-         * gets Vim's error message.
+         * {@code :bd 3 other.txt}: closes the editors of the buffers with these numbers (Neovim has
+         * made each name one, {@link BufferRefs}); {@code force} discards their changes instead of
+         * asking. A buffer with no editor gets Vim's error message.
          */
         void closeBuffers(List<String> buffers, boolean force);
 
