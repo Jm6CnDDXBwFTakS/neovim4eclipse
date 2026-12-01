@@ -214,7 +214,8 @@ local function tab_named(p)
     return nil, 'write the tab after the command: :' .. p.cmd .. ' 2, :' .. p.cmd .. ' $, :' .. p.cmd .. ' +'
   end
   local arg = p.args[1]
-  if arg and not (arg == '$' or arg:match('^[+-]?%d+$') or arg == '+' or arg == '-') then
+  -- Zero names no tab, as in Neovim (0, +0, -00): Eclipse would count +0 as + and close the next tab.
+  if arg and not (arg == '$' or arg:match('^[+-]?%d*[1-9]%d*$') or arg == '+' or arg == '-') then
     return nil, 'E475: Invalid argument: ' .. arg
   end
   return arg

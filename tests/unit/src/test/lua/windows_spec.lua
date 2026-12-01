@@ -2282,6 +2282,28 @@ t.test(':tabclose 2 names an editor tab; a count in front is refused; :tabclose 
   t.eq({ { 'tabclose', false, {} } }, t.commands(), 'the refusal of the earlier line is not left over')
 end)
 
+-- Eclipse read +0 as +, so that :tabclose! +0 closed the next tab and threw its changes away. Neovim
+-- itself says which numbers name a tab: each is tried in a Neovim command first.
+t.test('a tab number Neovim refuses for being zero is refused for the editor tabs too', function()
+  commands()
+  vim.cmd('noautocmd tabnew')
+  for _, cmd in ipairs({ 'tabclose', 'tabclose!', 'tabonly' }) do
+    for _, arg in ipairs({ '0', '+0', '-0', '00', '+00', '-00' }) do
+      local line = cmd .. ' ' .. arg
+      local ok, native = pcall(vim.cmd, line) -- not the : line: Neovim's own
+      t.ok(not ok and native:find('E475: Invalid argument: ' .. arg, 1, true), line .. ': ' .. tostring(native))
+      vim.v.errmsg = ''
+      t.type(':' .. line .. '<CR>')
+      t.ok(vim.v.errmsg:find('E475: Invalid argument: ' .. arg, 1, true), line .. ': ' .. vim.v.errmsg)
+    end
+  end
+  t.eq({}, t.commands())
+  for _, arg in ipairs({ '01', '+10', '-1', '+', '-' }) do -- a zero in a number, and no number, are fine
+    t.type(':tabclose ' .. arg .. '<CR>')
+  end
+  t.eq(5, #t.commands())
+end)
+
 t.test("the plug-in's own closes forget the window, though they fire no WinClosed", function()
   local win, home, home_buf = commands()
   local side = package.loaded['neovim4eclipse.windows'].is_side_window
