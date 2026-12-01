@@ -1021,6 +1021,15 @@ t.test('a name\'s escaped space at the end stays in the name', function()
   t.type(':e a\\ <CR>')
   t.eq({ { 'edit', false, { sent_path(vim.fn.getcwd() .. '/a ') } } }, t.commands())
 end)
+
+t.test('a space at the end of a name that is not escaped is dropped, as in Vim', function()
+  start()
+  t.type(':e a <CR>:wq! a <CR>:file a <CR>')
+  for _, sent in ipairs(t.commands()) do
+    t.eq('a', vim.fs.basename(sent[3][1]), sent[1])
+  end
+  t.ok(#t.commands() >= 2, 'the commands reached Eclipse')
+end)
 t.test('a command left to Neovim keeps an escaped line break in its name: no second command runs', function()
   start()
   vim.cmd('enew') -- a scratch buffer: :file here is Neovim's own

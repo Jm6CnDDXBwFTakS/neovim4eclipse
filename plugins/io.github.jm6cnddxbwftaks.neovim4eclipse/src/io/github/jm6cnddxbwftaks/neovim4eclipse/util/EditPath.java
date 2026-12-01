@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
  * {@code ../} included, is relative to the window's working folder. The plug-in sets that folder to
  * the editor's project root ({@code :lcd}), or to the file's folder for a file outside any project,
  * so {@code :e notes.txt} and {@code :w notes.txt} mean the same file. {@code ~} is the home
- * directory; absolute paths are used as they are.
+ * directory; absolute paths are used as they are, outer spaces included ({@code note} and
+ * {@code "note "} are two files), where a name that is not absolute is stripped of them.
  *
  * <p>Example, editing {@code /ws/app/src/Main.java} in project {@code /ws/app}: {@code :e Util.java}
  * and {@code :e ./Util.java} are {@code /ws/app/Util.java}; the file beside {@code Main.java} is
@@ -59,6 +60,10 @@ public final class EditPath {
         if (argument == null || argument.isBlank()) {
             return null;
         }
+        Path full = absolute(argument);
+        if (full != null) {
+            return full;
+        }
         String name = argument.strip();
         try {
             if (name.equals("~")) {
@@ -74,6 +79,21 @@ public final class EditPath {
             return windowFolder == null ? null : windowFolder.resolve(typed).normalize();
         } catch (InvalidPathException e) {
             return null; // a name such as "a\0b" cannot be a file anywhere
+        }
+    }
+
+    /**
+     * {@code argument} itself when it is an absolute path, else {@code null}. First and unstripped:
+     * it is Neovim's answer, and stripping it names another file ({@code :wq! note\\ } wrote over
+     * {@code note}). Windows takes no path that ends in a space (Java throws), and its file names end
+     * in none, so there the stripped name {@link #resolve} goes on with is the same file.
+     */
+    private static Path absolute(String argument) {
+        try {
+            Path path = Path.of(argument);
+            return path.isAbsolute() ? path.normalize() : null;
+        } catch (InvalidPathException e) {
+            return null;
         }
     }
 

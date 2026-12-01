@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
@@ -131,6 +132,20 @@ class EditPathTest {
         Path absolute = Path.of("/etc/hosts").toAbsolutePath();
         assertEquals(absolute, EditPath.resolve(absolute.toString(), HOME, PROJECT));
         assertEquals(absolute, EditPath.resolve(absolute.toString(), HOME, null), "no folder needed");
+    }
+
+    /**
+     * A full path is Neovim's own answer, byte for byte: {@code note} and {@code "note "} are two files
+     * ({@code :wq! note\\ } wrote over {@code note}). Not on Windows, whose file names end in no space.
+     */
+    @Test
+    void aFullPathKeepsItsOuterSpaces(@TempDir Path folder) {
+        assumeFalse(FilePaths.Platform.current().windows(), "Windows takes a trailing space away itself");
+        for (String name : List.of("note ", "note\t", "note\u2003", " note")) {
+            String path = folder + "/" + name;
+            assertEquals(path, EditPath.resolve(path, HOME, PROJECT).toString());
+            assertEquals(path, EditPath.resolve(path, HOME, null).toString(), "no folder needed");
+        }
     }
 
     @Test

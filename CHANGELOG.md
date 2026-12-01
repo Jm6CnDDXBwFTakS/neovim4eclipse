@@ -17,6 +17,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `ZZ`, or another mapping of several keys, typed first after Eclipse changed the text or moved the
   caret itself (a quick fix, an undo from the menu) works at once. The second key waited 5 seconds,
   and by then Neovim had given up on the mapping and run its own keys.
+- An escaped space at the end of a file name is kept: `:wq! note\ ` wrote over `note`, and `:e`,
+  `:split` and `:file` used `note` too. A space there that is not escaped is dropped, as in Vim.
 
 ## [0.3.5] - 2026-11-30
 
