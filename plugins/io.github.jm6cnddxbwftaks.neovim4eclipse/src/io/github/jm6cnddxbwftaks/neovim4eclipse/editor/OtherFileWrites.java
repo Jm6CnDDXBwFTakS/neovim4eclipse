@@ -30,6 +30,7 @@ import org.eclipse.ui.texteditor.IDocumentProvider;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentWrite;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TextEncoding;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TextLines;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WrittenMessage;
 
@@ -60,6 +61,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WrittenMessage;
  *       An editor without unsaved changes reloads the new text, and its Neovim buffer follows.</li>
  *   <li><b>No save actions.</b> Eclipse's save actions (format on save, organize imports) belong to
  *       an editor's save; a copy is the text as it is, as in Vim.</li>
+ *   <li>A character the editor's encoding cannot hold fails the write whole, with {@code !} too
+ *       ({@link TextEncoding}): a {@code ?} in its place would lose it.</li>
  *   <li>A missing folder fails with E212, unless {@code ++p} creates it, as for a new file
  *       ({@link NewFiles}). An append to a missing file needs {@code !}, as in Vim
  *       ({@code :w! >> log.txt}); without it, E212.</li>
@@ -88,7 +91,7 @@ final class OtherFileWrites {
         if (document == null) {
             return DocumentWrite.Result.failed(editor.getTitle() + " has no text to copy");
         }
-        return write(target, document.get(), EclipseFileCommands.charsetOf(editor), false, true, createFolders,
+        return write(target, document.get(), 1, EclipseFileCommands.charsetOf(editor), false, true, createFolders,
                 throughLink);
     }
 
@@ -105,7 +108,7 @@ final class OtherFileWrites {
         if (document == null) {
             return DocumentWrite.Result.failed(editor.getTitle() + " has no text to write");
         }
-        return write(target, TextLines.of(document.get(), first, last), EclipseFileCommands.charsetOf(editor), false,
+        return write(target, TextLines.of(document.get(), first, last), first, EclipseFileCommands.charsetOf(editor), false,
                 true, createFolders, throughLink);
     }
 
@@ -122,7 +125,7 @@ final class OtherFileWrites {
         if (document == null) {
             return DocumentWrite.Result.failed(editor.getTitle() + " has no text to write");
         }
-        return write(target, TextLines.of(document.get(), first, last), EclipseFileCommands.charsetOf(editor), true,
+        return write(target, TextLines.of(document.get(), first, last), first, EclipseFileCommands.charsetOf(editor), true,
                 force, createFolders, force);
     }
 
@@ -242,7 +245,7 @@ final class OtherFileWrites {
      *                    {@code !}. Neovim's own E13 check before the write follows links, so it lets
      *                    such a link pass as a missing file.
      */
-    private static DocumentWrite.Result write(Path target, String text, Charset charset, boolean append,
+    private static DocumentWrite.Result write(Path target, String text, int firstLine, Charset charset, boolean append,
             boolean mayCreate, boolean createFolders, boolean throughLink) {
         String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
         if (!throughLink && DanglingLinks.isDangling(target)) {
@@ -252,6 +255,12 @@ final class OtherFileWrites {
         ITextFileBuffer open = openBufferOf(target, workspaceFile);
         if (open != null && open.isDirty()) {
             return DocumentWrite.Result.failed("\"" + name + "\" has unsaved changes in an Eclipse editor; save or close it first");
+        }
+        // Before anything is created: a copy that would lose a character is not written at all, as
+        // Eclipse's own save refuses it. After it, :wq! would close the editor that has the text.
+        TextEncoding.Encoded encoded = TextEncoding.encode(text, charset, firstLine);
+        if (!encoded.ok()) {
+            return DocumentWrite.Result.failed(encoded.error());
         }
         try {
             boolean created = !Files.exists(target);
@@ -264,7 +273,7 @@ final class OtherFileWrites {
                 }
                 createFolder(target, workspaceFile);
             }
-            byte[] bytes = text.getBytes(charset);
+            byte[] bytes = encoded.bytes();
             if (workspaceFile != null) {
                 writeWorkspaceFile(workspaceFile, bytes, charset, append);
             } else {

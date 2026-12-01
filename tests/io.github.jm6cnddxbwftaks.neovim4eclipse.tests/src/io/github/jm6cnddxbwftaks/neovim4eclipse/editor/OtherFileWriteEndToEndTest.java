@@ -273,6 +273,34 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         expectShown("\"latin-copy.txt\" [New] 1L, 5B written");
     }
 
+    /** A character the encoding cannot hold: nothing is written, appended or made, and the editor stays. */
+    @Test
+    void aCopyThatWouldLoseACharacterIsNotWritten() throws Exception {
+        IFile latin = createFile("latin.txt", "");
+        latin.setCharset("ISO-8859-1", null);
+        latin.setContents(new ByteArrayInputStream("one\ntwo\n".getBytes(StandardCharsets.ISO_8859_1)), true, false, null);
+        createFile("there.txt", "there\n");
+        ITextEditor opened = openExisting(latin);
+        documentOf(opened).replace(4, 0, "\u20ac");
+        settle();
+        for (String command : List.of("w copy.txt", "wq! copy.txt", "w! there.txt", "w >> there.txt", "2,2w! there.txt",
+                "w ++p sub/copy.txt")) {
+            SessionProbe.lua(session, "vim.v.errmsg = ''");
+            runCommandLine(widgetOf(opened), command);
+            waitUntil("the refusal of " + command, TIMEOUT_MS, () -> errmsg().contains("E513"), () -> ": " + errmsg());
+            assertTrue(errmsg().endsWith("E513: Write error: \"\u20ac\" in line 2 cannot be written in ISO-8859-1; "
+                    + "nothing was written"), command + ": " + errmsg());
+            settle();
+            assertTrue(opened.isDirty(), command + " leaves the editor as it was");
+            assertEquals("there\n", fileText("there.txt"), command);
+            assertFalse(project.getFile("copy.txt").exists(), command);
+            assertFalse(project.getFolder("sub").exists(), command);
+        }
+        runCommandLine(widgetOf(opened), "1,1w part.txt"); // the lines written all fit
+        waitUntil("the lines that fit", TIMEOUT_MS, () -> project.getFile("part.txt").exists());
+        assertEquals("one\n", fileText("part.txt"));
+    }
+
     /**
      * Opens {@code file} with Neovim kept away from it, so it has no Neovim buffer, as an editor not
      * shown since Neovim started. (Any editor Neovim was attached to has one, and Neovim then refuses

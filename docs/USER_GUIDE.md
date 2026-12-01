@@ -558,7 +558,8 @@ Neovim's window works in, the editor's project folder (`:lcd`, as Tab completion
 `src/Main.java`, `:w copy.txt` writes `copy.txt` at the project's root; `:w %:h/copy.txt` writes it
 beside the file (`%:h` is the file's own folder, `:help filename-modifiers`). `:e`, `:wq` and `:x`
 read a name the same way. Inside a project the
-copy appears in the Project Explorer at once. As in Vim, an existing file needs `!` (`:w! other.txt`), and a file another Neovim
+copy appears in the Project Explorer at once. Text with a character the file's encoding cannot hold is
+not written at all (E513 names it). As in Vim, an existing file needs `!` (`:w! other.txt`), and a file another Neovim
 buffer has is refused (E139). A copy is the text as it is: Eclipse's save actions (format on save) are
 for an editor's own save. A copy over a file that an Eclipse editor has open with unsaved changes is
 refused, even with `!`; an open editor without changes shows the new text. Some lines go to another
