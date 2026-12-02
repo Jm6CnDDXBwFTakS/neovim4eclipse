@@ -172,6 +172,15 @@ final class StatusLineRow {
         return canvas;
     }
 
+    /**
+     * The rows this keeps under the text now (the status line's and the command line's), for
+     * tests: what the editor reserves, to compare with the rows Neovim has below its window.
+     */
+    int rowsForTests() {
+        int lineHeight = text.getLineHeight();
+        return lineHeight <= 0 ? 0 : added / lineHeight;
+    }
+
     /** The row's canvas, for tests. */
     GridCanvas canvasForTests() {
         return canvas;

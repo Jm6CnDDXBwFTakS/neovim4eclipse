@@ -1252,6 +1252,11 @@ public final class NeovimEditorController implements AutoCloseable {
         }
     }
 
+    /** This editor's status row, for tests (the rows it keeps under the text). UI thread. */
+    StatusLineRow statusLineRowForTests() {
+        return statusLineRow;
+    }
+
     /** A jump plug-in's labels as they would be painted now, for tests; empty without the highlighter. UI thread. */
     List<JumpLabelPainter.Painted> jumpLabelsForTests() {
         return neovimHighlighter == null ? List.of() : neovimHighlighter.paintedLabels();
