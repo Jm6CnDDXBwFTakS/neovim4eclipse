@@ -321,7 +321,7 @@ Explorer, *Open Type*) goes into the stack you were last in, as in Eclipse.
 | `Ctrl-W w` / `W`, `t` / `b`, `p` | the next or previous editor, top-left to bottom-right (with a count, editor N), the first or last one, the one you were in before |
 | `Ctrl-W o`, `:on[ly]` | this editor alone on screen: the other stacks' editors become tabs of this stack. Nothing is closed, since an editor may hold unsaved changes |
 | `Ctrl-W +` / `-`, `Ctrl-W _` | N lines taller or shorter (1 without a count); N lines high, or as high as it can be. `:res[ize] +N`, `:res -N`, `:res N` too |
-| `Ctrl-W >` / `<`, `Ctrl-W \|` | the same for the width, in characters; `:vert[ical] res[ize] N` too |
+| `Ctrl-W >` / `<`, `Ctrl-W \|` | the same for the width, in characters; `:vert[ical] res[ize] N` too. Neovim's screen (the text with its number and sign columns) is never narrower than 12 columns (Vim's least `'columns'`), so below that Neovim counts more than the editor shows |
 | `Ctrl-W =` | all editors as equal as they can be |
 | `Ctrl-W x`, `Ctrl-W r` / `R` | swap this editor with the next one in its row or column (the cursor stays where it was on screen); move every editor of the row or column one place on |
 | `:wincmd {key}` | the same as `Ctrl-W` and the key (`:3wincmd l`) |

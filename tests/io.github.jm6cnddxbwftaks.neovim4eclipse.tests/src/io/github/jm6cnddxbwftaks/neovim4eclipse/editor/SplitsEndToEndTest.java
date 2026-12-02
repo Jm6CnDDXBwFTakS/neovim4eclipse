@@ -509,6 +509,25 @@ class SplitsEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code N Ctrl-W |}: Neovim's window gets N columns, as in Vim, on every system (on macOS the
+     * font's advance is fractional, and Eclipse's layout may make the width a pixel off). Below 12
+     * it gets 12: Neovim's screen is never narrower (Vim's least {@code 'columns'}), however narrow
+     * the editor is made. Without a number or sign column, so the window's columns are its text's.
+     */
+    @Test
+    void barGivesNeovimsWindowThatManyColumns() throws Exception {
+        ex("vsplit");
+        waitForNewEditor(editor, "the clone");
+        ex("setlocal nonumber norelativenumber signcolumn=no foldcolumn=0");
+        for (int[] asked : new int[][] { { 80, 80 }, { 40, 40 }, { 10, 12 }, { 81, 81 } }) {
+            keys(asked[0] + "<C-w>|");
+            waitUntil(asked[0] + " Ctrl-W |", TIMEOUT_MS,
+                    () -> Long.valueOf(asked[1]).equals(SessionProbe.lua(session, "return vim.fn.winwidth(0)")),
+                    () -> "; Neovim's window is " + SessionProbe.lua(session, "return vim.fn.winwidth(0)") + " columns");
+        }
+    }
+
+    /**
      * {@code Ctrl-W x}: the two editors change places, and the cursor stays where it was on screen,
      * so the editor that came there is the active one, as in Vim.
      */

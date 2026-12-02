@@ -115,9 +115,11 @@ public final class WindowLayout {
      *
      * <p>N characters are counted at the font's real advance, never as N rounded cells: at Menlo 12
      * (7.225 points, macOS) {@code 80 Ctrl-W |} makes the text 578 points wide, 80 of the text's
-     * columns; 80 cells of 7 made it 560, about 77 columns. {@code N Ctrl-W |} takes the fewest
-     * pixels that hold N whole columns ({@link CellMetrics#holding}: 73 for 10, where 72 holds 9);
-     * {@code N Ctrl-W >} steps by {@link CellMetrics#width} (72 for 10).
+     * columns; 80 cells of 7 made it 560, about 77 columns. {@code N Ctrl-W |} aims at the middle of
+     * the widths that hold N whole columns ({@link CellMetrics#aimingAt}: 75 for 10, where 73 to 79
+     * do), so that the pixel or two Eclipse's layout may lose or add still leave N; at the fewest
+     * that hold them (73), macOS gave 79 columns for 80. {@code N Ctrl-W >} steps by
+     * {@link CellMetrics#width} (72 for 10).
      */
     public record Metrics(CellMetrics cells, int textHeight, int textWidth) {
 
@@ -128,7 +130,7 @@ public final class WindowLayout {
 
         /** The text's size that shows {@code n} whole lines or characters, in pixels. */
         int holding(boolean heights, int n) {
-            return heights ? n * cells.lineHeight() : cells.holding(n);
+            return heights ? n * cells.lineHeight() : cells.aimingAt(n);
         }
     }
 

@@ -161,16 +161,16 @@ class WindowLayoutTest {
     /**
      * Characters at the font's real advance, not a rounded cell: at Menlo 12 (7.225 points, macOS)
      * {@code 10 Ctrl-W >} adds 72 points, where ten cells of 7 added 70; {@code 10 Ctrl-W |} makes the
-     * text 73, which holds 10 whole columns.
+     * text 75, the middle of the widths that hold 10 whole columns.
      */
     @Test
     void widthsCountTheFontsRealAdvance() {
         Metrics menlo = new Metrics(new CellMetrics(7.225, 15), 80, 90);
         assertEquals(List.of(new Sizes(0, new int[] { 172, 124 })),
                 WindowLayout.resize(layout(), A, '>', 10, menlo, 20), "100 + round(72.25)");
-        assertEquals(List.of(new Sizes(0, new int[] { 83, 213 })),
+        assertEquals(List.of(new Sizes(0, new int[] { 85, 211 })),
                 WindowLayout.resize(layout(), A, '|', 10, menlo, 20),
-                "text 90 wide made 73, the fewest that hold 10 columns (72 holds 9)");
+                "text 90 wide made 75, the middle of the widths that hold 10 columns (73 to 79)");
         assertEquals(List.of(new Sizes(2, new int[] { 145, 151 })),
                 WindowLayout.resize(layout(), B, '+', 3, menlo, 20), "heights stay whole lines");
     }

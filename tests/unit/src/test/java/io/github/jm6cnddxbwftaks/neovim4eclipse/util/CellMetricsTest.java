@@ -41,7 +41,7 @@ class CellMetricsTest {
         assertEquals(100, new CellMetrics(8, 17).columnsIn(800), "a whole advance, as on Linux");
     }
 
-    /** {@code N Ctrl-W |}: the fewest pixels in which Neovim counts N columns, no fewer, no more. */
+    /** A window's least width: the fewest pixels in which Neovim counts N columns, no fewer, no more. */
     @Test
     void theFewestPixelsThatHoldNColumns() {
         assertEquals(73, MENLO_12.holding(10), "72.25 up; round's 72 holds 9");
@@ -50,6 +50,33 @@ class CellMetricsTest {
             for (int n = 1; n < 300; n++) {
                 assertEquals(n, cells.columnsIn(cells.holding(n)), cells + ": " + n + " columns");
                 assertEquals(true, cells.columnsIn(cells.holding(n) - 1) < n || n == 1, cells + ": one pixel less holds fewer");
+            }
+        }
+    }
+
+    /**
+     * {@code N Ctrl-W |}: Eclipse's layout may give the width it was asked for a pixel or two off
+     * (macOS gave 79 columns for 80 at the fewest pixels that hold them); half a cell to spare on
+     * either side keeps N.
+     */
+    @Test
+    void aWidthAimedAtTheMiddleKeepsItsColumnsAPixelOrTwoOff() {
+        assertEquals(75, MENLO_12.aimingAt(10));
+        assertEquals(644, new CellMetrics(8, 17).aimingAt(80));
+        for (double advance : new double[] { 3.6, 4.5, 5.4 }) { // narrower than a readable font: one pixel
+            CellMetrics small = new CellMetrics(advance, 8);
+            for (int n = 1; n < 300; n++) {
+                for (int off = -1; off <= 1; off++) {
+                    assertEquals(n, small.columnsIn(small.aimingAt(n) + off), small + ": " + n + " columns, " + off + " px");
+                }
+            }
+        }
+        for (CellMetrics cells : new CellMetrics[] { MENLO_12, new CellMetrics(8, 17), new CellMetrics(7.8, 16),
+                new CellMetrics(6, 12) }) {
+            for (int n = 1; n < 300; n++) {
+                for (int off = -2; off <= 2; off++) {
+                    assertEquals(n, cells.columnsIn(cells.aimingAt(n) + off), cells + ": " + n + " columns, " + off + " px");
+                }
             }
         }
     }
