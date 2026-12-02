@@ -17,7 +17,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - A picker or another floating window opened right after an editor opens is laid out for the
   editor's real height. Neovim's screen was one row taller for a few milliseconds, until the status
   line under the editor appeared, and a picker opened then moved its list a row when Neovim shrank,
-  so a quick click could pick the entry next to the one you meant.
+  so a quick click could pick the entry next to the one you meant. The same no longer happens with
+  `'laststatus'` 0 or 1 when an editor opens, with 3 when another editor comes to the front, or at a
+  `:set laststatus`: the rows under the text now follow Neovim's options, not the status line's
+  arrival. With `'laststatus'` 3 an editor in the background keeps its status row, empty, so its
+  text no longer moves when it comes back to the front.
 - `ZZ`, or another mapping of several keys, typed first after Eclipse changed the text or moved the
   caret itself (a quick fix, an undo from the menu) works at once. The second key waited 5 seconds,
   and by then Neovim had given up on the mapping and run its own keys.

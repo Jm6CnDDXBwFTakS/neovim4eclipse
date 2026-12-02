@@ -13,6 +13,7 @@ import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.widgets.Listener;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.StatusLines;
 
@@ -33,18 +34,17 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.StatusLines;
  * reach every row, whether its editor is attached or not.
  *
  * <h2>Which line, and when a row goes</h2>
- * Each row shows its own window's line ({@link StatusLineRow#show} leaves out the others), read
+ * Each row draws its own window's line ({@link StatusLineRow#show} leaves out the others), read
  * through the editor's {@code EditorWindow} at each line, so a window that travelled to another
- * editor is followed. Neovim decides whether a window has a line ({@code 'laststatus'} 0, 1, 3 send
- * a line of no rows for a background window: {@code LuaScripts.STATUS_LINE}), and a closed window's
- * line is sent as one of no rows too, and a window that closed or travelled away leaves its token
- * with no id ({@link #NO_WINDOW}): the line hides, and the row's margin stays as it was
- * ({@code StatusLineRow}, "From the start"). A row goes with its widget, when Neovim leaves
- * its editor for good ({@link #release(StyledText)}: Detach Neovim, a form page, a failed attach),
- * and every row goes when its Neovim ends ({@link #release(Source)}): the window ids mean nothing
- * any more. When another Neovim serves the editors (a restart), the editor it attaches to keeps its
- * row, its height and its last line until the new Neovim sends one ({@link #rowFor}), and the other
- * editors' rows go.
+ * editor is followed. How many rows each keeps is not the lines' to say: every row keeps the
+ * session's {@link BottomRows}, from Neovim's {@code 'laststatus'} and {@code 'cmdheight'}, and a
+ * line of no rows ({@code 'laststatus'} 3 for a background window, a closed window's line) or a
+ * token with no id ({@link #NO_WINDOW}: the window closed, travelled away, or is not open yet)
+ * only leaves the row empty. A row goes with its widget, when Neovim leaves its editor for good
+ * ({@link #release(StyledText)}: Detach Neovim, a form page, a failed attach), and every row goes
+ * when its Neovim ends ({@link #release(Source)}): the window ids mean nothing any more. When
+ * another Neovim serves the editors (a restart), the editor it attaches to keeps its row and its
+ * last line until the new Neovim sends one ({@link #rowFor}), and the other editors' rows go.
  *
  * <p>UI thread, but for the listeners, which the session calls on its own threads. Tested in
  * {@code tests/swt} ({@code StatusRowsTest}) and, with two editors side by side, in
@@ -61,15 +61,12 @@ final class StatusRows {
 
         void removeStatusLineListener(Consumer<GridSnapshot> listener);
 
-        void addCommandLineRowsListener(Consumer<Integer> listener);
+        void addBottomRowsListener(Consumer<BottomRows> listener);
 
-        void removeCommandLineRowsListener(Consumer<Integer> listener);
+        void removeBottomRowsListener(Consumer<BottomRows> listener);
 
-        /** The command line's rows now (0 or 1; {@code StatusLineRow#commandLineRows}). */
-        int commandLineRows();
-
-        /** Whether {@link #commandLineRows} is the Neovim's report, not its starting guess. */
-        boolean commandLineRowsReported();
+        /** The rows every editor keeps under its text now ({@link BottomRows}), Neovim's own from its start on. */
+        BottomRows bottomRows();
 
         /** Window {@code window}'s line last sent, or {@code null}. */
         GridSnapshot statusLine(int window);
@@ -89,7 +86,7 @@ final class StatusRows {
     /** Read on the session's threads ({@link #onLine}), changed on the UI thread. */
     private final List<Entry> entries = new CopyOnWriteArrayList<>();
     private final Consumer<GridSnapshot> lineListener = this::onLine;
-    private final Consumer<Integer> rowsListener = this::onCommandLineRows;
+    private final Consumer<BottomRows> rowsListener = this::onBottomRows;
     /** The Neovim whose lines the rows show; {@code null} before the first row. */
     private Source source;
 
@@ -104,11 +101,9 @@ final class StatusRows {
      * back to the front keeps what it showed.
      *
      * <p>Another Neovim (a restart): the other editors' rows go (their window ids are the old
-     * Neovim's, and the new one's may be the same numbers), but this editor keeps its row, its
-     * height and its last line until the new Neovim sends its own. Made anew, the row would start
-     * empty, at the height Neovim's default {@code 'laststatus'} gives ({@code StatusLineRow}, "From
-     * the start"), not the one the user's config gave: with another height Neovim's window would be
-     * resized twice and could scroll by a line (seen at most heights of a small editor). UI thread.
+     * Neovim's, and the new one's may be the same numbers), but this editor keeps its row and its
+     * last line until the new Neovim sends its own, and takes the new Neovim's rows, which it
+     * reported while it started. UI thread.
      *
      * @param windowToken the editor's {@code EditorWindow}, the same object for the editor's lifetime
      * @param window      reads the window's id from it, at each line
@@ -122,17 +117,12 @@ final class StatusRows {
             if (entry.text() == text) {
                 if (entry.windowToken() == windowToken) {
                     if (newNeovim) {
-                        // Kept as it is: its line stays until the new Neovim sends one, and so do
-                        // the command line's rows until it reports its own (its first report is
-                        // always passed on): taken now, the new Neovim's guess of 1 would make a
-                        // user's 'cmdheight' 0 grow a row and shrink back, and Neovim's window could
-                        // scroll. The report may have come already (during the start, before this
-                        // listened): then it is taken now; listening came first, so none is lost.
-                        // Its width goes to the new Neovim, which knows none.
+                        // Kept as it is: its line stays until the new Neovim sends one. Its rows
+                        // are the new Neovim's, which it reported while it started; with the same
+                        // config they are the ones the row has, and nothing moves. Its width goes
+                        // to the new Neovim, which knows none.
                         entry.row().forgetWidth();
-                        if (from.commandLineRowsReported()) {
-                            entry.row().commandLineRows(from.commandLineRows());
-                        }
+                        entry.row().rows(from.bottomRows());
                     } else {
                         showLast(entry);
                     }
@@ -146,7 +136,7 @@ final class StatusRows {
         Entry entry = new Entry(text, windowToken, window, row, onDispose);
         text.addListener(SWT.Dispose, onDispose);
         entries.add(entry);
-        row.commandLineRows(from.commandLineRows());
+        row.rows(from.bottomRows());
         showLast(entry);
         return row;
     }
@@ -175,7 +165,7 @@ final class StatusRows {
     void release(Source ended) {
         if (ended.equals(source)) {
             source.removeStatusLineListener(lineListener);
-            source.removeCommandLineRowsListener(rowsListener);
+            source.removeBottomRowsListener(rowsListener);
             source = null;
             entries.forEach(this::drop);
         }
@@ -201,7 +191,7 @@ final class StatusRows {
     private void useSource(Source from, StyledText keep) {
         if (source != null) {
             source.removeStatusLineListener(lineListener);
-            source.removeCommandLineRowsListener(rowsListener);
+            source.removeBottomRowsListener(rowsListener);
         }
         for (Entry entry : entries) {
             if (entry.text() != keep) {
@@ -210,13 +200,14 @@ final class StatusRows {
         }
         source = from;
         from.addStatusLineListener(lineListener);
-        from.addCommandLineRowsListener(rowsListener);
+        from.addBottomRowsListener(rowsListener);
     }
 
     private void showLast(Entry entry) {
         int window = entry.window().getAsInt();
         if (window == NO_WINDOW) {
-            // The editor's window closed, or travelled to another editor: no line to show.
+            // The editor's window closed, or travelled to another editor, or none yet: no line to
+            // draw; the row stays, empty.
             entry.row().show(StatusLines.none(NO_WINDOW));
             return;
         }
@@ -265,8 +256,8 @@ final class StatusRows {
         // Another window's (a page's): not a task on the UI thread.
     }
 
-    /** The command line's rows changed ({@code :set ch=0}; any thread): every editor keeps that many. */
-    private void onCommandLineRows(int rows) {
-        ui.asyncExec(() -> entries.forEach(entry -> entry.row().commandLineRows(rows)));
+    /** The rows below the text changed ({@code :set ls=0}, {@code :set ch=0}; any thread): every editor keeps that many. */
+    private void onBottomRows(BottomRows rows) {
+        ui.asyncExec(() -> entries.forEach(entry -> entry.row().rows(rows)));
     }
 }

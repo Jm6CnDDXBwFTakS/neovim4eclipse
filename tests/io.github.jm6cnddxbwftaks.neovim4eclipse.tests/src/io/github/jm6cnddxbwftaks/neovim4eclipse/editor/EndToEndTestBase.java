@@ -579,7 +579,13 @@ abstract class EndToEndTestBase {
      */
     static String statusRowText(StyledText text, int window) {
         Rectangle area = text.getClientArea();
-        int commandLine = StatusLineRow.COMMAND_LINE_ROWS * text.getLineHeight();
+        // The command line's rows as the session has them now (0 with a user's 'cmdheight' 0).
+        int commandLine;
+        try {
+            commandLine = Activator.getDefault().getOrCreateSession().commandLineRows() * text.getLineHeight();
+        } catch (Exception e) {
+            throw new AssertionError("no Neovim session", e);
+        }
         for (Control child : text.getChildren()) {
             if (child instanceof GridCanvas canvas && StatusLineRow.isRow(canvas) && canvas.isVisible() && canvas.grid() != null
                     && canvas.grid().window() == window && canvas.grid().height() == 1

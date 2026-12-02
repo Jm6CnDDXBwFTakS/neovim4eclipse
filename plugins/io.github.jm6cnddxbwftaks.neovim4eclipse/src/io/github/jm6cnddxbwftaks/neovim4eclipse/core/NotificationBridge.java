@@ -132,6 +132,14 @@ final class NotificationBridge implements Incoming {
         void onStatusLines(List<StatusLines.Stamped> lines);
 
         /**
+         * The rows a status line takes under an editor's window ({@link LuaScripts#STATUS_LINE}'s
+         * {@code rows}, from {@code 'laststatus'}): 1 or 0. Sent while the script installs, and when
+         * {@code :set laststatus} changes it. The editors keep that many rows for it
+         * ({@code util/BottomRows}).
+         */
+        void onStatusRows(int rows);
+
+        /**
          * Neovim deleted document buffer {@code bufnr}, or quit its window, by itself
          * ({@code <Cmd>bd}, {@code vim.cmd.quit()}): the safety nets in {@link LuaScripts#HOST_COMMANDS}
          * and {@link LuaScripts#DOCUMENT_BUFFER_MODULE}.
@@ -318,6 +326,8 @@ final class NotificationBridge implements Incoming {
             case "eclipse_highlights" -> onHighlights(args);
             case "eclipse_window_closed" -> onWindowClosed(args);
             case "eclipse_ui2_windows" -> onUi2Windows(args);
+            case "eclipse_status_rows" -> sink.onStatusRows(
+                    !args.isEmpty() && args.get(0) instanceof Number rows && rows.intValue() == 0 ? 0 : 1);
             case "eclipse_status_lines" -> sink.onStatusLines(StatusLines.all(args.isEmpty() ? null : args.get(0)));
             case "eclipse_view_page" -> onViewPage(args);
             case "eclipse_echo" -> onEcho(args);

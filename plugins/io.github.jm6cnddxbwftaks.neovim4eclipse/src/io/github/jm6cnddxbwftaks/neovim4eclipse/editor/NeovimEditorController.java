@@ -46,6 +46,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.VisualSelection;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ViewportPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.BufferSynchronizer;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.DocumentPush;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
@@ -1579,23 +1580,18 @@ public final class NeovimEditorController implements AutoCloseable {
         }
 
         @Override
-        public void addCommandLineRowsListener(Consumer<Integer> listener) {
-            session.addCommandLineRowsListener(listener);
+        public void addBottomRowsListener(Consumer<BottomRows> listener) {
+            session.addBottomRowsListener(listener);
         }
 
         @Override
-        public void removeCommandLineRowsListener(Consumer<Integer> listener) {
-            session.removeCommandLineRowsListener(listener);
+        public void removeBottomRowsListener(Consumer<BottomRows> listener) {
+            session.removeBottomRowsListener(listener);
         }
 
         @Override
-        public int commandLineRows() {
-            return session.commandLineRows();
-        }
-
-        @Override
-        public boolean commandLineRowsReported() {
-            return session.commandLineRowsReported();
+        public BottomRows bottomRows() {
+            return session.bottomRows();
         }
 
         @Override

@@ -64,6 +64,41 @@ t.test('laststatus 0, 1, 2 and 3 decide which windows have a line', function()
   t.eq({ false }, M.line(second), '3: the others have none')
 end)
 
+-- The rows an editor keeps for the line (util/BottomRows), from 'laststatus' alone: an editor's
+-- window is alone in its tabpage, so 1 gives none, and with 3 every editor keeps the row, as
+-- its window has the line whenever it is the current one.
+t.test('rows() is 1 with laststatus 2 or 3, 0 with 0 or 1', function()
+  local M = lines()
+  for ls, rows in pairs({ [0] = 0, [1] = 0, [2] = 1, [3] = 1 }) do
+    vim.o.laststatus = ls
+    t.eq(rows, M.rows(), 'laststatus=' .. ls)
+  end
+  vim.o.laststatus = 2
+end)
+
+-- Sent while the script runs, before its answer, so the session has the rows before any editor
+-- is laid out; then at once (not scheduled) at each :set laststatus that changes them, and not
+-- for one that keeps them (2 to 3).
+t.test('eclipse_status_rows is sent at the start and when the rows change', function()
+  vim.o.laststatus = 0
+  t.forget()
+  lines()
+  t.eq({ { 0 } }, t.sent('eclipse_status_rows'), 'at the start, before the answer')
+  t.forget()
+  vim.o.laststatus = 2
+  t.eq({ { 1 } }, t.sent('eclipse_status_rows'), 'at once, at the :set')
+  vim.o.laststatus = 3
+  vim.o.laststatus = 3
+  t.eq({ { 1 } }, t.sent('eclipse_status_rows'), 'the same rows: nothing more')
+  vim.o.laststatus = 1
+  t.eq({ { 1 }, { 0 } }, t.sent('eclipse_status_rows'))
+  -- A set OptionSet does not see (:noautocmd, a non-nested autocommand) is caught at SafeState.
+  vim.cmd('noautocmd set laststatus=2')
+  t.eq({ { 1 }, { 0 } }, t.sent('eclipse_status_rows'), 'no OptionSet: not yet')
+  vim.api.nvim_exec_autocmds('SafeState', {})
+  t.eq({ { 1 }, { 0 }, { 1 } }, t.sent('eclipse_status_rows'), 'at the next SafeState')
+end)
+
 t.test('the cells fill the window\'s width', function()
   local M = lines()
   vim.o.laststatus = 2

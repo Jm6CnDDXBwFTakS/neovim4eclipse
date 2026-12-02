@@ -60,6 +60,7 @@ class NotificationBridgeTest {
             @Override public void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay) {
                 events.add("ui2:" + wins + (overlay ? " overlay" : "") + (cmd != wins.stream().findFirst().orElse(-1) ? " cmd " + cmd : ""));
             }
+            @Override public void onStatusRows(int rows) { events.add("statusrows:" + rows); }
             @Override public void onStatusLines(List<StatusLines.Stamped> lines) {
                 events.add("statuslines:" + lines.stream().map(s -> s.line().window() + "="
                         + (s.line().height() == 0 ? "-" : s.line().row(0)) + "#" + s.stamp()).toList());
@@ -352,6 +353,16 @@ class NotificationBridgeTest {
         notify("eclipse_ui2_windows", -1L, 1003L, 1004L, 1005L, true); // no command line window yet
         assertEquals(List.of("ui2:[1002, 1003, 1004, 1005]", "ui2:[1002, 1005]", "ui2:[1002, 1003, 1004, 1005] overlay",
                 "ui2:[1002, 1003, 1004, 1005]", "ui2:[1003, 1004, 1005] overlay cmd -1"), events);
+    }
+
+    /** LuaScripts.STATUS_LINE's status rows ({@code util/BottomRows}): 0 only when Neovim says 0; anything else is Neovim's default, 1. */
+    @Test
+    void statusRowsArePassedOn() {
+        notify("eclipse_status_rows", 0L);
+        notify("eclipse_status_rows", 1L);
+        notify("eclipse_status_rows", "x");
+        notify("eclipse_status_rows");
+        assertEquals(List.of("statusrows:0", "statusrows:1", "statusrows:1", "statusrows:1"), events);
     }
 
     /** LuaScripts.STATUS_LINE's every window's line ({@code util/StatusLines}); no argument, no lines. */

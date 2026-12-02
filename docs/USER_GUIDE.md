@@ -59,7 +59,8 @@ wrote while it had the keyboard, its mode and colors included.
 The row is the editor's own, and so is the command line's row under it: they take two lines of
 the editor's height, Neovim's window is that much shorter, and no text hides behind them. `'laststatus'` decides as in Neovim: `0` and `1` (one window
 per editor) show none, `2` (the default) shows one in every editor, and `3`, Neovim's global
-status line, shows one in the editor with the keyboard only.
+status line, shows one in the editor with the keyboard only; the others keep the row empty, so
+their text does not move when they get the keyboard.
 
 An editor Neovim has not shown yet (restored when Eclipse starts, or opened in the background and
 never clicked into) has no Neovim window, so it has no status line either; it gets one the first

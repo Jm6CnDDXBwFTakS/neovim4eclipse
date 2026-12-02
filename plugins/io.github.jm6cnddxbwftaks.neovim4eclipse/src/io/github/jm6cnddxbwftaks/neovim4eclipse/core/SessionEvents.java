@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
@@ -38,7 +39,7 @@ final class SessionEvents implements StateSync.Listeners {
     private final java.util.Map<Runnable, Consumer<Void>> inputHandledWrappers = new java.util.concurrent.ConcurrentHashMap<>();
     private final ListenerList<GridSnapshot> pageGridListeners = new ListenerList<>("page grid", Level.WARNING);
     private final ListenerList<GridSnapshot> pageStatusListeners = new ListenerList<>("page status line", Level.WARNING);
-    private final ListenerList<Integer> commandLineRowsListeners = new ListenerList<>("command line rows", Level.WARNING);
+    private final ListenerList<BottomRows> bottomRowsListeners = new ListenerList<>("bottom rows", Level.WARNING);
     private final ListenerList<String> cmdlineTypeListeners = new ListenerList<>("command line", Level.WARNING);
     private final ListenerList<CommandWindowView> commandWindowListeners = new ListenerList<>("command-line window",
             Level.WARNING);
@@ -146,17 +147,17 @@ final class SessionEvents implements StateSync.Listeners {
         pageStatusListeners.remove(listener);
     }
 
-    /** The rows an editor keeps for the command line changed ({@code NeovimSession.commandLineRows}). */
-    void commandLineRows(int rows) {
-        commandLineRowsListeners.fire(rows);
+    /** The rows an editor keeps under its text changed ({@code NeovimSession.bottomRows}). */
+    void bottomRows(BottomRows rows) {
+        bottomRowsListeners.fire(rows);
     }
 
-    void addCommandLineRowsListener(Consumer<Integer> listener) {
-        commandLineRowsListeners.add(listener);
+    void addBottomRowsListener(Consumer<BottomRows> listener) {
+        bottomRowsListeners.add(listener);
     }
 
-    void removeCommandLineRowsListener(Consumer<Integer> listener) {
-        commandLineRowsListeners.remove(listener);
+    void removeBottomRowsListener(Consumer<BottomRows> listener) {
+        bottomRowsListeners.remove(listener);
     }
 
     void addPageGridListener(Consumer<GridSnapshot> listener) {

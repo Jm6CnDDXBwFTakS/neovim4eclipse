@@ -20,17 +20,21 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.StatusLines;
 
 /**
  * {@link StatusLineRow}: Neovim's status line of the editor's window in a row under its text, the
- * {@code StyledText}'s bottom margin made one line higher while a line is shown, with the canvas
- * over it. The line itself is {@code StatusLinesTest}'s and {@code status_line_spec.lua}'s.
+ * {@code StyledText}'s bottom margin made as high as the session's {@link BottomRows}, with the
+ * canvas over the status row. The line itself is {@code StatusLinesTest}'s and
+ * {@code status_line_spec.lua}'s.
  */
 class StatusLineRowTest {
 
     private static final int WINDOW = 1000;
+    /** The command line's rows by default ({@code 'cmdheight'} 1). */
+    private static final int COMMAND = BottomRows.DEFAULT.command();
 
     private Shell shell;
     private StyledText text;
@@ -88,52 +92,66 @@ class StatusLineRowTest {
     }
 
     /**
-     * The status line's row and the command line's are both there from the start, before Neovim's
-     * first line: the editor's first size, sent at the attach, already leaves out the row Neovim's
-     * status line takes. The status row is empty until a line comes; ui2 draws in the other.
+     * The rows are there from the start, at Neovim's defaults, before Neovim's first line: the
+     * editor's first size, sent at the attach, already leaves out the row Neovim's status line
+     * takes. The status row is empty until a line comes; ui2 draws in the other.
      */
     @Test
     void bothRowsAreThereFromTheStart() {
         int before = text.getBottomMargin();
         row();
-        assertEquals(before + (1 + StatusLineRow.COMMAND_LINE_ROWS) * text.getLineHeight(), text.getBottomMargin());
+        assertEquals(before + (1 + COMMAND) * text.getLineHeight(), text.getBottomMargin());
         assertFalse(row.canvasForTests().isVisible(), "no status line drawn yet");
         row.dispose();
         assertEquals(before, text.getBottomMargin());
     }
 
     /**
-     * With {@code 'laststatus'} 2 (Neovim's default) the first line changes no margin, so the
-     * editor's rows, and Neovim's screen, stay as first sent. Example: before, an editor of 23
-     * rows sent 24 at the attach and 23 once the line came, and a picker opened in between laid
-     * itself out a row off.
+     * A line never changes the margin: the first line, or one of no rows, only draws or leaves the
+     * row empty, so the editor's rows, and Neovim's screen, stay as sent. Example: before, an
+     * editor of 23 rows sent 24 at the attach and 23 once the line came, and a picker opened in
+     * between laid itself out a row off.
      */
     @Test
-    void theFirstLineChangesNoMargin() {
+    void aLineChangesNoMargin() {
         row();
         int first = text.getBottomMargin();
         row.show(line(WINDOW, "a.txt  1,1"));
         assertEquals(first, text.getBottomMargin(), "the same rows before and after the first line");
         assertTrue(row.canvasForTests().isVisible());
+        row.show(StatusLines.none(WINDOW)); // 'laststatus' 3, a background editor's window
+        assertEquals(first, text.getBottomMargin(), "a line of no rows leaves the row, empty");
+        assertFalse(row.canvasForTests().isVisible());
+        row.show(StatusLines.none(StatusRows.NO_WINDOW)); // no window: ignored, not this window's
+        assertEquals(first, text.getBottomMargin());
     }
 
     /**
-     * {@code 'laststatus'} 0, or 1 with one window: the first line has no rows, and the status
-     * line's row kept from the start goes; the command line's stays.
+     * {@code 'laststatus'} 0, or 1 (an editor's window is alone in its tab page): the session's
+     * rows have no status row, and the row goes, with the line it drew; the command line's stays.
+     * A line with rows (a second window in the tab page, with 1) draws nothing then: there is no
+     * row for it.
      */
     @Test
-    void aFirstLineOfNoRowsTakesTheKeptRowAway() {
+    void noStatusRowsTakeTheRowAway() {
         int before = text.getBottomMargin();
-        row().show(StatusLines.none(WINDOW));
-        assertEquals(before + StatusLineRow.COMMAND_LINE_ROWS * text.getLineHeight(), text.getBottomMargin());
+        int height = text.getLineHeight();
+        row().show(line(WINDOW, "a.txt"));
+        row.rows(new BottomRows(0, 1));
+        assertEquals(before + height, text.getBottomMargin(), "the command line's row only");
         assertFalse(row.canvasForTests().isVisible());
+        row.show(line(WINDOW, "a.txt"));
+        assertFalse(row.canvasForTests().isVisible(), "no row to draw it in");
+        row.rows(BottomRows.DEFAULT);
+        assertEquals(before + 2 * height, text.getBottomMargin(), "both rows back");
+        assertTrue(row.canvasForTests().isVisible(), "the last line drawn again");
     }
 
     @Test
     void aShownLineAddsOneLineOfMarginAndDisposeTakesItBack() {
         int before = text.getBottomMargin();
         row().show(line(WINDOW, "a.txt  1,1"));
-        assertEquals(before + (1 + StatusLineRow.COMMAND_LINE_ROWS) * text.getLineHeight(), text.getBottomMargin(),
+        assertEquals(before + (1 + COMMAND) * text.getLineHeight(), text.getBottomMargin(),
                 "the status line's row and the command line's");
         assertTrue(row.canvasForTests().isVisible());
         assertEquals("a.txt  1,1", row.canvasForTests().grid().row(0));
@@ -147,7 +165,7 @@ class StatusLineRowTest {
     @Test
     void anExistingMarginIsKept() {
         text.setBottomMargin(7);
-        int rows = (1 + StatusLineRow.COMMAND_LINE_ROWS) * text.getLineHeight();
+        int rows = (1 + COMMAND) * text.getLineHeight();
         row().show(line(WINDOW, "x"));
         assertEquals(7 + rows, text.getBottomMargin());
         row.show(line(WINDOW, "y")); // a second line adds nothing more
@@ -168,20 +186,6 @@ class StatusLineRowTest {
         assertSame(mine, row.canvasForTests().grid(), "still its own window's line");
     }
 
-    /** {@code 'laststatus'} 0, or 1 with one window: a line of no rows takes the status row away, not the command line's. */
-    @Test
-    void aLineOfNoRowsHidesTheRow() {
-        int before = text.getBottomMargin();
-        int line = text.getLineHeight();
-        row().show(line(WINDOW, "a.txt"));
-        row.show(StatusLines.none(WINDOW));
-        assertEquals(before + StatusLineRow.COMMAND_LINE_ROWS * line, text.getBottomMargin());
-        assertFalse(row.canvasForTests().isVisible());
-
-        row.show(line(WINDOW, "a.txt"));
-        assertEquals(before + (1 + StatusLineRow.COMMAND_LINE_ROWS) * line, text.getBottomMargin(), "and a line brings it back");
-    }
-
     /**
      * A user's {@code 'cmdheight'} 0: no row for the command line, so the status line sits on the
      * editor's bottom edge, where ui2's line is drawn over it while open; 1 brings the row back.
@@ -191,12 +195,12 @@ class StatusLineRowTest {
         int before = text.getBottomMargin();
         int height = text.getLineHeight();
         row().show(line(WINDOW, "a.txt"));
-        row.commandLineRows(0);
+        row.rows(new BottomRows(1, 0));
         assertEquals(before + height, text.getBottomMargin(), "the status line's row only");
         Rectangle area = text.getClientArea();
         assertEquals(new Rectangle(0, area.height - height, area.width, height), row.canvasForTests().getBounds(),
                 "on the bottom edge");
-        row.commandLineRows(1);
+        row.rows(BottomRows.DEFAULT);
         assertEquals(before + 2 * height, text.getBottomMargin(), "the command line's row back");
     }
 
@@ -206,13 +210,13 @@ class StatusLineRowTest {
         row().show(line(WINDOW, "a.txt"));
         Rectangle area = text.getClientArea();
         int height = text.getLineHeight();
-        int top = area.height - (1 + StatusLineRow.COMMAND_LINE_ROWS) * height;
+        int top = area.height - (1 + COMMAND) * height;
         assertEquals(new Rectangle(0, top, area.width, height), row.canvasForTests().getBounds());
 
         shell.setSize(500, 200); // a resize moves it along
         shell.layout(true, true);
         area = text.getClientArea();
-        top = area.height - (1 + StatusLineRow.COMMAND_LINE_ROWS) * height;
+        top = area.height - (1 + COMMAND) * height;
         assertEquals(new Rectangle(0, top, area.width, height), row.canvasForTests().getBounds());
     }
 }

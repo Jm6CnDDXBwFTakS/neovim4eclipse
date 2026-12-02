@@ -27,6 +27,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.EditorWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.FocusTarget;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.IdeAction;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
@@ -89,16 +90,8 @@ final class WindowPane {
     private final GridCanvas canvas;
     /** Neovim's status line for the page's window, a row below the text, as Neovim draws it. */
     private final GridCanvas statusRow;
-    /** Whether a status line of the page window was drawn, and has rows ({@code 'laststatus'}). UI thread. */
+    /** Whether a status line of the page window with rows was drawn. UI thread. */
     private boolean statusShown;
-    /**
-     * Whether the canvas keeps a row for the status line: from the start, before Neovim's first
-     * line, until a line of no rows says the window has none. The page's first size then already
-     * counts the row Neovim's status line takes, and Neovim's screen does not shrink a row when the
-     * line arrives (the same rule as the code editors', {@code StatusLineRow}, "From the start").
-     * UI thread.
-     */
-    private boolean statusReserved = true;
     /** The two, one above the other. */
     private final Composite rows;
     private final NeovimSession session;
@@ -122,8 +115,8 @@ final class WindowPane {
     private final PageStatus status;
     private final Consumer<GridSnapshot> gridListener = this::onGrid;
     private final Consumer<GridSnapshot> statusListener = this::onStatusRow;
-    /** {@code :set ch=0} and back: the command line's row under the status row goes, or comes back. */
-    private final Consumer<Integer> commandLineRowsListener = rows -> onUi(() -> {
+    /** {@code :set ls=0}, {@code :set ch=0} and back: the rows under the page's text go, or come back. */
+    private final Consumer<BottomRows> bottomRowsListener = rows -> onUi(() -> {
         placeRows();
         sendSize();
     });
@@ -271,17 +264,19 @@ final class WindowPane {
         session.addPageGridListener(gridListener);
         session.addPageStatusListener(statusListener);
         session.addPageClosedListener(closedListener);
-        session.addCommandLineRowsListener(commandLineRowsListener);
+        session.addBottomRowsListener(bottomRowsListener);
     }
 
     /**
-     * The rows the canvas keeps under the page window's: its status line's from the start until a
-     * line of no rows says the window has none ({@link #statusReserved}), and the command line's ({@code NeovimSession.commandLineRows}: 1, or 0 with a user's
-     * {@code 'cmdheight'} 0, when ui2's line is drawn over the status row while open). Example: 2
-     * with the default {@code 'laststatus'} and {@code 'cmdheight'}.
+     * The rows the canvas keeps under the page window's: the session's {@link BottomRows}, the
+     * status line's by {@code 'laststatus'} and the command line's (0 with a user's
+     * {@code 'cmdheight'} 0, when ui2's line is drawn over the status row while open), the same as
+     * a code editor keeps ({@code StatusLineRow}). Example: 2 with the default {@code 'laststatus'}
+     * and {@code 'cmdheight'}. Never decided by whether a line came: the page's first size already
+     * leaves them out, and a line that comes changes no size.
      */
     private int rowsBelow() {
-        return (statusReserved ? 1 : 0) + session.commandLineRows();
+        return session.bottomRows().total();
     }
 
     /** Puts the status row above the command line's rows, at the canvas's bottom; hidden without a line. */
@@ -289,7 +284,7 @@ final class WindowPane {
         if (canvas.isDisposed()) {
             return;
         }
-        if (!statusShown) {
+        if (!statusShown || session.bottomRows().status() == 0) {
             statusRow.setVisible(false);
             return;
         }
@@ -301,9 +296,8 @@ final class WindowPane {
 
     /**
      * The status line row of a page window ({@code util/Grids.pageStatusIfChanged}); this page's is
-     * drawn. A row of no height says the window has none ({@code 'laststatus'} 0): the row goes.
-     * Each time the row comes or goes, the grid canvas changes height and Neovim's screen follows
-     * it ({@link #sendSize}), so the window's rows stay the canvas's rows.
+     * drawn. A row of no height draws nothing. The rows kept under the text are not this row's to
+     * change ({@link #rowsBelow}).
      */
     private void onStatusRow(GridSnapshot row) {
         onUi(() -> {
@@ -312,10 +306,6 @@ final class WindowPane {
             }
             boolean shown = row.height() > 0;
             statusShown = shown;
-            if (shown != statusReserved) {
-                statusReserved = shown; // the row appears, or goes: the page window's rows change
-                sendSize();
-            }
             if (shown) {
                 statusRow.show(row);
             }
@@ -551,7 +541,7 @@ final class WindowPane {
         session.removePageGridListener(gridListener);
         session.removePageStatusListener(statusListener);
         session.removePageClosedListener(closedListener);
-        session.removeCommandLineRowsListener(commandLineRowsListener);
+        session.removeBottomRowsListener(bottomRowsListener);
         session.releaseFocus(target);
         commandWindowPanel.dispose();
         lineOnFocusLoss.dispose();

@@ -104,7 +104,7 @@ class StatusBarEndToEndTest extends EndToEndTestBase {
         // text; without a status line, the command line's stay.
         int line = widget.getLineHeight();
         int margin = widget.getBottomMargin() - line;
-        assertTrue(margin >= StatusLineRow.COMMAND_LINE_ROWS * line, "the rows take their margin under the text: " + widget.getBottomMargin());
+        assertTrue(margin >= io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows.DEFAULT.command() * line, "the rows take their margin under the text: " + widget.getBottomMargin());
         try {
             SessionProbe.lua(session, "vim.cmd('set laststatus=0') return 0");
             waitUntil("the status row gone", TIMEOUT_MS, () -> {

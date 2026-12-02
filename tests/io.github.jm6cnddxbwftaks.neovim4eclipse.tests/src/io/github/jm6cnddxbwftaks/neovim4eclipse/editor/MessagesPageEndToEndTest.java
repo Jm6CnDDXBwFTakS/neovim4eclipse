@@ -480,8 +480,8 @@ class MessagesPageEndToEndTest extends EndToEndTestBase {
         Point size = canvas.getSize();
         List<?> window = (List<?>) SessionProbe.lua(session, "local w = " + pane.window()
                 + " return { vim.api.nvim_win_get_width(w), vim.api.nvim_win_get_height(w) }");
-        // The canvas's rows less those drawn under the window: its status line, the command line's.
-        int below = (pane.statusRowForTests().isVisible() ? 1 : 0) + StatusLineRow.COMMAND_LINE_ROWS;
+        // The canvas's rows less those kept under the window: its status line's, the command line's.
+        int below = session.bottomRows().total();
         return ((Number) window.get(0)).intValue() == ScreenInput.cells(size.x, canvas.cellWidth())
                 && ((Number) window.get(1)).intValue() == ScreenInput.cells(size.y, canvas.cellHeight()) - below;
     }

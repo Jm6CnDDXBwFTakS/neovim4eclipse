@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.StatusLines;
 
@@ -58,10 +59,15 @@ class StatusRowsTest {
     /** A session's lines, as {@code NeovimSession} keeps and sends them. */
     private static final class FakeSource implements StatusRows.Source {
         final List<Consumer<GridSnapshot>> lineListeners = new CopyOnWriteArrayList<>();
-        final List<Consumer<Integer>> rowsListeners = new CopyOnWriteArrayList<>();
+        final List<Consumer<BottomRows>> rowsListeners = new CopyOnWriteArrayList<>();
         final Map<Integer, GridSnapshot> last = new HashMap<>();
-        int commandLineRows = 1;
-        boolean commandLineRowsReported;
+        BottomRows bottomRows = BottomRows.DEFAULT;
+
+        /** Neovim reports other rows ({@code :set ls=0}, {@code :set ch=0}). */
+        void report(BottomRows rows) {
+            bottomRows = rows;
+            rowsListeners.forEach(l -> l.accept(rows));
+        }
 
         void send(GridSnapshot line) {
             last.put(line.window(), line);
@@ -70,10 +76,9 @@ class StatusRowsTest {
 
         @Override public void addStatusLineListener(Consumer<GridSnapshot> l) { lineListeners.add(l); }
         @Override public void removeStatusLineListener(Consumer<GridSnapshot> l) { lineListeners.remove(l); }
-        @Override public void addCommandLineRowsListener(Consumer<Integer> l) { rowsListeners.add(l); }
-        @Override public void removeCommandLineRowsListener(Consumer<Integer> l) { rowsListeners.remove(l); }
-        @Override public int commandLineRows() { return commandLineRows; }
-        @Override public boolean commandLineRowsReported() { return commandLineRowsReported; }
+        @Override public void addBottomRowsListener(Consumer<BottomRows> l) { rowsListeners.add(l); }
+        @Override public void removeBottomRowsListener(Consumer<BottomRows> l) { rowsListeners.remove(l); }
+        @Override public BottomRows bottomRows() { return bottomRows; }
         @Override public GridSnapshot statusLine(int window) { return last.get(window); }
         final List<String> widths = new CopyOnWriteArrayList<>();
         @Override public void setStatusLineWidthAsync(int window, int columns) { widths.add(window + "x" + columns); }
@@ -109,7 +114,7 @@ class StatusRowsTest {
         assertSame(firstRow, rows.rowFor(first, firstWindow, () -> 1000, session), "back to the first editor: the same row");
         assertEquals(1, session.lineListeners.size(), "one listener for every row");
         int margin = first.getBottomMargin();
-        session.rowsListeners.forEach(l -> l.accept(0)); // :set ch=0
+        session.report(new BottomRows(1, 0)); // :set ch=0
         assertTrue(first.getBottomMargin() < margin, "the background editor's command line row goes too");
     }
 
@@ -150,7 +155,7 @@ class StatusRowsTest {
         int[] id = { StatusRows.NO_WINDOW };
         int before = first.getBottomMargin();
         StatusLineRow row = rows.rowFor(first, new Object(), () -> id[0], session);
-        int kept = before + (1 + StatusLineRow.COMMAND_LINE_ROWS) * first.getLineHeight();
+        int kept = before + BottomRows.DEFAULT.total() * first.getLineHeight();
         assertEquals(kept, first.getBottomMargin(), "both rows before any window or line");
         rows.showLastLines(); // as the attach does, still before the window opens
         assertEquals(kept, first.getBottomMargin(), "a line of no window takes nothing away");
@@ -162,14 +167,43 @@ class StatusRowsTest {
         assertEquals("notes.txt", shown(row));
     }
 
-    /** A closed window's line has no rows: the row goes, the command line's row stays. */
+    /**
+     * A line of no rows (a closed window's, whose token still names it; with {@code 'laststatus'} 3
+     * a background editor's) leaves the row empty, and its margin as it was: only the session's
+     * rows change the margin. Example: before, the margin lost the status row here, and the editor,
+     * back in front, sent a size one row too tall until its line came.
+     */
     @Test
-    void aLineOfNoRowsHidesTheRow() {
+    void aLineOfNoRowsLeavesTheRowEmpty() {
         FakeSource session = new FakeSource();
         StatusLineRow row = rows.rowFor(first, new Object(), () -> 1000, session);
         session.send(line(1000, "notes.txt"));
+        int margin = first.getBottomMargin();
         session.send(StatusLines.none(1000));
         assertEquals(null, shown(row));
+        assertEquals(margin, first.getBottomMargin(), "the row kept, empty");
+    }
+
+    /**
+     * {@code :set laststatus=0}: Neovim reports no status rows, and every editor's status row goes,
+     * the one in the background too; the command line's stays. {@code :set laststatus=2} brings them
+     * back, with the lines they drew.
+     */
+    @Test
+    void theSessionsRowsDecideTheMargin() {
+        FakeSource session = new FakeSource();
+        StatusLineRow firstRow = rows.rowFor(first, new Object(), () -> 1000, session);
+        rows.rowFor(second, new Object(), () -> 1001, session);
+        session.send(line(1000, "notes.txt"));
+        int line = first.getLineHeight();
+        int bare = first.getBottomMargin() - 2 * line;
+        session.report(new BottomRows(0, 1));
+        assertEquals(bare + line, first.getBottomMargin(), "the command line's row only");
+        assertEquals(bare + line, second.getBottomMargin(), "the background editor's too");
+        assertEquals(null, shown(firstRow));
+        session.report(BottomRows.DEFAULT);
+        assertEquals(bare + 2 * line, first.getBottomMargin());
+        assertEquals("notes.txt", shown(firstRow));
     }
 
     /**
@@ -199,45 +233,25 @@ class StatusRowsTest {
     }
 
     /**
-     * A restarted Neovim's guess of the command line's rows (1, Neovim's default) does not reach
-     * the kept row: a user's {@code 'cmdheight'} 0 stays 0 until the new Neovim reports its own,
-     * so the editor's text does not grow a row and shrink back.
+     * A restarted Neovim reported its rows while it started: the kept row takes them at once. With
+     * the same config they are the ones it had, and the margin stays; with another (init.lua changed
+     * {@code 'cmdheight'} 0 to 1 before Restart Neovim) it changes once.
      */
     @Test
-    void aKeptRowWaitsForTheNewNeovimsCommandLineRows() {
+    void aKeptRowTakesTheNewNeovimsRows() {
         FakeSource before = new FakeSource();
-        before.commandLineRows = 0;
-        Object window = new Object();
-        StatusLineRow kept = rows.rowFor(first, window, () -> 1000, before);
-        before.send(line(1000, "notes.txt"));
-        int margin = first.getBottomMargin();
-        FakeSource after = new FakeSource(); // commandLineRows 1: the guess
-        rows.rowFor(first, window, () -> 1000, after);
-        assertEquals(margin, first.getBottomMargin(), "not the guess");
-        after.rowsListeners.forEach(l -> l.accept(0)); // its first report: 0, the user's again
-        assertEquals(margin, first.getBottomMargin());
-        after.rowsListeners.forEach(l -> l.accept(1)); // a later :set ch=1
-        assertTrue(first.getBottomMargin() > margin, "a real change still goes through");
-        assertEquals("notes.txt", shown(kept));
-    }
-
-    /**
-     * The new Neovim reported its rows before the kept row listened (during its start): the report
-     * is taken at once. Example: init.lua changed from 'cmdheight' 0 to 1 before Restart Neovim.
-     */
-    @Test
-    void aKeptRowTakesAReportThatCameBeforeItListened() {
-        FakeSource before = new FakeSource();
-        before.commandLineRows = 0;
+        before.report(new BottomRows(1, 0));
         Object window = new Object();
         rows.rowFor(first, window, () -> 1000, before);
         before.send(line(1000, "notes.txt"));
         int margin = first.getBottomMargin();
-        FakeSource after = new FakeSource();
-        after.commandLineRows = 1;
-        after.commandLineRowsReported = true; // reported already, as 1
-        rows.rowFor(first, window, () -> 1000, after);
-        assertTrue(first.getBottomMargin() > margin, "the new Neovim's row: " + first.getBottomMargin() + " vs " + margin);
+        FakeSource same = new FakeSource();
+        same.bottomRows = new BottomRows(1, 0);
+        rows.rowFor(first, window, () -> 1000, same);
+        assertEquals(margin, first.getBottomMargin(), "the same config: nothing moves");
+        FakeSource other = new FakeSource(); // Neovim's defaults: 'cmdheight' 1
+        rows.rowFor(first, window, () -> 1000, other);
+        assertEquals(margin + first.getLineHeight(), first.getBottomMargin(), "the new Neovim's row");
     }
 
     /**

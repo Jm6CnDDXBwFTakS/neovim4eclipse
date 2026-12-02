@@ -31,6 +31,17 @@
 -- default line is drawn instead. Example: `notes.txt` in a window 12 columns wide: cells `n, o, t,
 -- e, s, ., t, x, t, " ", " ", " "`, every hl 1, attrs `StatusLine`'s colors.
 --
+-- The rows an editor keeps for it: `rows()`
+-- The editor keeps the status line's row under its text from Neovim's option, not from the
+-- lines (util/BottomRows): `rows()` is the rows the status line takes under an editor's window
+-- when it is the current one, 1 with 'laststatus' 2 or 3, 0 with 0 or 1 (an editor's window is
+-- alone in its tabpage). Sent as `eclipse_status_rows(rows)` when this file runs, before its
+-- answer (so the session has it before any editor is laid out), and at each `:set laststatus`
+-- that changes it, at once, not scheduled: the editor then lays itself out and sends its new
+-- size, and Neovim's screen keeps its size or is resized once. A set OptionSet does not see is
+-- caught at the next SafeState. Example: `:set ls=0` takes the
+-- row away, the editor shows one more text row, and the screen's rows stay the same.
+--
 -- When it is sent
 -- The focused editor's line comes with each key's state snapshot (LuaScripts.STATE_SNAPSHOT). Every
 -- window's line comes as `eclipse_status_lines` (`{{win, line, stamp}, ...}`) when what a background line
@@ -63,6 +74,20 @@ function M.set_width(win, cols)
   if M.widths[win] ~= cols then
     M.widths[win] = cols
     M.send_all()
+  end
+end
+
+function M.rows()
+  local ls = vim.o.laststatus
+  return (ls == 2 or ls == 3) and 1 or 0
+end
+
+local sent_rows
+local function send_rows()
+  local rows = M.rows()
+  if rows ~= sent_rows then
+    sent_rows = rows
+    vim.rpcnotify(vim.g.neovim4eclipse_channel or 0, 'eclipse_status_rows', rows)
   end
 end
 
@@ -193,6 +218,15 @@ vim.api.nvim_create_autocmd('WinClosed', { group = group, callback = function(ev
   vim.rpcnotify(vim.g.neovim4eclipse_channel or 0, 'eclipse_status_lines', { { win, { false }, M.stamp } })
 end })
 vim.api.nvim_create_autocmd('OptionSet', { group = group,
-  pattern = { 'laststatus', 'statusline' }, callback = M.send_all })
+  pattern = { 'laststatus', 'statusline' }, callback = function()
+    send_rows()
+    M.send_all()
+  end })
+-- A set OptionSet does not see (:noautocmd, an autocommand without `nested`, such as a lazy
+-- plug-in's User event that sets 'laststatus' 3) is taken at the next moment Neovim waits for
+-- input: one check every route passes, as LuaScripts.UI2 does for 'cmdheight'. send_rows sends
+-- only a change, so it costs a comparison.
+vim.api.nvim_create_autocmd('SafeState', { group = group, callback = send_rows })
 package.loaded['neovim4eclipse.statusline'] = M
+send_rows()
 return true

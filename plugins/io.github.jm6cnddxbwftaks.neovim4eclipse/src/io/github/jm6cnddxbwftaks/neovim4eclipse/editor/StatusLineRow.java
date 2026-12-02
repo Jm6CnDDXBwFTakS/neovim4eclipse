@@ -12,6 +12,7 @@ import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Listener;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 
 /**
@@ -21,39 +22,34 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
  * sections, if the user has it), and in {@code StatusLineNC} once another editor has the keyboard.
  *
  * <h2>Where: the text widget's bottom margin</h2>
- * The rows are the {@code StyledText}'s bottom margin: the status line's, while one is shown, with a
- * {@link GridCanvas} over it as the widget's child, and under it the command line's
- * ({@link #commandLineRows}), where ui2 draws Neovim's {@code :} line and its messages. So the
- * editor is laid out as Neovim's screen: text, status line, command line. A margin is not text: Eclipse
- * never draws or scrolls text into it, so no line hides behind the row, and another editor's
- * layout (the rulers, the overview ruler) is left as it is. {@code ViewportFollower} counts the
- * editor's rows without the margin, so Neovim's window gets exactly the rows shown, and its status
- * line is the row below them, as here. The margin the widget had before is kept and restored.
+ * The rows are the {@code StyledText}'s bottom margin: the status line's, with a {@link GridCanvas}
+ * over it as the widget's child, and under it the command line's, where ui2 draws Neovim's
+ * {@code :} line and its messages. So the editor is laid out as Neovim's screen: text, status
+ * line, command line. A margin is not text: Eclipse never draws or scrolls text into it, so no
+ * line hides behind the row, and another editor's layout (the rulers, the overview ruler) is left
+ * as it is. {@code ViewportFollower} counts the editor's rows without the margin, so Neovim's
+ * window gets exactly the rows shown, and its status line is the row below them, as here. The
+ * margin the widget had before is kept and restored.
  *
- * <h2>What</h2>
+ * <h2>How many rows: Neovim's options, not the lines</h2>
+ * How many rows the margin keeps is {@link BottomRows}, one value the session has from Neovim's
+ * options ({@code 'laststatus'}, the user's {@code 'cmdheight'}) from its start on, passed in by
+ * {@link #rows}: never guessed from whether a line came. So the editor's first size, sent at the
+ * attach before any line ({@code ViewportFollower.sendSizeFirst}), already leaves out the rows
+ * Neovim has below its window ({@code viewport.lua}'s {@code overhead}), and a line that comes or
+ * goes changes no size. Example: before, the editor learned of the status row from the first
+ * line, a few milliseconds after its size: an editor of 23 rows gave Neovim 24, then 23, and a
+ * picker opened in between (Telescope, at once after the editor opened) laid its list out for 24,
+ * so a click taken from the first drawing landed on the next entry.
+ *
+ * <h2>What the row draws</h2>
  * The lines come from Neovim, evaluated per window ({@code LuaScripts.STATUS_LINE},
- * {@code util/StatusLines}), for every window; this row shows its own window's ({@code window}).
- * A line of no rows ({@code 'laststatus'} 0 or 1) takes the status row away; the command line's
- * stays, unless the user's {@code 'cmdheight'} is 0 ({@link #commandLineRows}).
- *
- * <h2>From the start: the row is kept until Neovim says there is none</h2>
- * The status line's row is in the margin from the first layout, before Neovim's first line
- * arrives, empty until then ({@link #reserved}). The editor's first size goes to Neovim at the
- * attach, before any line ({@code ViewportFollower.sendSizeFirst}), and Neovim counts the status
- * line among the rows below its window ({@code viewport.lua}'s {@code overhead}). Without the row
- * kept, that first size would count the status line's pixels as one more text row: Neovim's screen
- * one row too tall until the line came, a few milliseconds later, then shrunk by one row
- * ({@code VimResized}). Example: an editor of 23 rows gave Neovim 24, then 23; a picker opened in
- * between (Telescope, at once after the editor opened) laid its list out for 24 and moved it a row
- * when redrawn, so a click taken from the first drawing landed on the next entry. With
- * {@code 'laststatus'} 2 (Neovim's default) the first size is the final one, and with 3 on a new
- * editor's first attach. With 0, or 1 and one window, the first line has no rows and the row goes:
- * the screen is then one row short for those milliseconds instead, the same case the other way
- * round. Not covered: with 3 a background editor's line has no rows (only the current window has
- * one), so its row goes, and when it gets the keyboard again its first size is one row too tall
- * until its line comes, as before; and a window closed while its editor's token still names it
- * sends a line of no rows, which takes the row away too (Neovim's line does not say why it has no
- * rows).
+ * {@code util/StatusLines}), for every window; this row draws its own window's ({@code window}),
+ * and only while the margin has a status row. A line of no rows draws nothing, and the row stays,
+ * empty: with {@code 'laststatus'} 3 a background editor's window has no line in Neovim (the one
+ * line is the current window's), but its row is kept, so its text does not move when it comes to
+ * the front; a window that closed or travelled away, or none yet ({@link StatusRows#NO_WINDOW}),
+ * draws nothing either.
  *
  * <p>UI thread only. Tested in {@code tests/swt} ({@code StatusLineRowTest}).
  */
@@ -80,27 +76,19 @@ final class StatusLineRow {
     private int widthColumns = -1;
     private final Listener onChange = e -> place();
     /**
-     * The command line's rows under the status line: {@code 'cmdheight'} as the plug-in sets it
-     * ({@code LuaScripts.UI2}), 1. ui2 draws the line there ({@code FloatingWindows}), as Neovim lays
-     * out its screen. A user's larger {@code 'cmdheight'} still works: ui2's window then reaches up
-     * over the status line, from the editor's bottom edge ({@code util/FloatPlacement}). A user's
-     * {@code 'cmdheight'} 0 makes it 0 ({@code NeovimSession.commandLineRows}): no row is kept, and
-     * ui2's line, drawn only while open, lies on the editor's bottom edge, over the status line, as
-     * in Neovim with 0. Example: an editor of 30 rows shows 29 of text with 0, 28 with 1.
+     * The rows kept under the text ({@link BottomRows}): Neovim's defaults until {@link #rows}
+     * passes the session's. A user's larger {@code 'cmdheight'} still works with one command row:
+     * ui2's window then reaches up over the status line, from the editor's bottom edge
+     * ({@code util/FloatPlacement}). With a user's {@code 'cmdheight'} 0 no row is kept for the
+     * command line, and ui2's line, drawn only while open, lies on the editor's bottom edge, over
+     * the status line, as in Neovim with 0. Example: an editor of 30 rows shows 29 of text with 0,
+     * 28 with 1.
      */
-    private int commandLineRows = COMMAND_LINE_ROWS;
-
-    /** The command line's rows by default ({@code 'cmdheight'} 1, as the plug-in sets it). */
-    static final int COMMAND_LINE_ROWS = 1;
+    private BottomRows rows = BottomRows.DEFAULT;
 
     /** The margin this row added to the widget's bottom margin, in pixels. */
     private int added;
-    /**
-     * Whether the margin keeps a row for the status line: until a line of no rows says the window
-     * has none (see the class comment, "From the start"), and again once a line has rows.
-     */
-    private boolean reserved = true;
-    /** Whether a line of this window was shown, so that the canvas draws something. */
+    /** Whether a line of this window with rows was shown, so that the canvas draws something. */
     private boolean shown;
 
     /**
@@ -120,28 +108,21 @@ final class StatusLineRow {
         canvas.setVisible(false);
         text.addListener(SWT.Resize, onChange);
         text.addListener(SWT.Paint, onChange); // a new font or zoom changes the line height
-        place(); // the status line's row and the command line's are there from the start
+        place(); // the rows are there from the start, at Neovim's defaults until rows() passes the session's
     }
 
     /**
-     * Shows {@code line} if it is this editor's window's: a line of no rows hides the row. Lines of
-     * other windows are ignored. A line of no window ({@link StatusRows#NO_WINDOW}: the editor has
-     * no window yet, before its first attach, or its window closed or travelled away) says nothing
-     * of {@code 'laststatus'}: the canvas stops drawing, and the row stays kept as it was. Example:
-     * a new editor hears one before its window opens; taking the row away then would make the
-     * attach's first size one row too tall again (the class comment, "From the start").
+     * Draws {@code line} if it is this editor's window's and has rows; a line of no rows draws
+     * nothing. Lines of other windows are ignored. The rows kept stay as they are: a line never
+     * changes the margin ({@link #rows} does). Example: a new editor hears a line of no window
+     * ({@link StatusRows#NO_WINDOW}) before its window opens; the row stays, empty, until the
+     * window's line comes.
      */
     void show(GridSnapshot line) {
         if (text.isDisposed() || line.window() != window.getAsInt()) {
             return;
         }
-        if (line.window() == StatusRows.NO_WINDOW) {
-            shown = false;
-            place();
-            return;
-        }
-        reserved = line.height() > 0;
-        shown = reserved;
+        shown = line.height() > 0;
         if (shown) {
             canvas.show(line);
         }
@@ -159,10 +140,13 @@ final class StatusLineRow {
         widthColumns = -1;
     }
 
-    /** Keeps {@code rows} rows for the command line (0 or 1; see {@link #commandLineRows}). UI thread. */
-    void commandLineRows(int rows) {
-        if (rows != commandLineRows) {
-            commandLineRows = rows;
+    /**
+     * Keeps {@code rows} under the text ({@link BottomRows}, the session's): the margin changes, and
+     * with it the editor's rows, which {@code ViewportFollower} then sends. UI thread.
+     */
+    void rows(BottomRows rows) {
+        if (!rows.equals(this.rows)) {
+            this.rows = rows;
             place();
         }
     }
@@ -193,13 +177,13 @@ final class StatusLineRow {
         }
         reportWidth();
         int lineHeight = text.getLineHeight();
-        int height = ((reserved ? 1 : 0) + commandLineRows) * lineHeight;
+        int height = rows.total() * lineHeight;
         if (height != added) {
             int base = Math.max(0, text.getBottomMargin() - added);
             added = height;
             text.setBottomMargin(base + added); // redraws the widget; the next paint finds nothing to change
         }
-        if (!shown) {
+        if (!shown || rows.status() == 0) {
             canvas.setVisible(false);
             return;
         }

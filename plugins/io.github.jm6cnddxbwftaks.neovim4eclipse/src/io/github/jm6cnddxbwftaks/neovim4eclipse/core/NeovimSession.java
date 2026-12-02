@@ -30,6 +30,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.Mode;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.NeovimApi;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.NeovimErrorException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.WinCursor;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandOrigin;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Diagnostic;
@@ -275,15 +276,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private boolean searching;
     /** The type of the command line open now ({@code ":"}, {@code "/"} ...), {@code ""} for none; from ui2. */
     private volatile String cmdlineType = "";
-    /** {@link #commandLineRows()}: written on the reader thread, read on the UI thread. */
-    private volatile int commandLineRows = 1;
     /**
-     * Whether ui2 has reported the rows yet ({@code eclipse_ui2_windows}): until then
-     * {@link #commandLineRows} is a guess, Neovim's own default. The first report is passed on even
-     * when it equals the guess, so that an editor that kept another Neovim's rows (a restart,
-     * {@code editor/StatusRows}) hears this one's. Written on the reader thread, read on any.
+     * The rows an editor keeps under its text ({@link #bottomRows()}): Neovim's defaults until the
+     * scripts report theirs, which they do while the session starts ({@link LuaScripts#UI2},
+     * {@link LuaScripts#STATUS_LINE}), before any editor is laid out. Written on the reader thread,
+     * read on any.
      */
-    private volatile boolean commandLineRowsReported;
+    private volatile BottomRows bottomRows = BottomRows.DEFAULT;
     /** Neovim's screen grids, from its UI events ({@code ext_multigrid}); RPC reader thread only. */
     private final Grids grids = new Grids();
     /**
@@ -1139,33 +1138,35 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     /**
-     * The rows an editor keeps under its status line for Neovim's command line: 1, as Neovim's
-     * screen has ({@code 'cmdheight'} 1), or 0 when the user's {@code 'cmdheight'} is 0
-     * ({@link LuaScripts#UI2}): the editor then shows one more text row, and ui2's line is drawn
-     * over the status line while it is open ({@code util/Grids}). Any thread.
+     * The rows an editor keeps under its text for Neovim's status line and command line
+     * ({@link BottomRows}): from {@code 'laststatus'} ({@link LuaScripts#STATUS_LINE}) and the
+     * user's {@code 'cmdheight'} ({@link LuaScripts#UI2}), reported while the session starts and
+     * on each change, so an editor laid out at its attach already has Neovim's own. Any thread.
+     */
+    public BottomRows bottomRows() {
+        return bottomRows;
+    }
+
+    /**
+     * The command line's rows an editor keeps under its status line: 1, as Neovim's screen has
+     * ({@code 'cmdheight'} 1), or 0 when the user's {@code 'cmdheight'} is 0 ({@link LuaScripts#UI2}):
+     * the editor then shows one more text row, and ui2's line is drawn over the status line while
+     * it is open ({@code util/Grids}). Any thread.
      */
     public int commandLineRows() {
-        return commandLineRows;
+        return bottomRows.command();
     }
 
     /**
-     * Whether ui2 has reported {@link #commandLineRows()} yet; until then it is Neovim's default, a
-     * guess. Its first report may come before an editor listens (during the start). Any thread.
+     * Hears {@link #bottomRows()} change ({@code :set ls=0}, {@code :set ch=0}), on the RPC reader
+     * thread; the listener hops to the UI thread itself.
      */
-    public boolean commandLineRowsReported() {
-        return commandLineRowsReported;
+    public void addBottomRowsListener(Consumer<BottomRows> listener) {
+        events.addBottomRowsListener(listener);
     }
 
-    /**
-     * Hears {@link #commandLineRows()} change (a {@code :set ch=0}), on the RPC reader thread; the
-     * listener hops to the UI thread itself.
-     */
-    public void addCommandLineRowsListener(Consumer<Integer> listener) {
-        events.addCommandLineRowsListener(listener);
-    }
-
-    public void removeCommandLineRowsListener(Consumer<Integer> listener) {
-        events.removeCommandLineRowsListener(listener);
+    public void removeBottomRowsListener(Consumer<BottomRows> listener) {
+        events.removeBottomRowsListener(listener);
     }
 
     /**
@@ -2750,18 +2751,26 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         @Override
         public void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay) {
             grids.ui2Windows(wins, cmd, msg, overlay); // on the reader thread, as the grids' redraws
-            int rows = overlay ? 0 : 1;
-            if (rows != commandLineRows || !commandLineRowsReported) {
-                commandLineRows = rows; // before the floats: the editor places them by its rows
-                commandLineRowsReported = true; // after the rows: a reader seeing it sees them
-                events.commandLineRows(rows);
-            }
+            setBottomRows(bottomRows.withCommand(overlay ? 0 : 1)); // before the floats: the editor places them by its rows
             // A new ui2 window (ui2 makes its line's window anew after expanded output, and the
             // plug-in names it only once the redraw that made it has ended): until now it was an
             // ordinary float, drawn over the status line with the overlay. Between redraws no
             // flush is coming to send the floats again, so they go now; in a redraw, at its flush.
             if (grids.betweenRedraws()) {
                 sendFloatsIfChanged();
+            }
+        }
+
+        @Override
+        public void onStatusRows(int rows) {
+            setBottomRows(bottomRows.withStatus(rows));
+        }
+
+        /** Keeps {@code rows} and tells the editors, if they changed. Reader thread. */
+        private void setBottomRows(BottomRows rows) {
+            if (!rows.equals(bottomRows)) {
+                bottomRows = rows;
+                events.bottomRows(rows);
             }
         }
 

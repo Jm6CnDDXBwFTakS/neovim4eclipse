@@ -42,7 +42,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
  *
  * <p>{@code 'cmdheight'} 2 and more is left out: the editor keeps one row for the command line,
  * and ui2's window reaches up over the status line from the bottom edge
- * ({@code StatusLineRow.commandLineRows}). A restart is {@code RestartNeovimEndToEndTest}'s.
+ * ({@code StatusLineRow}'s {@code rows}). A restart is {@code RestartNeovimEndToEndTest}'s.
  */
 class BottomRowsEndToEndTest extends EndToEndTestBase {
 
@@ -119,28 +119,12 @@ class BottomRowsEndToEndTest extends EndToEndTestBase {
         settle();
         Layout settled = neovim();
         int expected = settled.screenRows() == before.screenRows() ? 0 : 1;
-        if (resizesTwiceToday(step)) {
-            expected = 2;
-        }
         int resizes = settled.resizes() - before.resizes();
         if (resizes != expected) {
             failures.add(step + ": Neovim's screen was resized " + resizes + " times, expected " + expected
                     + " (" + before.screenRows() + " rows before, " + settled.screenRows() + " after)");
         }
         return settled;
-    }
-
-    /**
-     * The steps that resize Neovim's screen twice: the editor learns whether its window has a
-     * status line from the line itself, which comes after the size the editor sent. With
-     * {@code 'laststatus'} 0 or 1 a new editor keeps the status row until its first line says
-     * there is none; {@code :set laststatus} resizes once for the overhead and once for the
-     * margin; with 3 the background editor's line has no rows, so it comes back without the row.
-     */
-    private static boolean resizesTwiceToday(String step) {
-        return step.startsWith("after :set laststatus=0") || step.startsWith("after :set laststatus=2")
-                || step.startsWith("with other.txt opened (laststatus=0") || step.startsWith("with other.txt opened (laststatus=1")
-                || step.startsWith("with test.txt back in front (laststatus=3");
     }
 
     /**

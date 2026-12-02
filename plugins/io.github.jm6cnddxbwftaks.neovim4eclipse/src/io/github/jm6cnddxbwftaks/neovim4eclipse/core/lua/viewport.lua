@@ -41,9 +41,11 @@
 -- - `eclipse_wrap(buf, on, win)`: `:set wrap` or `:set nowrap`, which Eclipse turns into the
 --   editor's word wrap. An option the plug-in set itself is not reported back (the `applying`
 --   flag), as `CaretSync` ignores its own caret moves.
--- - `eclipse_viewport()`: an option that changes the overhead changed (`:set number`, `laststatus`,
+-- - `eclipse_viewport()`: an option that changes the overhead changed (`:set number`, `winbar`,
 --   ...); the session measures it again and resizes. Sent once per batch (scheduled), so `:set nu
---   rnu` resizes once.
+--   rnu` resizes once. Not for `'laststatus'`: the editor keeps the status line's row by it
+--   (LuaScripts.STATUS_LINE's `eclipse_status_rows`), and the size it then sends is measured with
+--   the new overhead; a resize here too, with the editor's old size, made two for one `:set ls`.
 -- - `eclipse_topline(buf, line, win)`: the current window scrolled without the cursor moving
 --   (`Ctrl-E`, `zt`, a resize); the editor scrolls to `line`. A scroll that moves the cursor
 --   (`50G`, `j` at the bottom) is reported again here, after `eclipse_cursor` already carried the
@@ -161,7 +163,7 @@ local pending = false
 vim.api.nvim_create_autocmd('OptionSet', {
   group = group,
   pattern = { 'number', 'relativenumber', 'numberwidth', 'signcolumn', 'foldcolumn',
-              'statuscolumn', 'laststatus', 'winbar', 'showtabline', 'cmdheight' },
+              'statuscolumn', 'winbar', 'showtabline', 'cmdheight' },
   callback = function()
     if pending then
       return
