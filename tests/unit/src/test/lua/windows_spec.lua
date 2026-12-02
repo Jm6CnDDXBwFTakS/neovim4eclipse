@@ -2220,14 +2220,44 @@ end)
 -- picker's prompt: a scratch buffer, no file), through every route that passes the : line. The
 -- host commands' one rule (neovim_owns) decides, on every route alike: Neovim's for what acts on
 -- that window or its buffer, Eclipse's for the rest. A command added to the table without a line
--- here fails ("every command has a line").
+-- here fails ("every command has a line"). A row of Neovim's also checks what Neovim did (its
+-- `neovim` function), so that each cell tells the rule's answer: were the rule to answer Eclipse,
+-- Eclipse would get the command and nothing would happen to the float, and the cell fails on both.
+local function closed(float)
+  t.ok(not vim.api.nvim_win_is_valid(float), 'the float closed')
+end
+local function unloaded(float, buf)
+  closed(float)
+  t.ok(not vim.api.nvim_buf_is_loaded(buf), 'its buffer is gone')
+end
+-- The float's buffer made one that can be written (a commit message, say), and changed, so that
+-- :x writes too; the state counts the writes.
+local function writable(buf)
+  vim.bo[buf].buftype = 'acwrite'
+  vim.api.nvim_buf_set_name(buf, 'commit-message')
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'changed' })
+  local state = { written = 0 }
+  vim.api.nvim_create_autocmd('BufWriteCmd', { buffer = buf, callback = function()
+    state.written = state.written + 1
+    vim.bo[buf].modified = false
+  end })
+  return state
+end
+local function written_and_closed(float, _, state)
+  t.eq(1, state.written, "the float's buffer was written")
+  closed(float)
+end
 local IN_A_FLOAT = {
   -- Neovim's: the float's own window or buffer.
-  quit = { line = 'q', neovim = true }, close = { line = 'close', neovim = true },
-  file = { line = 'file renamed.txt', neovim = true },
-  bdelete = { line = 'bd', neovim = true }, bwipeout = { line = 'bw', neovim = true },
-  bunload = { line = 'bun', neovim = true },
-  wq = { line = 'wq', neovim = true }, xit = { line = 'x', neovim = true }, exit = { line = 'exit', neovim = true },
+  quit = { line = 'q', neovim = closed }, close = { line = 'close', neovim = closed },
+  file = { line = 'file renamed.txt', neovim = function(_, buf)
+    t.eq('renamed.txt', vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ':t'), "the float's buffer is renamed")
+  end },
+  bdelete = { line = 'bd', neovim = unloaded }, bwipeout = { line = 'bw', neovim = unloaded },
+  bunload = { line = 'bun', neovim = unloaded },
+  wq = { line = 'wq', setup = writable, neovim = written_and_closed },
+  xit = { line = 'x', setup = writable, neovim = written_and_closed },
+  exit = { line = 'exit', setup = writable, neovim = written_and_closed },
   -- Eclipse's: they are about editors, wherever typed.
   wall = { line = 'wa' }, qall = { line = 'qa' }, quitall = { line = 'quitall' }, wqall = { line = 'wqa' },
   xall = { line = 'xa' }, edit = { line = 'e other.txt' }, enew = { line = 'enew' }, tabclose = { line = 'tabc' },
@@ -2263,12 +2293,16 @@ for name, row in pairs(IN_A_FLOAT) do
       if row.skip then
         t.skip(row.skip)
       end
-      float_over_a_document()
+      local float, buf = float_over_a_document()
+      local state = row.setup and row.setup(buf)
       pcall(route.run, row.line)
       local got = vim.tbl_map(function(c)
         return c[1]
       end, t.commands())
       t.eq(row.neovim and {} or { name }, got)
+      if row.neovim then
+        row.neovim(float, buf, state)
+      end
     end)
   end
 end
