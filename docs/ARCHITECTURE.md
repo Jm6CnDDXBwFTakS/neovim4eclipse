@@ -1089,9 +1089,10 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   ..., the table in `util/HostCommand`) runs only alone on its line. A line with no line break that
   the parser reads as one such command (`:tabn 3`, and `:terminal make | tee log`, whose `|` is the
   command's) is replaced with `setcmdline()` by `:Eclipse ++run {the line, in hex}`, a user command
-  that decides it when it runs, runs its form `:Eclipse[!] {full name} {args}`, which sends
-  `eclipse_command`, and puts the typed line back in the history. Example: `:tabn 3` runs as
-  `:Eclipse tabnext 3`. Any other line is split by its text alone at every `|`, line break and carriage return (after
+  that decides it when it runs, carries it out (the full name, the `!` and the arguments as data,
+  never a second line to be parsed, the way a hand-typed `:Eclipse[!] {full name} {args}` goes),
+  which sends `eclipse_command`, and puts the typed line back in the history. Example: `:tabn 3`
+  is carried out as `tabnext` with `3`. Any other line is split by its text alone at every `|`, line break and carriage return (after
   which `:help` runs the rest), and
   when a part may be Eclipse's, the whole line is refused (`:w | q`, `:echo 1 | tabn 2`); else
   Neovim runs it as typed, by its own rules. The split is stricter than Vim's reading (a `|` in a

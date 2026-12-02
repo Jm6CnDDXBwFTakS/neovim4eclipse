@@ -72,7 +72,7 @@ t.test('arguments are passed as typed, a count becomes the argument, and | goes 
   t.type(':2tabn<CR>')
   t.type(':Eclipse! quit | let g:after = 1<CR>')
   t.eq({
-    -- The backslash keeps it one argument; :Eclipse's fargs drop it. A file name is made a full
+    -- The backslash keeps it one word, which goes to Eclipse without it. A file name is made a full
     -- path (the next tests).
     { 'edit', false, { sent_path(vim.fn.getcwd() .. '/my file.txt') } },
     { 'tabnext', false, { '2' } },
