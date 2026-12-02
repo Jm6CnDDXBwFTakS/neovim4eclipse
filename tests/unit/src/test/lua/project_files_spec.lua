@@ -394,7 +394,7 @@ for _, kind in ipairs(ENDLESS) do
     local path = file(root, 'endless.txt')
     local made = kind[2](path)
     if not made then
-      t.skip('this system has no ' .. kind[1])
+      t.skip('this system cannot make ' .. kind[1])
     end
     path = type(made) == 'string' and made or path
     vim.env.ENDLESS = path
