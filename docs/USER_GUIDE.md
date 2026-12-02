@@ -527,8 +527,10 @@ file's own text.
 A `:` line that opens or switches editors is over when the editor is there, as in Vim: what you type
 ahead, and what follows it in a mapping or a macro, goes into the file it opens (`:e new.txt`, `ihello`).
 Not after `<Cmd>`, the `Ctrl-W` keys or `gt`, which go on at once. If Eclipse is busy for 8 seconds, what
-you typed ahead is dropped, with a message; so it is at Ctrl-C, and when a form page comes to the front,
-which Neovim does not drive.
+you typed ahead is dropped, with a message; so it is at Ctrl-C, when a form page comes to the front,
+which Neovim does not drive, and when the command is never carried out (you clicked into another
+editor before it arrived, or switched Neovim mode off), with an error that says it was not carried
+out.
 
 Neovim reads these commands, so they are written as in Neovim (`:wa`, `:wal`, `:wall`), and they
 work wherever a `:` line runs: typed on the line, from a mapping in your `init.lua` (`<leader>q` →

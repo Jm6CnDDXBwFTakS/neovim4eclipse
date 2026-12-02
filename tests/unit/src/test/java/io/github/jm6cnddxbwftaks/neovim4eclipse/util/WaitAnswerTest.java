@@ -34,7 +34,10 @@ class WaitAnswerTest {
         assertEquals(new Answer("", true), WaitAnswer.answer(false, Front.NEOVIMS, ""), ":e b.txt, b.txt attached");
         assertEquals(new Answer("E37: No write since last change", true),
                 WaitAnswer.answer(false, Front.NEOVIMS, "E37: No write since last change"), "refused: Neovim stays, the keys are its");
-        assertEquals(new Answer("", false), WaitAnswer.answer(false, Front.NEOVIMS, null), "never carried out");
+        assertEquals(new Answer(WaitAnswer.NOT_CARRIED_OUT, false), WaitAnswer.answer(false, Front.NEOVIMS, null),
+                "never carried out: the keys are dropped, and the error says why");
+        assertEquals(new Answer(WaitAnswer.NOT_CARRIED_OUT, false), WaitAnswer.answer(false, Front.ANOTHERS, null),
+                "never carried out, Neovim mode off");
         assertEquals(new Answer("", false), WaitAnswer.answer(false, Front.ANOTHERS, ""), "a form page in front: for neither");
     }
 }

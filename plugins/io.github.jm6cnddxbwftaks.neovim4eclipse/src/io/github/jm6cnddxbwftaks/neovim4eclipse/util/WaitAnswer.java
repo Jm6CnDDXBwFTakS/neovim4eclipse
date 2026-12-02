@@ -15,8 +15,20 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  * what is in front is Neovim's. Example: {@code :e b.txt}, then {@code ihello} typed at once: the
  * answer comes once b.txt's editor is attached, and the hello goes into b.txt; if the editor in front
  * is a form page instead, the hello is dropped, never typed into a.txt.
+ *
+ * <p>A command that was never carried out (typed in a page, then a click into the code before it
+ * arrived; Neovim mode switched off meanwhile; or one that threw, whose error is in the log) ends the
+ * wait with {@link #NOT_CARRIED_OUT}, so the keys dropped after it are explained instead of vanishing
+ * without a word. Which cause it was is not known here ({@code HostCommands.outcome} keeps only that
+ * no outcome was recorded), so the text names the two a user brings about.
  */
 public final class WaitAnswer {
+
+    /**
+     * The error of a command never carried out. Neovim shows it as the command's error, as it shows
+     * Eclipse's refusal of one ({@code host_commands.lua}, {@code wait_for_answer}).
+     */
+    public static final String NOT_CARRIED_OUT = "neovim4eclipse: command not carried out: the editor lost the focus or Neovim mode is off";
 
     /** What the workbench has in front. */
     public enum Front {
@@ -68,6 +80,6 @@ public final class WaitAnswer {
             return null;
         }
         // Never carried out, or what is in front is not Neovim's: the keys typed ahead are for neither.
-        return new Answer(outcome == null ? "" : outcome, outcome != null && front == Front.NEOVIMS);
+        return new Answer(outcome == null ? NOT_CARRIED_OUT : outcome, outcome != null && front == Front.NEOVIMS);
     }
 }

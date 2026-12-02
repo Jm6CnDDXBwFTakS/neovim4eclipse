@@ -59,7 +59,7 @@ public final class HostCommands {
     /**
      * How the command Neovim waits for under {@code id} ended, for its answer ({@link CommandAnswers}):
      * its error, "" for none, or {@code null} when it was never carried out (Neovim mode was switched
-     * off, the part it ran in has lost the focus). UI thread.
+     * off, the part it ran in has lost the focus, or it threw). UI thread.
      */
     static String outcome(int id) {
         return id == lastAnswerTo ? lastError : null;

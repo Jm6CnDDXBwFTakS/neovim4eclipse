@@ -344,8 +344,10 @@ local file_words
 --
 -- Without an answer in time (Eclipse is busy for seconds, or asks something), at Ctrl-C, and when
 -- Eclipse has something in front that Neovim does not drive (a form page), the keys typed ahead are
--- dropped, never typed into the old file. One exception: in a :normal or a feedkeys(keys, 'x') only the
--- keys inside can be dropped, since Neovim keeps the ones outside where no script can reach them.
+-- dropped, never typed into the old file; a command Eclipse never carried out (its answer's error is
+-- WaitAnswer.NOT_CARRIED_OUT) is failed with that error, so the dropped keys are explained. One
+-- exception: in a :normal or a feedkeys(keys, 'x') only the keys inside can be dropped, since Neovim
+-- keeps the ones outside where no script can reach them.
 package.loaded['neovim4eclipse.host_commands'].wait_ms = 8000 -- a field, for the specs of the wait
 local LOOK_MS = 5
 -- Bounded: inside :normal and feedkeys(keys, 'x') getchar(0) never says there is no key left (it

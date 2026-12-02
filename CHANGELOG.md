@@ -35,6 +35,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `:wq`, `:x`, `:exit` and `ZZ` write as `:w` does, through Neovim's write, so they give the same
   messages and refusals as `:w` (Neovim's E13 for an existing file without `!`, its E139). The editor
   still closes only once the write went through, also after a failed `:wq!`.
+- A `:` command that Eclipse never carried out (you clicked into another editor before it arrived,
+  or switched Neovim mode off) says so with an error. It ended without a word, and the keys typed
+  after it were dropped unexplained.
 - `:sb` reads a buffer's name as `:bd` does, so the two mean the same buffer: `:sb a[1].txt` opens
   `a[1].txt` beside the editor, not `a1.txt`, which Neovim's pattern reading of the name found.
 - With `'cmdheight'` 2 and `'laststatus'` 0, a page editor (`:help`, `:messages`) no longer shows
