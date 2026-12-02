@@ -106,6 +106,15 @@ public record WindowCommand(Action action, Where where, Target target, String fi
         NEW
     }
 
+    /**
+     * The first words of the window commands Neovim waits for until Eclipse has carried them out
+     * ({@code LuaScripts.HOST_COMMANDS}, "The wait"): those that open or switch an editor, after
+     * which the keys typed ahead are for that editor. Example: in {@code :vsplit b.txt} then
+     * {@code ihello}, the hello goes into b.txt's new editor. Sent to Neovim with the host
+     * commands' rules ({@code HostCommand.rulesForNeovim}).
+     */
+    public static final java.util.Set<String> WAITED = java.util.Set.of("split", "tab", "focus", "totab", "tabonly");
+
     /** The keys {@link Action#FOCUS} takes. */
     static final String FOCUS_KEYS = "hjklwWtbp";
     /** The keys {@link Action#SIZE} takes. */

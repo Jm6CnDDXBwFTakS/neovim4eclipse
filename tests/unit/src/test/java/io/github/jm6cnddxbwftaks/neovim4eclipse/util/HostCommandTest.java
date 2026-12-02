@@ -125,7 +125,11 @@ class HostCommandTest {
         assertEquals(0, HostCommand.of("tabnext", false, List.of()).count());
     }
 
-    /** The table Neovim's side checks before it hands a line over (LuaScripts.HOST_COMMANDS). */
+    /**
+     * The table Neovim's side checks before it hands a line over (LuaScripts.HOST_COMMANDS): every
+     * rule it checks is written here once, the argument rule, the wait, the largest count and the
+     * window commands waited for.
+     */
     @Test
     void rulesForNeovimNameEveryCommandAndWhatItTakes() {
         Map<String, String> rules = new HashMap<>();
@@ -134,11 +138,39 @@ class HostCommandTest {
             rules.put(nameAndRule[0], nameAndRule[1]);
         }
         assertEquals("none", rules.get("quit"));
-        assertEquals("any", rules.get("edit"));
+        assertEquals("any,waits", rules.get("edit"));
         assertEquals("any", rules.get("wq"));
-        assertEquals("count", rules.get("tabnext"));
-        assertEquals("count", rules.get("tabNext"));
+        assertEquals("count,waits", rules.get("tabnext"));
+        assertEquals("count,waits", rules.get("tabNext"));
         assertEquals("buffers", rules.get("bdelete"));
+        assertEquals(String.valueOf(HostCommand.COUNT_MAX), rules.remove("@count"));
+        assertEquals("focus,split,tab,tabonly,totab", rules.remove("@window_waits"));
         assertEquals(HostCommand.TABLE.keySet(), rules.keySet());
+    }
+
+    /**
+     * A count is digits up to {@link HostCommand#COUNT_MAX}, leading zeros allowed, as the Lua side
+     * reads it ({@code tonumber}): what one side takes, the other does.
+     */
+    @Test
+    void aCountIsDigitsUpToTheLargest() {
+        assertEquals(999_999, HostCommand.of("tabnext", false, List.of("999999")).count());
+        assertEquals(7, HostCommand.of("tabnext", false, List.of("007")).count());
+        assertEquals(7, HostCommand.of("tabnext", false, List.of("00000000007")).count(), "zeros do not count against the limit");
+        assertNull(HostCommand.of("tabnext", false, List.of("1000000")));
+        assertNull(HostCommand.of("tabnext", false, List.of("99999999999")));
+        assertNull(HostCommand.of("tabnext", false, List.of("3x")));
+        assertNull(HostCommand.of("tabnext", false, List.of("1", "2")));
+    }
+
+    /** A command {@link HostCommand#of} refuses gets Neovim's error for the same mistake in its own commands. */
+    @Test
+    void aRefusalIsNeovimsError() {
+        assertNull(HostCommand.refusal("quit", false, List.of()), "taken: no error");
+        assertEquals("E488: Trailing characters: foo", HostCommand.refusal("quit", false, List.of("foo")));
+        assertEquals("E475: Invalid argument: 1234567", HostCommand.refusal("tabnext", false, List.of("1234567")));
+        assertEquals("E471: Argument required", HostCommand.refusal("file", false, List.of()));
+        assertEquals("E475: Invalid argument: bogus", HostCommand.refusal("window", false, List.of("bogus")));
+        assertEquals("E492: Not an Eclipse command: substitute", HostCommand.refusal("substitute", false, List.of()));
     }
 }

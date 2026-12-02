@@ -1104,6 +1104,11 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   these and the ones below that Neovim runs itself, is a table in `command_routes_spec.lua`.
   Replacing the line rather than cancelling it (`v:event.abort`) keeps
   `@:` working: a cancelled line is no "last command line" (E30), as an experiment on Neovim 0.12 showed.
+  The rules the Lua side checks (what each command may have after it, the largest count, which
+  commands Neovim waits for) are `util/HostCommand`'s table, sent as the script's argument
+  (`rulesForNeovim`); the Lua side keeps no list of its own. A command Eclipse still refuses (a
+  hand-written `:Eclipse quit foo`) is answered with Neovim's error for it (`HostCommand.refusal`,
+  `E488: Trailing characters: foo`), which ends Neovim's wait at once, or is shown.
 - **Safety nets** for what Neovim runs itself (`<Cmd>bd`, `vim.cmd.quit()`, `:bufdo bd`, a command
   that `:windo`, `:g` or `:exe` runs, such as `:exe "q"`): `BufDelete` / `BufWipeout` on a document
   buffer and a quit send `eclipse_buffer_closed`, and `EditorAttachManager` closes the editor

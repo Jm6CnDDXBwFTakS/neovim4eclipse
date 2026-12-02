@@ -2888,6 +2888,16 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
 
         @Override
+        public void onCommandRefused(String error, int id) {
+            LOG.fine(() -> "host command refused: " + error);
+            if (id > 0) {
+                answerCommandAsync(id, error, true); // Neovim stays where it is: the keys typed ahead are for it
+            } else {
+                echoAsync(error, true);
+            }
+        }
+
+        @Override
         public void onCommandWait(int id, int limitMs) {
             CommandWaitHandler handler = commandWaitHandler;
             if (handler == null) {

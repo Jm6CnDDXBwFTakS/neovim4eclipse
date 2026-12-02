@@ -217,8 +217,11 @@ end
 
 t.test('every command Eclipse carries out has a row, and every row names one', function()
   local rules = {}
-  for name in t.host_rules:gmatch('(%a+)=%a+') do
-    rules[#rules + 1] = name
+  for word in t.host_rules:gmatch('%S+') do
+    local name = word:match('^(%a+)=') -- not the @ words (@count, @window_waits)
+    if name then
+      rules[#rules + 1] = name
+    end
   end
   table.sort(rules)
   local rows = vim.tbl_keys(ROWS)

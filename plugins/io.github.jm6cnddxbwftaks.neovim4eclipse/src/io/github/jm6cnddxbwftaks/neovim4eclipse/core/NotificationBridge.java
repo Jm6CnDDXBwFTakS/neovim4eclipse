@@ -236,6 +236,14 @@ final class NotificationBridge implements Incoming {
         void onCommandWait(int id, int limitMs);
 
         /**
+         * Eclipse refuses the command Neovim just sent ({@code util/HostCommand.refusal}: a
+         * hand-written {@code :Eclipse} with arguments it does not take), with Neovim's error for
+         * it. {@code id} is the command's if Neovim waits for it, else 0: the error then ends the
+         * wait, or is shown.
+         */
+        void onCommandRefused(String error, int id);
+
+        /**
          * {@code :Eproblems[!] [severity]} or {@code :Etasks[!]} ran ({@link LuaScripts#QUICKFIX}):
          * Eclipse fills the quickfix list.
          *
@@ -651,8 +659,10 @@ final class NotificationBridge implements Incoming {
 
     /**
      * Payload: {@code [name, bang, args]}, as {@code :Eclipse} sends it ({@code ["edit", false,
-     * ["a.txt"]]}). A name or arguments Eclipse does not take are logged and dropped: the Lua side
-     * checks them first, so this happens only for a hand-written {@code :Eclipse} it let through.
+     * ["a.txt"]]}). A name or arguments Eclipse does not take are refused with Neovim's error for
+     * them ({@link Sink#onCommandRefused}): the Lua side checks the same table first, so this
+     * happens only for a hand-written {@code :Eclipse} it let through. Before, it was only logged:
+     * nothing showed, and a command Neovim waited for dropped the keys typed after it.
      */
     private void onCommand(List<?> args) {
         if (args.size() < 3 || args.get(0) == null) {
@@ -667,12 +677,12 @@ final class NotificationBridge implements Incoming {
         boolean waits = id != null && id > 0 && limitMs != null && limitMs > 0;
         HostCommand command = HostCommand.of(name, bang, commandArgs);
         if (command == null) {
-            LOG.warning(() -> "Eclipse cannot carry out :" + name + (bang ? "!" : "") + " " + commandArgs);
-        } else {
-            HostCommand ran = whereItRan(command, args);
-            sink.onHostCommand(waits ? ran.awaited(id) : ran);
+            sink.onCommandRefused(HostCommand.refusal(name, bang, commandArgs), waits ? id : 0);
+            return;
         }
-        if (waits) { // whatever became of the command above: Neovim waits for an answer to each
+        HostCommand ran = whereItRan(command, args);
+        sink.onHostCommand(waits ? ran.awaited(id) : ran);
+        if (waits) { // whatever becomes of the command: Neovim waits for an answer to each
             sink.onCommandWait(id, limitMs);
         }
     }

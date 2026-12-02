@@ -22,6 +22,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `:set laststatus`: the rows under the text now follow Neovim's options, not the status line's
   arrival. With `'laststatus'` 3 an editor in the background keeps its status row, empty, so its
   text no longer moves when it comes back to the front.
+- `:tabn` with a count of seven digits or more (`:tabn 1234567`) says E475, as Neovim does for a tab
+  that is not there. Eclipse dropped it without a word, and the keys typed after it with it. A
+  hand-written `:Eclipse` with arguments Eclipse does not take shows Neovim's error for them too.
 - `ZZ`, or another mapping of several keys, typed first after Eclipse changed the text or moved the
   caret itself (a quick fix, an undo from the menu) works at once. The second key waited 5 seconds,
   and by then Neovim had given up on the mapping and run its own keys.

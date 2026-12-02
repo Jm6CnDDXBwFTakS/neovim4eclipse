@@ -110,6 +110,7 @@ class NotificationBridgeTest {
                         + (command.waited() ? " awaited " + command.answerTo() : ""));
             }
             @Override public void onCommandWait(int id, int limitMs) { events.add("wait:" + id + ":" + limitMs); }
+            @Override public void onCommandRefused(String error, int id) { events.add("refused:" + id + ":" + error); }
             @Override public void onQuickfix(QuickfixEntries.Kind kind, String arg, boolean bang) {
                 events.add("quickfix:" + kind + (bang ? "!" : "") + ":" + arg);
             }
@@ -159,12 +160,10 @@ class NotificationBridgeTest {
     void hostCommandCarriesNameBangAndArguments() {
         notify("eclipse_command", "edit", false, List.of("my file.txt"));
         notify("eclipse_command", "quit", true, List.of());
-        try (ExpectedLog log = ExpectedLog.of(NotificationBridge.class)) {
-            notify("eclipse_command", "substitute", false, List.of()); // not Eclipse's: dropped
-            log.assertLogged(Level.WARNING, "Eclipse cannot carry out :substitute");
-        }
+        notify("eclipse_command", "substitute", false, List.of()); // not Eclipse's: refused
         notify("eclipse_command", "quit");                          // malformed: dropped
-        assertEquals(List.of("command:EDIT:[my file.txt]", "command:QUIT!:[]"), events);
+        assertEquals(List.of("command:EDIT:[my file.txt]", "command:QUIT!:[]",
+                "refused:0:E492: Not an Eclipse command: substitute"), events);
     }
 
     /** The fourth value is the window the command ran in; without it, or not a number, the command has no origin. */
@@ -186,17 +185,20 @@ class NotificationBridgeTest {
                 "command:QUIT:[] buffer 7"), events);
     }
 
-    /** Neovim waits for an answer to each command it numbers, also to one Eclipse cannot carry out. */
+    /**
+     * Neovim waits for an answer to each command it numbers; one Eclipse refuses is answered with
+     * Neovim's error for it at once (a hand-written {@code :Eclipse tabnext 1234567}), so the wait
+     * ends and the error shows; before, it was only logged, and the keys typed after it dropped.
+     */
     @Test
     void aCommandNeovimWaitsForIsPassedOnAfterIt() {
         notify("eclipse_command", "edit", false, List.of("/ws/a.txt"), 1004, 7, 3, 8000);
         notify("eclipse_command", "quit", false, List.of(), 1004, 7, 0, 8000); // not waited for
-        try (ExpectedLog log = ExpectedLog.of(NotificationBridge.class)) {
-            notify("eclipse_command", "tabnext", false, List.of("1234567"), 1004, 7, 4, 8000);
-            log.assertLogged(Level.WARNING, "Eclipse cannot carry out :tabnext");
-        }
+        notify("eclipse_command", "tabnext", false, List.of("1234567"), 1004, 7, 4, 8000);
+        notify("eclipse_command", "quit", false, List.of("foo"), 1004, 7, 0, 8000);
         assertEquals(List.of("command:EDIT:[/ws/a.txt] in 1004 buffer 7 awaited 3", "wait:3:8000",
-                "command:QUIT:[] in 1004 buffer 7", "wait:4:8000"), events);
+                "command:QUIT:[] in 1004 buffer 7", "refused:4:E475: Invalid argument: 1234567",
+                "refused:0:E488: Trailing characters: foo"), events);
     }
 
     /** {@code :Eproblems! warning}, {@code :Etasks}: the kind, the argument, the bang; and {@code :copen}'s view. */

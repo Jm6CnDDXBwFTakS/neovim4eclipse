@@ -165,14 +165,20 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
     /**
      * What a command may have after its name for Eclipse to take it; anything else is left to
      * Neovim, which runs or reports it. Neovim's side checks the same rule before rewriting a line
-     * ({@link #rulesForNeovim()}), so a command Eclipse would refuse is never taken from Neovim.
+     * ({@link #rulesForNeovim()}: this table is the one place the rules are written), so a command
+     * Eclipse would refuse is never taken from Neovim. One that comes anyway (a hand-written
+     * {@code :Eclipse}) is refused with Neovim's error ({@link #refusal}).
      */
     public enum Arguments {
         /** Nothing: {@code :q foo} stays Neovim's (E488). */
         NONE,
         /** Any arguments: {@code :w ++p}, {@code :e file}. */
         ANY,
-        /** At most one number: {@code :tabn 3}; a count in front ({@code :3tabn}) is turned into it. */
+        /**
+         * At most one number, up to {@link HostCommand#COUNT_MAX}: {@code :tabn 3}; a count in front
+         * ({@code :3tabn}) is turned into it. A larger one ({@code :tabn 1234567}) stays Neovim's,
+         * which says E475, as for any tab that is not there.
+         */
         COUNT,
         /** Buffer numbers or names as typed, which Neovim makes numbers; a range ({@code :3,5bd}, {@code :%bd}) is turned into the buffers it covers. */
         BUFFERS,
@@ -185,9 +191,18 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
         }
     }
 
-    /** One row of {@link #TABLE}. */
-    record Entry(Kind kind, Arguments arguments, boolean writesUnchanged) {
+    /**
+     * One row of {@link #TABLE}.
+     *
+     * @param waits whether Neovim waits until Eclipse has carried the command out, because it opens
+     *              or switches editors and the keys typed after it are for the editor it leads to
+     *              ({@code LuaScripts.HOST_COMMANDS}, "The wait"): {@code :e b.txt}, {@code :tabn}
+     */
+    record Entry(Kind kind, Arguments arguments, boolean writesUnchanged, boolean waits) {
     }
+
+    /** The largest count a {@link Arguments#COUNT} command takes: no editor has more tabs. */
+    public static final int COUNT_MAX = 999_999;
 
     /**
      * Every command Eclipse handles, by Neovim's full name ({@code nvim_parse_cmd()}'s {@code cmd}):
@@ -203,7 +218,7 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
     /**
      * The command Neovim sent ({@code :Eclipse[!] name args}), or {@code null} if Eclipse does not
      * handle {@code name} with these arguments (a mapping of {@code :Eclipse} by hand, say, with a
-     * typo); the caller then shows an error.
+     * typo); the caller then answers Neovim with {@link #refusal}.
      *
      * @param name Neovim's full command name, e.g. {@code quit}
      * @param bang whether it had {@code !}
@@ -262,14 +277,44 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
     }
 
     /**
-     * The rule for each command, by Neovim's full name, for {@code LuaScripts.HOST_COMMANDS}, as one
-     * string of {@code name=rule} words (script arguments are strings):
-     * {@code "bdelete=buffers edit=any quit=none tabnext=count ..."}, sorted.
+     * Neovim's error for {@code :Eclipse name args} that {@link #of} refuses, as Neovim words the
+     * same mistake in its own commands; {@code null} when {@link #of} takes it. Examples:
+     * {@code :Eclipse quit foo} gives {@code E488: Trailing characters: foo} (as {@code :q foo}),
+     * {@code :Eclipse tabnext 1234567} {@code E475: Invalid argument: 1234567} (as
+     * {@code :tabn 1234567}), {@code :Eclipse file} {@code E471: Argument required}.
+     */
+    public static String refusal(String name, boolean bang, List<String> args) {
+        if (of(name, bang, args) != null) {
+            return null;
+        }
+        Entry entry = name == null ? null : TABLE.get(name);
+        String words = args == null ? "" : String.join(" ", args);
+        if (entry == null) {
+            return "E492: Not an Eclipse command: " + name;
+        }
+        return switch (entry.arguments()) {
+            case NONE -> "E488: Trailing characters: " + words;
+            case NAME -> "E471: Argument required";
+            default -> "E475: Invalid argument: " + words; // a count, or window words Eclipse does not know
+        };
+    }
+
+    /**
+     * The rules for {@code LuaScripts.HOST_COMMANDS}, which checks them before it hands a line to
+     * Eclipse, as one string of words (script arguments are strings), sorted: for each command by
+     * Neovim's full name {@code name=rule}, and {@code ,waits} after the rule for one Neovim waits
+     * for ({@link Entry#waits}); then {@code @count=}{@link #COUNT_MAX} and
+     * {@code @window_waits=} the window commands Neovim waits for
+     * ({@link WindowCommand#WAITED}). Example: {@code "bdelete=buffers edit=any,waits quit=none
+     * tabnext=count,waits ... @count=999999 @window_waits=focus,split,tab,tabonly,totab"}. The Lua
+     * side keeps no list of its own: what it checks and what Eclipse checks are one table.
      */
     public static String rulesForNeovim() {
         StringBuilder rules = new StringBuilder();
         new TreeMap<>(TABLE).forEach((name, entry) -> rules.append(rules.isEmpty() ? "" : " ")
-                .append(name).append('=').append(entry.arguments().luaName()));
+                .append(name).append('=').append(entry.arguments().luaName()).append(entry.waits() ? ",waits" : ""));
+        rules.append(" @count=").append(COUNT_MAX);
+        rules.append(" @window_waits=").append(String.join(",", new java.util.TreeSet<>(WindowCommand.WAITED)));
         return rules.toString();
     }
 
@@ -318,40 +363,53 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
             case NONE -> args.isEmpty();
             case ANY, BUFFERS -> true;
             case NAME -> !args.isEmpty();
-            case COUNT -> args.isEmpty() || (args.size() == 1 && args.get(0).matches("\\d{1,6}"));
+            case COUNT -> args.isEmpty() || (args.size() == 1 && isCount(args.get(0)));
         };
+    }
+
+    /**
+     * Whether {@code word} is a count {@link Arguments#COUNT} takes: digits only, at most
+     * {@link #COUNT_MAX}, leading zeros allowed ({@code 007} is 7), as the Lua side reads it
+     * ({@code tonumber}).
+     */
+    private static boolean isCount(String word) {
+        if (!word.matches("\\d+")) {
+            return false;
+        }
+        String digits = word.replaceFirst("^0+(?=\\d)", "");
+        return digits.length() <= String.valueOf(COUNT_MAX).length() && Integer.parseInt(digits) <= COUNT_MAX;
     }
 
     private static Map<String, Entry> buildTable() {
         Map<String, Entry> table = new LinkedHashMap<>();
-        table.put("wall", new Entry(Kind.WRITE_ALL, Arguments.NONE, false));
-        table.put("quit", new Entry(Kind.QUIT, Arguments.NONE, false));
+        table.put("wall", new Entry(Kind.WRITE_ALL, Arguments.NONE, false, false));
+        table.put("quit", new Entry(Kind.QUIT, Arguments.NONE, false, false));
         // The editor is the window, and its tab (docs/design/WINDOWS.md): closing it closes the editor.
-        table.put("close", new Entry(Kind.QUIT, Arguments.NONE, false));
-        table.put("tabclose", new Entry(Kind.QUIT, Arguments.NONE, false));
+        table.put("close", new Entry(Kind.QUIT, Arguments.NONE, false, false));
+        table.put("tabclose", new Entry(Kind.QUIT, Arguments.NONE, false, false));
         // Without a buffer they close this editor (QUIT); with buffers, those editors (BUFFER_DELETE).
-        table.put("bdelete", new Entry(Kind.QUIT, Arguments.BUFFERS, false));
-        table.put("bwipeout", new Entry(Kind.QUIT, Arguments.BUFFERS, false));
-        table.put("bunload", new Entry(Kind.QUIT, Arguments.BUFFERS, false));
-        table.put("qall", new Entry(Kind.QUIT_ALL, Arguments.NONE, false));
-        table.put("quitall", new Entry(Kind.QUIT_ALL, Arguments.NONE, false));
-        table.put("wq", new Entry(Kind.WRITE_QUIT, Arguments.ANY, true));
-        table.put("xit", new Entry(Kind.WRITE_QUIT, Arguments.ANY, false));
-        table.put("exit", new Entry(Kind.WRITE_QUIT, Arguments.ANY, false));
-        table.put("wqall", new Entry(Kind.WRITE_QUIT_ALL, Arguments.NONE, false));
-        table.put("xall", new Entry(Kind.WRITE_QUIT_ALL, Arguments.NONE, false));
-        table.put("edit", new Entry(Kind.EDIT, Arguments.ANY, false));
-        table.put("enew", new Entry(Kind.NEW_UNTITLED, Arguments.NONE, false));
-        table.put("file", new Entry(Kind.RENAME, Arguments.NAME, false));
-        table.put("tabnext", new Entry(Kind.TAB_NEXT, Arguments.COUNT, false));
-        table.put("tabprevious", new Entry(Kind.TAB_PREVIOUS, Arguments.COUNT, false));
-        table.put("tabNext", new Entry(Kind.TAB_PREVIOUS, Arguments.COUNT, false));
-        table.put("tabfirst", new Entry(Kind.TAB_FIRST, Arguments.NONE, false));
-        table.put("tabrewind", new Entry(Kind.TAB_FIRST, Arguments.NONE, false));
-        table.put("tablast", new Entry(Kind.TAB_LAST, Arguments.NONE, false));
-        table.put("window", new Entry(Kind.WINDOW, Arguments.ANY, false));
+        table.put("bdelete", new Entry(Kind.QUIT, Arguments.BUFFERS, false, false));
+        table.put("bwipeout", new Entry(Kind.QUIT, Arguments.BUFFERS, false, false));
+        table.put("bunload", new Entry(Kind.QUIT, Arguments.BUFFERS, false, false));
+        table.put("qall", new Entry(Kind.QUIT_ALL, Arguments.NONE, false, false));
+        table.put("quitall", new Entry(Kind.QUIT_ALL, Arguments.NONE, false, false));
+        table.put("wq", new Entry(Kind.WRITE_QUIT, Arguments.ANY, true, false));
+        table.put("xit", new Entry(Kind.WRITE_QUIT, Arguments.ANY, false, false));
+        table.put("exit", new Entry(Kind.WRITE_QUIT, Arguments.ANY, false, false));
+        table.put("wqall", new Entry(Kind.WRITE_QUIT_ALL, Arguments.NONE, false, false));
+        table.put("xall", new Entry(Kind.WRITE_QUIT_ALL, Arguments.NONE, false, false));
+        table.put("edit", new Entry(Kind.EDIT, Arguments.ANY, false, true));
+        table.put("enew", new Entry(Kind.NEW_UNTITLED, Arguments.NONE, false, true));
+        table.put("file", new Entry(Kind.RENAME, Arguments.NAME, false, false));
+        table.put("tabnext", new Entry(Kind.TAB_NEXT, Arguments.COUNT, false, true));
+        table.put("tabprevious", new Entry(Kind.TAB_PREVIOUS, Arguments.COUNT, false, true));
+        table.put("tabNext", new Entry(Kind.TAB_PREVIOUS, Arguments.COUNT, false, true));
+        table.put("tabfirst", new Entry(Kind.TAB_FIRST, Arguments.NONE, false, true));
+        table.put("tabrewind", new Entry(Kind.TAB_FIRST, Arguments.NONE, false, true));
+        table.put("tablast", new Entry(Kind.TAB_LAST, Arguments.NONE, false, true));
+        table.put("window", new Entry(Kind.WINDOW, Arguments.ANY, false, false));
         // Its arguments are a command line (:terminal make -j4), kept only for the message.
-        table.put("terminal", new Entry(Kind.TERMINAL, Arguments.ANY, false));
+        table.put("terminal", new Entry(Kind.TERMINAL, Arguments.ANY, false, false));
         return Map.copyOf(table);
     }
 }

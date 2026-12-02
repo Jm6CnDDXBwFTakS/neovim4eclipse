@@ -3,8 +3,12 @@
 
 -- Hands the ex commands Eclipse carries out (`:w`, `:q`, `:e file`, `:tabn` ...; see
 -- `util/HostCommand`) from Neovim's command line to Eclipse. The argument names those commands by
--- Neovim's full name, with what each may have after it (`HostCommand.rulesForNeovim()`), as words:
--- `"edit=any quit=none tabnext=count ..."`.
+-- Neovim's full name, with what each may have after it and whether Neovim waits for it ("The
+-- wait"), then the largest count and the window commands Neovim waits for
+-- (`HostCommand.rulesForNeovim()`), as words: `"edit=any,waits quit=none tabnext=count,waits ...
+-- @count=999999 @window_waits=focus,split,tab,tabonly,totab"`. HostCommand's table is the one
+-- place these are written: what this side checks before it hands a line over and what Eclipse
+-- checks are the same rules.
 --
 -- How
 -- 1. `:Eclipse[!] {command} {args}` is a user command that sends `eclipse_command` to Eclipse
@@ -122,8 +126,28 @@
 -- Sent as LuaScripts.HOST_COMMANDS (core/LuaModules runs this file as a chunk of its own).
 
 local rules = {} -- { quit = 'none', edit = 'any', ... }
-for name, rule in select(1, ...):gmatch('(%a+)=(%a+)') do
-  rules[name] = rule
+local WAITS = {} -- { edit = true, tabnext = true, ... }: the commands Neovim waits for ("The wait")
+local WINDOW_WAITS = {} -- { split = true, ... }: the :Eclipse window commands it waits for
+local COUNT_MAX -- the largest count a 'count' command takes
+for word in select(1, ...):gmatch('%S+') do
+  local name, rule, flags = word:match('^(%a+)=(%a+)(.*)$')
+  if name then
+    rules[name] = rule
+    WAITS[name] = flags == ',waits' or nil
+  elseif word:match('^@count=') then
+    COUNT_MAX = tonumber(word:match('=(%d+)$'))
+  elseif word:match('^@window_waits=') then
+    for verb in word:match('=(.*)$'):gmatch('%a+') do
+      WINDOW_WAITS[verb] = true
+    end
+  end
+end
+assert(COUNT_MAX, 'HostCommand.rulesForNeovim() names no @count')
+-- Whether `word` is a count a 'count' command takes, by HostCommand's rule: digits, at most
+-- COUNT_MAX (HostCommand.isCount). Example: '3' and '007' are; '1234567' and '3x' are not, and
+-- stay Neovim's (:tabn 1234567 says E475 there).
+local function is_count(word)
+  return word:match('^%d+$') ~= nil and tonumber(word) <= COUNT_MAX
 end
 -- The : line as typed while its replacement runs (for the history):
 -- { line = 'tabn 3', cmd = 'Eclipse tabnext 3', hist = n }, hist being histnr(':') before Neovim
@@ -333,9 +357,6 @@ local LOOK_MS = 5
 -- gives an Esc for ever), and the loop would not end.
 local MOST_KEYS = 10000
 local NO_ANSWER = 'Eclipse did not answer in time; the keys typed since were dropped'
-local WAITS = { edit = true, enew = true, tabnext = true, tabprevious = true, tabNext = true,
-                tabfirst = true, tablast = true, tabrewind = true }
-local WINDOW_WAITS = { split = true, tab = true, focus = true, totab = true, tabonly = true } -- :Eclipse window's
 local running_line = false -- while :Eclipse ++run runs its command
 local waiting = nil -- the id of the command that waits now; one at a time (may_wait)
 local last_id = 0
@@ -947,7 +968,7 @@ function eclipse_form(p, dry)
   if rule == 'name' and #args == 0 then
     return nil -- :file alone shows the file's info, Neovim's
   end
-  if rule == 'count' and (#args > 1 or (#args == 1 and not args[1]:match('^%d+$'))) then
+  if rule == 'count' and (#args > 1 or (#args == 1 and not is_count(args[1]))) then
     return nil
   end
   if dry then

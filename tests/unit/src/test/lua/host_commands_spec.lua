@@ -81,6 +81,19 @@ t.test('arguments are passed as typed, a count becomes the argument, and | goes 
   t.eq(1, vim.g.after, 'the command after | ran')
 end)
 
+-- The count rule is HostCommand's (@count in its rules): one Eclipse would refuse is never handed
+-- over. Before, this side took any digits and Eclipse dropped :tabn 1234567 without a word, and the
+-- keys typed after it with the wait.
+t.test('a count larger than HostCommand.COUNT_MAX stays Neovim\'s, which says E475', function()
+  start()
+  t.type(':tabn 999999<CR>')
+  t.type(':tabn 007<CR>')
+  vim.v.errmsg = ''
+  t.type(':tabn 1234567<CR>')
+  t.eq({ { 'tabnext', false, { '999999' } }, { 'tabnext', false, { '007' } } }, t.commands(), 'only the counts Eclipse takes')
+  t.eq(true, vim.v.errmsg:find('E475', 1, true) ~= nil, 'Neovim\'s own error: ' .. vim.v.errmsg)
+end)
+
 --- Eclipse's side of the write hook (DOCUMENT_BUFFER_MODULE's eclipse_write request): saves, or
 --- fails with `err`. Returns the list of buffers asked for.
 local function eclipse_saves(err)
@@ -528,8 +541,9 @@ end
 --- The names of the table a user may type after :Eclipse, sorted.
 local function table_names()
   local names = {}
-  for name in t.host_rules:gmatch('(%a+)=') do
-    if name ~= 'window' then
+  for word in t.host_rules:gmatch('%S+') do
+    local name = word:match('^(%a+)=') -- not the @ words (@count, @window_waits)
+    if name and name ~= 'window' then
       names[#names + 1] = name
     end
   end
