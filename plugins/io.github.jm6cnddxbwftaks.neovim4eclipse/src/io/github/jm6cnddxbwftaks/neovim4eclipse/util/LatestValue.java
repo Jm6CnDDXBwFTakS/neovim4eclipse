@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BinaryOperator;
 
 /**
  * Keeps only the newest of a stream of values until someone takes it: values that arrive faster
@@ -33,6 +34,21 @@ public final class LatestValue<T> {
             throw new IllegalArgumentException("value is required");
         }
         return latest.getAndSet(value) == null;
+    }
+
+    /**
+     * Stores {@code value}, merged with one not taken yet: {@code merge.apply(waiting, value)}
+     * replaces it, so a newer value can keep what it does not say itself. Example: a scroll down
+     * that leaves the sideways scroll as it is, after a sideways scroll still waiting, keeps that
+     * sideways scroll ({@code ViewportSize.newerLeftCol}).
+     *
+     * @return {@code true} if nothing was waiting, so the caller must arrange for a {@link #take}
+     */
+    public boolean offer(T value, BinaryOperator<T> merge) {
+        if (value == null) {
+            throw new IllegalArgumentException("value is required");
+        }
+        return latest.getAndUpdate(waiting -> waiting == null ? value : merge.apply(waiting, value)) == null;
     }
 
     /** The newest value, which is then gone; {@code null} if there is none. */

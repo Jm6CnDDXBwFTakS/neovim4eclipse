@@ -9,7 +9,7 @@
 -- - `showmode=false`: Eclipse shows the mode in its own status line.
 -- - Autocmds emit `eclipse_mode` (the mode, and whether the current window is a plug-in's focused
 --   floating window: LuaScripts.WINDOWS' `focused_float`), `eclipse_cursor` (with the buffer
---   number, the window's top line, `line('w0')`, and the window id), `eclipse_buf_enter` (the
+--   number, the window's top line, `line('w0')`, the window id, and its leftcol), `eclipse_buf_enter` (the
 --   buffer and the window id: with a window per editor, docs/design/WINDOWS.md, the window tells
 --   two editors on one file apart; whether the move is in the jump history; and the file of a
 --   project's buffer without an editor, from LuaScripts.PROJECT_FILES, or `""`) and `eclipse_yank`
@@ -100,13 +100,15 @@ vim.api.nvim_create_autocmd({ 'ModeChanged', 'SafeState' }, {
       windows ~= nil and windows.focused_float(0))
   end
 })
--- The window's top line comes along: Neovim has already scrolled when CursorMoved fires,
--- so the editor can scroll first and then place the caret (docs/design/VIEWPORT.md, 3.2).
+-- The window's top line and its leftcol (how far it is scrolled sideways) come along: Neovim
+-- has already scrolled when CursorMoved fires, so the editor can scroll first and then place
+-- the caret (docs/design/VIEWPORT.md, 3.2 and 3.5). Example: `90|` on a long line in a window
+-- of 40 columns reports leftcol 69 with the cursor's 89.
 vim.api.nvim_create_autocmd({'CursorMoved', 'CursorMovedI'}, {
   callback = function()
     local p = vim.api.nvim_win_get_cursor(0)
     vim.rpcnotify(0, 'eclipse_cursor', p[1], p[2], vim.api.nvim_get_current_buf(), vim.fn.line('w0'),
-        vim.api.nvim_get_current_win())
+        vim.api.nvim_get_current_win(), vim.fn.winsaveview().leftcol)
   end
 })
 -- Each Eclipse document has its own buffer. When Neovim switches buffers by itself

@@ -24,6 +24,21 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  */
 public record ViewportSize(int columns, int rows) {
 
+    /**
+     * A leftcol (how far a window is scrolled sideways, in cells) that is not given: a report
+     * without one, or a scroll that leaves the sideways scroll as it is (docs/design/VIEWPORT.md, 3.5).
+     */
+    public static final int NO_LEFTCOL = -1;
+
+    /**
+     * The leftcol of two scrolls in a row, the newer one's unless it gives none. Example: a scroll
+     * bar dragged sideways to column 50, then down while Neovim was busy: the second scroll keeps
+     * the 50, which Neovim would otherwise never get while the editor shows it.
+     */
+    public static int newerLeftCol(int older, int newer) {
+        return newer >= 0 ? newer : older;
+    }
+
     public ViewportSize {
         if (columns < 1 || rows < 1) {
             throw new IllegalArgumentException("a grid has at least 1 × 1 cells, not " + columns + " × " + rows);

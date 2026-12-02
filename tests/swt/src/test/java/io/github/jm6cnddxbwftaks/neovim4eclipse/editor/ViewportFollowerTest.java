@@ -21,6 +21,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CellMetrics;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
+
 /**
  * {@link ViewportFollower}: the text area's size in cells, word wrap kept the same both ways, and
  * the top line taken from Neovim, with a real {@link StyledText} and fakes for the session and the
@@ -58,13 +61,18 @@ class ViewportFollowerTest {
             }
 
             @Override
-            public void sendTopLine(int line1) {
-                sent.add("top " + line1);
+            public void sendTopLine(int line1, int leftcol) {
+                sent.add("top " + line1 + (leftcol == 0 ? "" : " col " + leftcol));
             }
 
             @Override
-            public void sendScroll(int line1) {
-                sent.add("scroll " + line1);
+            public void sendScroll(int line1, int leftcol) {
+                sent.add("scroll " + line1 + (leftcol == ViewportSize.NO_LEFTCOL ? "" : " col " + leftcol));
+            }
+
+            @Override
+            public void sendFit(int leftcol) {
+                sent.add("fit " + leftcol);
             }
         }, new ViewportFollower.Editor() {
             @Override
@@ -141,9 +149,9 @@ class ViewportFollowerTest {
     void neovimsTopLineScrollsTheEditorOnce() {
         lines(200);
         follower.start();
-        follower.onNeovimTopLine(40);
+        follower.onNeovimTopLine(40, ViewportSize.NO_LEFTCOL);
         assertEquals(39, text.getTopIndex(), "line 40 at the top");
-        follower.onNeovimTopLine(40); // the cursor report and WinScrolled carry the same line
+        follower.onNeovimTopLine(40, ViewportSize.NO_LEFTCOL); // the cursor report and WinScrolled carry the same line
         assertEquals(1, scrolls, "already there: no second scroll");
     }
 
@@ -164,17 +172,111 @@ class ViewportFollowerTest {
         lines(200);
         follower.start();
         sent.clear();
-        follower.onNeovimTopLine(40);
+        follower.onNeovimTopLine(40, ViewportSize.NO_LEFTCOL);
+        paint();
+        assertEquals(List.of(), sent, "no echo");
+    }
+
+    // ---- sideways (docs/design/VIEWPORT.md, 3.5) ----
+
+    /** Lines of {@code width} characters, enough of them to fill the editor; word wrap off. */
+    private void wideLines(int width) {
+        StringBuilder lines = new StringBuilder();
+        for (int i = 0; i < 50; i++) {
+            lines.append("x".repeat(width)).append('\n');
+        }
+        text.setText(lines.toString());
+    }
+
+    private CellMetrics cells() {
+        return new CellMetrics(ViewportFollower.cellAdvance(text), text.getLineHeight());
+    }
+
+    /** The columns the editor shows, whole cells (its width over the cell, as Neovim's window has them). */
+    private int columns() {
+        return ViewportFollower.cells(text, ViewportFollower.cellAdvance(text))[0];
+    }
+
+    @Test
+    void neovimsLeftcolScrollsTheEditorToThatColumnsPixel() {
+        wideLines(400);
+        follower.start();
+        sent.clear();
+        follower.onNeovimTopLine(1, 69);
+        assertEquals(cells().x(69), text.getHorizontalPixel(), "column 69's pixel, as the floats count it");
+        assertEquals(69, follower.eclipseLeftCol());
         paint();
         assertEquals(List.of(), sent, "no echo");
     }
 
     @Test
+    void theEditorsOwnSidewaysScrollIsSentAsTheColumnHoldingItsFirstPixel() {
+        wideLines(400);
+        follower.start();
+        sent.clear();
+        CellMetrics cells = cells();
+        text.setHorizontalPixel(cells.x(30) + 1); // the scroll bar, between two cells
+        paint();
+        paint();
+        assertEquals(List.of("scroll 1 col 30"), sent, "Neovim drags its cursor into the editor's view");
+        assertEquals(30, follower.eclipseLeftCol(), "what Esc sends to Neovim");
+    }
+
+    @Test
+    void aScrollDownAloneDoesNotSendTheLeftcol() {
+        wideLines(400);
+        follower.start();
+        sent.clear();
+        text.setTopIndex(10);
+        paint();
+        assertEquals(List.of("scroll 11"), sent, "the sideways scroll is left as it is");
+    }
+
+    /**
+     * {@code StyledText} stops where the longest line's end meets the right edge; Neovim's leftcol
+     * further right is offered Eclipse's own, once while Neovim refuses it, again after they agreed.
+     */
+    @Test
+    void whereEclipseCannotFollowItsColumnIsOfferedOnce() {
+        int width = 100;
+        wideLines(width);
+        text.setHorizontalPixel(Integer.MAX_VALUE / 2);
+        int farthest = cells().columnAt(text.getHorizontalPixel()); // the line's end at the right edge
+        text.setHorizontalPixel(0);
+        follower.start();
+        sent.clear();
+        assertTrue(farthest < width - 5, "the editor shows more than 5 columns: " + columns());
+        follower.onNeovimTopLine(1, width - 5); // Neovim centered its cursor past the line's end
+        int stopped = follower.eclipseLeftCol();
+        assertEquals(farthest, stopped, "Eclipse stops where it can");
+        assertEquals(List.of("fit " + stopped), sent);
+        follower.onNeovimTopLine(1, width - 5); // Neovim refused (it reports nothing); a cursor report
+        paint();
+        assertEquals(List.of("fit " + stopped), sent, "a refused offer is not repeated: no trading columns back and forth");
+        follower.onNeovimTopLine(1, stopped); // Neovim took it after all (the cursor moved left)
+        follower.onNeovimTopLine(1, width - 5); // zl at Eclipse's limit: Neovim past it again
+        assertEquals(List.of("fit " + stopped, "fit " + stopped), sent, "once agreed, the next stop short is offered again");
+    }
+
+    @Test
+    void withWordWrapNothingScrollsSideways() {
+        wideLines(400);
+        text.setWordWrap(true);
+        follower.start();
+        sent.clear();
+        follower.onNeovimTopLine(1, 69);
+        assertEquals(0, text.getHorizontalPixel());
+        assertEquals(0, follower.eclipseLeftCol());
+        paint();
+        assertEquals(List.of(), sent);
+    }
+
+    @Test
     void aTopLineBeforeStartIsIgnored() {
         lines(200);
-        follower.onNeovimTopLine(40);
+        follower.onNeovimTopLine(40, ViewportSize.NO_LEFTCOL);
         assertEquals(0, text.getTopIndex());
-        follower.onNeovimTopLine(0); // not a line
+        follower.onNeovimTopLine(0, ViewportSize.NO_LEFTCOL); // not a line
         assertEquals(0, scrolls);
     }
 
@@ -260,7 +362,7 @@ class ViewportFollowerTest {
         text.setWordWrap(true);
         paint();
         follower.onNeovimWrap(false);
-        follower.onNeovimTopLine(2);
+        follower.onNeovimTopLine(2, ViewportSize.NO_LEFTCOL);
         assertEquals(List.of(), sent);
         assertEquals(0, scrolls);
     }

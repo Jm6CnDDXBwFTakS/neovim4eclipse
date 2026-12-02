@@ -9,7 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
@@ -434,5 +438,63 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
             settle();
             return canvas() == null;
         });
+    }
+
+    /** Opens the box the manual check sl-layout opens: one row under the cursor, with a border. */
+    private static final String OPEN_UNDER_CURSOR = """
+            local buf = vim.api.nvim_create_buf(false, true)
+            vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'here' })
+            vim.g.n4e_float = vim.api.nvim_open_win(buf, false,
+              { relative = 'cursor', row = 1, col = 0, width = 6, height = 1, border = 'single' })
+            """;
+
+    /**
+     * A box Neovim puts under the cursor stands under the caret in an editor scrolled sideways,
+     * whichever way the cursor got to the column (docs/design/VIEWPORT.md, 3.5): Neovim's window
+     * shows the same columns as the editor, so a column of Neovim's window is the column the
+     * editor shows there. Before the two agreed, the box landed where the column would be in an
+     * editor not scrolled sideways, and sometimes above the line. The routes: a jump to the
+     * column ({@code 250|}, which Neovim centers in its window), and the line's end
+     * then back ({@code $} then {@code 50h}, which scrolls one column at a time on the way back).
+     */
+    @Test
+    void aBoxUnderTheCursorStandsUnderTheCaretAfterAJumpSideways() {
+        boxUnderTheCaretAfter("250|");
+    }
+
+    /** As {@link #aBoxUnderTheCursorStandsUnderTheCaretAfterAJumpSideways}, by the line's end. */
+    @Test
+    void aBoxUnderTheCursorStandsUnderTheCaretAfterTheLinesEndAndBack() {
+        boxUnderTheCaretAfter("$50h");
+    }
+
+    private void boxUnderTheCaretAfter(String keys) {
+        String line = IntStream.range(0, 30).mapToObj(i -> String.format("%-10s", "c" + (i * 10 + 1)))
+                .collect(Collectors.joining());
+        document.set(line + "\n" + line + "\n" + line + "\n");
+        settle();
+        SessionProbe.lua(session, "vim.cmd('normal! gg0')");
+        for (char key : keys.toCharArray()) {
+            session.inputAsync(String.valueOf(key));
+        }
+        waitUntil("the cursor on column 250", TIMEOUT_MS,
+                () -> Long.valueOf(250).equals(SessionProbe.lua(session, "return vim.fn.virtcol('.')")));
+        waitUntil("the editor scrolled sideways as Neovim's window", TIMEOUT_MS, () -> {
+            settle();
+            return widget.getHorizontalPixel() > 0 && widget.getCaretOffset() == 249;
+        }, () -> "; the editor's caret at " + widget.getCaretOffset() + ", scrolled " + widget.getHorizontalPixel() + " px");
+        SessionProbe.lua(session, OPEN_UNDER_CURSOR);
+        GridCanvas box = floatShowing("here");
+        waitUntil("the box's left border under the caret, the box below the line", TIMEOUT_MS, () -> {
+            settle();
+            Point caret = widget.getLocationAtOffset(widget.getCaretOffset());
+            Rectangle b = box.getBounds();
+            // Floats are placed from the client area's edge, the text from its left margin.
+            int textX = caret.x - widget.getLeftMargin();
+            return Math.abs(b.x - textX) <= 1 && b.y >= caret.y + widget.getLineHeight() - 1;
+        }, () -> "; the box is at " + box.getBounds() + ", the caret at "
+                + widget.getLocationAtOffset(widget.getCaretOffset()) + ", the editor scrolled "
+                + widget.getHorizontalPixel() + " px, Neovim's leftcol "
+                + SessionProbe.lua(session, "return vim.fn.winsaveview().leftcol"));
     }
 }

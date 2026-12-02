@@ -26,6 +26,15 @@ class LatestValueTest {
     }
 
     @Test
+    void aMergeKeepsWhatTheNewerValueDoesNotSay() {
+        assertTrue(latest.offer("a", (waiting, newer) -> waiting + newer));
+        assertFalse(latest.offer("b", (waiting, newer) -> waiting + newer));
+        assertEquals("ab", latest.take());
+        assertTrue(latest.offer("c", (waiting, newer) -> waiting + newer), "nothing waiting: no merge");
+        assertEquals("c", latest.take());
+    }
+
+    @Test
     void nullIsNoValue() {
         assertThrows(IllegalArgumentException.class, () -> latest.offer(null));
     }

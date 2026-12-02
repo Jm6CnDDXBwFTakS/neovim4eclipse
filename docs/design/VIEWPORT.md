@@ -45,9 +45,11 @@ small msgpack client attached with the plug-in's own UI options (`NeovimConnecti
 - The mouse wheel and the touchpad scroll Neovim's window (D1, D9) in normal and visual mode: by
   the lines the operating system reports (its speed, acceleration and momentum, as Eclipse scrolls;
   `'mousescroll'` is not used), and the cursor is pulled along when it would leave the screen, as
-  with `Ctrl-E`. With a modifier held the wheel stays Eclipse's: Shift+wheel may scroll sideways,
-  and Ctrl+wheel and Cmd+wheel scroll in Eclipse's text editor (checked on Linux, macOS and
-  Windows), so leaving them to Eclipse changes nothing visible there.
+  with `Ctrl-E`. The sideways wheel (a touchpad's sideways swipe, a tilt wheel) and Shift+wheel
+  scroll Neovim's window sideways the same way, as `zl` and `zh` do, while word wrap is off (3.5).
+  With another modifier held the wheel stays Eclipse's: Ctrl+wheel and Cmd+wheel scroll in
+  Eclipse's text editor (checked on Linux, macOS and Windows), so leaving them to Eclipse changes
+  nothing visible there.
 - Dragging the scroll bar, or Eclipse scrolling on its own (revealing a search hit, Open
   Declaration), drags Neovim's cursor into the new view as `Ctrl-E` does, so the next key does not
   scroll back.
@@ -66,7 +68,17 @@ small msgpack client attached with the plug-in's own UI options (`NeovimConnecti
   With word wrap on, `'linebreak'` is set too (Eclipse wraps at word boundaries), and a
   `:set nolinebreak` then gets a message saying why it is needed (D7). The wrap points can still
   differ by a word now and then (Eclipse measures pixels, Neovim cells).
-- Horizontal scrolling stays Eclipse's (D4): `zl` `zh` `zs` `ze` change nothing visible.
+- Horizontal scrolling, with word wrap off, is Neovim's window's (D4, 3.5): `zl` `zh` `zs` `ze`,
+  a jump to a far column and `'sidescroll'` scroll the editor sideways, and the editor's own
+  sideways scroll (the scroll bar, Eclipse revealing a search hit) drags Neovim's cursor into view
+  as `zl` drags it, `'sidescrolloff'` cells from the edges. So the editor shows the columns Neovim's
+  window shows, and a floating window Neovim puts under the cursor stands under the caret.
+  Two places where Neovim's own rules show: on a line shorter than the scrolled-to column, Neovim
+  scrolls back to the line's end (as `zl` stops there), so a scroll-bar drag to the right there
+  snaps back; and where Neovim scrolls further right than Eclipse can (Eclipse stops at its longest
+  line's end, Neovim centers the cursor on a long jump), Eclipse's column becomes Neovim's if the
+  cursor still shows there with `'sidescrolloff'`, and otherwise the two stay apart until the next
+  sideways scroll.
 - With no editor attached (after *Detach*, or with every editor closed) Neovim keeps the last
   editor's size (D8); nobody sees its screen then.
 
@@ -182,7 +194,7 @@ global-local, and an empty local value falls back to the global one.
 
 - Neovim reports its top line through two autocmds, not by parsing `win_viewport` (X2). The
   `CursorMoved` report (`eclipse_cursor`) carries `line('w0')`, and a `WinScrolled` autocmd sends
-  `eclipse_topline(buf, line, win)` for scrolls that leave the cursor (`Ctrl-E`, `zt`, a resize).
+  `eclipse_topline(buf, line, win, leftcol)` for scrolls that leave the cursor (`Ctrl-E`, `zt`, a resize).
   Both name the buffer, as the other reports do, and `WinScrolled`'s `v:event` tells the current
   window from a split or float (it fires for every window that scrolled; only the current one is
   the editor's). A scroll that moves the cursor (`50G`, `j` at the bottom) is reported by both
@@ -210,7 +222,8 @@ global-local, and an empty local value falls back to the global one.
   top line as `Ctrl-E` and `Ctrl-Y` do, a closed fold counting as one line, and then uses
   `set_topline(…, 'drag')`; no `:normal`, which would end visual mode or fire `ModeChanged`. The
   editor scrolls only when Neovim's top line comes back (3.2): one source of truth, so no race. The
-  sideways wheel stays Eclipse's (D4). Each event logs one FINE line
+  sideways wheel and Shift+wheel go to Neovim as cells (`scrollColumnsAsync`, `SCROLL_COLUMNS`,
+  3.5), unless word wrap is on. Each event logs one FINE line
   (`wheel count=-3 detail=1: 3 lines`), so a user with a device that scrolls wrongly can send it.
 - `'mouse'` is not consulted: the editor's own scroll (below) drags Neovim's cursor the same way,
   so the result would not differ.
@@ -259,9 +272,47 @@ screen row on both sides (its experiment X9), so the row counts agree. What rema
 
 ### 3.5 Horizontal scrolling
 
-With `'nowrap'`, Neovim's `leftcol` (`zl`, `zh`, `zs`, `ze`) and Eclipse's horizontal scroll could be
-synced the same way (`WinScrolled` reports `leftcol`). Not done (D4): rarely used, and the column
-conversion (bytes, cells, pixels) is its own work.
+With word wrap off, Neovim's `leftcol` (the window's first shown column, 0-based screen cells, from
+`winsaveview()`) and the editor's horizontal scroll are kept as one, the way the top line is
+(3.2, 3.3). With word wrap on there is nothing to scroll sideways, and nothing is sent.
+
+- **Neovim to Eclipse.** The leftcol rides the reports the top line rides: `eclipse_cursor` carries
+  it after the window id, and `WinScrolled`'s `eclipse_topline` as its fourth value (`zl` moves no
+  cursor, so only `WinScrolled` reports it). `NotificationBridge` hands it to `Sink.onTopLine` with
+  the top line, so the editor scrolls sideways before the caret is placed, and Eclipse's own reveal
+  has nothing to do. `ViewportFollower` scrolls to the column's first pixel,
+  `CellMetrics.x(leftcol)`: column 30 in a font of 8-pixel cells is pixel 240.
+- **Eclipse to Neovim.** A paint that finds the editor scrolled sideways sends the column holding
+  its first pixel (`CellMetrics.columnAt`) with the top line (`scrollToAsync(…, leftcol)`), and
+  `SET_TOPLINE` drags Neovim's cursor into the new columns as `zl` would (`set_leftcol(…, 'drag')`,
+  `'sidescrolloff'` cells from the edges). A paint after a scroll up or down alone sends
+  `NO_LEFTCOL`, so a vertical scroll while the two disagree sideways (below) does not move the
+  cursor sideways.
+- **The wheel.** `NeovimWheel` sends the sideways wheel and Shift+wheel as cells,
+  `scrollColumnsAsync`, added up while Neovim is busy, as the vertical wheel; `SCROLL_COLUMNS` moves
+  the leftcol by them and drags the cursor. SWT's `count` is the cells (GTK reports 3 per notch,
+  negative to the right); `'mousescroll'`'s `hor:` is not used, as `ver:` is not.
+- **Where Eclipse cannot follow.** `StyledText` scrolls no further than its longest measured line
+  ends, while Neovim centers the cursor on a long jump (`250|` in a window of 80 columns gives a
+  leftcol of 209, past where Eclipse stops on a line of 300). The editor then stops short; its
+  column becomes the agreed one and is offered to Neovim once (`SET_LEFTCOL`'s `fit` mode, through
+  `fitLeftColAsync`). Neovim's own rule decides: the script sets the leftcol and asks
+  `wincol()`, which runs Neovim's check of the cursor's column (`'sidescrolloff'` included); if that
+  scrolled again, the old view comes back and nothing is reported. A taken offer therefore never
+  moves at Neovim's next redraw, and its report ends the exchange. If Neovim refuses, the two stay
+  apart until the next sideways scroll: the follower offers one fit per leftcol of Neovim's while
+  they disagree (a later cursor report still carries that leftcol), so the offer and its answer
+  cannot go round in a loop.
+- **Insert mode.** Eclipse scrolls alone, as for the top line (3.3); at Esc its leftcol goes with
+  its top line (`SET_TOPLINE`'s `show`): a cursor in the view stays where you typed, even within
+  `'sidescrolloff'` of an edge (Neovim's redraw then scrolls a little, and the editor follows), one
+  outside it is moved to the edge.
+- **Scrolls that wait.** While Neovim is busy only the newest scroll of the editor is sent, but a
+  scroll up or down that gives no leftcol keeps the sideways one still waiting
+  (`LatestValue.offer` with a merge, `ViewportSize.newerLeftCol`): a sideways drag of the scroll
+  bar, then a vertical one, sends both.
+- **Not honored:** `'listchars'`' `extends` and `precedes` (Eclipse draws no mark at a cut line
+  end).
 
 ## 4. Decisions
 
@@ -279,9 +330,15 @@ conversion (bytes, cells, pixels) is its own work.
   step), and leaving `'wrap'` to the user (wrong counts on long lines).
 - **D3, folded editors**: built on FOLDING.md, so that the row counts agree; what remains is the
   caption-line rule (3.4).
-- **D4, horizontal scrolling**: out of scope. Eclipse keeps its own horizontal scroll (it reveals
-  the caret); `zl` `zh` `zs` `ze` change nothing visible. `leftcol` could be synced through
-  `WinScrolled`, which reports it (`win_viewport` does not).
+- **D4, horizontal scrolling**: Neovim's leftcol decides, as its top line does (3.5); the sideways
+  wheel and Shift+wheel are Neovim's, as the vertical wheel is (D1). Where Eclipse cannot scroll
+  as far, Neovim takes Eclipse's column if its cursor still shows there. This was first left out
+  (Eclipse kept its own sideways scroll, and `zl` changed nothing visible), until a floating window
+  Neovim put under the cursor landed elsewhere in an editor scrolled sideways: Neovim places a float
+  in its window's columns, and only a shared leftcol makes those the editor's. Rejected: Eclipse's
+  sideways scroll deciding (Neovim's cursor must stay on its screen, so Neovim would still move it
+  and need a stale-event rule, as D1 found for the top line), and correcting the floats by the
+  difference alone (`zl` and `'sidescroll'` would still do nothing visible).
 - **D5, an opt-out, removed in 0.3.3**: `vim.g.neovim4eclipse_viewport = 0` kept the fixed
   120 × 40 screen and Eclipse's wheel. It went because Neovim follows its screen's size in a
   terminal and in every GUI, and none offers a way back: a second mode that every feature
@@ -329,15 +386,20 @@ conversion (bytes, cells, pixels) is its own work.
   `'showbreak'`, the user's values back, no echo, `'nolinebreak'` set back with one message, a
   modeline too, `eclipse_viewport` once per batch; `SET_TOPLINE` keeps the cursor visible, drags it
   as `Ctrl-E` does with `'scrolloff'`, and `show` at Esc; `SCROLL_LINES` scrolls and drags as
-  `Ctrl-E` and `Ctrl-Y`, a closed fold as one line, stops with the last line at the top.
+  `Ctrl-E` and `Ctrl-Y`, a closed fold as one line, stops with the last line at the top; sideways:
+  the leftcol drags the cursor with `'sidescrolloff'`, a short line, `fit` taken or refused,
+  `SCROLL_COLUMNS`, nothing with `'wrap'`, `SET_TOPLINE` with both values.
 - Integration (`NeovimViewportIntegrationTest`, real Neovim through the session, since
   `nvim_ui_try_resize` needs an attached UI and the autocmds of X12 need Neovim's main loop): the
   window gets the editor's size and `L` its last line; `set number` widens the screen; a jump
   reports the top line before the cursor; `Ctrl-E` reports the top line without a cursor move; the
   editor's top line comes back; a size arriving mid-command is sent when the command ends.
 - `tests/swt`: `ViewportFollowerTest` (cells, sizes sent once, wrap both ways without echo, top
-  lines both ways without echo); `NeovimWheelTest` (the wheel goes to Neovim, a page, insert mode
-  and modifiers stay Eclipse's).
+  lines both ways without echo, the leftcol both ways, a scroll down alone sends none, Eclipse's
+  stop offered once, nothing sideways with word wrap); `NeovimWheelTest` (the wheel goes to
+  Neovim, a page, insert mode and modifiers stay Eclipse's, the sideways wheel and Shift+wheel as
+  cells, none with word wrap).
 - UI tests: `ViewportEndToEndTest` (size and resize, `L`, a jump, `Ctrl-E`, an editor switch keeps
   each view, the wheel, a scroll kept by the next key, Esc after scrolling in insert mode, word wrap
-  both ways); `FoldingEndToEndTest` for top lines with collapsed folds. All waits with `TestWait`.
+  both ways); `FloatingWindowsEndToEndTest` (a box under the cursor stands under the caret in an
+  editor scrolled sideways, by a jump and by the line's end); `FoldingEndToEndTest` for top lines with collapsed folds. All waits with `TestWait`.

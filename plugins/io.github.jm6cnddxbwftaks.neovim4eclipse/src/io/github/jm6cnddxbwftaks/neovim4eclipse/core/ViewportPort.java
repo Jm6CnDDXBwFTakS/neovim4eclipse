@@ -5,10 +5,12 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import java.util.function.Consumer;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
+
 /**
  * What keeping Neovim's window the size of the editor needs from the session
  * (docs/design/VIEWPORT.md): the editor's size, its word wrap in both directions, and the window's
- * top line (Neovim's to the editor, the editor's on attach and Esc). An interface, rather than the
+ * top line and sideways scroll (Neovim's to the editor, the editor's on attach and Esc). An interface, rather than the
  * whole {@link NeovimSession}, so that the editor's side is tested with a small fake. {@link NeovimSession} implements it.
  *
  * <p>The flow, for an editor made taller: the editor measures its text area (40 → 50 lines) and
@@ -44,22 +46,40 @@ public interface ViewportPort {
     void removeWrapListener(Consumer<WrapChange> listener);
 
     /**
-     * Scrolls Neovim's window so that {@code line1} (1-based) is its top line, after every key queued
-     * before: the editor's view is the one to keep (it was just attached, or Eclipse scrolled while
-     * it typed in insert mode). Neovim keeps its cursor visible, so it may choose another top line;
-     * that one comes back through {@link #addTopLineListener}. Nothing happens when {@code buffer}
-     * is no longer the one Neovim shows.
+     * Scrolls Neovim's window so that {@code line1} (1-based) is its top line and {@code leftcol}
+     * (0-based cells, or {@link ViewportSize#NO_LEFTCOL}) its first column, after every key queued before: the
+     * editor's view is the one to keep (it was just attached). Neovim keeps its cursor visible, so it
+     * may choose another view; that one comes back through {@link #addTopLineListener}. Nothing
+     * happens when {@code buffer} is no longer the one Neovim shows.
      */
-    void setTopLineAsync(DocumentBuffer buffer, int line1);
+    void setTopLineAsync(DocumentBuffer buffer, int line1, int leftcol);
 
     /**
-     * The user scrolled the editor in normal or visual mode (the scroll bar, the wheel, Eclipse
-     * revealing a search hit): Neovim's window is scrolled to {@code line1} too, and its cursor
-     * dragged into the new view as {@code Ctrl-E} drags it, so that the editor's view is kept and
-     * {@code H}, {@code L} and the next {@code j} work on it. Scrolls that arrive faster than Neovim
-     * answers replace each other. Nothing happens when {@code buffer} is no longer the one shown.
+     * The user scrolled the editor in normal or visual mode (the scroll bar, Eclipse revealing a
+     * search hit): Neovim's window is scrolled to {@code line1} and {@code leftcol} too, and its
+     * cursor dragged into the new view as {@code Ctrl-E} and {@code zl} drag it, so that the editor's
+     * view is kept and {@code H}, {@code L} and the next {@code j} work on it. Scrolls that arrive
+     * faster than Neovim answers replace each other. Nothing happens when {@code buffer} is no
+     * longer the one shown.
      */
-    void scrollToAsync(DocumentBuffer buffer, int line1);
+    void scrollToAsync(DocumentBuffer buffer, int line1, int leftcol);
+
+    /**
+     * The sideways wheel (or Shift+wheel) in the editor, in normal or visual mode: Neovim's window
+     * scrolls {@code cells} right (negative: left) as {@code zl} ({@code zh}) would and drags the
+     * cursor along; the editor follows through {@link #addTopLineListener}. Events that arrive faster
+     * than Neovim answers are added up. Nothing happens when {@code buffer} is no longer the one
+     * shown, or with word wrap on.
+     */
+    void scrollColumnsAsync(DocumentBuffer buffer, int cells);
+
+    /**
+     * Eclipse could not scroll as far right as Neovim's window ({@code StyledText} stops where the
+     * longest line's end meets the editor's right edge) and stopped at {@code leftcol}: Neovim's
+     * window takes it if its cursor still shows there with {@code 'sidescrolloff'}, else nothing
+     * changes (docs/design/VIEWPORT.md, 3.5). A change comes back through {@link #addTopLineListener}.
+     */
+    void fitLeftColAsync(DocumentBuffer buffer, int leftcol);
 
     /**
      * The mouse wheel in the editor, in normal or visual mode (decisions D1, D9): Neovim's window
@@ -91,11 +111,14 @@ public interface ViewportPort {
     }
 
     /**
-     * Neovim's window, which shows buffer {@code bufnr}, has {@code line1} at its top.
+     * Neovim's window, which shows buffer {@code bufnr}, has {@code line1} at its top and is
+     * scrolled {@code leftcol} cells sideways.
      *
-     * @param bufnr Neovim's buffer number
-     * @param line1 the window's top line, 1-based ({@code line('w0')})
+     * @param bufnr   Neovim's buffer number
+     * @param line1   the window's top line, 1-based ({@code line('w0')})
+     * @param leftcol its first text column, 0-based cells ({@code winsaveview().leftcol}), or
+     *                {@link ViewportSize#NO_LEFTCOL} when the report had none
      */
-    record TopLine(int bufnr, int line1) {
+    record TopLine(int bufnr, int line1, int leftcol) {
     }
 }

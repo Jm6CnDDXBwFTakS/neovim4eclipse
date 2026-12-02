@@ -57,6 +57,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.OverlayColors;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimModes;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
 
 /**
  * Binds one {@link ITextEditor} to a {@link NeovimSession}.
@@ -322,7 +323,9 @@ public final class NeovimEditorController implements AutoCloseable {
                     abandonLineAndFloat();
                 }, this::leaveFloatForEclipse);
         this.wheel = new NeovimWheel(styledText, this::neovimHandlesMouse, viewport::rows,
-                lines -> session.scrollLinesAsync(buffer, lines));
+                lines -> session.scrollLinesAsync(buffer, lines),
+                () -> neovimHandlesMouse() && !styledText.getWordWrap(), // wrapped, nothing scrolls sideways
+                cells -> session.scrollColumnsAsync(buffer, cells));
         keyInterceptor.setInsertReplaySupplier(this::consumeInsertReplayPlan);
         keyInterceptor.setSyncPointSupplier(this::consumeSyncPoint);
         keyInterceptor.setCompletion(this::runCompletion);
@@ -367,14 +370,15 @@ public final class NeovimEditorController implements AutoCloseable {
         // left behind is dragged in, as Neovim's own wheel would have dragged it. Read on the
         // UI thread, which never waits for the session's threads (no deadlock).
         session.setLeaveInsertView(() -> {
-            int[] top = { 0 };
+            int[] view = { 0, ViewportSize.NO_LEFTCOL };
             SwtUiExecutor.INSTANCE.syncExec(() -> {
                 if (!closed && !styledText.isDisposed()) {
-                    top[0] = viewport.eclipseTopLine();
+                    view[0] = viewport.eclipseTopLine();
+                    view[1] = viewport.eclipseLeftCol(); // Eclipse kept its caret in view sideways too
                 }
             });
             try {
-                session.showTopLine(buffer, top[0]);
+                session.showTopLine(buffer, view[0], view[1]);
             } catch (Exception e) {
                 LOG.log(Level.FINE, "the editor's view at Esc", e);
             }
@@ -593,7 +597,7 @@ public final class NeovimEditorController implements AutoCloseable {
         }
         SwtUiExecutor.INSTANCE.asyncExec(() -> {
             if (!closed && !styledText.isDisposed()) {
-                caretSync.runAsFromNeovim(() -> viewport.onNeovimTopLine(top.line1()));
+                caretSync.runAsFromNeovim(() -> viewport.onNeovimTopLine(top.line1(), top.leftcol()));
             }
         });
     }
@@ -632,16 +636,23 @@ public final class NeovimEditorController implements AutoCloseable {
         }
 
         @Override
-        public void sendTopLine(int line1) {
-            session.setTopLineAsync(buffer, line1);
+        public void sendTopLine(int line1, int leftcol) {
+            session.setTopLineAsync(buffer, line1, leftcol);
         }
 
         @Override
-        public void sendScroll(int line1) {
+        public void sendScroll(int line1, int leftcol) {
             // In insert mode Eclipse scrolls alone (D6) and Esc sends the view; in Eclipse mode
             // (the toolbar button off) Neovim does not follow the editor at all.
             if (neovimModeActive && !session.isTypingMode()) {
-                session.scrollToAsync(buffer, line1);
+                session.scrollToAsync(buffer, line1, leftcol);
+            }
+        }
+
+        @Override
+        public void sendFit(int leftcol) {
+            if (neovimModeActive && !session.isTypingMode()) {
+                session.fitLeftColAsync(buffer, leftcol);
             }
         }
     }
@@ -1122,9 +1133,10 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /**
      * The mouse that fell through a float with {@code mouse = false} onto the text: the left button
-     * as a click in the text, the wheel as the wheel on it. The middle button and the sideways
-     * wheel in the text stay Eclipse's ({@link NeovimMouse}, {@link NeovimWheel}), and Eclipse does
-     * not see an event on the float's canvas, so they do nothing here. UI thread.
+     * as a click in the text, the wheel as the wheel on it. The middle button in the text stays
+     * Eclipse's ({@link NeovimMouse}), and Eclipse does not see an event on the float's canvas, so
+     * it does nothing here; the sideways wheel is not passed on either (Neovim reports it as
+     * {@code left} and {@code right}). UI thread.
      */
     private void mouseThroughFloat(String button, String action, String modifier, int x, int y) {
         if ("left".equals(button)) {

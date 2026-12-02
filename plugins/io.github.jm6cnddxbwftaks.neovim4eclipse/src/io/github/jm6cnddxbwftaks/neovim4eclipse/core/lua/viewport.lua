@@ -23,6 +23,24 @@
 -- - `scroll_lines(n)`, used by LuaScripts.SCROLL_LINES: the mouse wheel. Scrolls `n` lines down
 --   (negative: up) as `n` times `Ctrl-E` (`Ctrl-Y`) would, a closed fold counting as one line, and
 --   drags the cursor along.
+-- - `set_leftcol(col, mode)`, used by LuaScripts.SET_LEFTCOL and, with a top line, by SET_TOPLINE:
+--   the editor's sideways scroll (`'nowrap'` only; with wrap on nothing scrolls sideways). `col` is
+--   the first text column the window shows, 0-based, in screen cells, as `winsaveview().leftcol`
+--   counts them. `'keep'` (attach): the cursor stays, and Neovim scrolls again at its next redraw if
+--   that hides it. `'drag'` (the scroll bar, the sideways wheel): the cursor is moved into the
+--   new view, `'sidescrolloff'` cells from its edges, as `zl` and `zh` move it. `'show'` (Esc): a
+--   cursor in the view stays, even within `'sidescrolloff'` of an edge (Neovim then scrolls a little
+--   at its next redraw, and the editor follows); one outside is moved in. `'fit'`: Eclipse
+--   cannot scroll as far right as Neovim did (it stops where the longest line's end meets the
+--   editor's right edge; Neovim centers the cursor on a long jump), and offers where it stopped: the
+--   window takes it only if Neovim's own check of the cursor's column (with `'sidescrolloff'`)
+--   leaves it there, else nothing changes. Example, 40 text
+--   columns, `90|` on a line of 100: Neovim's leftcol is 69, Eclipse stops at 60; `'fit'` 60 shows
+--   the cursor (cell 89, in 60 to 99), so both show 60 to 99.
+-- - `scroll_columns(n)`, used by LuaScripts.SCROLL_COLUMNS: the sideways wheel. `n` cells right
+--   (negative: left), the cursor dragged along, as `n` times `zl` (`zh`). On a line too short to
+--   keep the cursor in the new view Neovim scrolls back as far as the line's end, as `zl` stops
+--   there.
 --
 -- `'linebreak'` while wrap is on (D7). Eclipse wraps a long line at a word boundary; Neovim,
 -- without `'linebreak'`, in the middle of a word. The line would then take a different number of
@@ -51,7 +69,9 @@
 --   (`Ctrl-E`, `zt`, a resize); the editor scrolls to `line`. A scroll that moves the cursor
 --   (`50G`, `j` at the bottom) is reported again here, after `eclipse_cursor` already carried the
 --   same top line; the second changes nothing. `WinScrolled` fires for every window that scrolled;
---   only the current one is the editor's.
+--   only the current one is the editor's. A fourth value, the window's leftcol
+--   (`winsaveview().leftcol`), says how far it is scrolled sideways, so a sideways scroll alone
+--   (`zl`, `$` on a long line) is reported too; the cursor report carries it as well (LuaScripts.SETUP).
 --
 -- Sent as LuaScripts.VIEWPORT (core/LuaModules runs this file as a chunk of its own).
 
@@ -183,7 +203,7 @@ vim.api.nvim_create_autocmd('OptionSet', {
 -- 'drag' for a cursor outside the new view, 'keep' for one inside it.
 -- Example, 20 rows, 'scrolloff' 0, cursor on 5: set_topline(40, 'drag') leaves the
 -- cursor on 40; set_topline(40, 'keep') scrolls only as far as the cursor allows (topline 5).
-function M.set_topline(line, mode)
+local function set_topline(line, mode)
   local last = vim.api.nvim_buf_line_count(0)
   line = math.max(1, math.min(line, last))
   if mode == 'keep' then
@@ -207,6 +227,86 @@ function M.set_topline(line, mode)
   local hi = bottom == last and bottom or math.max(lo, bottom - so)
   local lnum = math.max(lo, math.min(view.lnum, hi))
   vim.fn.winrestview({ topline = line, lnum = lnum, col = view.col, curswant = view.curswant })
+end
+
+-- 'sidescrolloff' as it applies to the current window (global-local: -1 means the global
+-- value), at most half the text's width, as Neovim keeps it.
+local function sidescrolloff(width)
+  local so = vim.wo.sidescrolloff
+  if so < 0 then
+    so = vim.o.sidescrolloff
+  end
+  return math.min(so, math.floor((width - 1) / 2))
+end
+
+-- The current window's text columns: its width less the number, sign and fold columns.
+local function text_width()
+  local win = vim.api.nvim_get_current_win()
+  return math.max(1, vim.api.nvim_win_get_width(win) - vim.fn.getwininfo(win)[1].textoff)
+end
+
+-- The cells the cursor's character takes in its line, 0-based, first and last (a tab or a
+-- wide character takes several). Example: on the 'b' of "abc", 1 and 1.
+local function cursor_cells()
+  local cells = vim.fn.virtcol('.', true)
+  return cells[1] - 1, cells[2] - 1
+end
+
+-- Moves the cursor, on its line, into the view that starts at `col`, as `zl` and `zh` move it.
+-- `margin`: true keeps 'sidescrolloff' cells from the edges, false ('show') none. A cursor that shows there
+-- stays. On a line that ends before the view, it goes to the line's end, and Neovim scrolls back
+-- to it at the next redraw.
+local function drag_to(col, margin)
+  local width = text_width()
+  local so = margin and sidescrolloff(width) or 0
+  local lo = col + (col > 0 and so or 0)
+  local hi = math.max(lo, col + width - 1 - so)
+  local first = cursor_cells()
+  local cell = math.max(lo, math.min(first, hi))
+  if cell ~= first then
+    local lnum = vim.fn.line('.')
+    local byte = vim.fn.virtcol2col(0, lnum, cell + 1)
+    vim.api.nvim_win_set_cursor(0, { lnum, math.max(0, byte - 1) })
+  end
+end
+
+function M.set_leftcol(col, mode)
+  if vim.wo.wrap or not col then
+    return -- nothing scrolls sideways
+  end
+  col = math.max(0, col)
+  if mode == 'fit' then
+    -- Neovim's own rule decides, not a copy of it: wincol() runs Neovim's check of the cursor's
+    -- column, which scrolls the window again if the cursor would not show with 'sidescrolloff'.
+    -- If it did, the offer is refused and the old view comes back, so a taken offer never moves
+    -- again at the next redraw (and cannot bounce between the two sides).
+    local before = vim.fn.winsaveview()
+    vim.fn.winrestview({ leftcol = col })
+    vim.fn.wincol()
+    if vim.fn.winsaveview().leftcol ~= col then
+      vim.fn.winrestview(before)
+    end
+    return
+  end
+  if mode ~= 'keep' then
+    drag_to(col, mode ~= 'show')
+  end
+  vim.fn.winrestview({ leftcol = col })
+end
+
+-- The top line, then the sideways scroll if `leftcol` is given, in the same mode: 'keep' keeps
+-- the cursor, 'drag' drags it into the view on both axes, 'show' moves only a cursor outside it.
+function M.set_topline(line, mode, leftcol)
+  set_topline(line, mode)
+  if leftcol then
+    M.set_leftcol(leftcol, mode)
+  end
+end
+
+function M.scroll_columns(n)
+  if not vim.wo.wrap and n ~= 0 then
+    M.set_leftcol(vim.fn.winsaveview().leftcol + n, 'drag')
+  end
 end
 
 -- n lines from top, a closed fold counting as one, as Ctrl-E and Ctrl-Y step. Stops at
@@ -243,7 +343,8 @@ vim.api.nvim_create_autocmd('WinScrolled', {
     if vim.v.event[tostring(win)] == nil then
       return -- another window (a split, a float) scrolled
     end
-    notify('eclipse_topline', vim.api.nvim_get_current_buf(), vim.fn.line('w0', win), win)
+    notify('eclipse_topline', vim.api.nvim_get_current_buf(), vim.fn.line('w0', win), win,
+      vim.fn.winsaveview().leftcol)
   end,
 })
 package.loaded['neovim4eclipse.viewport'] = M

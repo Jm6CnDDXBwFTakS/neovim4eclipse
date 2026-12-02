@@ -537,7 +537,7 @@ region*.
 
 - **On:** linux, macos, windows
 - **Launch:** normal
-- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, editor/WindowPane.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, editor/GridCanvas.java, util/CellMetrics.java
+- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, editor/WindowPane.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, editor/GridCanvas.java, util/CellMetrics.java, editor/ViewportFollower.java
 
 What the rows show and where are tested: the line itself (`status_line_spec.lua`,
 `StatusLinesTest`), the row and its margin (`StatusLineRowTest`, `StatusRowsTest`), both editors
@@ -545,7 +545,8 @@ side by side, a message under the status line, `'cmdheight'` 0 with the `:` line
 output and one key taking it away (`StatusBarEndToEndTest`; a page editor's in
 `MessagesPageEndToEndTest`), where ui2's windows lie (`FloatPlacementTest`, `GridsTest`), and an
 open line abandoned when a view takes the keyboard (`LineOnFocusLossTest`,
-`FloatingWindowsEndToEndTest`). How the rows look beside Eclipse's own editor frame, and another
+`FloatingWindowsEndToEndTest`), and a box under the cursor in an editor scrolled sideways
+(`FloatingWindowsEndToEndTest`, with the test font). How the rows look beside Eclipse's own editor frame, and another
 application taking the keyboard, need a person.
 
 1. Open `n4e-alpha`'s `notes.txt` and `ideas.txt` and drag one tab beside the other, so both show.
@@ -559,11 +560,13 @@ application taking the keyboard, need a person.
 2. In `notes.txt`: `:echo "abc` (no <kbd>Enter</kbd>), switch to another application, switch back
    to Eclipse.
    ⇒ The line is still open, `:echo "abc`. <kbd>Esc</kbd> closes it.
-3. In `notes.txt`, on a line of 100 characters or more, put the caret on column 90 and type
+3. In `notes.txt`, on a line of 100 characters or more, put the caret on column 90 (with the
+   editor narrower than that, try more than one way: `90|`, `$` then `h`, the scroll bar then
+   `l`) and type
    `:lua vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, {relative = 'cursor', row = 1, col = 0, width = 6, height = 1, border = 'single'})`
    <kbd>Enter</kbd>.
-   ⇒ The little box's left edge is right under the caret's character, not a few characters to
-   its left or right (where cells were once rounded to whole pixels, on macOS it sat 18 points
+   ⇒ The little box's left edge is right under the caret's character, each way, not a few
+   characters to its left or right, nor above the line (where cells were once rounded to whole pixels, on macOS it sat 18 points
    short at column 80; `util/CellMetrics`). Close it with `:fclose!` (a plain `:fclose` closes
    one of ui2's own windows, which lie above it, and leaves the box; ui2 opens its own again).
 

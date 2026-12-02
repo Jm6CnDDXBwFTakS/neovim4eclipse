@@ -278,3 +278,153 @@ t.test('at Esc a cursor still in the view stays where it is', function()
   show(60)
   t.eq(70, vim.fn.line('.'), "not moved for 'scrolloff', unlike a drag")
 end)
+
+-- ---- sideways (docs/design/VIEWPORT.md, 3.5): the editor's leftcol, with 'nowrap' ----
+
+--- One line of 200 cells ("0123456789" twenty times), then a short one ("short"), in a window
+--- with 40 text columns and no wrap; the cursor on line 1, cell `cell` (0-based).
+local function wide_buffer(cell)
+  vim.o.wrap = false
+  vim.cmd('vsplit')
+  vim.cmd('vertical resize 40')
+  vim.wo.number = false
+  vim.wo.signcolumn = 'no'
+  vim.wo.foldcolumn = '0'
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { string.rep('0123456789', 20), 'short' })
+  vim.api.nvim_win_set_cursor(0, { 1, cell })
+  t.eq(40, vim.api.nvim_win_get_width(0), 'a window of 40 columns')
+end
+
+local function leftcol()
+  return vim.fn.winsaveview().leftcol
+end
+
+--- SET_LEFTCOL as the session sends it.
+local function sideways(col, mode)
+  t.run('SET_LEFTCOL', tostring(vim.api.nvim_get_current_buf()), tostring(col), mode)
+end
+
+t.test('a sideways scroll in the editor drags the cursor right into the view, as zl does', function()
+  start()
+  vim.o.sidescrolloff = 0
+  wide_buffer(5)
+  sideways(60, 'drag')
+  t.eq(60, leftcol(), "the editor's view, not clamped to the cursor")
+  t.eq(60, vim.fn.col('.') - 1, 'the cursor on the first cell of the view')
+end)
+
+t.test("a sideways drag keeps 'sidescrolloff' cells between the cursor and the edge", function()
+  start()
+  vim.o.sidescrolloff = 3
+  wide_buffer(5)
+  sideways(60, 'drag')
+  t.eq(63, vim.fn.col('.') - 1, 'scrolled right: dragged to three cells inside the left edge')
+  vim.api.nvim_win_set_cursor(0, { 1, 150 })
+  sideways(20, 'drag')
+  t.eq(20 + 39 - 3, vim.fn.col('.') - 1, 'scrolled left: dragged to three cells inside the right edge')
+end)
+
+t.test('a sideways drag that keeps the cursor in view leaves it where it is', function()
+  start()
+  vim.o.sidescrolloff = 0
+  wide_buffer(70)
+  sideways(60, 'drag')
+  t.eq(60, leftcol())
+  t.eq(70, vim.fn.col('.') - 1)
+end)
+
+t.test("a sideways drag on a short line puts the cursor at the line's end, as zl stops there", function()
+  start()
+  vim.o.sidescrolloff = 0
+  wide_buffer(0)
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
+  sideways(60, 'drag')
+  t.eq(4, vim.fn.col('.') - 1, "on the 't' of \"short\"; Neovim's next redraw scrolls back to it")
+end)
+
+t.test("'fit' takes Eclipse's leftcol when the cursor shows there, and changes nothing when it does not", function()
+  start()
+  vim.o.sidescrolloff = 0
+  wide_buffer(89)
+  sideways(60, 'fit')
+  t.eq(60, leftcol(), 'the cursor (cell 89) shows in 60 to 99')
+  t.eq(89, vim.fn.col('.') - 1, 'and stays')
+  sideways(10, 'fit')
+  t.eq(60, leftcol(), 'in 10 to 49 it would not: nothing changes')
+  vim.o.sidescrolloff = 5
+  vim.api.nvim_win_set_cursor(0, { 1, 92 })
+  vim.fn.winrestview({ leftcol = 0 })
+  sideways(60, 'fit')
+  t.eq(60, leftcol(), "cell 92 is five from the right edge of 60 to 99: 'sidescrolloff' kept")
+  sideways(57, 'fit')
+  t.eq(60, leftcol(), "in 57 to 96 it would be four from the edge, inside 'sidescrolloff': unchanged")
+end)
+
+t.test("'show' at Esc leaves a cursor in the view, even inside 'sidescrolloff', and moves one outside", function()
+  start()
+  vim.o.scrolloff = 0
+  vim.o.sidescrolloff = 8
+  wide_buffer(97)
+  local buf = tostring(vim.api.nvim_get_current_buf())
+  t.run('SET_TOPLINE', buf, '1', 'show', '60')
+  t.eq(97, vim.fn.col('.') - 1, "two cells from the right edge of 60 to 99: where you typed, not 8 cells back")
+  vim.api.nvim_win_set_cursor(0, { 1, 5 })
+  vim.fn.winrestview({ leftcol = 0 })
+  t.run('SET_TOPLINE', buf, '1', 'show', '60')
+  t.eq(60, vim.fn.col('.') - 1, 'outside the view: moved to its edge')
+end)
+
+t.test('the sideways wheel scrolls by cells and drags the cursor along, as zl and zh', function()
+  start()
+  vim.o.sidescrolloff = 0
+  wide_buffer(0)
+  t.run('SCROLL_COLUMNS', tostring(vim.api.nvim_get_current_buf()), '6')
+  t.eq(6, leftcol(), 'six cells right')
+  t.eq(6, vim.fn.col('.') - 1, 'the cursor dragged to the left edge')
+  t.run('SCROLL_COLUMNS', tostring(vim.api.nvim_get_current_buf()), '-10')
+  t.eq(0, leftcol(), 'stops at the first column')
+end)
+
+t.test('nothing scrolls sideways while word wrap is on', function()
+  start()
+  wide_buffer(5)
+  vim.wo.wrap = true
+  sideways(60, 'drag')
+  t.run('SCROLL_COLUMNS', tostring(vim.api.nvim_get_current_buf()), '6')
+  t.eq(0, leftcol())
+  t.eq(5, vim.fn.col('.') - 1)
+end)
+
+t.test('SET_TOPLINE with a leftcol scrolls on both axes; without one, sideways stays', function()
+  start()
+  vim.o.scrolloff = 0
+  vim.o.sidescrolloff = 0
+  wide_buffer(5)
+  local lines = {}
+  for i = 1, 200 do
+    lines[i] = string.rep('x', 150) .. i
+  end
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+  vim.api.nvim_win_set_cursor(0, { 1, 5 })
+  local buf = tostring(vim.api.nvim_get_current_buf())
+  t.run('SET_TOPLINE', buf, '40', 'drag', '50')
+  t.eq({ 40, 50 }, { vim.fn.line('w0'), leftcol() })
+  t.eq({ 40, 50 }, { vim.fn.line('.'), vim.fn.col('.') - 1 }, 'the cursor dragged on both axes')
+  t.run('SET_TOPLINE', buf, '41', 'drag', '')
+  t.eq({ 41, 50 }, { vim.fn.line('w0'), leftcol() }, '"" leaves the sideways scroll')
+  t.run('SET_TOPLINE', buf, '41', 'keep', '0')
+  t.eq(0, leftcol(), "'keep': the editor's leftcol")
+  t.eq(50, vim.fn.col('.') - 1, "the cursor stays; Neovim's redraw scrolls back to it")
+end)
+
+t.test("SET_LEFTCOL and SCROLL_COLUMNS leave another buffer's window alone", function()
+  start()
+  wide_buffer(5)
+  local other = vim.api.nvim_get_current_buf()
+  vim.cmd.enew()
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { string.rep('y', 200) })
+  t.run('SET_LEFTCOL', tostring(other), '60', 'drag')
+  t.run('SCROLL_COLUMNS', tostring(other), '6')
+  t.eq(0, leftcol())
+  t.eq(0, vim.fn.col('.') - 1)
+end)

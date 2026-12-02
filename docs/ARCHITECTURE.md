@@ -535,7 +535,12 @@ cursor into the view as `Ctrl-E` does. The vertical wheel does not scroll the ed
 those modes: `editor/NeovimWheel`, a display filter, swallows it and sends its lines
 (`util/WheelScroll`, SWT's `count`) with `scrollLinesAsync` (added up) to `LuaScripts.SCROLL_LINES`,
 which steps the top line as `Ctrl-E` does; the editor then follows Neovim's top line. A top line from Neovim becomes the agreed one once
-applied, so it is not sent back. Design and decisions: [design/VIEWPORT.md](design/VIEWPORT.md).
+applied, so it is not sent back. With word wrap off, Neovim's `leftcol` rides the same reports and
+is applied the same way, as a horizontal pixel (`CellMetrics.x`), before the caret; the editor's own
+sideways scroll goes back with its top line, and the sideways wheel and Shift+wheel go to
+`LuaScripts.SCROLL_COLUMNS`. Where Eclipse stops short of Neovim's column (its longest line's end),
+its column is offered once (`SET_LEFTCOL`'s `fit`), which Neovim takes only if its cursor still
+shows there. Design and decisions: [design/VIEWPORT.md](design/VIEWPORT.md).
 
 ### 10. Page editors: windows of the editing Neovim
 

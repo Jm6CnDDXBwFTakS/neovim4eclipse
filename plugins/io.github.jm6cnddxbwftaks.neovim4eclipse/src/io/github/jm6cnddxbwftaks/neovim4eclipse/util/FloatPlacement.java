@@ -38,6 +38,10 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  *       belong to no whole cell stay at the right, where the lines seldom reach.</li>
  * </ul>
  *
+ * <p>Columns count from Neovim's window's first shown column, and so do the editor's: the two
+ * scroll sideways together (docs/design/VIEWPORT.md, 3.5), so column {@code c} of Neovim's window
+ * is the editor's column {@code c} from its left edge, scrolled or not.
+ *
  * <p>Not corrected: a row of Eclipse's that is higher than a line (a code mining above it) or a
  * line Eclipse wraps at another character than Neovim. A float anchored to a text position can
  * then sit a row off.

@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Level;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHighlight;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SearchMatch;
@@ -74,7 +75,7 @@ class NotificationBridgeTest {
             @Override public void onHighlights(int bufnr, List<NeovimHighlight> highlights, List<JumpLabels.Label> labels, int winid) {
                 events.add("hl@" + bufnr + ":" + highlights + (labels.isEmpty() ? "" : "+" + labels) + "#" + winid);
             }
-            @Override public void onTopLine(int bufnr, int line1, int winid) { events.add("top@" + bufnr + ":" + line1 + (winid == EditorWindow.UNKNOWN ? "" : "#" + winid)); }
+            @Override public void onTopLine(int bufnr, int line1, int leftcol, int winid) { events.add("top@" + bufnr + ":" + line1 + (leftcol == ViewportSize.NO_LEFTCOL ? "" : "<" + leftcol) + (winid == EditorWindow.UNKNOWN ? "" : "#" + winid)); }
             @Override public void onYank(List<String> lines, String regtype) {
                 events.add("yank:" + lines + ":" + regtype);
             }
@@ -328,6 +329,17 @@ class NotificationBridgeTest {
         notify("eclipse_topline", 3);
         notify("eclipse_topline", 3, 41, 1002);
         assertEquals(List.of("top@3:40", "top@3:41#1002"), events);
+    }
+
+    /** The window's leftcol (docs/design/VIEWPORT.md, 3.5) after the window, in both reports. */
+    @Test
+    void theTopLineCarriesTheLeftcol() {
+        notify("eclipse_topline", 3, 41, 1002, 69);
+        notify("eclipse_cursor", 50, 89, 3, 41, 1002, 69);
+        notify("eclipse_topline", 3, 41, 1002, -1); // not a column: none
+        notify("eclipse_topline", 3, 41, 1002, "x");
+        assertEquals(List.of("top@3:41<69#1002", "top@3:41<69#1002", "cursor:50:89@3#1002", "top@3:41#1002",
+                "top@3:41#1002"), events);
     }
 
     @Test

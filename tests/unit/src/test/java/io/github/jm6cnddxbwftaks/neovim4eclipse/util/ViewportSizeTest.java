@@ -12,6 +12,14 @@ import org.junit.jupiter.api.Test;
 /** {@link ViewportSize}: Neovim's grid from the editor's size and what Neovim draws besides the text. */
 class ViewportSizeTest {
 
+    /** A scroll down after a sideways one, both waiting: the sideways scroll is kept. */
+    @Test
+    void aScrollWithoutALeftcolKeepsTheOneBefore() {
+        assertEquals(50, ViewportSize.newerLeftCol(50, ViewportSize.NO_LEFTCOL));
+        assertEquals(0, ViewportSize.newerLeftCol(50, 0));
+        assertEquals(ViewportSize.NO_LEFTCOL, ViewportSize.newerLeftCol(ViewportSize.NO_LEFTCOL, ViewportSize.NO_LEFTCOL));
+    }
+
     @Test
     void theGridIsTheEditorPlusWhatNeovimDrawsAroundItsWindow() {
         // Neovim's default status line (1 row) and set number (4 columns).

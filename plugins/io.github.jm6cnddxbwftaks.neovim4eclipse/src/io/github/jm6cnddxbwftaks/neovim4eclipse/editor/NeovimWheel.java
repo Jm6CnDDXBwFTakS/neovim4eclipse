@@ -29,10 +29,18 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WheelScroll;
  * ({@link WheelScroll}) go to Neovim. Example: on Linux one notch is {@code count} −3, so Neovim
  * scrolls three lines down, as Eclipse would have.
  *
+ * <p><b>Sideways.</b> The sideways wheel ({@code SWT.MouseHorizontalWheel}, a touchpad's sideways
+ * swipe) and Shift+wheel (which the systems turn into a sideways scroll, or leave to the
+ * application: GTK and Windows send it as a vertical wheel with Shift held) go to Neovim the same
+ * way, as cells: Neovim's window scrolls as {@code zl} and {@code zh} do, and the editor follows its
+ * leftcol (docs/design/VIEWPORT.md, 3.5). {@code count} is positive to the left, as it is up; GTK
+ * sends 3 a notch, as for lines. Example: a notch to the right is {@code count} −3, three cells
+ * right. Not with word wrap on, where nothing scrolls sideways.
+ *
  * <p><b>What stays Eclipse's.</b> Insert mode (D6: the caret stays where you type; Esc then sends
- * the editor's view), Eclipse mode, the sideways wheel (D4), and the wheel with a modifier: what
- * Eclipse or the system does with it stays (Shift+wheel scrolls sideways on some systems; Ctrl+wheel
- * zooms in some editors and scrolls in Eclipse's text editor). Neovim's
+ * the editor's view), Eclipse mode, and the wheel with any other modifier: what Eclipse or the
+ * system does with it stays (Ctrl+wheel zooms in some editors and scrolls in Eclipse's text
+ * editor). Neovim's
  * {@code 'mouse'} and {@code 'mousescroll'} are not used: the lines are the system's (D9), and
  * without this the editor's own scroll would drag Neovim's cursor the same way
  * ({@code ViewportFollower}), so turning the mouse off in Neovim would change nothing.
@@ -51,21 +59,30 @@ final class NeovimWheel {
     private final IntSupplier pageRows;
     /** Receives the lines to scroll, positive down. */
     private final IntConsumer neovim;
+    /** Whether Neovim scrolls sideways for the wheel now: {@link #forward}, and no word wrap. */
+    private final BooleanSupplier sideways;
+    /** Receives the cells to scroll sideways, positive right. */
+    private final IntConsumer neovimColumns;
     private final Display display;
     private final Listener filter = this::onWheel;
 
-    NeovimWheel(StyledText widget, BooleanSupplier forward, IntSupplier pageRows, IntConsumer neovim) {
+    NeovimWheel(StyledText widget, BooleanSupplier forward, IntSupplier pageRows, IntConsumer neovim,
+            BooleanSupplier sideways, IntConsumer neovimColumns) {
         this.widget = widget;
         this.forward = forward;
         this.pageRows = pageRows;
         this.neovim = neovim;
+        this.sideways = sideways;
+        this.neovimColumns = neovimColumns;
         this.display = widget.getDisplay();
         display.addFilter(SWT.MouseVerticalWheel, filter);
+        display.addFilter(SWT.MouseHorizontalWheel, filter);
     }
 
     /** Stops forwarding. UI thread. */
     void dispose() {
         display.removeFilter(SWT.MouseVerticalWheel, filter);
+        display.removeFilter(SWT.MouseHorizontalWheel, filter);
     }
 
     /**
@@ -81,8 +98,23 @@ final class NeovimWheel {
     }
 
     private void onWheel(Event event) {
-        if (event.widget != widget || widget.isDisposed() || (event.stateMask & SWT.MODIFIER_MASK) != 0
-                || !forward.getAsBoolean()) {
+        if (event.widget != widget || widget.isDisposed()) {
+            return;
+        }
+        int modifiers = event.stateMask & SWT.MODIFIER_MASK;
+        if (event.type == SWT.MouseHorizontalWheel || modifiers == SWT.SHIFT) {
+            if ((modifiers & ~SWT.SHIFT) == 0 && sideways.getAsBoolean()) {
+                int cells = -event.count;
+                LOG.fine(() -> "sideways wheel count=" + event.count + ": " + cells + " cells");
+                event.doit = false;
+                event.type = SWT.None;
+                if (cells != 0) {
+                    neovimColumns.accept(cells);
+                }
+            }
+            return;
+        }
+        if (modifiers != 0 || !forward.getAsBoolean()) {
             return;
         }
         int lines = WheelScroll.lines(event.count, event.detail, pageRows.getAsInt());

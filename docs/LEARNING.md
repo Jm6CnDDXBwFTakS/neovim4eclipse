@@ -793,7 +793,8 @@ session adds the rows Neovim has besides the window (its status line, read with
 1. `Ctrl-E` goes to Neovim like `x` (3.2). Neovim scrolls its window one line; its cursor, on line
    10, stays.
 2. Neovim's main loop notices the scroll and fires `WinScrolled`. The viewport module's autocmd
-   (`LuaScripts.VIEWPORT`) sends `eclipse_topline(buf, 2)`.
+   (`LuaScripts.VIEWPORT`) sends `eclipse_topline(buf, 2, win, 0)`: the buffer, the top line, the
+   window, and the window's first shown column (`leftcol`, 0 when not scrolled sideways).
 3. `NotificationBridge` passes it to the session as a top line, which `SessionEvents` hands to
    `NeovimEditorController.onNeovimTopLine`: on the UI thread, `ViewportFollower.onNeovimTopLine`
    calls `ITextViewer.setTopIndex(1)` (0-based, in document lines; the viewer converts where code is
@@ -808,7 +809,14 @@ swallows the wheel event, `util/WheelScroll` turns SWT's `count` into lines (−
 on Linux), and `LuaScripts.SCROLL_LINES` steps Neovim's top line as `Ctrl-E` would, dragging the
 cursor into the view. From step 2 on it is `Ctrl-E`. The editor never scrolls by itself, so the two
 cannot disagree. When it does scroll by itself (the scroll bar, a search hit), the next paint sends
-its top line to Neovim, which drags its cursor the same way. Design: [VIEWPORT.md](design/VIEWPORT.md).
+its top line to Neovim, which drags its cursor the same way.
+
+Sideways it is the same road with columns, while word wrap is off: `zl` makes the report's last
+value 1, and the follower scrolls the editor to that column's first pixel (`CellMetrics.x(1)`, 8 in
+a font of 8-pixel cells); the sideways wheel goes to `LuaScripts.SCROLL_COLUMNS` as cells. One
+difference: Eclipse cannot scroll past its longest line's end, Neovim can, so the follower offers
+Eclipse's column back once, and Neovim takes it if its cursor still shows there. Design:
+[VIEWPORT.md](design/VIEWPORT.md), 3.5.
 
 ### 3.2c `gf` onto a file that has no editor
 

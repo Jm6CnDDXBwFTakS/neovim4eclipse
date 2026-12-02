@@ -1524,20 +1524,56 @@ final class LuaScripts {
 
     /**
      * Scrolls the current window so that its top line is the editor's (arguments: the buffer number,
-     * the 1-based line as a string, and the mode: {@code "keep"}, {@code "drag"} or {@code "show"});
-     * see {@link #VIEWPORT}'s {@code set_topline}. Nothing when that buffer is not the
+     * the 1-based line as a string, the mode: {@code "keep"}, {@code "drag"} or {@code "show"}, and
+     * the editor's sideways scroll as a leftcol, 0-based cells, or {@code ""} to leave it); see
+     * {@link #VIEWPORT}'s {@code set_topline}. Nothing when that buffer is not the
      * current one (the window shows another editor's document by now). Example: the editor shows
      * lines 40 to 60 when it is attached; Neovim's window, which has placed the cursor on line 50, is
      * scrolled to line 40, so that {@code H} goes to line 40.
      */
     static final String SET_TOPLINE = """
             local buf, line, mode = tonumber((select(1, ...))), tonumber((select(2, ...))), (select(3, ...))
+            local leftcol = tonumber((select(4, ...)))
             local windows = package.loaded['neovim4eclipse.windows']
             local win = windows and windows.editor_window() or vim.api.nvim_get_current_win()
             if vim.api.nvim_win_get_buf(win) ~= buf or not line then
               return
             end
-            vim.api.nvim_win_call(win, function() package.loaded['neovim4eclipse.viewport'].set_topline(line, mode) end)
+            vim.api.nvim_win_call(win, function()
+              package.loaded['neovim4eclipse.viewport'].set_topline(line, mode, leftcol)
+            end)
+            """;
+
+    /**
+     * Scrolls the editor's window sideways (arguments: the buffer number, the leftcol, 0-based cells,
+     * and the mode, {@code "fit"} or {@code "drag"}, as strings); see {@link #VIEWPORT}'s
+     * {@code set_leftcol}. Nothing when that buffer is not in the editor's window. Example:
+     * {@code ("3", "60", "fit")} after Eclipse stopped at column 60 where Neovim had scrolled to 69.
+     */
+    static final String SET_LEFTCOL = """
+            local buf, col, mode = tonumber((select(1, ...))), tonumber((select(2, ...))), (select(3, ...))
+            local windows = package.loaded['neovim4eclipse.windows']
+            local win = windows and windows.editor_window() or vim.api.nvim_get_current_win()
+            if vim.api.nvim_win_get_buf(win) ~= buf or not col then
+              return
+            end
+            vim.api.nvim_win_call(win, function() package.loaded['neovim4eclipse.viewport'].set_leftcol(col, mode) end)
+            """;
+
+    /**
+     * Scrolls the editor's window sideways by the wheel (arguments: the buffer number and the cells,
+     * positive right, as strings); see {@link #VIEWPORT}'s {@code scroll_columns}. Nothing when that
+     * buffer is not in the editor's window. Example: {@code ("3", "-3")} scrolls three cells left,
+     * as {@code 3zh}.
+     */
+    static final String SCROLL_COLUMNS = """
+            local buf, n = tonumber((select(1, ...))), tonumber((select(2, ...)))
+            local windows = package.loaded['neovim4eclipse.windows']
+            local win = windows and windows.editor_window() or vim.api.nvim_get_current_win()
+            if vim.api.nvim_win_get_buf(win) ~= buf or not n or n == 0 then
+              return
+            end
+            vim.api.nvim_win_call(win, function() package.loaded['neovim4eclipse.viewport'].scroll_columns(n) end)
             """;
 
     /**

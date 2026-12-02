@@ -20,6 +20,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.QuickfixEntries;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHighlight;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SearchMatch;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
 
 /**
  * Receives raw Neovim RPC notifications (and two requests) and turns them into typed {@link Sink} calls.
@@ -216,11 +217,13 @@ final class NotificationBridge implements Incoming {
 
         /**
          * Neovim's window {@code winid}, which shows buffer {@code bufnr}, has {@code line1} (1-based) as its top
-         * line now: it scrolled ({@code Ctrl-E}, {@code zt}), or the cursor report carried it. Comes
-         * before the cursor of the same report, so that the editor scrolls first and the caret then
-         * lands on a visible line without a scroll of its own (docs/design/VIEWPORT.md, 3.2).
+         * line now, and is scrolled {@code leftcol} cells sideways ({@code ViewportSize.NO_LEFTCOL}
+         * when the report had none): it scrolled ({@code Ctrl-E}, {@code zt}, {@code zl}), or the
+         * cursor report carried it. Comes before the cursor of the same report, so that the editor
+         * scrolls first and the caret then lands on a visible cell without a scroll of its own
+         * (docs/design/VIEWPORT.md, 3.2 and 3.5).
          */
-        void onTopLine(int bufnr, int line1, int winid);
+        void onTopLine(int bufnr, int line1, int leftcol, int winid);
 
         /** A key mapped in Neovim asks the IDE to act ({@code gd}, {@code gt}, ...). */
         void onIdeAction(IdeAction action);
@@ -376,7 +379,7 @@ final class NotificationBridge implements Incoming {
             int win = window(args, 4);
             if (line != null && col != null) {
                 if (buf != null && top != null && top >= 1) {
-                    sink.onTopLine(buf, top, win); // first: see Sink.onTopLine
+                    sink.onTopLine(buf, top, leftcol(args, 5), win); // first: see Sink.onTopLine
                 }
                 sink.onCursor(line, col, buf == null ? UNKNOWN_BUFFER : buf, win);
             }
@@ -560,13 +563,22 @@ final class NotificationBridge implements Incoming {
         sink.onHighlights(buf, highlights, JumpLabels.parse(args.size() > 3 ? args.get(3) : null), window(args, 2));
     }
 
-    /** Payload: {@code [bufnr, line1, winid]}, from {@link LuaScripts#VIEWPORT}'s {@code WinScrolled}. */
+    /** Payload: {@code [bufnr, line1, winid, leftcol]}, from {@link LuaScripts#VIEWPORT}'s {@code WinScrolled}. */
     private void onTopLine(List<?> args) {
         Integer buf = args.isEmpty() ? null : toInt(args.get(0));
         Integer top = args.size() >= 2 ? toInt(args.get(1)) : null;
         if (buf != null && top != null && top >= 1) {
-            sink.onTopLine(buf, top, window(args, 2));
+            sink.onTopLine(buf, top, leftcol(args, 3), window(args, 2));
         }
+    }
+
+    /**
+     * The leftcol at {@code index} (0 or more), or {@code ViewportSize.NO_LEFTCOL} when the report
+     * has none or it is not a number of cells.
+     */
+    private static int leftcol(List<?> args, int index) {
+        Integer col = args.size() > index ? toInt(args.get(index)) : null;
+        return col != null && col >= 0 ? col : ViewportSize.NO_LEFTCOL;
     }
 
     /** Payload: {@code [bufnr, wrap, winid]}, from {@link LuaScripts#VIEWPORT}'s {@code OptionSet}. */

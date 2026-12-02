@@ -23,14 +23,17 @@ import org.junit.jupiter.api.Test;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WheelScroll;
 
 /**
- * {@link NeovimWheel}: the vertical wheel in a real {@link StyledText} goes to Neovim as lines and
- * does not scroll the widget, unless Eclipse keeps it (insert mode, a modifier). The display filter
+ * {@link NeovimWheel}: the vertical wheel in a real {@link StyledText} goes to Neovim as lines, and
+ * the sideways wheel and Shift+wheel as cells, and they do not scroll the widget, unless Eclipse
+ * keeps them (insert mode, another modifier, word wrap for the sideways ones). The display filter
  * sees {@code notifyListeners} events as it sees real ones.
  */
 class NeovimWheelTest {
 
     private final List<Integer> sent = new ArrayList<>();
+    private final List<Integer> sentColumns = new ArrayList<>();
     private boolean forward = true;
+    private boolean sideways = true;
     private Shell shell;
     private StyledText text;
     private NeovimWheel wheel;
@@ -47,7 +50,7 @@ class NeovimWheelTest {
         text.setText(lines.toString());
         shell.setSize(400, 300);
         shell.layout();
-        wheel = new NeovimWheel(text, () -> forward, () -> 40, sent::add);
+        wheel = new NeovimWheel(text, () -> forward, () -> 40, sent::add, () -> sideways, sentColumns::add);
     }
 
     @AfterEach
@@ -99,7 +102,46 @@ class NeovimWheelTest {
         assertTrue(roll(-3, SWT.SCROLL_LINE, 0).doit, "insert mode: Eclipse scrolls");
         forward = true;
         assertTrue(roll(-3, SWT.SCROLL_LINE, SWT.CTRL).doit, "Ctrl+wheel is Eclipse's");
-        assertTrue(roll(-3, SWT.SCROLL_LINE, SWT.SHIFT).doit, "Shift+wheel scrolls sideways");
+        assertEquals(List.of(), sent);
+    }
+
+    private Event swipe(int count, int stateMask) {
+        Event event = new Event();
+        event.count = count;
+        event.stateMask = stateMask;
+        event.doit = true;
+        text.notifyListeners(SWT.MouseHorizontalWheel, event);
+        return event;
+    }
+
+    /** GTK: a notch to the right is count -3, to the left 3, as up is positive for lines. */
+    @Test
+    void theSidewaysWheelGoesToNeovimAsCells() {
+        Event event = swipe(-3, 0);
+        assertFalse(event.doit, "swallowed");
+        swipe(3, 0);
+        assertEquals(List.of(3, -3), sentColumns, "three cells right, then left");
+        assertEquals(List.of(), sent, "no lines");
+    }
+
+    /** GTK and Windows send Shift+wheel as the vertical wheel with Shift held; the systems mean sideways. */
+    @Test
+    void shiftWheelScrollsSideways() {
+        assertFalse(roll(-3, SWT.SCROLL_LINE, SWT.SHIFT).doit);
+        swipe(-3, SWT.SHIFT); // macOS turns it into a sideways event itself
+        assertEquals(List.of(3, 3), sentColumns);
+        assertEquals(List.of(), sent);
+    }
+
+    @Test
+    void theSidewaysWheelStaysEclipsesWithWordWrapOrAnotherModifier() {
+        sideways = false;
+        assertTrue(swipe(-3, 0).doit, "word wrap, insert mode: Eclipse's");
+        assertTrue(roll(-3, SWT.SCROLL_LINE, SWT.SHIFT).doit);
+        sideways = true;
+        assertTrue(swipe(-3, SWT.CTRL).doit, "Ctrl+sideways is Eclipse's");
+        assertTrue(roll(-3, SWT.SCROLL_LINE, SWT.SHIFT | SWT.CTRL).doit);
+        assertEquals(List.of(), sentColumns);
         assertEquals(List.of(), sent);
     }
 
@@ -107,7 +149,9 @@ class NeovimWheelTest {
     void afterDisposeNothingIsSent() {
         wheel.dispose();
         roll(-3, SWT.SCROLL_LINE, 0);
+        swipe(-3, 0);
         assertEquals(List.of(), sent);
+        assertEquals(List.of(), sentColumns);
     }
 
     @Test

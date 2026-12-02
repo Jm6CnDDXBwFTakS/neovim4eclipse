@@ -199,6 +199,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /** Wheel lines not sent yet, added up ({@link #scrollLinesAsync}); and the buffer they are for. */
     private final AtomicInteger pendingWheelLines = new AtomicInteger();
     private volatile DocumentBuffer wheelBuffer;
+    /** Sideways wheel cells not sent yet, added up ({@link #scrollColumnsAsync}); and the buffer they are for. */
+    private final AtomicInteger pendingWheelColumns = new AtomicInteger();
+    private volatile DocumentBuffer wheelColumnsBuffer;
     /** The editor's newest scroll, not sent yet: a scroll-bar drag sends many, Neovim needs the last. */
     private final LatestValue<Scroll> pendingScroll = new LatestValue<>();
     /** The editor's newest view for search highlighting, not sent yet: only the last counts. */
@@ -1949,26 +1952,59 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     @Override
-    public void setTopLineAsync(DocumentBuffer buffer, int line1) {
+    public void setTopLineAsync(DocumentBuffer buffer, int line1, int leftcol) {
         if (line1 < 1) {
             return;
         }
-        submit("top line " + line1 + " for " + buffer.name(), Level.FINE, () -> sendTopLine(buffer, line1, "keep"));
+        submit("top line " + line1 + ", leftcol " + leftcol + " for " + buffer.name(), Level.FINE,
+                () -> sendTopLine(buffer, line1, "keep", leftcol));
     }
 
     @Override
-    public void scrollToAsync(DocumentBuffer buffer, int line1) {
+    public void scrollToAsync(DocumentBuffer buffer, int line1, int leftcol) {
         if (line1 < 1) {
             return;
         }
-        if (pendingScroll.offer(new Scroll(buffer, line1))) {
+        if (pendingScroll.offer(new Scroll(buffer, line1, leftcol), Scroll::merge)) {
             submit("scroll", Level.FINE, () -> {
                 Scroll latest = pendingScroll.take();
                 if (latest != null) {
-                    sendTopLine(latest.buffer(), latest.line1(), "drag");
+                    sendTopLine(latest.buffer(), latest.line1(), "drag", latest.leftcol());
                 }
             });
         }
+    }
+
+    @Override
+    public void scrollColumnsAsync(DocumentBuffer buffer, int cells) {
+        if (cells == 0) {
+            return;
+        }
+        wheelColumnsBuffer = buffer;
+        // Added up, as the vertical wheel's lines are (scrollLinesAsync).
+        if (pendingWheelColumns.getAndAdd(cells) == 0) {
+            submit("sideways wheel", Level.FINE, () -> {
+                int sum = pendingWheelColumns.getAndSet(0);
+                DocumentBuffer target = wheelColumnsBuffer;
+                if (sum != 0 && target != null && buffers.handleOf(target) != null && target.loaded) {
+                    await(api.execLua(LuaScripts.SCROLL_COLUMNS,
+                            List.of(String.valueOf(target.bufnr), String.valueOf(sum))));
+                }
+            });
+        }
+    }
+
+    @Override
+    public void fitLeftColAsync(DocumentBuffer buffer, int leftcol) {
+        if (leftcol < 0) {
+            return;
+        }
+        submit("fit leftcol " + leftcol + " for " + buffer.name(), Level.FINE, () -> {
+            if (buffers.handleOf(buffer) != null && buffer.loaded) {
+                await(api.execLua(LuaScripts.SET_LEFTCOL,
+                        List.of(String.valueOf(buffer.bufnr), String.valueOf(leftcol), "fit")));
+            }
+        });
     }
 
     @Override
@@ -1991,8 +2027,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
     }
 
-    /** A scroll of the editor, for {@link #pendingScroll}. */
-    private record Scroll(DocumentBuffer buffer, int line1) {
+    /** A scroll of the editor, for {@link #pendingScroll}; {@code leftcol} may be {@link ViewportSize#NO_LEFTCOL}. */
+    private record Scroll(DocumentBuffer buffer, int line1, int leftcol) {
+
+        /** {@code newer}, keeping {@code older}'s sideways scroll if it gives none (same buffer). */
+        static Scroll merge(Scroll older, Scroll newer) {
+            return older.buffer() != newer.buffer() ? newer
+                    : new Scroll(newer.buffer(), newer.line1(), ViewportSize.newerLeftCol(older.leftcol(), newer.leftcol()));
+        }
     }
 
     /**
@@ -2001,20 +2043,25 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * {@code show} of {@link LuaScripts#SET_TOPLINE}). So the view stays where it was scrolled, as
      * with Neovim's own wheel, where the cursor would have been dragged along. Example: lines 1 to
      * 20 shown, the caret on line 10, the wheel scrolls the editor to 60; at Esc Neovim's window
-     * shows 60 to 79 with the cursor on 60. Runs once the cursor is final
-     * ({@link #setLeaveInsertView}). Input thread only.
+     * shows 60 to 79 with the cursor on 60. The editor's sideways scroll ({@code leftcol}, or
+     * {@link ViewportSize#NO_LEFTCOL}) goes along: Eclipse also scrolls sideways alone while it types, to keep
+     * its caret in view. Runs once the cursor is final ({@link #setLeaveInsertView}). Input thread
+     * only.
      */
-    public void showTopLine(DocumentBuffer buffer, int line1) throws Exception {
-        sendTopLine(buffer, line1, "show");
+    public void showTopLine(DocumentBuffer buffer, int line1, int leftcol) throws Exception {
+        sendTopLine(buffer, line1, "show", leftcol);
     }
 
-    /** {@link LuaScripts#SET_TOPLINE}: {@code mode} is {@code keep}, {@code drag} or {@code show}. Input thread. */
-    private void sendTopLine(DocumentBuffer buffer, int line1, String mode) throws Exception {
+    /**
+     * {@link LuaScripts#SET_TOPLINE}: {@code mode} is {@code keep}, {@code drag} or {@code show};
+     * {@code leftcol} {@link ViewportSize#NO_LEFTCOL} leaves the sideways scroll. Input thread.
+     */
+    private void sendTopLine(DocumentBuffer buffer, int line1, String mode, int leftcol) throws Exception {
         if (line1 < 1 || buffers.handleOf(buffer) == null || !buffer.loaded) {
             return; // not created yet, or gone; SET_TOPLINE itself skips a buffer not shown
         }
-        await(api.execLua(LuaScripts.SET_TOPLINE,
-                List.of(String.valueOf(buffer.bufnr), String.valueOf(line1), mode)));
+        await(api.execLua(LuaScripts.SET_TOPLINE, List.of(String.valueOf(buffer.bufnr), String.valueOf(line1), mode,
+                leftcol < 0 ? "" : String.valueOf(leftcol))));
     }
 
     @Override
@@ -2846,10 +2893,10 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
 
         @Override
-        public void onTopLine(int bufnr, int line1, int winid) {
+        public void onTopLine(int bufnr, int line1, int leftcol, int winid) {
             if (buffers.isAttached(winid, bufnr)) {
-                LOG.finest(() -> "Neovim's top line " + line1 + " in buffer " + bufnr);
-                events.topLine(new TopLine(bufnr, line1));
+                LOG.finest(() -> "Neovim's top line " + line1 + ", leftcol " + leftcol + " in buffer " + bufnr);
+                events.topLine(new TopLine(bufnr, line1, leftcol));
             }
         }
 

@@ -271,10 +271,21 @@ as your system reports (its speed and momentum, so as far as Eclipse would scrol
 `'mouse'` and `'mousescroll'` are not used over the text, so the wheel scrolls even with
 `set mouse=`, as in any Eclipse editor. The cursor is dragged into the view as `Ctrl-E` drags it,
 `'scrolloff'` lines from the edge: the caret moves when you scroll it off the screen, as in Vim.
-The wheel with a modifier held (Ctrl, Shift, Alt, or Cmd on macOS), and the sideways wheel, stay
-Eclipse's. Scrolling the editor otherwise (the
+The wheel with Ctrl, Alt, or Cmd on macOS held stays Eclipse's. Scrolling the editor otherwise (the
 scroll bar, Eclipse showing a search hit) scrolls Neovim's window to the same line and drags the
-cursor the same way. In insert mode Eclipse scrolls alone and the caret stays where you type; at
+cursor the same way.
+
+With word wrap off, the editor also scrolls sideways where Neovim's window does: `zl`, `zh`, `zs`,
+`ze`, a jump to a far column, and your `'sidescroll'` and `'sidescrolloff'`. The sideways wheel
+(a touchpad's sideways swipe) and Shift+wheel scroll Neovim's window sideways as `zl` and `zh` do,
+and the editor's own sideways scroll (the scroll bar) drags the cursor into the columns it shows.
+So a box a plug-in shows under the cursor stands under the caret. Two differences from a terminal
+come from Eclipse: on a line shorter than where you scrolled, Neovim scrolls back to the line's end,
+as `zl` stops there (dragging the scroll bar to the right on a short line snaps back); and Eclipse
+scrolls no further than its longest line ends, while Neovim may center the cursor further right
+after a long jump. Then Neovim takes the editor's column if the cursor still shows there, and the
+two can otherwise be a few columns apart until the next sideways scroll. `'listchars'`' `extends`
+and `precedes` are not drawn. In insert mode Eclipse scrolls alone and the caret stays where you type; at
 `Esc` the view stays where you scrolled, and a caret you scrolled off the screen is dragged into it,
 as Neovim's own wheel would have dragged it. When an editor attaches, Neovim's window is
 scrolled to the editor's view too ([design](design/VIEWPORT.md)).
@@ -800,8 +811,7 @@ It draws them all, one that takes the keyboard (a picker's prompt) with Neovim's
   picker's list while its prompt is in Insert mode). A window
   opened with `mouse = false` (by default one with `focusable = false`, such as which-key's panel)
   is not there for the mouse, as in a terminal: a click or the wheel goes to the window under it,
-  or to the text. Only the middle button and the sideways wheel stop there, as those are Eclipse's
-  in the text. ui2's windows take a click only while your cursor is already in one (the pager after
+  or to the text. Only the middle button and the sideways wheel stop there. ui2's windows take a click only while your cursor is already in one (the pager after
   `g<`); otherwise they and the popup menu keep it and do nothing with it, since Neovim would put
   the keyboard in a window of messages. Ctrl+click,
   Cmd+click and the wheel with either held do nothing on a floating window, the `q:` window or a
