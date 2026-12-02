@@ -531,6 +531,30 @@ class MessagesPageEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * The page keeps under its text the rows Neovim has below the page's window for every
+     * {@code 'cmdheight'} too (2: two rows; 0: none, the overlay), so its window keeps the canvas's
+     * rows. Set while the page has the focus: {@code 'cmdheight'} belongs to the page's tab page, and
+     * the user's value is carried to each tab page entered ({@code LuaScripts.UI2}).
+     */
+    @Test
+    void thePagesWindowKeepsItsCanvasRowsForEveryCmdheight() {
+        NeovimPageEditor page = messagesShowing("rows for every cmdheight");
+        WindowPane pane = page.windowPane();
+        UiTestSupport.requireKeyboardFocus(page.canvasForTests(), TIMEOUT_MS);
+        try {
+            for (int ch : new int[] { 2, 0, 1 }) {
+                SessionProbe.lua(session, "vim.cmd('set cmdheight=" + ch + "') return 0");
+                waitUntil("the window the canvas's size with 'cmdheight' " + ch, TIMEOUT_MS, () -> {
+                    settle();
+                    return session.commandLineRows() == ch && pageWindowFitsItsCanvas(pane);
+                }, () -> pageSizes(pane) + ", rows " + session.bottomRows());
+            }
+        } finally {
+            SessionProbe.lua(session, "vim.cmd('set cmdheight=1') return 0");
+        }
+    }
+
+    /**
      * While the page has the focus, Neovim's screen is the page's, however the code editor resizes;
      * with no part holding the focus (the page closed while a view was active), the code's resize
      * goes through again.
