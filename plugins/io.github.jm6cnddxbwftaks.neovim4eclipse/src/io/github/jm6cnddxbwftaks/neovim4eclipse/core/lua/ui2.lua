@@ -298,9 +298,10 @@ vim.api.nvim_create_autocmd('TabEnter', {
     end
   end,
 })
--- A 0 set where OptionSet does not fire (:noautocmd, an autocommand without `nested`,
--- such as a config's RecordingLeave that sets ch=0) is taken the same way, at the next
--- moment Neovim waits for input: one check every route passes, not one per route.
+-- A set where OptionSet does not fire (:noautocmd, an autocommand without `nested`, such as
+-- a config's RecordingLeave that sets ch=0) is taken the same way, at the next moment Neovim
+-- waits for input: one check every route passes, not one per route. A 0 becomes the overlay;
+-- another height the editor's rows.
 -- Neovim's own is never 0 otherwise once this script ran (ui2 goes to 0 only after a
 -- 0 it heard through OptionSet, which the handler above sets back to 1).
 -- Nested: the set back to 1 must fire OptionSet, so that ui2 hears it (its own handler
@@ -310,7 +311,19 @@ vim.api.nvim_create_autocmd('SafeState', {
   group = group,
   nested = true,
   callback = function()
-    if vim.o.cmdheight ~= 0 or restoring then
+    if restoring then
+      return
+    end
+    local now = vim.o.cmdheight
+    if now ~= 0 then
+      -- A 2 or more (or a 1 after a 2) set without autocommands is the user's too. Set again,
+      -- with autocommands this time (SafeState is nested), so that everyone hears it as a :set:
+      -- ui2, which otherwise puts its own height back at the next : line, and the OptionSet
+      -- handler above, which takes the rows, ends the overlay and tells Eclipse. Not while a :
+      -- line is open, where ui2 may grow the option to the line's height for a moment.
+      if now ~= math.max(1, rows) and vim.fn.mode() ~= 'c' then
+        vim.o.cmdheight = now
+      end
       return
     end
     sets = sets + 1 -- a restore still scheduled for an earlier 0 is this one's

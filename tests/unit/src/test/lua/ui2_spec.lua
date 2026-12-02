@@ -249,6 +249,33 @@ t.test("a user's 'cmdheight' set in one tab page reaches the others as they are 
   vim.cmd('tabonly')
 end)
 
+-- A height set without autocommands (:noautocmd, a non-nested autocommand) is taken at the next
+-- SafeState, as a 0 already was: the editor keeps the rows Neovim has.
+t.test("a 'cmdheight' set without autocommands is sent at the next SafeState", function()
+  start()
+  vim.cmd('noautocmd set cmdheight=2')
+  t.eq(1, sent_rows(), 'no OptionSet: not yet')
+  vim.api.nvim_exec_autocmds('SafeState', {})
+  t.eq(2, sent_rows(), 'at the next SafeState')
+  t.eq(2, vim.o.cmdheight)
+  t.eq(2, require('vim._core.ui2').cmdheight, 'ui2 heard it too: it does not put its own back at the next : line')
+  t.type(':echo 1<CR>')
+  t.eq(2, vim.o.cmdheight, 'still 2 after a : line')
+  vim.cmd('noautocmd set cmdheight=1')
+  vim.api.nvim_exec_autocmds('SafeState', {})
+  t.eq(1, sent_rows())
+end)
+
+t.test("a height set without autocommands ends the overlay, as a :set does", function()
+  vim.o.cmdheight = 0 -- the user's wish, as in init.lua
+  start()
+  t.eq(0, sent_rows())
+  vim.cmd('noautocmd set cmdheight=2')
+  vim.api.nvim_exec_autocmds('SafeState', {})
+  t.eq(false, sent_overlay(), 'no overlay any more')
+  t.eq(2, sent_rows())
+end)
+
 -- util/BottomRows: the command line's rows the editor keeps are the user's 'cmdheight', from
 -- init.lua or a later :set, 0 with the overlay; Neovim's own 1 under the overlay is not sent.
 t.test("a user's 'cmdheight' 2 in init.lua is kept, and sent as the rows", function()

@@ -26,7 +26,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   that is not there. Eclipse dropped it without a word, and the keys typed after it with it. A
   hand-written `:Eclipse` with arguments Eclipse does not take shows Neovim's error for them too.
 - `'cmdheight'` 2 or more is honored: the editor keeps that many rows under the status line, as
-  Neovim does in a terminal. It kept one, so Neovim's line covered the status line, and a
+  Neovim does in a terminal, also when it is set without autocommands (`:noautocmd set ch=2`). It kept one, so Neovim's line covered the status line, and a
   `'cmdheight'` set in `init.lua` was set back to 1.
 - On macOS, floating windows, the status line and a click in a page or a float line up with the
   text's columns. Their cells were rounded to whole points (Menlo 12, the default font there, is
