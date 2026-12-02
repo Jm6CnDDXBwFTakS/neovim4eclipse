@@ -66,6 +66,23 @@ t.test('ZZ and ZQ close the editor even with the IDE keys off; fZ is Neovim\'s',
   t.eq(vim.api.nvim_get_current_buf(), t.sent('eclipse_command')[1][5])
 end)
 
+-- ZZ in a document is Neovim's :x, then Eclipse's :q (HOST_COMMANDS' write_quit): a write Eclipse
+-- refuses keeps the editor, and its reason is shown as an error (raised from the key's callback
+-- it would show no text).
+t.test('ZZ whose write fails keeps the editor and shows why', function()
+  t.setup()
+  t.run('HOST_COMMANDS', t.host_rules)
+  t.answer('eclipse_write', function()
+    return { "E212: Can't open file for writing: no such file or directory (:w ++p creates it)", '' }
+  end)
+  local buf = t.document('new.txt', { 'typed' })
+  vim.bo[buf].modified = true
+  vim.v.errmsg = ''
+  pcall(t.type, 'ZZ')
+  t.eq({}, t.commands(), 'no quit')
+  t.ok(vim.v.errmsg:find('E212', 1, true), 'the reason: ' .. vim.v.errmsg)
+end)
+
 t.test('a yank goes to Eclipse once: "+y through the provider, other yanks through the hook', function()
   t.setup()
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'one', 'two' })

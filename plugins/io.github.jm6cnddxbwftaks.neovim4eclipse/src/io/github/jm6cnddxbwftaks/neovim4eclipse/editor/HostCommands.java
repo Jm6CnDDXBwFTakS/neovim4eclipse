@@ -83,7 +83,10 @@ public final class HostCommands {
         LOG.fine(() -> "host command " + command);
         runOnUi(() -> carryOut(command, () -> {
             ITextEditor target = EditorAttachManager.getInstance().editorFor(command, editor);
-            if (target == null) {
+            // An editor's :wq, :x and :exit never come here: Neovim writes, then sends :q
+            // (LuaScripts.HOST_COMMANDS, write_quit). One that does is for a buffer no editor
+            // shows, which editorFor finds no editor for; refused the same way whatever it found.
+            if (target == null || command.kind() == HostCommand.Kind.WRITE_QUIT) {
                 showError(editor, NO_EDITOR);
             } else {
                 new HostCommandRunner(new EditorIde(target), Runnable::run).run(command);
@@ -142,16 +145,6 @@ public final class HostCommands {
 
     /** {@link HostCommandRunner.Ide} for one editor: Eclipse's save, close, open and tab switching. */
     private record EditorIde(ITextEditor editor) implements HostCommandRunner.Ide {
-        @Override
-        public boolean save(boolean createFolders, boolean evenIfUnchanged, boolean force) {
-            return EclipseFileCommands.save(editor, createFolders, evenIfUnchanged, force);
-        }
-
-        @Override
-        public boolean writeCopy(String file, boolean force, boolean onlyIfChanged, boolean createFolders) {
-            return EclipseFileCommands.writeCopy(editor, file, force, onlyIfChanged, createFolders);
-        }
-
         @Override
         public boolean saveAll(boolean force) {
             return EclipseFileCommands.saveAll(force);

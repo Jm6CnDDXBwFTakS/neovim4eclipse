@@ -147,7 +147,7 @@ location, a new file never meets it, so no workaround is needed
    (`Files.exists` follows links), so it opens as a new file, as in Vim, with the target named in
    the `[New]` message. Its write would create the target, wherever the link points, so `:w`
    refuses it and `:w!` writes there (`editor/DanglingLinks`). `:wq` refuses it too and keeps the
-   editor open, `:wq!` writes through it and closes (`util/HostCommandRunner` passes the `!` on).
+   editor open, `:wq!` writes through it and closes (its write is Neovim's `:w!`).
    `:wa` leaves such an editor unsaved and `:wa!` writes it, as `:w!` does. The refusal of `:w`
    is the answer Neovim reports for the write (`NewFiles.write`), so it is the error the message
    line ends on. The same goes for a copy onto one, Neovim's own `:w other.txt` (`editor/OtherFileWrites`,
@@ -178,11 +178,10 @@ location, a new file never meets it, so no workaround is needed
 `BufWriteCmd` (`core/lua/document_buffer.lua`, `core/DocumentWrite`) asks Eclipse to save
 (`EditorAttachManager.saveOnUi`, then `EclipseFileCommands.save`), always as a write even of an
 unchanged editor, since Neovim asks only for `:w` or for `:update` of a modified buffer. `:w ++p`
-reaches Eclipse in the write request. `:wq`, `:x` and `:exit` are host commands (`util/HostCommand`,
-`WRITE_QUIT`): `writesUnchanged()` is true for `:wq`, false for `:x` and `:exit`, and
-`createFolders()` is set by `++p`; `HostCommandRunner.Ide.save(createFolders, evenIfUnchanged)`
-takes both, and closes only after the save worked. `ZZ` (which is `:x`) and `:wa`
-(`saveAll`) end in the same `NewFiles.save`.
+reaches Eclipse in the write request. `:wq`, `:x`, `:exit` and `ZZ` (which is `:x`) are Neovim's
+`:w` or `:update` (`:x` and `:exit` write only a changed buffer), so they take the same route, `++p`
+included, and the editor then closes only when the write went through
+(`core/lua/host_commands.lua`, `write_quit`). `:wa` (`saveAll`) ends in the same `NewFiles.save`.
 
 **The rule, with no state kept:** before saving an editor, `NewFiles.missingFileOf` checks whether
 its file exists (`IFile.exists()`, or the location on disk; a dangling link is missing either way). If it does, Eclipse saves it as
@@ -233,9 +232,9 @@ instead, and `:wa` reports failure.
 ## 5. Tests
 
 - **`tests/unit`:** `EditPathTest` (relative names, `./`, `../`, `~`, absolute paths);
-  `HostCommandTest` (`:wq ++p` and `:x ++p` set `createFolders`, `writesUnchanged` for `:wq` and
-  not `:x`); `HostCommandRunnerTest` (the flags reach `Ide.save`, and `:wq ++p` closes only after
-  the save worked); `WrittenMessageTest` (lines, bytes, a missing final line break, non-ASCII text).
+  `WrittenMessageTest` (lines, bytes, a missing final line break, non-ASCII text);
+  `host_commands_spec.lua` (`:wq ++p name` passes `++p` and the name as one, a failed `:wq!` or `ZZ`
+  keeps the editor, also under `:silent!`).
 - **UI tests, `NewFileEndToEndTest`** (real Text Editor): `:e` of a missing file opens an empty
   editor that shows its text and has the focus, and `:w` creates it
   (`editOfAMissingFileOpensAnEmptyEditorAndWriteCreatesIt`); the first write switches to the

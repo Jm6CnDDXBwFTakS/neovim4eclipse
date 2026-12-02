@@ -2171,8 +2171,11 @@ t.test("in a floating window on a document ZZ is that file's, and ZQ closes the 
     end)
   end
   local float, doc = over_itself()
-  t.type('ZZ')
-  t.eq({ { 'xit', false, {} } }, t.commands())
+  t.answer('eclipse_write', function()
+    return { '', 'written' }
+  end)
+  t.type('ZZ') -- :x of the document: Neovim writes it if changed, then Eclipse closes its editor
+  t.eq({ { 'quit', false, {} } }, t.commands())
   t.eq(doc, t.sent('eclipse_command')[1][5])
   t.ok(vim.api.nvim_win_is_valid(float), 'Neovim closed nothing')
   t.forget()
@@ -2219,11 +2222,19 @@ t.test(':bd of another buffer in a floating window goes to Eclipse, and so does 
 end)
 
 t.test(':bd, :wq and :x in a floating window on a document go to Eclipse, which has that file\'s editor', function()
-  float_over_a_document(function(doc)
+  local _, doc = float_over_a_document(function(doc)
     return doc
   end)
+  local asked = {}
+  t.answer('eclipse_write', function(buf)
+    asked[#asked + 1] = buf
+    return { '', 'written' }
+  end)
   t.type(':bd!<CR>:wq<CR>:x<CR>')
-  t.eq({ { 'bdelete', true, {} }, { 'wq', false, {} }, { 'xit', false, {} } }, t.commands())
+  -- :wq and :x are Neovim's writes of the document, through Eclipse (:x: nothing changed, no
+  -- write), each followed by Eclipse's quit of that file's editor.
+  t.eq({ doc }, asked)
+  t.eq({ { 'bdelete', true, {} }, { 'quit', false, {} }, { 'quit', false, {} } }, t.commands())
 end)
 
 t.test(':q, :close, Ctrl-W q, Ctrl-W c and :wincmd q in a floating window close it, not the editor', function()

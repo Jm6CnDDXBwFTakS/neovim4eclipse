@@ -233,6 +233,7 @@ local function ask(b, kind, name, first, last)
     fail(err)
     return false, ''
   end
+  M.written[b] = (M.written[b] or 0) + 1 -- M.writes
   if written ~= '' then
     -- Vim's own message after a write, which Neovim does not give for an acwrite buffer.
     vim.api.nvim_echo({ { written } }, true, {})
@@ -475,6 +476,17 @@ local function remove_hooks(b)
     pcall(vim.api.nvim_del_autocmd, id) -- one a config deleted already is gone
   end
   hooks[b], state[b] = nil, nil
+end
+
+-- How many writes of each buffer Eclipse has carried out, by buffer number (ask, above): `:wq`
+-- and `:x` (LuaScripts.HOST_COMMANDS' write_quit) close the editor only when the count went up
+-- during their write, never because no error was raised (under `:silent!` a failed write raises
+-- nothing).
+M.written = {}
+
+--- How many writes of buffer `buf` Eclipse has carried out so far.
+function M.writes(buf)
+  return M.written[buf] or 0
 end
 
 --- Whether buf is an open document's buffer now: setup gave it its hooks, and neither

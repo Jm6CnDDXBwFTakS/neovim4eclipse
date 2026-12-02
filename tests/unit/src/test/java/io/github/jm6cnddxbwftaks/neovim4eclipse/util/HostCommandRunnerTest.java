@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * What each host {@code :} command asks of the IDE, without Eclipse: a fake {@link HostCommandRunner.Ide}
- * records the calls, so each test reads as "{@code :wq} saves, then closes". Commands are written as
+ * records the calls, so each test reads as "{@code :wqa} saves all, then closes all". Commands are written as
  * Neovim hands them over, by full name ({@code :Eclipse! quit} is {@code "quit!"}).
  * That Eclipse's save, close and tab switching work is tested in the UI tests ({@code HostCommandsTest}).
  */
@@ -24,19 +24,6 @@ class HostCommandRunnerTest {
     private static final class FakeIde implements HostCommandRunner.Ide {
         final List<String> calls = new ArrayList<>();
         boolean saveWorks = true;
-
-        @Override
-        public boolean save(boolean createFolders, boolean evenIfUnchanged, boolean force) {
-            calls.add((evenIfUnchanged ? "save" : "update") + (force ? "!" : "") + (createFolders ? " ++p" : ""));
-            return saveWorks;
-        }
-
-        @Override
-        public boolean writeCopy(String file, boolean force, boolean onlyIfChanged, boolean createFolders) {
-            calls.add("copy" + (force ? "!" : "") + (onlyIfChanged ? " if changed" : "") + (createFolders ? " ++p" : "")
-                    + " " + file);
-            return saveWorks;
-        }
 
         @Override
         public boolean saveAll(boolean force) {
@@ -160,53 +147,11 @@ class HostCommandRunnerTest {
         assertEquals(List.of("closeAll!"), run("qall!"));
     }
 
+    /** An editor's :wq, :x and :exit are Neovim's write, then :q: one that comes here is refused before (HostCommands). */
     @Test
-    void writeQuitSavesThenCloses() {
-        // Closed with force: the save already took care of the changes.
-        assertEquals(List.of("save", "close!"), run("wq"));
-    }
-
-    @Test
-    void writeQuitWithANameWritesACopyThenClosesAskingAboutTheEditorsChanges() {
-        // As Vim's :wq other.txt: the copy, then :q, which asks (Vim: E37) since the editor is not saved.
-        assertEquals(List.of("copy other.txt", "close"), run("wq other.txt"));
-    }
-
-    @Test
-    void xitWithANameCopiesOnlyChangesAndBangDiscardsThem() {
-        assertEquals(List.of("copy! if changed ++p sub/a.txt", "close!"), run("xit! ++p sub/a.txt"));
-    }
-
-    @Test
-    void writeQuitWithANameStaysOpenWhenTheCopyFails() {
-        ide.saveWorks = false; // E13, a missing folder, unsaved changes in the target's editor
-        assertEquals(List.of("copy! other.txt"), run("wq! other.txt"));
-    }
-
-    @Test
-    void writeQuitKeepsTheFileOpenWhenTheSaveFails() {
-        ide.saveWorks = false; // a read-only file, a save participant that failed
-        assertEquals(List.of("save"), run("wq"));
-    }
-
-    /**
-     * {@code :wq!} passes its {@code !} to the save, which may then write through a symbolic link
-     * to a missing file ({@code editor/DanglingLinks}); {@code :wq} does not, and a refused save
-     * keeps the editor open (above).
-     */
-    @Test
-    void writeQuitBangSavesWithItsBangThenCloses() {
-        assertEquals(List.of("save!", "close!"), run("wq!"));
-    }
-
-    /**
-     * A {@code :wq!} whose save fails (a new file in a missing folder without {@code ++p}, E212)
-     * keeps the editor and its text, as Vim's {@code :wq!} does not quit after a failed write.
-     */
-    @Test
-    void writeQuitBangKeepsTheEditorWhenTheSaveFails() {
-        ide.saveWorks = false;
-        assertEquals(List.of("save!"), run("wq!"));
+    void writeQuitIsNeverCarriedOutHere() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, () -> run("wq"));
+        assertEquals(List.of(), ide.calls);
     }
 
     @Test
@@ -227,23 +172,6 @@ class HostCommandRunnerTest {
         ide.calls.clear();
         ide.saveWorks = false;
         assertEquals(List.of("saveAll!"), run("wqall!"));
-    }
-
-    @Test
-    void writeQuitPlusPlusPClosesOnlyAfterTheSaveWorked() {
-        assertEquals(List.of("save ++p", "close!"), run("wq ++p"));
-        ide.calls.clear();
-        ide.saveWorks = false; // the folder could not be created
-        assertEquals(List.of("update ++p"), run("xit ++p"));
-    }
-
-    /** For a new file's editor: :wq creates it even untouched, :x only with changes. */
-    @Test
-    void wqWritesUnchangedFilesWhileXDoesNot() {
-        run("wq");
-        run("xit");
-        run("exit");
-        assertEquals(List.of("save", "close!", "update", "close!", "update", "close!"), ide.calls);
     }
 
     // ---- :file ----
@@ -303,14 +231,14 @@ class HostCommandRunnerTest {
         HostCommandRunner later = new HostCommandRunner(ide, queued::add); // a UI thread that is busy
 
         // Every kind of command: none may touch the IDE from the calling thread.
-        for (String command : List.of("wall", "quit", "qall", "wq", "xall", "edit x.txt", "tabnext",
+        for (String command : List.of("wall", "quit", "qall", "xall", "edit x.txt", "tabnext",
                 "tabprevious", "tabfirst", "tablast", "window focus l 2")) {
             later.run(command(command));
         }
         assertEquals(List.of(), ide.calls, "nothing happens until the UI thread runs the work");
 
         queued.forEach(Runnable::run);
-        assertEquals(List.of("saveAll", "close", "closeAll", "save", "close!", "saveAll", "closeAll!",
+        assertEquals(List.of("saveAll", "close", "closeAll", "saveAll", "closeAll!",
                 "edit [x.txt]", "tab NEXT 0", "tab PREVIOUS 0", "tab FIRST 0", "tab LAST 0", "window FOCUS l 2"),
                 ide.calls,
                 "in order, and a save and its close in one piece of work");

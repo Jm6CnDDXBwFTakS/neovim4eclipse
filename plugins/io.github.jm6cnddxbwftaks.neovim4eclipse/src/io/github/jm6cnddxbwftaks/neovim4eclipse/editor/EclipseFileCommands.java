@@ -36,11 +36,8 @@ import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.eclipse.ui.wizards.IWizardDescriptor;
 
-import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentWrite;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EnewEditors;
-import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
-import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WriteCopyChoice;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WrittenMessage;
 
 /**
@@ -58,92 +55,6 @@ public final class EclipseFileCommands {
     private static final Logger LOG = Logger.getLogger(EclipseFileCommands.class.getName());
 
     private EclipseFileCommands() {
-    }
-
-    /**
-     * {@code :w}. An editor whose file does not exist yet is saved by creating the file
-     * ({@link NewFiles#save}); any other is saved by Eclipse, as {@code Ctrl+S} would.
-     *
-     * @param createFolders   {@code :w ++p}: a new file's missing folders may be created
-     * @param evenIfUnchanged a new file is created even when nothing was typed ({@code :w}, {@code :wq})
-     * @return {@code true} if the editor is clean afterward
-     */
-    static boolean save(ITextEditor editor, boolean createFolders, boolean evenIfUnchanged) {
-        return save(editor, createFolders, evenIfUnchanged, false);
-    }
-
-    /**
-     * {@link #save(ITextEditor, boolean, boolean)}, for {@code :w!} with {@code force}: a new file
-     * that is a dangling symbolic link may then be written through it ({@link DanglingLinks}).
-     */
-    static boolean save(ITextEditor editor, boolean createFolders, boolean evenIfUnchanged, boolean force) {
-        IEditorPart part = EditorAttachManager.getInstance().workbenchPartOf(editor);
-        NewFiles.Missing missing = NewFiles.missingFileOf(editor);
-        return missing == null ? savePart(part)
-                : NewFiles.save(editor, part, missing, createFolders, evenIfUnchanged, force);
-    }
-
-    /**
-     * Writes a copy of {@code editor}'s text to {@code name}, the {@code :w other.txt} part of
-     * {@code :wq other.txt} ({@link OtherFileWrites#copy}), and shows Vim's message or the error. An
-     * editor without a file (an untitled one) is saved as {@code name} instead, as Vim names such a
-     * buffer after the file it writes ({@link OtherFileWrites#copyOrSaveAs}).
-     * Neovim's own {@code :w other.txt} checks for an existing file before Eclipse is asked; here the
-     * command is Eclipse's, so this does it: E13 without {@code !}, and the other checks of
-     * {@link WriteCopyChoice}, which decides. UI thread.
-     *
-     * @param name          usually a full path (Neovim expanded it as its own {@code :w} would); a
-     *                      relative one is relative to the window's folder ({@link EditPath})
-     * @param onlyIfChanged {@code :x}: nothing is written when the editor has no unsaved changes
-     * @return whether the copy was written, or nothing needed writing
-     */
-    static boolean writeCopy(ITextEditor editor, String name, boolean force, boolean onlyIfChanged, boolean createFolders) {
-        IEditorPart part = EditorAttachManager.getInstance().workbenchPartOf(editor);
-        Path target = EditPath.resolve(name, Path.of(System.getProperty("user.home")), windowFolder(editor));
-        Path own = EditorAttachManager.fileOf(editor.getEditorInput());
-        // Which of the checks applies is WriteCopyChoice (tested in tests/unit); here the editor and
-        // the disk are read for it, and the choice is carried out.
-        WriteCopyChoice choice = WriteCopyChoice.of(part.isDirty(), onlyIfChanged, force,
-                target == null ? null : new WriteCopyChoice.Target() {
-                    @Override
-                    public boolean isOwnFile() {
-                        return own != null && FilePaths.same(own, target);
-                    }
-
-                    @Override
-                    public boolean exists() {
-                        return Files.exists(target);
-                    }
-
-                    @Override
-                    public boolean isDanglingLink() {
-                        return DanglingLinks.isDangling(target);
-                    }
-                });
-        return switch (choice) { // every choice named: a new one fails to compile here until handled
-            case NOTHING -> true;
-            case NO_FOLDER -> {
-                HostCommands.showError(editor, "Eclipse cannot tell where \"" + name + "\" goes: this file has no folder");
-                yield false;
-            }
-            case SAVE_OWN -> save(editor, createFolders, !onlyIfChanged, force);
-            case FILE_EXISTS -> {
-                HostCommands.showError(editor, WriteCopyChoice.E13);
-                yield false;
-            }
-            case DANGLING_LINK -> {
-                HostCommands.showError(editor, DanglingLinks.refusal(name, target));
-                yield false;
-            }
-            case COPY -> {
-                // An untitled editor is saved as the file instead, so the close that follows has no
-                // unsaved changes to ask about (OtherFileWrites.copyOrSaveAs; the Neovim buffer goes
-                // with the editor).
-                DocumentWrite.Result result = OtherFileWrites.copyOrSaveAs(editor, part, target, createFolders, force);
-                HostCommands.showMessage(editor, result.ok() ? result.message() : result.error(), !result.ok());
-                yield result.ok();
-            }
-        };
     }
 
     /**

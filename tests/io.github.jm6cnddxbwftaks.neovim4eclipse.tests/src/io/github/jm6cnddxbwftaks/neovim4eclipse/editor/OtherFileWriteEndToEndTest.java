@@ -745,8 +745,9 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * Which of the checks applies (E13 here; :x without changes, the editor's own file, a link to a
-     * missing file) is WriteCopyChoiceTest (tests/unit); this shows one refusal carried out.
+     * {@code :wq name} is Neovim's {@code :w name}, then {@code :q}: Neovim's own E13 refuses an
+     * existing file without {@code !}, and with no write the editor stays (host_commands.lua
+     * write_quit; the other checks are those of {@code :w name}).
      */
     @Test
     void wqWithAnExistingNameNeedsBangAndStaysOpen() throws Exception {

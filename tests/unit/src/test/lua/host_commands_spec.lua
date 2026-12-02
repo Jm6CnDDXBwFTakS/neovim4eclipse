@@ -120,9 +120,60 @@ t.test('a command for Eclipse beside another on a line refuses the whole line: :
   t.eq({}, t.sent('eclipse_buffer_closed'), 'no :quit reached Neovim')
   t.eq(2, #vim.api.nvim_list_wins(), 'nothing was closed')
   t.eq('w | q', vim.fn.histget(':', -1), 'the history keeps the line as typed')
-  t.type(':wq<CR>') -- the same in one command, Eclipse's
-  t.eq({ { 'wq', false, {} } }, t.commands())
+  t.type(':wq<CR>') -- the same in one command: Neovim writes through Eclipse, then Eclipse closes
+  t.eq({ buf }, asked)
+  t.eq({ { 'quit', false, {} } }, t.commands())
 end)
+-- :wq, :x, :exit and ZZ in a document are Neovim's writes, then Eclipse's quit (write_quit): the
+-- editor closes only when the write went through, so a failed write keeps it and its text, as
+-- Neovim keeps its window after a failed :wq!, also under :silent!, where the error raises nothing.
+t.test(':wq! after a failed write keeps the editor, also under :silent!', function()
+  start()
+  local asked = eclipse_saves('E212: Can\'t open file for writing')
+  local buf = t.document('A.txt', { 'a' })
+  vim.bo[buf].modified = true
+  vim.v.errmsg = ''
+  pcall(t.type, ':wq!<CR>')
+  t.eq({ buf }, asked, 'Neovim wrote through Eclipse')
+  t.eq({}, t.commands(), 'no quit')
+  t.ok(vim.v.errmsg:find('E212', 1, true), vim.v.errmsg)
+  t.eq(nil, vim.v.errmsg:find('Autocommands', 1, true), 'the command\'s own error, not an autocommand\'s: ' .. vim.v.errmsg)
+  pcall(t.type, ':silent! wq!<CR>')
+  t.eq({ buf, buf }, asked)
+  t.eq({}, t.commands(), 'no quit under :silent! either')
+  t.eq(true, vim.bo[buf].modified, 'the text is still unsaved')
+end)
+
+t.test(':wq name writes a copy and asks about the rest; :x unchanged writes nothing and closes', function()
+  start()
+  local kinds = {}
+  t.answer('eclipse_write', function(_, cmdarg, kind, name)
+    kinds[#kinds + 1] = { vim.trim(cmdarg), kind, vim.fs.basename(name) }
+    return { '', 'written' }
+  end)
+  local buf = t.document('A.txt', { 'a' })
+  vim.bo[buf].modified = true
+  local dir = vim.fs.dirname(vim.api.nvim_buf_get_name(buf))
+  t.type(':wq ++p ' .. vim.fn.fnameescape(dir .. '/sub/b `c`.txt') .. '<CR>')
+  t.eq({ { '++p', 'copy', 'b `c`.txt' } }, kinds, 'one name, ++p passed on, nothing expanded again')
+  t.eq({ { 'quit', false, {} } }, t.commands(), 'then :q, which asks about A.txt\'s own changes')
+  t.forget()
+  kinds = {}
+  vim.bo[buf].modified = false
+  t.type(':x<CR>')
+  t.eq({}, kinds, ':x writes only a changed buffer')
+  t.eq({ { 'quit', false, {} } }, t.commands())
+  -- :x! with nothing to write: its ! is not sent on. 'modified' follows Eclipse's dirty flag a
+  -- moment late, and a :q! would throw away a change Eclipse made meanwhile; :q asks about it.
+  t.forget()
+  t.type(':x!<CR>')
+  t.eq({ { 'quit', false, {} } }, t.commands())
+  t.forget()
+  vim.bo[buf].modified = true
+  t.type(':x!<CR>')
+  t.eq({ { 'quit', true, {} } }, t.commands(), 'after a write, the ! goes on')
+end)
+
 t.test('a line of Neovim\'s commands runs as typed; a host command among them refuses it', function()
   start()
   t.type(':let g:a = 1 | echo 2<CR>') -- no host command: the line runs as typed
@@ -709,7 +760,23 @@ t.test('a bare % is the editor\'s file by its full name, whatever the folder', f
   local open = vim.fn.bufadd(other .. '/Main.java')
   vim.fn.bufload(open)
   vim.b[open].neovim4eclipse_file = other .. '/Main.java'
-  for _, cmd in ipairs({ 'wq!', 'x!', 'exit!', 'Eclipse! wq', 'Eclipse edit', 'e', 'e!' }) do
+  -- :wq, :x and :exit are Neovim's writes (write_quit): the write of `%` is the editor's own
+  -- save (kind ''), not a copy over the other folder's Main.java, and then the editor closes.
+  local asked = {}
+  t.answer('eclipse_write', function(_, _, kind, name)
+    asked[#asked + 1] = { kind, name }
+    return { '', 'written' }
+  end)
+  for _, cmd in ipairs({ 'wq!', 'x!', 'exit!', 'Eclipse! wq' }) do
+    t.forget()
+    asked = {}
+    vim.bo[buf].modified = true -- so that :x writes too
+    t.type(':' .. cmd .. ' %<CR>')
+    t.eq({ { '', '' } }, asked, cmd .. ': the editor\'s own save')
+    t.eq({ { 'quit', true, {} } }, t.commands(), cmd)
+    t.eq(buf, vim.api.nvim_get_current_buf(), cmd)
+  end
+  for _, cmd in ipairs({ 'Eclipse edit', 'e', 'e!' }) do
     t.forget()
     t.type(':' .. cmd .. ' %<CR>')
     local sent = t.commands()
@@ -717,10 +784,14 @@ t.test('a bare % is the editor\'s file by its full name, whatever the folder', f
     t.same_file(app .. '/src/Main.java', sent[1][3][1], cmd)
     t.eq(buf, vim.api.nvim_get_current_buf(), cmd)
   end
-  -- In a buffer that is no document, and for % with a modifier, as Neovim expands it.
+  -- For % with a modifier, as Neovim expands it: a copy into the other folder.
   t.forget()
+  asked = {}
   t.type(':wq! %:h/x.txt<CR>')
-  t.same_file(other .. '/x.txt', t.commands()[1][3][1])
+  t.eq('copy', asked[1][1])
+  t.same_file(other .. '/x.txt', asked[1][2])
+  -- In a buffer that is no document, Eclipse gets the command as typed, % expanded as Neovim does.
+  package.loaded['neovim4eclipse.document_buffer'].close(buf)
   vim.b[buf].neovim4eclipse_file = nil
   t.forget()
   t.type(':wq! %<CR>')

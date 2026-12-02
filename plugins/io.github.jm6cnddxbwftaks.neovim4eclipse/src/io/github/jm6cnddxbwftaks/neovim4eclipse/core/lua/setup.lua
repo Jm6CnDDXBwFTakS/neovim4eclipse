@@ -360,7 +360,16 @@ for key, command in pairs({ ZZ = { 'xit', false }, ZQ = { 'quit', true } }) do
       vim.cmd('normal! ' .. key)
       return
     end
-    host.tell(command[1], command[2], {})
+    if key == 'ZZ' then
+      -- :x: Neovim writes a changed buffer, then the editor closes. Its error (a write Eclipse
+      -- refused) is shown as an error: raised from a key's callback it would show no text.
+      local ok, err = pcall(host.write_quit, 'xit', false, {})
+      if not ok then
+        vim.api.nvim_echo({ { tostring(err) } }, true, { err = true })
+      end
+    else
+      host.tell(command[1], command[2], {})
+    end
   end, { desc = 'Eclipse: ' .. (key == 'ZZ' and 'save and close the editor' or 'close the editor') })
 end
 -- Eclipse's problems arrive as diagnostics in the namespace 'neovim4eclipse' (SET_DIAGNOSTICS),

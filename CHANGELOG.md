@@ -28,6 +28,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `'cmdheight'` 2 or more is honored: the editor keeps that many rows under the status line, as
   Neovim does in a terminal. It kept one, so Neovim's line covered the status line, and a
   `'cmdheight'` set in `init.lua` was set back to 1.
+- `:wq`, `:x`, `:exit` and `ZZ` write as `:w` does, through Neovim's write, so they give the same
+  messages and refusals as `:w` (Neovim's E13 for an existing file without `!`, its E139). The editor
+  still closes only once the write went through, also after a failed `:wq!`.
 - `:sb` reads a buffer's name as `:bd` does, so the two mean the same buffer: `:sb a[1].txt` opens
   `a[1].txt` beside the editor, not `a1.txt`, which Neovim's pattern reading of the name found.
 - With `'cmdheight'` 2 and `'laststatus'` 0, a page editor (`:help`, `:messages`) no longer shows

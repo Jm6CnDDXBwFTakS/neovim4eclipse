@@ -587,7 +587,75 @@ end
 -- path, ++opt words and a +cmd as words of their own): the one way both a decided : line
 -- (:Eclipse ++run) and a hand-typed :Eclipse go. A +cmd (:e +10 a.txt) is Neovim's to run once
 -- the file is shown (open_commands), or at once when the file is this one.
+-- :wq, :x and :exit (and ZZ, which is :x): Neovim writes, as `:w` and `:update` would, then the
+-- editor closes as `:q` would, only once the write went through. The write is Neovim's own
+-- command, so it is the one `:w` is: the document buffer's write hook asks Eclipse to save the
+-- editor, or to write a copy under another name (an untitled editor is saved as that file), with
+-- `++p` and the other `++opt` words, and Neovim's own checks (E13 for an existing file without
+-- `!`, E139 for a file another buffer has) come first. The name is passed as one argument, the
+-- `++opt` words in front, with no file name expansion or `|` (it is final: file_words read it
+-- once). Which writes: `:wq` always (`:write`), `:x` and `:exit` only a changed buffer
+-- (`:update`), as in Vim. Closing: only when a write of this buffer was recorded during the
+-- command (Eclipse's, document_buffer's `writes`; or BufWritePost, should a document's write
+-- ever be Neovim's own), or when `:x` had nothing to write; never because no error was raised,
+-- since under `:silent!` a failed write raises nothing. So `:wq!` after a failed write keeps the
+-- editor and its text, as Neovim keeps its window. Then `:q` with the command's `!`: `:wq
+-- other.txt` writes the copy and asks about the editor's own changes (where Vim says E37), `:wq!
+-- other.txt` discards them, as Vim's does.
+local WRITE_QUIT = { wq = 'write', xit = 'update', exit = 'update' }
+local neovim_writes = {} -- buffer -> BufWritePost count: writes Neovim made itself (not a document's)
+vim.api.nvim_create_autocmd('BufWritePost', {
+  group = vim.api.nvim_create_augroup('neovim4eclipse_write_quit', { clear = true }),
+  callback = function(ev)
+    neovim_writes[ev.buf] = (neovim_writes[ev.buf] or 0) + 1
+  end,
+})
+local function write_quit(name, bang, args)
+  local buf = vim.api.nvim_get_current_buf()
+  local documents = package.loaded['neovim4eclipse.document_buffer']
+  if not (documents and documents.is_document(buf)) then
+    -- Not an editor's document: Neovim writes nothing, and Eclipse decides as it always did. A
+    -- page closes (:x) or refuses (:wq: a page is no file; util/PageCommands); a file no editor
+    -- shows (a picker's preview, a link to nothing) is refused, where Neovim's own :wq would write
+    -- its buffer over the file.
+    tell(name, bang, args)
+    return
+  end
+  local function writes()
+    return documents.writes(buf) + (neovim_writes[buf] or 0)
+  end
+  local wrote = false
+  if name == 'wq' or vim.bo[buf].modified then
+    local before = writes()
+    local cmd = { cmd = WRITE_QUIT[name], bang = bang, magic = { file = false, bar = false } }
+    if #args > 0 then
+      cmd.args = { table.concat(args, ' ') } -- `++p /ws/a b.txt`: one argument, read as :w reads its line
+    end
+    local ok, err = pcall(vim.api.nvim_cmd, cmd, {})
+    if not ok then
+      -- The write hook's error comes with Neovim's context in front (`..BufWriteCmd Autocommands
+      -- for "<buffer=3>": Vim(append):E513: ...`): shown as the command's own error, one line, as
+      -- a failed :wq is, not as an autocommand's, which would not stop a mapping.
+      local text = tostring(err)
+      fail(error_text(text:match('^[^' .. string.char(10) .. ']-Autocommands for "[^"]*": Vim%(%a*%):(.*)$') or text))
+    end
+    if writes() == before then
+      return -- not written (an error :silent! hid): the editor stays
+    end
+    wrote = true
+  end
+  -- The ! goes on only after a write: `'modified'` follows Eclipse's dirty flag a moment late,
+  -- so an `:x!` that found nothing to write may meet a change Eclipse made meanwhile (a quick fix
+  -- from another editor), which a :q! would throw away. Without the !, Eclipse asks about it.
+  tell('quit', bang and wrote, {})
+end
+package.loaded['neovim4eclipse.host_commands'].write_quit = write_quit
+
 local function run_eclipse(name, bang, args)
+  if WRITE_QUIT[name] then
+    write_quit(name, bang, args)
+    return
+  end
   args = vim.deepcopy(args)
   local command -- the +cmd of :e +cmd name, which Neovim runs itself (open_commands)
   if cmd_commands[name] then

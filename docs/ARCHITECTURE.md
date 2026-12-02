@@ -160,8 +160,12 @@ changes nothing inside a file, so a Java file is refused (its class would keep t
 left to JDT's Rename (`grn`). Writes and renames under another
 name also leave an empty, unloaded buffer of that name (Vim's alternate file); the hook wipes it once
 the command is over, or an editor opened on that file later could not give its buffer that name.
-`:wq`, `:x` and `:wa` stay Eclipse's commands (`util/HostCommand`): they close editors or save editors
-that have no buffer. An error fails the write as a real failed write does
+`:wq`, `:x` and `:exit` (and `ZZ`) in an editor are Neovim's write, `:w` or `:update`, then Eclipse's
+`:q` (`LuaScripts.HOST_COMMANDS`' `write_quit`): so the write is the one `:w` is, with its checks
+(E13, the copy, an untitled editor saved as the file, `++p`), and the editor closes only when the
+hook recorded the write (`document_buffer.lua`'s `writes`), never because no error was raised (under
+`:silent!` a failed write raises nothing). A failed `:wq!` keeps the editor, as Neovim keeps its
+window. `:wa` stays Eclipse's command (`util/HostCommand`): it saves editors that have no buffer. An error fails the write as a real failed write does
 (`nvim_echo` with `err = true`, which works like `:echoerr`): Neovim shows it, `vim.cmd('w | q')` stops before
 quitting, and `:bufdo update` stops at that buffer, which stays `'modified'`. `'modified'` follows Eclipse's
 dirty flag: `EditorAttachManager` listens to each editor's `PROP_DIRTY` and calls
@@ -479,7 +483,7 @@ its nearest existing folder's, so a new folder under a link such as macOS's `/ho
 `/` separators, `.` and `..` resolved, lower case where file names ignore case (Windows, macOS).
 Neovim's side is `LuaScripts.PATHS` (module `neovim4eclipse.paths`, run first; used by
 `PROJECT_FILES`, `HOST_COMMANDS`, `DOCUMENT_BUFFER_MODULE`, `LEAVE_FOLDER`, and the specs' `t.same_file`),
-Eclipse's `util/FilePaths` (`:wq name`, shortened names). Both take the platform as
+Eclipse's `util/FilePaths` (`:file name`, shortened names). Both take the platform as
 a parameter and pass one table of cases, `tests/unit/src/test/resources/path-cases.tsv`
 (`paths_spec.lua`, `FilePathsTest`), so the Windows and macOS rules run on Linux and CI, and the two
 sides cannot disagree. A path's workspace file has one lookup, `NewFiles.workspaceFileAt` (as given,
@@ -1136,8 +1140,8 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   stays, and its next show makes the buffer anew (`DocumentBuffers.show`).
 - The notification becomes a `util/HostCommand` (`NotificationBridge`), reaches the editor with
   the focus (`core/FocusRouter`, `FocusTarget.onHostCommand`), is turned into IDE calls by `util/HostCommandRunner`
-  (`:wq` saves, then closes only if the save worked; `:wq other.txt` writes a copy instead,
-  `HostCommand.writeTarget`, then closes as `:q` does) and carried out by `editor/HostCommands`.
+  (`:wqa` saves all, then closes all only if every save worked; an editor's `:wq` never comes:
+  Neovim writes it, then sends `:q`) and carried out by `editor/HostCommands`.
   `editor/NewFiles` handles files that do not exist yet: `:e new.txt` opens an empty editor, picked by
   the file's name, and a write creates the file through the document provider instead of Eclipse's
   save, which would open Save As (see [NEW_FILE.md](design/NEW_FILE.md)). The editor is opened by location
@@ -1357,8 +1361,8 @@ keys* and to keep the editor in step with playback.
   `d/foo`); `q` starts or stops a recording or is part of `gqq`; `Z` starts `ZZ` or is the argument of
   `fZ`. A command line is Neovim's, drawn by Neovim (ui2), and the recording
   state comes from Neovim (`reg_recording()` in the snapshot). `ZZ` and `ZQ` are Neovim mappings to
-  Eclipse's `:x` and `:q!` (host commands), never Neovim's own, which would quit the embedded
-  Neovim. Nothing on the UI thread guesses this from the keys typed so far (`KeyRouter` once did, with
+  the plug-in's `:x` (Neovim's write, then Eclipse's `:q`) and Eclipse's `:q!` (host commands), never
+  Neovim's own, which would quit the embedded Neovim. Nothing on the UI thread guesses this from the keys typed so far (`KeyRouter` once did, with
   a `util/KeyGrammar`, because the `:` box of that time was its own and had to open before Neovim saw the key, and the
   guesses went wrong); see [design/KEY_ROUTING.md](design/KEY_ROUTING.md). Example: `qaihello<Esc>q`
   typed at full speed records the insert, because the `i` reaches Neovim before Eclipse can take

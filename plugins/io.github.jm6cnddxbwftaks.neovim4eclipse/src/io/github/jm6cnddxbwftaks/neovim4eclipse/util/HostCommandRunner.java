@@ -15,10 +15,7 @@ import java.util.function.Consumer;
  *
  * <p>Examples, as Vim does them:
  * <ul>
- *   <li>{@code :wq}: save; close only if the save worked (a failed save keeps the file open).</li>
- *   <li>{@code :wq!}: save, even a file Vim's {@code !} lets through (a read-only file, a symbolic
- *       link to a missing file); close only if the save worked too. Vim's {@code :wq!} does not quit
- *       after a failed write ({@code :help :wq}), so the typed text is never thrown away.</li>
+ *   <li>{@code :wqa}: save every file; close them all only if every save worked.</li>
  *   <li>{@code :q!}: close and throw the changes away.</li>
  *   <li>{@code :tabn 3}: go three tabs to the right.</li>
  * </ul>
@@ -27,31 +24,6 @@ public final class HostCommandRunner {
 
     /** What a host command can ask of the IDE, for the editor it was typed in. */
     public interface Ide {
-        /**
-         * Saves the current editor; {@code false} if it could not be saved.
-         *
-         * @param createFolders   {@code :w ++p}: a new file's missing folders may be created
-         * @param evenIfUnchanged {@code :w}, {@code :wq}: a new file is created even when nothing was
-         *                        typed (an empty file); {@code :x} and {@code :update} create none
-         * @param force           {@code :wq!}: a new file that is a symbolic link to a missing file is
-         *                        written through it, as an overwrite (without {@code !} the save is
-         *                        refused, and the editor stays open)
-         */
-        boolean save(boolean createFolders, boolean evenIfUnchanged, boolean force);
-
-        /**
-         * Writes a copy of the current editor's text to {@code file} ({@code :wq other.txt}), as
-         * Neovim's {@code :w other.txt} does; {@code false} if it was not written (and the reason
-         * shown). The editor itself is not saved.
-         *
-         * @param file          the name as typed, relative to the edited file's folder
-         * @param force         {@code !}: an existing file may be overwritten
-         * @param onlyIfChanged {@code :x}: write only if the editor has unsaved changes
-         *                      ({@code true} without writing when it has none)
-         * @param createFolders {@code ++p}: missing folders may be created
-         */
-        boolean writeCopy(String file, boolean force, boolean onlyIfChanged, boolean createFolders);
-
         /**
          * Saves every modified editor; {@code false} if one could not be saved.
          *
@@ -132,23 +104,10 @@ public final class HostCommandRunner {
             case QUIT -> onUi.accept(() -> ide.close(force));
             case QUIT_ALL -> onUi.accept(() -> ide.closeAll(force));
             case BUFFER_DELETE -> onUi.accept(() -> ide.closeBuffers(cmd.args(), force));
-            // Closed with force = true once saved: the save already dealt with the changes.
-            case WRITE_QUIT -> onUi.accept(() -> {
-                if (!cmd.writeTarget().isEmpty()) {
-                    // :wq other.txt is :w other.txt then :q, as in Vim: a copy, and the editor's own
-                    // changes stay unsaved, so the close asks about them (where Vim says E37) unless !.
-                    if (ide.writeCopy(cmd.writeTarget(), force, !cmd.writesUnchanged(), cmd.createFolders())) {
-                        ide.close(force);
-                    }
-                } else if (ide.save(cmd.createFolders(), cmd.writesUnchanged(), force)) {
-                    // Closed only once saved, with or without !: Vim's :wq! does not quit when its
-                    // write fails either (E212, a missing folder without ++p). Its ! lets the write
-                    // go through (a read-only file, a link to a missing file); it never discards text
-                    // that could not be written. Example: :wq! on a new file in a missing folder
-                    // keeps the editor, and :wq! ++p then saves and closes it.
-                    ide.close(true);
-                }
-            });
+            // An editor's :wq, :x and :exit are Neovim's write, then :q (LuaScripts.HOST_COMMANDS,
+            // write_quit); one for a buffer no editor shows comes as WRITE_QUIT, and HostCommands
+            // refuses it before it gets here.
+            case WRITE_QUIT -> throw new IllegalArgumentException("Neovim writes and quits itself: " + cmd);
             case WRITE_QUIT_ALL -> onUi.accept(() -> {
                 // As Vim's :wqa!: "If there are buffers ... which cannot be written for another
                 // reason, Vim will not quit" (:help :wqall); the ! only lets more writes through.

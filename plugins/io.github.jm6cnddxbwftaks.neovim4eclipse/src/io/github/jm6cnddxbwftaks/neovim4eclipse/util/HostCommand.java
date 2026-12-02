@@ -32,8 +32,9 @@ import java.util.TreeMap;
  *   <tr><td>{@code quit}, {@code close}, {@code tabclose}, {@code bdelete}, {@code bwipeout}, {@code bunload}</td><td>{@link Kind#QUIT}</td><td>close the editor</td></tr>
  *   <tr><td>{@code bdelete 3}, {@code bdelete other.txt}, {@code %bdelete}</td><td>{@link Kind#BUFFER_DELETE}</td><td>close those buffers' editors</td></tr>
  *   <tr><td>{@code qall}, {@code quitall}</td><td>{@link Kind#QUIT_ALL}</td><td>close all editors</td></tr>
- *   <tr><td>{@code wq}, {@code xit}, {@code exit}</td><td>{@link Kind#WRITE_QUIT}</td><td>save and close; with a
- *       name ({@code :wq other.txt}), write a copy there and close</td></tr>
+ *   <tr><td>{@code wq}, {@code xit}, {@code exit}</td><td>{@link Kind#WRITE_QUIT}</td><td>in an editor, Neovim
+ *       writes (its {@code :w} or {@code :update}, through the write hook) and Eclipse then closes the
+ *       editor ({@code QUIT}); only a page's or a buffer no editor shows reaches Eclipse as this</td></tr>
  *   <tr><td>{@code wqall}, {@code xall}</td><td>{@link Kind#WRITE_QUIT_ALL}</td><td>save all, close all</td></tr>
  *   <tr><td>{@code edit file}, {@code edit!}</td><td>{@link Kind#EDIT}</td><td>open a file; revert</td></tr>
  *   <tr><td>{@code enew}, {@code enew!}</td><td>{@link Kind#NEW_UNTITLED}</td><td>File &gt; New &gt; Untitled Text File</td></tr>
@@ -114,7 +115,11 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
         BUFFER_DELETE,
         /** {@code :qa}: close every editor. */
         QUIT_ALL,
-        /** {@code :wq}, {@code :x}, {@code :exit}. */
+        /**
+         * {@code :wq}, {@code :x}, {@code :exit} of a buffer no editor's document is: a page's
+         * ({@code util/PageCommands}), or one no editor shows (refused). In an editor Neovim writes,
+         * then sends {@code QUIT} ({@code LuaScripts.HOST_COMMANDS}' {@code write_quit}).
+         */
         WRITE_QUIT,
         /** {@code :wqa}, {@code :xa}: save every editor, then close them all. */
         WRITE_QUIT_ALL,
@@ -317,27 +322,6 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
         rules.append(" @count=").append(COUNT_MAX);
         rules.append(" @window_waits=").append(String.join(",", new java.util.TreeSet<>(WindowCommand.WAITED)));
         return rules.toString();
-    }
-
-    /**
-     * Whether a write may create the missing folders of a new file: {@code :wq ++p}, {@code :x ++p},
-     * as in Neovim ({@code :help ++p}). Any other argument is ignored. ({@code :w ++p} is Neovim's
-     * write, which passes {@code ++p} to Eclipse itself; see {@code core/DocumentWrite}.)
-     */
-    public boolean createFolders() {
-        return kind == Kind.WRITE_QUIT && args.contains("++p");
-    }
-
-    /**
-     * The file of {@code :wq other.txt} or {@code :x other.txt}, which write a copy there before
-     * closing, as in Vim; "" when the command names none ({@code :wq}, {@code :wq ++p}). The
-     * {@code ++opt} words are left out. Example: {@code :wq ++p sub/a.txt} gives {@code sub/a.txt}.
-     */
-    public String writeTarget() {
-        if (kind != Kind.WRITE_QUIT) {
-            return "";
-        }
-        return String.join(" ", args.stream().filter(word -> !word.startsWith("++")).toList());
     }
 
     /**

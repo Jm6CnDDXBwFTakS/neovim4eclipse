@@ -19,7 +19,9 @@ added to HostCommand without a row fails ("every command Eclipse carries out has
 The outcomes
 ------------
   eclipse  Eclipse gets the command (eclipse_command), and Neovim runs nothing of it: the tabs,
-           windows, current buffer and its name are as before.
+           windows, current buffer and its name are as before. For :wq, :x and :exit Neovim
+           writes first, through Eclipse's write hook, and Eclipse gets the quit (`eclipse_gets`,
+           `writes_first`).
   net      Neovim runs it itself, and a safety net tells Eclipse (eclipse_buffer_closed for the
            document's buffer), which closes the editor its own way, asking about changes.
   refused  Neovim runs it, and the plug-in undoes it with an error (`:file` of a document: the
@@ -88,7 +90,9 @@ local ROWS = {
   enew = { line = 'enew', beyond = 'neovim', ran = function(doc)
     return vim.api.nvim_get_current_buf() ~= doc and vim.api.nvim_buf_get_name(0) == ''
   end },
-  exit = { line = 'exit', beyond = 'net', quits = true }, -- QuitPre
+  -- :wq, :x and :exit: Neovim writes (through Eclipse's write hook; :x only a changed buffer, and
+  -- the document here is unchanged), then Eclipse gets the quit (host_commands.lua write_quit).
+  exit = { line = 'exit', beyond = 'net', quits = true, eclipse_gets = { 'quit' } }, -- QuitPre
   file = { line = 'file renamed.txt', beyond = 'refused', because = 'Eclipse names this buffer after its file' },
   -- Neovim refuses the quit (the changed buffer, or the one with no name): no net, since the
   -- editor stays (the net tells Eclipse only once the window closed or Neovim ends).
@@ -114,10 +118,10 @@ local ROWS = {
   end },
   window = { skip = 'no command of Neovim\'s: :Eclipse window is what WINDOW_COMMANDS turns'
     .. ' :split and its like into (windows_spec)' },
-  wq = { line = 'wq', beyond = 'net', quits = true },
+  wq = { line = 'wq', beyond = 'net', quits = true, eclipse_gets = { 'quit' }, writes_first = true },
   wqall = { line = 'wqa', beyond = 'neovim', errors = { 'E141' }, ran = refused_quit },
   xall = { line = 'xa', beyond = 'neovim', errors = { 'E141' }, ran = refused_quit },
-  xit = { line = 'x', beyond = 'net', quits = true },
+  xit = { line = 'x', beyond = 'net', quits = true, eclipse_gets = { 'quit' } },
 }
 
 -- The routes, in the order of the report. `line` is true for the ones that pass the `:` line
@@ -236,7 +240,8 @@ t.test('every command Eclipse carries out has a row, and every row names one', f
       t.ok((row.beyond == 'refused') == (type(row.because) == 'string'), name .. ': because, for refused only')
       t.ok(row.errors == nil or (row.beyond ~= 'refused' and type(row.errors) == 'table'), name .. ': errors, a list')
       for key in pairs(row) do
-        t.ok(({ line = 1, beyond = 1, ran = 1, quits = 1, errors = 1, because = 1, modified = 1 })[key], name .. ': no field ' .. key)
+        t.ok(({ line = 1, beyond = 1, ran = 1, quits = 1, errors = 1, because = 1, modified = 1,
+          eclipse_gets = 1, writes_first = 1 })[key], name .. ': no field ' .. key)
       end
     end
   end
@@ -278,9 +283,9 @@ for _, name in ipairs(commands) do
         expect_errors(errors, row.errors)
       end
       if want == 'eclipse' then
-        t.eq({ name }, names(t.commands()), 'Eclipse gets the command')
+        t.eq(row.eclipse_gets or { name }, names(t.commands()), 'Eclipse gets the command')
         t.eq(before, layout(doc), 'Neovim ran nothing of it')
-        t.eq({}, writes, 'Neovim wrote nothing')
+        t.eq(row.writes_first and { doc } or {}, writes, row.writes_first and 'Neovim wrote it through Eclipse' or 'Neovim wrote nothing')
         t.eq({}, closed, 'no safety net was needed')
         return
       end
