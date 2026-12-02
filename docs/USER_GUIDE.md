@@ -102,6 +102,9 @@ messages, as floating windows; see [Command line](#command-line---)).
   `Error in BufWriteCmd Autocommands` line above it, a Lua error with its traceback) take more
   rows, upward from the command line row over the status line and the text, as ui2 shows them; there is no "Press ENTER" prompt.
   `g<` shows the last command's output again, in Neovim's pager ([Command line](#command-line---)).
+  A `:` command typed while such a message is still shown (more lines than `'cmdheight'`) sends its
+  output, of any length, to ui2's pager with the cursor in it, as it does in a terminal (two
+  `:echo`s of several lines in a row); `q` closes it.
 
 Every message Neovim gives is shown this way, whatever printed it: a key, a `:` command
 (`:echo "hi"`, `:pwd`), a mapping, a timer or an autocommand; and the plug-in's own, such as the
