@@ -564,7 +564,8 @@ application taking the keyboard, need a person.
    <kbd>Enter</kbd>.
    ⇒ The little box's left edge is right under the caret's character, not a few characters to
    its left or right (where cells were once rounded to whole pixels, on macOS it sat 18 points
-   short at column 80; `util/CellMetrics`). Close it with `:fclose`.
+   short at column 80; `util/CellMetrics`). Close it with `:fclose!` (a plain `:fclose` closes
+   one of ui2's own windows, which lie above it, and leaves the box; ui2 opens its own again).
 
 **Expect:** each step's result, after its ⇒.
 
