@@ -2215,6 +2215,64 @@ t.test('a :wq that fails in a floating window closes nothing', function()
   t.ok(vim.api.nvim_win_is_valid(float))
 end)
 
+-- The side-window column of the route table (command_routes_spec.lua has the editor's): every
+-- command of HostCommand's table, typed in a floating window the user entered (a hover, a
+-- picker's prompt: a scratch buffer, no file), through every route that passes the : line. The
+-- host commands' one rule (neovim_owns) decides, on every route alike: Neovim's for what acts on
+-- that window or its buffer, Eclipse's for the rest. A command added to the table without a line
+-- here fails ("every command has a line").
+local IN_A_FLOAT = {
+  -- Neovim's: the float's own window or buffer.
+  quit = { line = 'q', neovim = true }, close = { line = 'close', neovim = true },
+  file = { line = 'file renamed.txt', neovim = true },
+  bdelete = { line = 'bd', neovim = true }, bwipeout = { line = 'bw', neovim = true },
+  bunload = { line = 'bun', neovim = true },
+  wq = { line = 'wq', neovim = true }, xit = { line = 'x', neovim = true }, exit = { line = 'exit', neovim = true },
+  -- Eclipse's: they are about editors, wherever typed.
+  wall = { line = 'wa' }, qall = { line = 'qa' }, quitall = { line = 'quitall' }, wqall = { line = 'wqa' },
+  xall = { line = 'xa' }, edit = { line = 'e other.txt' }, enew = { line = 'enew' }, tabclose = { line = 'tabc' },
+  tabnext = { line = 'tabn' }, tabprevious = { line = 'tabp' }, tabNext = { line = 'tabN' },
+  tabfirst = { line = 'tabfir' }, tabrewind = { line = 'tabr' }, tablast = { line = 'tabl' },
+  terminal = { line = 'terminal true' },
+  window = { skip = 'no command of its own: WINDOW_COMMANDS turns :split and its like into it' },
+}
+local FLOAT_ROUTES = {
+  { name = 'typed', run = function(l) t.type(':' .. l .. '<CR>') end },
+  { name = 'a mapping', run = function(l) vim.cmd('nnoremap <F20> :' .. l .. '<CR>') t.type('<F20>') end },
+  { name = 'a macro', run = function(l) vim.fn.setreg('a', ':' .. l .. '\r') t.type('@a') end },
+  { name = ':normal', run = function(l) vim.cmd('execute "normal :' .. l .. '\\r"') end },
+}
+
+t.test('every command has a line in the side-window column', function()
+  local names = {}
+  for word in t.host_rules:gmatch('%S+') do
+    local name = word:match('^(%a+)=')
+    if name then
+      names[#names + 1] = name
+    end
+  end
+  table.sort(names)
+  local rows = vim.tbl_keys(IN_A_FLOAT)
+  table.sort(rows)
+  t.eq(names, rows)
+end)
+
+for name, row in pairs(IN_A_FLOAT) do
+  for _, route in ipairs(FLOAT_ROUTES) do
+    t.test(name .. ' in a floating window, ' .. route.name .. ': ' .. (row.neovim and 'Neovim\'s' or 'Eclipse\'s'), function()
+      if row.skip then
+        t.skip(row.skip)
+      end
+      float_over_a_document()
+      pcall(route.run, row.line)
+      local got = vim.tbl_map(function(c)
+        return c[1]
+      end, t.commands())
+      t.eq(row.neovim and {} or { name }, got)
+    end)
+  end
+end
+
 t.test(':bd of another buffer in a floating window goes to Eclipse, and so does :bd in a document shown there', function()
   local _, _, doc = float_over_a_document()
   t.type(':bd ' .. doc .. '<CR>:' .. doc .. 'bd<CR>')
