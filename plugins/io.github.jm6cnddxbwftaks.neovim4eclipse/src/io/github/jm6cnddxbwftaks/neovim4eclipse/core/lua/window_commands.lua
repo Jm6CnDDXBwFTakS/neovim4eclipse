@@ -133,13 +133,17 @@ local function buffer_file(buf, what)
   return full(name)
 end
 
---- The words for :sbuffer: a buffer number, a name (as :buffer matches it), or none.
+--- The words for :sbuffer: a buffer number, a name, or none. A name is read as after :bd (the
+--- host commands' buffer_named: a buffer's whole name first, so `:sb [id].tsx` is that file and
+--- not `id.tsx`, which Vim's pattern reading would find; else a unique part of a name, as :buffer
+--- matches it), so that `:bd x` and `:sb x` mean the same buffer.
 local function sbuffer(p)
   local arg = p.args[1] or (p.range and p.range[1] and tostring(p.range[1]))
   if not arg then
     return split(p.mods.vertical, p.mods, nil)
   end
-  local buf = tonumber(arg) or vim.fn.bufnr(arg)
+  -- `$`, the last buffer, as bufnr() reads it (to :bd it is no buffer).
+  local buf = tonumber(arg) or (arg == '$' and vim.fn.bufnr('$')) or host.buffer_named(arg)
   local file, why = buffer_file(buf, tonumber(arg) and ('E86: Buffer ' .. arg .. ' does not exist')
       or ('E94: No matching buffer for ' .. arg))
   if not file then

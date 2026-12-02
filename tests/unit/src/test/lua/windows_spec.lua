@@ -581,8 +581,29 @@ t.test(':sbuffer sends the buffer\'s file; a buffer without one is refused', fun
   t.same_file(name, vim.api.nvim_buf_get_name(0))
 end)
 
--- A buffer named after a cloned repository's file with a line break in its name: the :Eclipse line
--- would end at the break, and the rest of the name would run as a command.
+-- :sb reads a name as :bd does (host_commands.lua buffer_named): a buffer's whole name first.
+-- Vim's own reading takes `a[1].txt` as a pattern, which matches a1.txt and not a[1].txt.
+t.test(':sb of a name with pattern characters is that file, as :bd x is', function()
+  commands()
+  local _, one = t.document('a1.txt', { '1' })
+  local dir = vim.fs.dirname(one)
+  vim.cmd.cd(vim.fn.fnameescape(dir)) -- both in the current folder, as Tab would write them
+  vim.cmd.edit(vim.fn.fnameescape(dir .. '/a[1].txt'))
+  local bracket = vim.api.nvim_buf_get_name(0)
+  t.run('DOCUMENT_BUFFER', tostring(vim.api.nvim_get_current_buf()))
+  t.document('main.txt', { 'm' })
+  t.forget()
+  t.type(':sb a[1].txt<CR>')
+  t.type(':sb a1<CR>') -- a unique part, as :buffer matches it
+  expect_windows({
+    { 'window', 'split', 'above', 'file', file_at(bracket) },
+    { 'window', 'split', 'above', 'file', file_at(one) },
+  })
+  vim.cmd.cd('-')
+end)
+
+-- A buffer named after a cloned repository's file with a line break in its name: Eclipse cannot
+-- show such a name, and nothing of it may run as a command.
 t.test('a split of a name with a line break is refused, and nothing of it runs', function()
   if vim.fn.has('win32') == 1 then
     t.skip('Windows names cannot hold a line break')

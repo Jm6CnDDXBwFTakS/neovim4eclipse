@@ -458,6 +458,9 @@ local function buffer_named(name)
   end
   return escapes and -1 or vim.fn.bufnr(name)
 end
+-- The one buffer-name rule for every command that names a buffer: :bd (tell below), :sbuffer and
+-- Ctrl-W ^ (LuaScripts.WINDOW_COMMANDS), so that `:bd x` and `:sb x` mean the same buffer.
+package.loaded['neovim4eclipse.host_commands'].buffer_named = buffer_named
 -- Sends one command to Eclipse: every command goes through here. A command that names the file it runs
 -- in (`:e +10 %`) does not wait: Neovim is there already, and its +cmd runs at once.
 -- A buffer named after :bd is a number from here on: `%`, `#` or part of a name is what it is now, and
