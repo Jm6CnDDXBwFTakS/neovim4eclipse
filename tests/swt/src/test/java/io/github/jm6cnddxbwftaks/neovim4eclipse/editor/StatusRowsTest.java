@@ -136,6 +136,32 @@ class StatusRowsTest {
         assertEquals("notes.txt", shown(rows.rowFor(first, new Object(), () -> 1000, session)));
     }
 
+    /**
+     * A new editor before its first attach: its window does not exist yet (the token reads
+     * {@link StatusRows#NO_WINDOW}), and the row keeps the status line's row and the command line's,
+     * so that the attach's first size already leaves both out. When the window opens and its first
+     * line comes, the margin stays as it was: Neovim's screen is not resized a row. Example: before,
+     * the row was taken away here, an editor of 23 rows sent 24, and a picker opened at once was laid
+     * out a row off.
+     */
+    @Test
+    void aNewEditorKeepsTheStatusRowBeforeItsWindowOpens() {
+        FakeSource session = new FakeSource();
+        int[] id = { StatusRows.NO_WINDOW };
+        int before = first.getBottomMargin();
+        StatusLineRow row = rows.rowFor(first, new Object(), () -> id[0], session);
+        int kept = before + (1 + StatusLineRow.COMMAND_LINE_ROWS) * first.getLineHeight();
+        assertEquals(kept, first.getBottomMargin(), "both rows before any window or line");
+        rows.showLastLines(); // as the attach does, still before the window opens
+        assertEquals(kept, first.getBottomMargin(), "a line of no window takes nothing away");
+        assertEquals(null, shown(row));
+
+        id[0] = 1000;
+        session.send(line(1000, "notes.txt"));
+        assertEquals(kept, first.getBottomMargin(), "the first line changes no margin");
+        assertEquals("notes.txt", shown(row));
+    }
+
     /** A closed window's line has no rows: the row goes, the command line's row stays. */
     @Test
     void aLineOfNoRowsHidesTheRow() {

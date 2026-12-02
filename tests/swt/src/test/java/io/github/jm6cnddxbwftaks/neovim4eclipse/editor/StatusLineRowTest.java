@@ -87,15 +87,46 @@ class StatusLineRowTest {
         assertTrue(widths.get(1)[1] < columns);
     }
 
-    /** The command line's row is there from the start, with no status line yet: ui2 draws there. */
+    /**
+     * The status line's row and the command line's are both there from the start, before Neovim's
+     * first line: the editor's first size, sent at the attach, already leaves out the row Neovim's
+     * status line takes. The status row is empty until a line comes; ui2 draws in the other.
+     */
     @Test
-    void theCommandLinesRowIsThereFromTheStart() {
+    void bothRowsAreThereFromTheStart() {
         int before = text.getBottomMargin();
         row();
-        assertEquals(before + StatusLineRow.COMMAND_LINE_ROWS * text.getLineHeight(), text.getBottomMargin());
-        assertFalse(row.canvasForTests().isVisible(), "no status line yet");
+        assertEquals(before + (1 + StatusLineRow.COMMAND_LINE_ROWS) * text.getLineHeight(), text.getBottomMargin());
+        assertFalse(row.canvasForTests().isVisible(), "no status line drawn yet");
         row.dispose();
         assertEquals(before, text.getBottomMargin());
+    }
+
+    /**
+     * With {@code 'laststatus'} 2 (Neovim's default) the first line changes no margin, so the
+     * editor's rows, and Neovim's screen, stay as first sent. Example: before, an editor of 23
+     * rows sent 24 at the attach and 23 once the line came, and a picker opened in between laid
+     * itself out a row off.
+     */
+    @Test
+    void theFirstLineChangesNoMargin() {
+        row();
+        int first = text.getBottomMargin();
+        row.show(line(WINDOW, "a.txt  1,1"));
+        assertEquals(first, text.getBottomMargin(), "the same rows before and after the first line");
+        assertTrue(row.canvasForTests().isVisible());
+    }
+
+    /**
+     * {@code 'laststatus'} 0, or 1 with one window: the first line has no rows, and the status
+     * line's row kept from the start goes; the command line's stays.
+     */
+    @Test
+    void aFirstLineOfNoRowsTakesTheKeptRowAway() {
+        int before = text.getBottomMargin();
+        row().show(StatusLines.none(WINDOW));
+        assertEquals(before + StatusLineRow.COMMAND_LINE_ROWS * text.getLineHeight(), text.getBottomMargin());
+        assertFalse(row.canvasForTests().isVisible());
     }
 
     @Test

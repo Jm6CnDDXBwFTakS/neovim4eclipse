@@ -14,6 +14,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- A picker or another floating window opened right after an editor opens is laid out for the
+  editor's real height. Neovim's screen was one row taller for a few milliseconds, until the status
+  line under the editor appeared, and a picker opened then moved its list a row when Neovim shrank,
+  so a quick click could pick the entry next to the one you meant.
 - `ZZ`, or another mapping of several keys, typed first after Eclipse changed the text or moved the
   caret itself (a quick fix, an undo from the menu) works at once. The second key waited 5 seconds,
   and by then Neovim had given up on the mapping and run its own keys.

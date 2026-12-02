@@ -36,6 +36,25 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
  * A line of no rows ({@code 'laststatus'} 0 or 1) takes the status row away; the command line's
  * stays, unless the user's {@code 'cmdheight'} is 0 ({@link #commandLineRows}).
  *
+ * <h2>From the start: the row is kept until Neovim says there is none</h2>
+ * The status line's row is in the margin from the first layout, before Neovim's first line
+ * arrives, empty until then ({@link #reserved}). The editor's first size goes to Neovim at the
+ * attach, before any line ({@code ViewportFollower.sendSizeFirst}), and Neovim counts the status
+ * line among the rows below its window ({@code viewport.lua}'s {@code overhead}). Without the row
+ * kept, that first size would count the status line's pixels as one more text row: Neovim's screen
+ * one row too tall until the line came, a few milliseconds later, then shrunk by one row
+ * ({@code VimResized}). Example: an editor of 23 rows gave Neovim 24, then 23; a picker opened in
+ * between (Telescope, at once after the editor opened) laid its list out for 24 and moved it a row
+ * when redrawn, so a click taken from the first drawing landed on the next entry. With
+ * {@code 'laststatus'} 2 (Neovim's default) the first size is the final one, and with 3 on a new
+ * editor's first attach. With 0, or 1 and one window, the first line has no rows and the row goes:
+ * the screen is then one row short for those milliseconds instead, the same case the other way
+ * round. Not covered: with 3 a background editor's line has no rows (only the current window has
+ * one), so its row goes, and when it gets the keyboard again its first size is one row too tall
+ * until its line comes, as before; and a window closed while its editor's token still names it
+ * sends a line of no rows, which takes the row away too (Neovim's line does not say why it has no
+ * rows).
+ *
  * <p>UI thread only. Tested in {@code tests/swt} ({@code StatusLineRowTest}).
  */
 final class StatusLineRow {
@@ -76,6 +95,12 @@ final class StatusLineRow {
 
     /** The margin this row added to the widget's bottom margin, in pixels. */
     private int added;
+    /**
+     * Whether the margin keeps a row for the status line: until a line of no rows says the window
+     * has none (see the class comment, "From the start"), and again once a line has rows.
+     */
+    private boolean reserved = true;
+    /** Whether a line of this window was shown, so that the canvas draws something. */
     private boolean shown;
 
     /**
@@ -95,18 +120,28 @@ final class StatusLineRow {
         canvas.setVisible(false);
         text.addListener(SWT.Resize, onChange);
         text.addListener(SWT.Paint, onChange); // a new font or zoom changes the line height
-        place(); // the command line's row is there from the start
+        place(); // the status line's row and the command line's are there from the start
     }
 
     /**
      * Shows {@code line} if it is this editor's window's: a line of no rows hides the row. Lines of
-     * other windows are ignored.
+     * other windows are ignored. A line of no window ({@link StatusRows#NO_WINDOW}: the editor has
+     * no window yet, before its first attach, or its window closed or travelled away) says nothing
+     * of {@code 'laststatus'}: the canvas stops drawing, and the row stays kept as it was. Example:
+     * a new editor hears one before its window opens; taking the row away then would make the
+     * attach's first size one row too tall again (the class comment, "From the start").
      */
     void show(GridSnapshot line) {
         if (text.isDisposed() || line.window() != window.getAsInt()) {
             return;
         }
-        shown = line.height() > 0;
+        if (line.window() == StatusRows.NO_WINDOW) {
+            shown = false;
+            place();
+            return;
+        }
+        reserved = line.height() > 0;
+        shown = reserved;
         if (shown) {
             canvas.show(line);
         }
@@ -149,7 +184,7 @@ final class StatusLineRow {
         }
         reportWidth();
         int lineHeight = text.getLineHeight();
-        int height = ((shown ? 1 : 0) + commandLineRows) * lineHeight;
+        int height = ((reserved ? 1 : 0) + commandLineRows) * lineHeight;
         if (height != added) {
             int base = Math.max(0, text.getBottomMargin() - added);
             added = height;

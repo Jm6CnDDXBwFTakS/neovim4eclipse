@@ -89,8 +89,16 @@ final class WindowPane {
     private final GridCanvas canvas;
     /** Neovim's status line for the page's window, a row below the text, as Neovim draws it. */
     private final GridCanvas statusRow;
-    /** Whether Neovim draws a status line for the page window now ({@code 'laststatus'}). UI thread. */
+    /** Whether a status line of the page window was drawn, and has rows ({@code 'laststatus'}). UI thread. */
     private boolean statusShown;
+    /**
+     * Whether the canvas keeps a row for the status line: from the start, before Neovim's first
+     * line, until a line of no rows says the window has none. The page's first size then already
+     * counts the row Neovim's status line takes, and Neovim's screen does not shrink a row when the
+     * line arrives (the same rule as the code editors', {@code StatusLineRow}, "From the start").
+     * UI thread.
+     */
+    private boolean statusReserved = true;
     /** The two, one above the other. */
     private final Composite rows;
     private final NeovimSession session;
@@ -267,13 +275,13 @@ final class WindowPane {
     }
 
     /**
-     * The rows the canvas keeps under the page window's: its status line's while Neovim draws one,
-     * and the command line's ({@code NeovimSession.commandLineRows}: 1, or 0 with a user's
+     * The rows the canvas keeps under the page window's: its status line's from the start until a
+     * line of no rows says the window has none ({@link #statusReserved}), and the command line's ({@code NeovimSession.commandLineRows}: 1, or 0 with a user's
      * {@code 'cmdheight'} 0, when ui2's line is drawn over the status row while open). Example: 2
      * with the default {@code 'laststatus'} and {@code 'cmdheight'}.
      */
     private int rowsBelow() {
-        return (statusShown ? 1 : 0) + session.commandLineRows();
+        return (statusReserved ? 1 : 0) + session.commandLineRows();
     }
 
     /** Puts the status row above the command line's rows, at the canvas's bottom; hidden without a line. */
@@ -303,8 +311,9 @@ final class WindowPane {
                 return;
             }
             boolean shown = row.height() > 0;
-            if (shown != statusShown) {
-                statusShown = shown; // the row appears, or goes: the page window's rows change
+            statusShown = shown;
+            if (shown != statusReserved) {
+                statusReserved = shown; // the row appears, or goes: the page window's rows change
                 sendSize();
             }
             if (shown) {

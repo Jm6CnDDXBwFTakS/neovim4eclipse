@@ -821,19 +821,26 @@ Each code editor draws its Neovim window's status line in a row under its text
   same editor takes the row that is there, and every row hears the lines Neovim sends for every
   window. Example: `notes.txt` and `ideas.txt` side by side, the keyboard in `notes.txt`; `ideas.txt`
   keeps its line, in `StatusLineNC`, and its text does not move a row when the keyboard comes
-  back. A closed window's line is sent as one of no rows, and a window that travelled away
-  leaves its editor's token without an id: the row goes. Detach Neovim, a form page and a failed
+  back. A closed window's line is sent as one of no rows (the row goes), and a window that
+  travelled away leaves its editor's token without an id: the line hides, and the row's margin
+  stays as it was until a line of the editor's own window says otherwise. Detach Neovim, a form page and a failed
   attach take the editor's row away (`StatusRows.release`), as Neovim leaves that editor. When
   the plug-in stops Neovim its window ids mean nothing any more: the rows go (after a crash, at the
   next attach), and each editor gets one again at its next attach. A restart keeps the attached
   editor's row, its height and its last line until the new Neovim sends one, and the others go:
-  made anew, the row would start without a line, a row shorter, and Neovim's window would be
-  resized twice and could scroll by a line (`RestartNeovimEndToEndTest`, at every leftover
-  height). Eclipse's Toggle Split Editor gives one editor two
+  made anew, the row would start empty, and at the height Neovim's default `'laststatus'` gives,
+  not the one the user's config gave; with another height Neovim's window would be resized twice
+  and could scroll by a line (`RestartNeovimEndToEndTest`, at every leftover height). Eclipse's Toggle Split Editor gives one editor two
   text widgets on one window, so both halves show that window's line.
 
-- **Where:** the `StyledText`'s bottom margin, one line higher while a line is shown, with a
-  `GridCanvas` over it as the widget's child. A margin is not text: Eclipse draws and scrolls no
+- **Where:** the `StyledText`'s bottom margin, one line higher for the status line from the first
+  layout until a line of no rows says the window has none, with a `GridCanvas` over it as the
+  widget's child, drawn once a line has come. Kept from the start because the editor's first size
+  goes to Neovim at the attach, before the first line, and Neovim already counts the status line
+  among the rows below its window: without the row the screen was one row too tall for a few
+  milliseconds, then shrunk a row, and a float opened in between (a picker typed at once) was laid
+  out a row off. With `'laststatus'` 0, or 1 and one window, the first line takes the row away
+  (a page's pane keeps its row the same way, `WindowPane.statusReserved`). A margin is not text: Eclipse draws and scrolls no
   text into it, and another editor's composite (rulers, overview ruler) is not touched.
   `ViewportFollower.cells` counts rows without the margin, so Neovim's window is exactly the rows
   shown and its status line is the row under them; `VIEWPORT_OVERHEAD` already counts that row in

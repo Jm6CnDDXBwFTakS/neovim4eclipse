@@ -38,7 +38,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.StatusLines;
  * editor is followed. Neovim decides whether a window has a line ({@code 'laststatus'} 0, 1, 3 send
  * a line of no rows for a background window: {@code LuaScripts.STATUS_LINE}), and a closed window's
  * line is sent as one of no rows too, and a window that closed or travelled away leaves its token
- * with no id ({@link #NO_WINDOW}): the row hides. A row goes with its widget, when Neovim leaves
+ * with no id ({@link #NO_WINDOW}): the line hides, and the row's margin stays as it was
+ * ({@code StatusLineRow}, "From the start"). A row goes with its widget, when Neovim leaves
  * its editor for good ({@link #release(StyledText)}: Detach Neovim, a form page, a failed attach),
  * and every row goes when its Neovim ends ({@link #release(Source)}): the window ids mean nothing
  * any more. When another Neovim serves the editors (a restart), the editor it attaches to keeps its
@@ -105,7 +106,8 @@ final class StatusRows {
      * <p>Another Neovim (a restart): the other editors' rows go (their window ids are the old
      * Neovim's, and the new one's may be the same numbers), but this editor keeps its row, its
      * height and its last line until the new Neovim sends its own. Made anew, the row would start
-     * without a line, one row lower, and grow back when the line came: Neovim's window would be
+     * empty, at the height Neovim's default {@code 'laststatus'} gives ({@code StatusLineRow}, "From
+     * the start"), not the one the user's config gave: with another height Neovim's window would be
      * resized twice and could scroll by a line (seen at most heights of a small editor). UI thread.
      *
      * @param windowToken the editor's {@code EditorWindow}, the same object for the editor's lifetime
