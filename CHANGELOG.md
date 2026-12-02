@@ -25,6 +25,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `:tabn` with a count of seven digits or more (`:tabn 1234567`) says E475, as Neovim does for a tab
   that is not there. Eclipse dropped it without a word, and the keys typed after it with it. A
   hand-written `:Eclipse` with arguments Eclipse does not take shows Neovim's error for them too.
+- With `'cmdheight'` 2 and `'laststatus'` 0, a page editor (`:help`, `:messages`) no longer shows
+  the command line's first row as its status line.
 - `ZZ`, or another mapping of several keys, typed first after Eclipse changed the text or moved the
   caret itself (a quick fix, an undo from the menu) works at once. The second key waited 5 seconds,
   and by then Neovim had given up on the mapping and run its own keys.

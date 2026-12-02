@@ -767,6 +767,7 @@ class GridsTest {
 
     @Test
     void noStatusLineWhenTheWindowReachesTheScreensBottom() {
+        grids.statusRows(0); // 'laststatus' 0
         grids.drawPage(1005);
         grids.apply(new GridEvent.Resize(1, 8, 7));
         grids.apply(new GridEvent.WinPos(5, 1005, false, 0, 0, 8, 7, 0)); // 'laststatus' 0: no row below it
@@ -777,17 +778,34 @@ class GridsTest {
     }
 
     /**
-     * The screen's last row is ui2's command line ({@code 'cmdheight'} 1): a window that reaches
-     * down to it has no status line, though a row is left below it.
+     * The screen's last row is ui2's command line ({@code 'cmdheight'} 1): with {@code 'laststatus'}
+     * 0 a window that reaches down to it has no status line, though a row is left below it.
      */
     @Test
     void theCommandLinesRowIsNoStatusLine() {
         screenWithPage();
         grids.pageStatusIfChanged();
+        grids.statusRows(0);
         grids.apply(new GridEvent.WinPos(5, 1005, false, 0, 0, 8, 6, 0)); // 'laststatus' 0: rows 0-5, the line on row 6
         List<GridSnapshot> rows = grids.pageStatusIfChanged();
         assertEquals(1, rows.size());
         assertEquals(0, rows.get(0).height(), "row 6 is the command line's");
+    }
+
+    /**
+     * {@code 'cmdheight'} 2 and {@code 'laststatus'} 0: two command rows under the window, and the
+     * first is no status line; with {@code 'laststatus'} 2 the row below the window is, wherever it
+     * ends. Before, a window ending above the screen's last row was taken to have one.
+     */
+    @Test
+    void whetherThereIsAStatusLineIsLaststatus() {
+        screenWithPage(); // rows 0-4, then row 5, then row 6
+        grids.statusRows(0);
+        List<GridSnapshot> rows = grids.pageStatusIfChanged();
+        assertEquals(1, rows.size(), "said again at the change");
+        assertEquals(0, rows.get(0).height(), "row 5 is the command line's first ('cmdheight' 2)");
+        grids.statusRows(1);
+        assertEquals("status  ", grids.pageStatusIfChanged().get(0).row(0));
     }
 
     /** {@code :set laststatus=0} while the page shows its status line: the row is taken back. */

@@ -78,7 +78,7 @@
 --    nothing. A built-in command cannot be mapped, so this is the only way to stop one. Example:
 --    LuaScripts.FOLDS refuses `:fold` in buffers whose folds are Eclipse's, so `:3,5fold` shows
 --    `fold: Eclipse defines the folds in this editor`; LuaScripts.WINDOW_COMMANDS refuses
---    `:tabonly`.
+--    `:tabonly!` (`:tabonly` it translates: step 5).
 -- 5. Translated commands. `translate(name, fn)`: a built-in command that Eclipse carries out in a
 --    form of its own. `fn(p)` returns the words Eclipse carries out instead (the command's name,
 --    then its arguments), or `nil` and why the command may not run, or nothing for the usual

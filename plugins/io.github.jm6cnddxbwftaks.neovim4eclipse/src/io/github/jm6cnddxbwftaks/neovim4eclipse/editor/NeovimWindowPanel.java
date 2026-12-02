@@ -203,14 +203,14 @@ final class NeovimWindowPanel {
         }
         Control focus = display.getFocusControl();
         if (focus == null || focus == canvas || isOverlayOfHost(focus)) {
-            return; // nothing in Eclipse has it (another application), the panel, or the : box
+            return; // nothing in Eclipse has it (another application), the panel, or a float over the editor (ui2's line)
         }
         abandoned = true;
         commands.close();
         close(false);
     }
 
-    /** Whether {@code control} is inside the editor's widget (an overlay such as the {@code :} box), not the widget itself. */
+    /** Whether {@code control} is inside the editor's widget (an overlay such as a float ui2 draws its line in), not the widget itself. */
     private boolean isOverlayOfHost(Control control) {
         for (Control c = control.getParent(); c != null; c = c.getParent()) {
             if (c == host) {

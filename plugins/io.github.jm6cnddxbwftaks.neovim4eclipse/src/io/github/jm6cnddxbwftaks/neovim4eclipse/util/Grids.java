@@ -126,6 +126,11 @@ public final class Grids {
     private final Map<Integer, GridSnapshot> lastPage = new HashMap<>();
     /** Each page's last status line row ({@link #pageStatusIfChanged}). Reader thread. */
     private final Map<Integer, GridSnapshot> lastPageStatus = new HashMap<>();
+    /**
+     * The rows a status line takes under an editor's or a page's window ({@code util/BottomRows},
+     * from {@code 'laststatus'}): 1 or 0. Reader thread.
+     */
+    private int statusRows = BottomRows.DEFAULT.status();
 
     /**
      * Draws window {@code win} from now on: {@link #snapshotIfChanged} gives its grid. Example: the
@@ -184,6 +189,18 @@ public final class Grids {
         if (on != drawFloats) {
             drawFloats = on;
             floatsChanged = true;
+        }
+    }
+
+    /**
+     * Whether a page's window has a status line ({@link BottomRows#status}, from
+     * {@code 'laststatus'}): the screen's row below the window is then its status line, else none
+     * ({@link #pageStatusIfChanged}). Reader thread, as the redraws.
+     */
+    public void statusRows(int rows) {
+        if (rows != statusRows) {
+            statusRows = rows;
+            lastPageStatus.clear(); // every page's row is said again
         }
     }
 
@@ -391,12 +408,11 @@ public final class Grids {
      * colors, as one-row snapshots whose {@link GridSnapshot#window()} is the page's. Called at
      * each {@code flush}. Only a page on screen has one: Neovim draws the status lines of the
      * current tabpage only, so a page in the background keeps the one it had, as its text.
-     * The screen's last row is the command line's ({@code 'cmdheight'} 1, ui2's line, which the
-     * page draws as a float): when the window reaches down to it there is no status line
-     * ({@code 'laststatus'} 0, or 1 with the page alone), and a snapshot of no rows
-     * ({@link GridSnapshot#height()} 0) says so, once, so that the page hides a row it showed
-     * (example: {@code :set laststatus=0} while the page is open; the row goes, and the page's grid
-     * takes that height). Example: lualine's line below the messages page, its mode in its own
+     * Whether there is one is {@code 'laststatus'} ({@link #statusRows}), not where the window
+     * ends: with none ({@code 'laststatus'} 0, or 1 with the page alone) a snapshot of no rows
+     * ({@link GridSnapshot#height()} 0) says so, once, so that the page draws no status line
+     * (example: {@code :set laststatus=0} while the page is open). The rows kept under the page's
+     * text are the session's {@code BottomRows} ({@code editor/WindowPane}). Example: lualine's line below the messages page, its mode in its own
      * colors.
      */
     public List<GridSnapshot> pageStatusIfChanged() {
@@ -412,9 +428,12 @@ public final class Grids {
             if (place == null || place.floating()) {
                 continue; // not on screen now: it keeps its last status line
             }
+            // Whether there is a status line is Neovim's 'laststatus' (statusRows), not a guess
+            // from where the window ends: with 'cmdheight' 2 and 'laststatus' 0 the row below the
+            // window is the command line's first, and was read as the status line.
             int row = place.row() + place.height();
-            GridSnapshot status = row < 0 || row >= screen.height - 1
-                    ? noStatusLine(win) // the window reaches the command line's row ('laststatus' 0)
+            GridSnapshot status = statusRows == 0 || row < 0 || row >= screen.height
+                    ? noStatusLine(win)
                     : rowOf(win, screen, row);
             if (!status.equals(lastPageStatus.get(win))) {
                 lastPageStatus.put(win, status);

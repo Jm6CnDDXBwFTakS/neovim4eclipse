@@ -2763,6 +2763,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
         @Override
         public void onStatusRows(int rows) {
+            grids.statusRows(rows); // on the reader thread, as the grids' redraws
             setBottomRows(bottomRows.withStatus(rows));
         }
 

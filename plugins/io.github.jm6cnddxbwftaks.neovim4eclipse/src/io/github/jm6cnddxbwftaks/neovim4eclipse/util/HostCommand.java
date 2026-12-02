@@ -18,10 +18,11 @@ import java.util.TreeMap;
  * The plug-in no longer reads what was typed after {@code :}. When a command line is about to run,
  * Neovim's {@code CmdlineLeavePre} autocommand parses it with {@code nvim_parse_cmd()} (so
  * abbreviations, {@code !}, ranges and {@code |} are Neovim's own rules) and, for a command in
- * {@link #TABLE}, replaces the line with {@code :Eclipse[!] {name} {args}}, a user command that
- * sends {@code eclipse_command} to Eclipse ({@code LuaScripts.HOST_COMMANDS}). Example:
- * {@code :tabn 3} runs as {@code :Eclipse tabnext 3}, and {@link #of} turns that into
- * {@code TAB_NEXT}, count 3. Because it happens on Neovim's command line, it works the same for a
+ * {@link #TABLE} alone on its line, replaces the line with {@code :Eclipse ++run {the line, in hex}},
+ * a user command that decides it when it runs and sends {@code eclipse_command} to Eclipse with
+ * Neovim's full name, the {@code !} and the arguments ({@code LuaScripts.HOST_COMMANDS}); a
+ * hand-typed {@code :Eclipse[!] {name} {args}} sends the same. Example: {@code :tabn 3} is sent as
+ * {@code tabnext} with {@code 3}, and {@link #of} turns that into {@code TAB_NEXT}, count 3. Because it happens on Neovim's command line, it works the same for a
  * typed line, a mapping's {@code :q<CR>}, a macro and {@code :normal}, and {@code @:} repeats it.
  *
  * <table>
