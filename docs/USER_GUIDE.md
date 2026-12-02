@@ -20,6 +20,22 @@ Install new plug-ins in a terminal first, then restart Neovim in Eclipse: the RE
 *Install new plug-ins in a terminal first*, under [Your `init.lua` in Eclipse](../README.md#your-initlua-in-eclipse),
 says how.
 
+## Neovim mode off
+
+The toolbar button (*Neovim: Toggle Neovim / Eclipse Mode*) turns Neovim mode off and on in the
+editor in front. Neovim keeps running; that editor just stops using it.
+
+- **Keys are Eclipse's:** its own typing, caret and shortcuts. The Eclipse status bar shows
+  `ECLIPSE`; Neovim's status line under the text stays as it was.
+- **Neovim's screen is put away:** its floating windows, completion list and search highlights are
+  hidden, a `:` line you were typing is abandoned, and a picker or the command-line window is
+  closed.
+- **Eclipse's text wins:** turning Neovim mode back on gives Neovim the document as Eclipse has it,
+  with the caret where Eclipse left it.
+- **A command in flight is dropped:** a `:` command typed just before the switch, which Eclipse had
+  not read yet, is not carried out, and the keys typed after it are dropped. Neovim's error for it
+  is only in `:messages`, since its message area is not shown while Neovim mode is off.
+
 ## Status bar
 
 *Window → Preferences → Neovim → Status Bar* chooses whether the Eclipse status bar shows Vim's
@@ -530,10 +546,12 @@ file's own text.
 A `:` line that opens or switches editors is over when the editor is there, as in Vim: what you type
 ahead, and what follows it in a mapping or a macro, goes into the file it opens (`:e new.txt`, `ihello`).
 Not after `<Cmd>`, the `Ctrl-W` keys or `gt`, which go on at once. If Eclipse is busy for 8 seconds, what
-you typed ahead is dropped, with a message; so it is at Ctrl-C, when a form page comes to the front,
-which Neovim does not drive, and when the command is never carried out (you clicked into another
-editor before it arrived, or switched Neovim mode off), with an error that says it was not carried
-out.
+you typed ahead is dropped, with a message; so it is at Ctrl-C, and when a form page comes to the
+front, which Neovim does not drive. A command Eclipse never carried out (you clicked into another
+editor before it arrived) ends with an error that says so, and what you typed after it is dropped;
+for a switch to Eclipse mode, see [Neovim mode off](#neovim-mode-off). A command that fails inside
+Eclipse shows the failure's message on the command line row, its details in the
+[plug-in's log](#the-plug-ins-log).
 
 Neovim reads these commands, so they are written as in Neovim (`:wa`, `:wal`, `:wall`), and they
 work wherever a `:` line runs: typed on the line, from a mapping in your `init.lua` (`<leader>q` →
