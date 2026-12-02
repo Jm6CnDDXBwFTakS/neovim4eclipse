@@ -177,11 +177,6 @@ final class GridCanvas extends Canvas {
         return metrics().x(col);
     }
 
-    /** A whole-pixel cell width, for what moves in whole cells only (a split's size step). */
-    int cellWidth() {
-        return metrics().roundedWidth();
-    }
-
     /** Characters measured for {@link #advanceOf}: enough that one pixel of rounding is 0.01 of a cell. */
     private static final int ADVANCE_SAMPLE = 100;
 

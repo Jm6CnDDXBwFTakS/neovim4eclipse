@@ -107,12 +107,29 @@ public final class WindowLayout {
     }
 
     /**
-     * What the size commands need to know about the current editor, in pixels: one text line's
-     * height and one character's width (Vim counts in those), and the height and width of the text
-     * itself (the editor without its tab row and rulers), for {@code 10 Ctrl-W _}, which means ten
-     * lines of text.
+     * What the size commands need to know about the current editor, in pixels: where its cells lie
+     * ({@link CellMetrics}: a line's height and the font's real advance; Vim counts in those), and
+     * the height and width of the text itself (the editor without its tab row, rulers and the
+     * text widget's left and right margins: the width Neovim's columns are counted in), for
+     * {@code 10 Ctrl-W _}, which means ten lines of text.
+     *
+     * <p>N characters are counted at the font's real advance, never as N rounded cells: at Menlo 12
+     * (7.225 points, macOS) {@code 80 Ctrl-W |} makes the text 578 points wide, 80 of the text's
+     * columns; 80 cells of 7 made it 560, about 77 columns. {@code N Ctrl-W |} takes the fewest
+     * pixels that hold N whole columns ({@link CellMetrics#holding}: 73 for 10, where 72 holds 9);
+     * {@code N Ctrl-W >} steps by {@link CellMetrics#width} (72 for 10).
      */
-    public record Metrics(int lineHeight, int charWidth, int textHeight, int textWidth) {
+    public record Metrics(CellMetrics cells, int textHeight, int textWidth) {
+
+        /** {@code n} lines or characters more or less, in pixels. */
+        int step(boolean heights, int n) {
+            return heights ? n * cells.lineHeight() : cells.width(n);
+        }
+
+        /** The text's size that shows {@code n} whole lines or characters, in pixels. */
+        int holding(boolean heights, int n) {
+            return heights ? n * cells.lineHeight() : cells.holding(n);
+        }
     }
 
     private WindowLayout() {
@@ -268,13 +285,12 @@ public final class WindowLayout {
             int index = group.children().indexOf(child);
             int[] sizes = group.children().stream()
                     .mapToInt(n -> heights ? n.bounds().height() : n.bounds().width()).toArray();
-            int unit = heights ? metrics.lineHeight() : metrics.charWidth();
             int text = heights ? metrics.textHeight() : metrics.textWidth();
             int now = sizes[index];
             int wanted = switch (key) {
-                case '+', '>' -> now + Math.max(count, 1) * unit;
-                case '-', '<' -> now - Math.max(count, 1) * unit;
-                default -> count > 0 ? now + count * unit - text : Integer.MAX_VALUE; // _ |
+                case '+', '>' -> now + metrics.step(heights, Math.max(count, 1));
+                case '-', '<' -> now - metrics.step(heights, Math.max(count, 1));
+                default -> count > 0 ? now + metrics.holding(heights, count) - text : Integer.MAX_VALUE; // _ |
             };
             return List.of(new Sizes(group.id(), resized(sizes, index, wanted, minimum)));
         }

@@ -16,6 +16,7 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Listener;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CellMetrics;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.OverlayColors;
 
 /**
@@ -173,18 +174,18 @@ final class OverlayFrame<T extends Control> {
     }
 
     /**
-     * One character's width in {@code host}, in whole pixels, as {@link #lineHeight} a line's: a
-     * page's grid cell, or the real advance of the host's font (a text editor's text font). Example: {@code 5 Ctrl-W >}
-     * from the messages page widens its tab group by five of its grid columns.
+     * Where the cells lie in {@code host} ({@link CellMetrics}), as {@link #lineHeight} a line's
+     * height: a page's grid cells, or the real advance of the host's font (a text editor's text
+     * font). Example: {@code 5 Ctrl-W >} from the messages page widens its tab group by five of its
+     * grid columns; {@code 80 Ctrl-W |} in a text editor makes it 80 of the text's columns wide.
      */
-    static int charWidth(Canvas host) {
+    static CellMetrics cells(Canvas host) {
         if (host instanceof GridCanvas grid) {
-            return grid.cellWidth();
+            return grid.metrics();
         }
-        // The one measure of a cell (util/CellMetrics), in whole pixels: a split moves in whole cells.
         GC gc = new GC(host);
         try {
-            return Math.max(1, (int) Math.round(GridCanvas.advanceOf(gc, host.getFont())));
+            return new CellMetrics(GridCanvas.advanceOf(gc, host.getFont()), lineHeight(host));
         } finally {
             gc.dispose();
         }

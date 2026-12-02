@@ -41,6 +41,19 @@ class CellMetricsTest {
         assertEquals(100, new CellMetrics(8, 17).columnsIn(800), "a whole advance, as on Linux");
     }
 
+    /** {@code N Ctrl-W |}: the fewest pixels in which Neovim counts N columns, no fewer, no more. */
+    @Test
+    void theFewestPixelsThatHoldNColumns() {
+        assertEquals(73, MENLO_12.holding(10), "72.25 up; round's 72 holds 9");
+        assertEquals(80, new CellMetrics(8, 17).holding(10), "a whole advance, exactly");
+        for (CellMetrics cells : new CellMetrics[] { MENLO_12, new CellMetrics(8, 17), new CellMetrics(7.8, 16) }) {
+            for (int n = 1; n < 300; n++) {
+                assertEquals(n, cells.columnsIn(cells.holding(n)), cells + ": " + n + " columns");
+                assertEquals(true, cells.columnsIn(cells.holding(n) - 1) < n || n == 1, cells + ": one pixel less holds fewer");
+            }
+        }
+    }
+
     @Test
     void thePixelsColumn() {
         for (int col = 0; col < 200; col++) {
@@ -56,7 +69,6 @@ class CellMetricsTest {
         assertEquals(640, linux.x(80));
         assertEquals(8, linux.cellWidth(5));
         assertEquals(10, linux.columnAt(87));
-        assertEquals(8, linux.roundedWidth());
     }
 
     @Test

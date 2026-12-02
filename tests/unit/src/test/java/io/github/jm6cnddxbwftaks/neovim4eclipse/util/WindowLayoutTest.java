@@ -37,7 +37,7 @@ class WindowLayoutTest {
     private static final int A = 1;
     private static final int B = 3;
     private static final int C = 4;
-    private static final Metrics METRICS = new Metrics(10, 5, 80, 180);
+    private static final Metrics METRICS = new Metrics(new CellMetrics(5, 10), 80, 180);
 
     private static Group layout() {
         return new Group(0, true, List.of(
@@ -156,6 +156,23 @@ class WindowLayoutTest {
         assertEquals(List.of(new Sizes(0, new int[] { 90, 206 })),
                 WindowLayout.resize(layout(), C, '>', 2, METRICS, 20),
                 "from C: the row that holds its column; nothing after it, so A gives the space");
+    }
+
+    /**
+     * Characters at the font's real advance, not a rounded cell: at Menlo 12 (7.225 points, macOS)
+     * {@code 10 Ctrl-W >} adds 72 points, where ten cells of 7 added 70; {@code 10 Ctrl-W |} makes the
+     * text 73, which holds 10 whole columns.
+     */
+    @Test
+    void widthsCountTheFontsRealAdvance() {
+        Metrics menlo = new Metrics(new CellMetrics(7.225, 15), 80, 90);
+        assertEquals(List.of(new Sizes(0, new int[] { 172, 124 })),
+                WindowLayout.resize(layout(), A, '>', 10, menlo, 20), "100 + round(72.25)");
+        assertEquals(List.of(new Sizes(0, new int[] { 83, 213 })),
+                WindowLayout.resize(layout(), A, '|', 10, menlo, 20),
+                "text 90 wide made 73, the fewest that hold 10 columns (72 holds 9)");
+        assertEquals(List.of(new Sizes(2, new int[] { 145, 151 })),
+                WindowLayout.resize(layout(), B, '+', 3, menlo, 20), "heights stay whole lines");
     }
 
     /** A view in the editor area beside the editors keeps its weight, so the sizes go on its scale. */

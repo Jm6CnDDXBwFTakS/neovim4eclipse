@@ -419,9 +419,10 @@ refused with Vim's E382. A page's window is drawn from its grid (`NeovimSession.
 `pageMouseAsync` on that grid); a page in a tabpage that is not current gets no redraws from
 Neovim and keeps its last cells, so it changes only while it has the focus. The overlays a text
 editor shows (floats, ui2's line among them, and the `q:` panel) take any SWT `Canvas` as
-their host, sized by its line and character (`OverlayFrame.lineHeight` and `charWidth`: a
-`StyledText` line or a page's grid cell), so a page shows them over itself, Neovim's command line
-included. ([GLOSSARY.md](GLOSSARY.md) has the words.)
+their host, sized by its line height (`OverlayFrame.lineHeight`: a `StyledText` line or a page's
+grid row) and placed on the cells of `util/CellMetrics` (`GridCanvas.metrics`: the font's real
+advance), so a page shows them over itself, Neovim's command line included. The split size
+commands count characters with the same measure (`OverlayFrame.cells`). ([GLOSSARY.md](GLOSSARY.md) has the words.)
 
 ### 7. Eclipse is Neovim's clipboard provider
 

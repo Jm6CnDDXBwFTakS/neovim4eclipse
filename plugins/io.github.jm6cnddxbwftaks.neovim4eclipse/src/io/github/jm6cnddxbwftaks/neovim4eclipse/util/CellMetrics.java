@@ -42,6 +42,17 @@ public record CellMetrics(double advance, int lineHeight) {
         return x(col + 1) - x(col);
     }
 
+    /**
+     * The fewest whole pixels that hold {@code cols} whole cells, as {@link #columnsIn} counts them:
+     * {@code ceil(cols × advance)}. Example: 73 for 10 at 7.225 (72.25), where {@link #width}'s 72
+     * holds only 9. For a size that must give Neovim that many columns ({@code 10 Ctrl-W |}).
+     */
+    public int holding(int cols) {
+        // Less a hair, so that a product a double puts a little above a whole number (8 × 10 as
+        // 80.00000000001) is not taken one pixel up.
+        return (int) Math.ceil(cols * advance - 1e-9);
+    }
+
     /** How many whole cells fit in {@code pixels}, at least 1. Example: 110 in 800 at 7.225. */
     public int columnsIn(int pixels) {
         return Math.max(1, (int) Math.floor(pixels / advance));
@@ -60,10 +71,5 @@ public record CellMetrics(double advance, int lineHeight) {
             col++;
         }
         return col;
-    }
-
-    /** A whole-pixel cell width, for what is counted in whole cells only (a split's size step). */
-    public int roundedWidth() {
-        return Math.max(1, (int) Math.round(advance));
     }
 }

@@ -31,7 +31,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - On macOS, floating windows, the status line and a click in a page or a float line up with the
   text's columns. Their cells were rounded to whole points (Menlo 12, the default font there, is
   7.225 wide), so a hover at column 80 sat about 18 points left of its text, and a click on a far
-  column could pick the cell beside it.
+  column could pick the cell beside it. `80 Ctrl-W |` makes a split 80 of the text's columns wide
+  there, and `10 Ctrl-W >` steps by ten of them; they counted rounded cells, about 77.
 - `:wq`, `:x`, `:exit` and `ZZ` write as `:w` does, through Neovim's write, so they give the same
   messages and refusals as `:w` (Neovim's E13 for an existing file without `!`, its E139). The editor
   still closes only once the write went through, also after a failed `:wq!`.

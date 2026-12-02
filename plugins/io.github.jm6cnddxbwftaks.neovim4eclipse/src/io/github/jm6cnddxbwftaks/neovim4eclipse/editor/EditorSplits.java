@@ -38,6 +38,7 @@ import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.handlers.IHandlerService;
 import org.eclipse.ui.texteditor.ITextEditor;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CellMetrics;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TabNavigation;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WindowCommand;
@@ -679,13 +680,16 @@ final class EditorSplits {
             return;
         }
         Rectangle area = text.getClientArea();
-        int charWidth = OverlayFrame.charWidth(text); // a page's grid cell, not its canvas's own font
-        WindowLayout.Metrics metrics = new WindowLayout.Metrics(OverlayFrame.lineHeight(text), charWidth, area.height, area.width);
+        // A page's grid cells, not its canvas's own font; a text editor's text font at its real advance.
+        CellMetrics cells = OverlayFrame.cells(text);
+        // Neovim's columns are counted inside a text widget's margins (ViewportFollower.cells).
+        int margins = text instanceof StyledText styled ? styled.getLeftMargin() + styled.getRightMargin() : 0;
+        WindowLayout.Metrics metrics = new WindowLayout.Metrics(cells, area.height, area.width - margins);
         boolean heights = "+-_".indexOf(command.key()) >= 0;
         // A window keeps one line (or character) of text, with its tab row and rulers around it.
         WindowLayout.Rect window = picture.boundsOf(picture.current);
-        int minimum = heights ? metrics.lineHeight() + Math.max(0, window.height() - area.height)
-                : metrics.charWidth() + Math.max(0, window.width() - area.width);
+        int minimum = heights ? cells.lineHeight() + Math.max(0, window.height() - area.height)
+                : cells.holding(1) + margins + Math.max(0, window.width() - area.width);
         for (WindowLayout.Sizes sizes : WindowLayout.resize(picture.root, picture.current, command.key(),
                 command.count(), metrics, minimum)) {
             List<MUIElement> children = picture.groupChildren.get(sizes.group());
