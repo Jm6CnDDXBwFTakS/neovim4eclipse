@@ -537,7 +537,7 @@ region*.
 
 - **On:** linux, macos, windows
 - **Launch:** normal
-- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, editor/WindowPane.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java
+- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, editor/WindowPane.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, editor/GridCanvas.java, util/CellMetrics.java
 
 What the rows show and where are tested: the line itself (`status_line_spec.lua`,
 `StatusLinesTest`), the row and its margin (`StatusLineRowTest`, `StatusRowsTest`), both editors
@@ -559,6 +559,12 @@ application taking the keyboard, need a person.
 2. In `notes.txt`: `:echo "abc` (no <kbd>Enter</kbd>), switch to another application, switch back
    to Eclipse.
    ⇒ The line is still open, `:echo "abc`. <kbd>Esc</kbd> closes it.
+3. In `notes.txt`, on a line of 100 characters or more, put the caret on column 90 and type
+   `:lua vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, {relative = 'cursor', row = 1, col = 0, width = 6, height = 1, border = 'single'})`
+   <kbd>Enter</kbd>.
+   ⇒ The little box's left edge is right under the caret's character, not a few characters to
+   its left or right (where cells were once rounded to whole pixels, on macOS it sat 18 points
+   short at column 80; `util/CellMetrics`). Close it with `:fclose`.
 
 **Expect:** each step's result, after its ⇒.
 

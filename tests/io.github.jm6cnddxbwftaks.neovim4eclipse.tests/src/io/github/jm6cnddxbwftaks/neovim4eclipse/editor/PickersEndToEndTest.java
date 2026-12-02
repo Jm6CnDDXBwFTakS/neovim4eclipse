@@ -160,7 +160,7 @@ class PickersEndToEndTest extends EndToEndTestBase {
         for (int type : new int[] { SWT.MouseDown, SWT.MouseUp }) {
             Event e = new Event();
             e.button = 1;
-            e.x = col * canvas.cellWidth() + 1;
+            e.x = canvas.cellX(col) + 1;
             e.y = row * canvas.cellHeight() + 1;
             e.stateMask = type == SWT.MouseUp ? SWT.BUTTON1 : 0;
             canvas.notifyListeners(type, e);
@@ -247,7 +247,7 @@ class PickersEndToEndTest extends EndToEndTestBase {
         }
         int col = results.grid().row(row).indexOf("gamma");
         assertFalse(selectedLine() == 3, "another entry is selected first");
-        assumeTrue(RealInput.leftClick(results, col * results.cellWidth() + 1, row * results.cellHeight() + results.cellHeight() / 2,
+        assumeTrue(RealInput.leftClick(results, results.cellX(col) + 1, row * results.cellHeight() + results.cellHeight() / 2,
                 false), "the system did not move the pointer (a Wayland session)");
         waitUntil("gamma selected by the real click", TIMEOUT_MS, () -> {
             settle();

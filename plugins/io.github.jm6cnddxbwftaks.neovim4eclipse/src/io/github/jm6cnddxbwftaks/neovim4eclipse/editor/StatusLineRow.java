@@ -195,16 +195,13 @@ final class StatusLineRow {
     }
 
     /**
-     * Passes this editor's width in columns on when it or the window changed: the client area over
-     * the cell width, as the row draws its cells. Example: 720 pixels of 9-pixel cells are 80.
+     * Passes this editor's width in columns on when it or the window changed: the whole cells in the
+     * client area, as the row draws them ({@code util/CellMetrics}). Example: 720 pixels of 9-pixel
+     * cells are 80; 800 points of Menlo 12 (7.225) are 110.
      */
     private void reportWidth() {
         int win = window.getAsInt();
-        int cell = canvas.cellWidth();
-        if (cell <= 0) {
-            return; // the font not measured yet: the next paint reports
-        }
-        int columns = Math.max(1, text.getClientArea().width / cell);
+        int columns = canvas.metrics().columnsIn(text.getClientArea().width);
         if (win >= 0 && (win != widthWindow || columns != widthColumns)) {
             widthWindow = win;
             widthColumns = columns;

@@ -22,6 +22,7 @@ import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.graphics.Region;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CellMetrics;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 
 /**
@@ -189,8 +190,8 @@ final class JumpLabelPainter {
         if (document == null) {
             return List.of();
         }
-        gc.setFont(widget.getFont());
-        int cellWidth = Math.max(1, (int) Math.round(gc.getFontMetrics().getAverageCharacterWidth()));
+        // The one measure of a cell (util/CellMetrics): the font's real advance, not its rounding.
+        CellMetrics cellsOf = new CellMetrics(GridCanvas.advanceOf(gc, widget.getFont()), 1);
         int chars = widget.getCharCount();
         int firstLine = widget.getTopIndex() - 1;
         int lastLine = widget.getLineIndex(widget.getClientArea().height) + 1;
@@ -217,8 +218,8 @@ final class JumpLabelPainter {
             }
             Point at = widget.getLocationAtOffset(widgetOffset);
             int height = widget.getLineHeight(Math.min(widgetOffset, chars));
-            int width = cellWidth * Math.max(1, label.text().codePointCount(0, label.text().length()));
-            cells.add(new Painted(label, new Rectangle(at.x + label.cells() * cellWidth, at.y, width, height)));
+            int width = cellsOf.width(Math.max(1, label.text().codePointCount(0, label.text().length())));
+            cells.add(new Painted(label, new Rectangle(at.x + cellsOf.x(label.cells()), at.y, width, height)));
         }
         return cells;
     }

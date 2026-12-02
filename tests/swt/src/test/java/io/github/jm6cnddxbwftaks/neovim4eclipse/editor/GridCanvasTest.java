@@ -88,18 +88,16 @@ class GridCanvasTest {
     void aHighlightsBackgroundAndTheEditorsWhereItHasNone() {
         canvas.show(grid());
         ImageData image = paint();
-        int w = canvas.cellWidth();
         int h = canvas.cellHeight();
-        assertEquals(RED, rgbAt(image, w + w / 2, 1), "cell (0, 1): its highlight's red, the letter's edge aside");
-        assertEquals(WHITE, rgbAt(image, 3 * w + w / 2, h / 2), "cell (0, 3): the editor's white, not Neovim's dark default");
+        assertEquals(RED, rgbAt(image, middle(1), 1), "cell (0, 1): its highlight's red, the letter's edge aside");
+        assertEquals(WHITE, rgbAt(image, middle(3), h / 2), "cell (0, 3): the editor's white, not Neovim's dark default");
     }
 
     @Test
     void theCursorIsABlockAndABarInInsertMode() {
         canvas.show(grid());
-        int w = canvas.cellWidth();
         int h = canvas.cellHeight();
-        assertEquals(BLACK, rgbAt(paint(), w / 2, h + h / 2), "the blank cell under the cursor in reversed colors");
+        assertEquals(BLACK, rgbAt(paint(), middle(0), h + h / 2), "the blank cell under the cursor in reversed colors");
         canvas.setInsertCursor(true);
         ImageData insert = paint();
         assertEquals(BLACK, rgbAt(insert, 0, h + h / 2), "the bar at the cell's left edge");
@@ -121,22 +119,27 @@ class GridCanvasTest {
         canvas.show(new GridSnapshot(1004, 4, 1, text, hl, Map.of(1, red),
                 new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), -1, -1));
         ImageData image = paint();
-        int w = canvas.cellWidth();
         int h = canvas.cellHeight();
         boolean inkOnRed = false;
-        for (int x = w; x < 2 * w && !inkOnRed; x++) {
+        for (int x = canvas.cellX(1); x < canvas.cellX(2) && !inkOnRed; x++) {
             for (int y = 0; y < h && !inkOnRed; y++) {
                 inkOnRed = !RED.equals(rgbAt(image, x, y));
             }
         }
         assertTrue(inkOnRed, "the second M shows in the next cell, over its background");
-        assertEquals(RED, rgbAt(image, 2 * w + w / 2, 1), "the cell after it is still red");
+        assertEquals(RED, rgbAt(image, middle(2), 1), "the cell after it is still red");
     }
 
     @Test
     void theSizeShowsEveryCell() {
         canvas.show(grid());
-        assertEquals(4 * canvas.cellWidth(), canvas.gridSize().x);
+        assertEquals(canvas.cellX(4), canvas.gridSize().x);
         assertEquals(2 * host.getLineHeight(), canvas.gridSize().y);
     }
+
+    /** The middle pixel of column {@code col}, where its cells lie ({@code util/CellMetrics}). */
+    private int middle(int col) {
+        return canvas.cellX(col) + canvas.metrics().cellWidth(col) / 2;
+    }
+
 }

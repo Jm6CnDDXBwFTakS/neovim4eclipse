@@ -527,7 +527,7 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
         try {
             canvas.paint(gc);
             ImageData data = image.getImageData();
-            int x = (grid.width() - 1) * canvas.cellWidth() + canvas.cellWidth() / 2; // a blank cell at the row's end
+            int x = canvas.cellX(grid.width() - 1) + canvas.metrics().cellWidth(grid.width() - 1) / 2; // a blank cell at the row's end
             int y = plain * canvas.cellHeight() + canvas.cellHeight() / 2;
             RGB pixel = data.palette.getRGB(data.getPixel(x, y));
             assertEquals(OverlayFrame.intendedBackground(widget).getRGB(), pixel, "the editor's background under the text");
@@ -632,7 +632,7 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
             fonts.put(JFaceResources.TEXT_FONT, twice);
             waitUntil("the screen in the new font's cells", TIMEOUT_MS, () -> {
                 settle();
-                return canvas.grid().width() == ScreenInput.cells(canvas.getSize().x, canvas.cellWidth())
+                return canvas.grid().width() == canvas.metrics().columnsIn(canvas.getSize().x)
                         && canvas.grid().width() < before;
             }, () -> "; " + canvas.grid().width() + " columns, " + before + " before");
         } finally {
@@ -660,7 +660,7 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
         }, () -> "; the top row is " + canvas.grid().row(0));
         Event press = new Event();
         press.button = 1;
-        press.x = canvas.cellWidth() + 1;
+        press.x = canvas.cellX(1) + 1;
         press.y = 2 * canvas.cellHeight() + 1;
         canvas.notifyListeners(SWT.MouseDown, press);
         canvas.notifyListeners(SWT.MouseUp, press);

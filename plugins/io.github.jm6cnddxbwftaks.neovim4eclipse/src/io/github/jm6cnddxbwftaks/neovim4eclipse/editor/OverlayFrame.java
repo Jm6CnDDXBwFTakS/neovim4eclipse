@@ -173,18 +173,18 @@ final class OverlayFrame<T extends Control> {
     }
 
     /**
-     * One character's width in {@code host}, as {@link #lineHeight} a line's: a page's grid cell, or
-     * the average character of the host's font (a text editor's text font). Example: {@code 5 Ctrl-W >}
+     * One character's width in {@code host}, in whole pixels, as {@link #lineHeight} a line's: a
+     * page's grid cell, or the real advance of the host's font (a text editor's text font). Example: {@code 5 Ctrl-W >}
      * from the messages page widens its tab group by five of its grid columns.
      */
     static int charWidth(Canvas host) {
         if (host instanceof GridCanvas grid) {
-            return Math.max(1, grid.cellWidth());
+            return grid.cellWidth();
         }
+        // The one measure of a cell (util/CellMetrics), in whole pixels: a split moves in whole cells.
         GC gc = new GC(host);
         try {
-            gc.setFont(host.getFont());
-            return Math.max(1, (int) Math.round(gc.getFontMetrics().getAverageCharacterWidth()));
+            return Math.max(1, (int) Math.round(GridCanvas.advanceOf(gc, host.getFont())));
         } finally {
             gc.dispose();
         }

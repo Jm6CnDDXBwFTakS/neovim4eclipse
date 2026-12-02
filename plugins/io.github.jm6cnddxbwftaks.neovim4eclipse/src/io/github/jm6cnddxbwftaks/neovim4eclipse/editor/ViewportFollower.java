@@ -18,8 +18,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
  * editor's word wrap, in both directions, and the editor scrolled to Neovim's top line
  * (docs/design/VIEWPORT.md, 3.1, 3.2 and D2). One per attached editor.
  *
- * <p><b>Size.</b> The text area is measured in cells: its width over the font's average character
- * width, its height over the line height ({@link #cells}). Example: 720 × 520 pixels of a font
+ * <p><b>Size.</b> The text area is measured in cells: its width over the font's real advance
+ * ({@link #cellAdvance}, the one measure of a cell, {@code util/CellMetrics}), its height over the
+ * line height ({@link #cells}). Example: 720 × 520 pixels of a font
  * 9 pixels wide and 13 high are 80 columns and 40 rows. The size is sent when it changes, which
  * catches a resized window or part, a new font (Ctrl+= zooms it) and word wrap toggled on or off
  * (the horizontal scroll bar comes or goes): both a {@code Resize} and every {@code Paint} measure,
@@ -248,7 +249,7 @@ final class ViewportFollower {
         Font font = text.getFont();
         if (font != measuredFont) {
             measuredFont = font;
-            charWidth = averageCharWidth(text);
+            charWidth = cellAdvance(text);
         }
         int[] cells = cells(text, charWidth);
         if (sent == null || sent[0] != cells[0] || sent[1] != cells[1]) {
@@ -270,12 +271,15 @@ final class ViewportFollower {
         return ViewportSize.editorCells(width, height, charWidth, text.getLineHeight());
     }
 
-    /** The average character width of the widget's font, in pixels (for a monospace font, every one). */
-    static double averageCharWidth(StyledText text) {
+    /**
+     * One cell's width for the widget's font: the editor font's real advance, the one measure of a
+     * cell ({@code util/CellMetrics}, {@link GridCanvas#advanceOf}), which the floats and the status
+     * row draw with too, so that Neovim's window has exactly the columns the editor shows.
+     */
+    static double cellAdvance(StyledText text) {
         GC gc = new GC(text);
         try {
-            gc.setFont(text.getFont());
-            return gc.getFontMetrics().getAverageCharacterWidth();
+            return GridCanvas.advanceOf(gc, text.getFont());
         } finally {
             gc.dispose();
         }

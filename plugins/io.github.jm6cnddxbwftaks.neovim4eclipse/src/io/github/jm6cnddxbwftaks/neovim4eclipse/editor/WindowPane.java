@@ -445,7 +445,7 @@ final class WindowPane {
         Point size = canvas.getSize();
         // The page window's rows: the canvas's, less those drawn under them (status line, command line).
         int rows = Math.max(1, ScreenInput.cells(size.y, canvas.cellHeight()) - rowsBelow());
-        session.setEditorSizeAsync(ScreenInput.cells(size.x, canvas.cellWidth()), rows);
+        session.setEditorSizeAsync(canvas.metrics().columnsIn(size.x), rows);
     }
 
     /** Neovim closed a page's window by itself, or this one could not be entered: if it is this page's, the editor closes. */
@@ -506,7 +506,7 @@ final class WindowPane {
         if (grid == null || grid.cursorRow() < 0) {
             return canvas.toDisplay(0, 0);
         }
-        return canvas.toDisplay(grid.cursorCol() * canvas.cellWidth() + canvas.cellWidth() / 2,
+        return canvas.toDisplay(canvas.cellX(grid.cursorCol()) + canvas.metrics().cellWidth(grid.cursorCol()) / 2,
                 grid.cursorRow() * canvas.cellHeight() + canvas.cellHeight() / 2);
     }
 

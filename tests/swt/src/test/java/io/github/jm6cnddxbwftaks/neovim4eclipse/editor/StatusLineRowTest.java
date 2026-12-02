@@ -78,7 +78,7 @@ class StatusLineRowTest {
     @Test
     void theEditorsWidthInColumnsIsReportedOncePerChange() {
         row().show(line(WINDOW, "a.txt"));
-        int columns = text.getClientArea().width / row.canvasForTests().cellWidth();
+        int columns = row.canvasForTests().metrics().columnsIn(text.getClientArea().width);
         assertEquals(1, widths.size(), "once");
         assertEquals(WINDOW, widths.get(0)[0]);
         assertEquals(columns, widths.get(0)[1]);

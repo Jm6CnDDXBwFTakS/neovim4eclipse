@@ -278,7 +278,7 @@ final class FloatingWindows {
         FloatWindow window = shown.get(index);
         Rectangle at = canvas.getBounds();
         int row = Math.max(0, Math.min((y - at.y) / Math.max(1, canvas.cellHeight()), window.grid().height() - 1));
-        int col = Math.max(0, Math.min((x - at.x) / Math.max(1, canvas.cellWidth()), window.grid().width() - 1));
+        int col = Math.max(0, Math.min(canvas.metrics().columnAt(x - at.x), window.grid().width() - 1));
         if ("drag".equals(action)) {
             int[] cell = { win, row, col };
             if (Arrays.equals(cell, lastDrag)) {
@@ -349,8 +349,9 @@ final class FloatingWindows {
                 continue;
             }
             Rectangle at = canvas.getBounds();
-            return new Rectangle(at.x + window.grid().cursorCol() * canvas.cellWidth(),
-                    at.y + window.grid().cursorRow() * canvas.cellHeight(), canvas.cellWidth(), canvas.cellHeight());
+            int col = window.grid().cursorCol();
+            return new Rectangle(at.x + canvas.cellX(col), at.y + window.grid().cursorRow() * canvas.cellHeight(),
+                    canvas.metrics().cellWidth(col), canvas.cellHeight());
         }
         return null;
     }
@@ -383,8 +384,7 @@ final class FloatingWindows {
             if (canvas == null || canvas.isDisposed()) {
                 continue;
             }
-            FloatPlacement.Box box = FloatPlacement.place(window, canvas.cellWidth(), canvas.cellHeight(), area.width,
-                    area.height);
+            FloatPlacement.Box box = FloatPlacement.place(window, canvas.metrics(), area.width, area.height);
             Rectangle bounds = new Rectangle(area.x + box.x(), area.y + box.y(), box.width(), box.height());
             if (!bounds.equals(canvas.getBounds())) {
                 canvas.setBounds(bounds);

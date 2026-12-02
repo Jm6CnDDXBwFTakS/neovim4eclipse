@@ -101,7 +101,7 @@ class CommandWindowEndToEndTest extends EndToEndTestBase {
         }
         Event press = new Event();
         press.button = 1;
-        press.x = canvas.cellWidth() + 1;
+        press.x = canvas.cellX(1) + 1;
         press.y = row * canvas.cellHeight() + 1;
         canvas.notifyListeners(SWT.MouseDown, press);
         canvas.notifyListeners(SWT.MouseUp, press);

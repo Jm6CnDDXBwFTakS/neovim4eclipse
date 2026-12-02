@@ -28,6 +28,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `'cmdheight'` 2 or more is honored: the editor keeps that many rows under the status line, as
   Neovim does in a terminal. It kept one, so Neovim's line covered the status line, and a
   `'cmdheight'` set in `init.lua` was set back to 1.
+- On macOS, floating windows, the status line and a click in a page or a float line up with the
+  text's columns. Their cells were rounded to whole points (Menlo 12, the default font there, is
+  7.225 wide), so a hover at column 80 sat about 18 points left of its text, and a click on a far
+  column could pick the cell beside it.
 - `:wq`, `:x`, `:exit` and `ZZ` write as `:w` does, through Neovim's write, so they give the same
   messages and refusals as `:w` (Neovim's E13 for an existing file without `!`, its E139). The editor
   still closes only once the write went through, also after a failed `:wq!`.

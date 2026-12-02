@@ -55,7 +55,7 @@ class ViewportEndToEndTest extends EndToEndTestBase {
 
     /** The editor's text area in cells, {@code [columns, rows]}, as the plug-in measures it. */
     private int[] editorCells() {
-        return ViewportFollower.cells(widget, ViewportFollower.averageCharWidth(widget));
+        return ViewportFollower.cells(widget, ViewportFollower.cellAdvance(widget));
     }
 
     /** Neovim's window text area, {@code [columns, rows]}. */

@@ -312,7 +312,7 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
     /** One notch of the wheel away from the user, on {@code canvas}. */
     private static void wheelDown(GridCanvas canvas) {
         Event wheel = new Event();
-        wheel.x = canvas.cellWidth() + 1;
+        wheel.x = canvas.cellX(1) + 1;
         wheel.y = canvas.cellHeight() + 1;
         wheel.count = -3;
         wheel.doit = true;
@@ -407,7 +407,7 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
         // panel would be placed on a window still being resized.
         waitUntil("Neovim's window as high as the editor's text", TIMEOUT_MS, () -> {
             settle();
-            int rows = ViewportFollower.cells(widget, ViewportFollower.averageCharWidth(widget))[1];
+            int rows = ViewportFollower.cells(widget, ViewportFollower.cellAdvance(widget))[1];
             return Long.valueOf(rows).equals(SessionProbe.lua(session, "return vim.api.nvim_win_get_height(0)"));
         });
         SessionProbe.lua(session, OPEN_PANEL);

@@ -130,15 +130,14 @@ class NeovimWindowPanelTest {
     void theLeftButtonAndTheWheelGoToNeovimAsCells() {
         panel.show(window());
         GridCanvas canvas = panel.canvas();
-        int w = canvas.cellWidth();
         int h = canvas.cellHeight();
-        canvas.notifyListeners(SWT.MouseDown, mouse(1, 3 * w + 1, 2 * h + 1, SWT.SHIFT));
-        canvas.notifyListeners(SWT.MouseMove, mouse(0, 3 * w + 2, 2 * h + 2, SWT.BUTTON1)); // the same cell
-        canvas.notifyListeners(SWT.MouseMove, mouse(0, 5 * w + 1, 2 * h + 1, SWT.BUTTON1));
-        canvas.notifyListeners(SWT.MouseMove, mouse(0, 100 * w, 100 * h, SWT.BUTTON1)); // past the edge: the last cell
-        canvas.notifyListeners(SWT.MouseUp, mouse(1, 100 * w, 100 * h, 0));
-        canvas.notifyListeners(SWT.MouseDown, mouse(3, w, h, 0)); // the right button
-        Event wheel = mouse(0, w, h, 0);
+        canvas.notifyListeners(SWT.MouseDown, mouse(1, canvas.cellX(3) + 1, 2 * h + 1, SWT.SHIFT));
+        canvas.notifyListeners(SWT.MouseMove, mouse(0, canvas.cellX(3) + 2, 2 * h + 2, SWT.BUTTON1)); // the same cell
+        canvas.notifyListeners(SWT.MouseMove, mouse(0, canvas.cellX(5) + 1, 2 * h + 1, SWT.BUTTON1));
+        canvas.notifyListeners(SWT.MouseMove, mouse(0, canvas.cellX(100), 100 * h, SWT.BUTTON1)); // past the edge: the last cell
+        canvas.notifyListeners(SWT.MouseUp, mouse(1, canvas.cellX(100), 100 * h, 0));
+        canvas.notifyListeners(SWT.MouseDown, mouse(3, canvas.cellX(1), h, 0)); // the right button
+        Event wheel = mouse(0, canvas.cellX(1), h, 0);
         wheel.count = -3; // one notch down, as SWT counts it
         canvas.notifyListeners(SWT.MouseVerticalWheel, wheel);
         assertEquals(List.of("mouse left press S 2 3", "mouse left drag  2 5", "mouse left drag  6 19",
@@ -165,8 +164,7 @@ class NeovimWindowPanelTest {
         panel.canvas().notifyListeners(SWT.MouseDown, mouse(1, 1, 1, 0));
         panel.show(CommandWindowView.CLOSED);
         panel.show(window());
-        int w = panel.canvas().cellWidth();
-        panel.canvas().notifyListeners(SWT.MouseMove, mouse(0, 5 * w, 1, 0));
+        panel.canvas().notifyListeners(SWT.MouseMove, mouse(0, panel.canvas().cellX(5), 1, 0));
         assertEquals(List.of("mouse left press  0 0"), calls);
     }
 

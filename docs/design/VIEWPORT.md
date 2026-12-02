@@ -130,8 +130,9 @@ numbers sent (section 3.1).
 
 - `editor/ViewportFollower.cells` (SWT, tested in `tests/swt`, `ViewportFollowerTest`) reads the
   `StyledText`'s area, margins and line height, and `util/ViewportSize.editorCells` (tested in
-  `tests/unit`) turns them into cells: the text area's width over the font's average character width
-  (`GC.getFontMetrics().getAverageCharacterWidth()`), its height over the line height. Only whole
+  `tests/unit`) turns them into cells: the text area's width over the font's real advance (a run of
+  characters' `GC.textExtent` over their number, `GridCanvas.advanceOf`, the one measure of a cell,
+  `util/CellMetrics`, fractional on macOS), its height over the line height. Only whole
   characters and whole lines count (a partly visible last line does not, as in Vim). Example:
   720 × 520 pixels of a font 9 pixels wide and 13 high are 80 columns and 40 rows.
 - Rows come from pixels, not `JFaceTextUtil.getBottomIndex`: that index stops at the document's

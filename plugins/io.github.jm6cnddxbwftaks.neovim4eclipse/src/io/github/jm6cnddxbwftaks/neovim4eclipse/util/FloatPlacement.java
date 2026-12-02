@@ -8,8 +8,8 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  *
  * <h2>The rule</h2>
  * One rule for every float: the row and column Neovim worked out for it, counted from the editor's
- * window ({@link FloatWindow}), times Eclipse's cell (the editor font's average character width,
- * the editor's line height). Neovim's window has the editor's rows and columns
+ * window ({@link FloatWindow}), placed on Eclipse's cells ({@link CellMetrics}: column {@code c} at
+ * {@code round(c × the font's real advance)}, row {@code r} at {@code r × the line height}). Neovim's window has the editor's rows and columns
  * ({@code LuaScripts.VIEWPORT}), so a cell of Neovim's is a cell of the editor's.
  *
  * <p>Three corrections, because the editor is measured in pixels and its last row and column are
@@ -54,17 +54,18 @@ public final class FloatPlacement {
     /**
      * The rectangle of {@code window}.
      *
-     * @param cellWidth  one cell's width in pixels
-     * @param cellHeight one cell's height
+     * @param cells      where the cells lie ({@link CellMetrics}): column {@code c} begins at
+     *                   {@code cells.x(c)}, as the text's column {@code c} does
      * @param areaWidth  the editor's client area
      * @param areaHeight likewise
      */
-    public static Box place(FloatWindow window, int cellWidth, int cellHeight, int areaWidth, int areaHeight) {
+    public static Box place(FloatWindow window, CellMetrics cells, int areaWidth, int areaHeight) {
         int columns = window.grid().width();
         int rows = window.grid().height();
-        int width = columns * cellWidth;
+        int cellHeight = cells.lineHeight();
+        int width = cells.width(columns);
         int height = rows * cellHeight;
-        int x = along(window.col(), columns, window.hostCols(), cellWidth, width, areaWidth);
+        int x = along(window.col(), columns, window.hostCols(), cells.x(Math.max(0, window.col())), width, areaWidth);
         int y;
         if (window.fromBottom() && window.hostRows() > 0) {
             int up = areaHeight - (window.hostRows() - window.row()) * cellHeight;
@@ -73,7 +74,7 @@ public final class FloatPlacement {
             // no whole row for it; one that fits starts at the top as any other does.
             y = window.row() <= 0 ? Math.min(0, up) : Math.max(0, Math.min(areaHeight - height, up));
         } else {
-            y = along(window.row(), rows, window.hostRows(), cellHeight, height, areaHeight);
+            y = along(window.row(), rows, window.hostRows(), Math.max(0, window.row()) * cellHeight, height, areaHeight);
         }
         return new Box(x, y, width, height);
     }
@@ -83,11 +84,11 @@ public final class FloatPlacement {
      * the far edge) or sticks out (then moved back in); never before the near edge, and one that
      * begins at the near edge stays on it.
      */
-    private static int along(int start, int cells, int hostCells, int cell, int size, int area) {
+    private static int along(int start, int cells, int hostCells, int startPixels, int size, int area) {
         if (start <= 0) {
             return 0;
         }
-        int at = start * cell;
+        int at = startPixels;
         boolean reachesEnd = hostCells > 0 && start + cells >= hostCells;
         if (reachesEnd || at + size > area) {
             at = area - size;

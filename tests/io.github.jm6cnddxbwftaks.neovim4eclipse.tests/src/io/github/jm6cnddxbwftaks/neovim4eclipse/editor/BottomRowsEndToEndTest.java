@@ -83,7 +83,7 @@ class BottomRowsEndToEndTest extends EndToEndTestBase {
     /** The front editor's text rows, as {@code ViewportFollower} counts them for Neovim. */
     private static int editorRows(ITextEditor target) {
         org.eclipse.swt.custom.StyledText text = widgetOf(target);
-        return ViewportFollower.cells(text, ViewportFollower.averageCharWidth(text))[1];
+        return ViewportFollower.cells(text, ViewportFollower.cellAdvance(text))[1];
     }
 
     /** The rows the front editor keeps under its text. */

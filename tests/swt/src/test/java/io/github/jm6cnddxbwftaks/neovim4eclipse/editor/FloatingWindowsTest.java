@@ -113,7 +113,7 @@ class FloatingWindowsTest {
     private static Event mouse(GridCanvas canvas, int type, int row, int col, int count) {
         Event e = new Event();
         e.button = type == SWT.MouseVerticalWheel ? 0 : 1;
-        e.x = col * canvas.cellWidth() + 1;
+        e.x = canvas.cellX(col) + 1;
         e.y = row * canvas.cellHeight() + 1;
         e.count = count;
         e.doit = true;
@@ -177,7 +177,7 @@ class FloatingWindowsTest {
         GridCanvas upper = floats.canvas(1003);
         mouse(upper, SWT.MouseDown, 0, 1, 1);
         Event drag = new Event();
-        drag.x = 2 * upper.cellWidth() + 1;
+        drag.x = upper.cellX(2) + 1;
         drag.y = upper.cellHeight() + 1;
         drag.stateMask = SWT.BUTTON1;
         upper.notifyListeners(SWT.MouseMove, drag);
@@ -213,13 +213,13 @@ class FloatingWindowsTest {
         for (int type : new int[] { SWT.MouseDown, SWT.MouseUp }) {
             Event middle = new Event();
             middle.button = 2;
-            middle.x = upper.cellWidth() + 1;
+            middle.x = upper.cellX(1) + 1;
             middle.y = 1;
             middle.stateMask = SWT.BUTTON1;
             upper.notifyListeners(type, middle);
         }
         Event drag = new Event();
-        drag.x = 2 * upper.cellWidth() + 1;
+        drag.x = upper.cellX(2) + 1;
         drag.y = upper.cellHeight() + 1;
         drag.stateMask = SWT.BUTTON1;
         upper.notifyListeners(SWT.MouseMove, drag);
@@ -250,7 +250,7 @@ class FloatingWindowsTest {
         for (int type : new int[] { SWT.MouseDown, SWT.MouseUp }) {
             Event middle = new Event();
             middle.button = 2;
-            middle.x = canvas.cellWidth() + 1;
+            middle.x = canvas.cellX(1) + 1;
             middle.y = 1;
             canvas.notifyListeners(type, middle);
         }
@@ -266,7 +266,7 @@ class FloatingWindowsTest {
         assertNotNull(canvas);
         assertSame(host, canvas.getParent(), "a child of the editor's text: its edges cut the window off");
         Rectangle area = host.getClientArea();
-        assertEquals(new Rectangle(area.x + 4 * canvas.cellWidth(), area.y + 3 * canvas.cellHeight(), 6 * canvas.cellWidth(),
+        assertEquals(new Rectangle(area.x + canvas.cellX(4), area.y + 3 * canvas.cellHeight(), canvas.cellX(6),
                 2 * canvas.cellHeight()), canvas.getBounds());
         assertEquals("xxxxxx", canvas.grid().row(0));
         assertTrue((canvas.getStyle() & SWT.NO_FOCUS) != 0, "it only shows: the keys stay the editor's");
@@ -339,7 +339,7 @@ class FloatingWindowsTest {
         GridCanvas second = floats.canvas(1003);
         floats.show(List.of(window(1002, 8, 2, 3, 4, 50)));
         assertSame(first, floats.canvas(1002));
-        assertEquals(8 * first.cellWidth(), first.getBounds().width, "its new size");
+        assertEquals(first.cellX(8), first.getBounds().width, "its new size");
         assertNull(floats.canvas(1003));
         assertTrue(second.isDisposed());
         floats.clear();

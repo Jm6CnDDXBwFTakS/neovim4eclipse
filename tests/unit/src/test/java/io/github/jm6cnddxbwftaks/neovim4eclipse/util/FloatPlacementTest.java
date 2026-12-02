@@ -20,13 +20,15 @@ class FloatPlacementTest {
 
     private static final int CELL_W = 10;
     private static final int CELL_H = 20;
+    /** The cells, at a whole advance as on Linux. */
+    private static final CellMetrics CELLS = new CellMetrics(CELL_W, CELL_H);
     private static final int AREA_W = 805;
     private static final int AREA_H = 470;
 
     private static Box place(int columns, int rows, int row, int col) {
         GridSnapshot grid = new GridSnapshot(1002, columns, rows, Collections.nCopies(columns * rows, " "),
                 new int[columns * rows], Map.of(), new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), -1, -1);
-        return FloatPlacement.place(new FloatWindow(grid, row, col, 23, 80, 50), CELL_W, CELL_H, AREA_W, AREA_H);
+        return FloatPlacement.place(new FloatWindow(grid, row, col, 23, 80, 50), CELLS, AREA_W, AREA_H);
     }
 
     @Test
@@ -58,7 +60,7 @@ class FloatPlacementTest {
     /** Rows 20 and 21 of 23: not the last row, but Eclipse's area ends before row 22 would. */
     @Test
     void aFloatThatWouldStickOutIsMovedBackIn() {
-        Box box = FloatPlacement.place(new FloatWindow(place0(14, 2), 20, 4, 0, 0, 50), CELL_W, CELL_H, AREA_W, 430);
+        Box box = FloatPlacement.place(new FloatWindow(place0(14, 2), 20, 4, 0, 0, 50), CELLS, AREA_W, 430);
         assertEquals(new Box(40, 390, 140, 40), box);
     }
 
@@ -72,17 +74,17 @@ class FloatPlacementTest {
     void ui2sWindowsAreCountedFromTheBottomEdge() {
         GridSnapshot grid = place0(3, 1);
         assertEquals(new Box(775, 410, 30, 20),
-                FloatPlacement.place(new FloatWindow(grid, 20, 77, 23, 80, 50, true), CELL_W, CELL_H, AREA_W, AREA_H));
+                FloatPlacement.place(new FloatWindow(grid, 20, 77, 23, 80, 50, true), CELLS, AREA_W, AREA_H));
         assertEquals(new Box(775, 400, 30, 20),
-                FloatPlacement.place(new FloatWindow(grid, 20, 77, 23, 80, 50, false), CELL_W, CELL_H, AREA_W, AREA_H));
+                FloatPlacement.place(new FloatWindow(grid, 20, 77, 23, 80, 50, false), CELLS, AREA_W, AREA_H));
         assertEquals(new Box(0, 0, 800, 460), FloatPlacement.place(
-                new FloatWindow(place0(80, 23), 0, 0, 23, 80, 50, true), CELL_W, CELL_H, AREA_W, AREA_H),
+                new FloatWindow(place0(80, 23), 0, 0, 23, 80, 50, true), CELLS, AREA_W, AREA_H),
                 "ui2's pager from the first row stays at the top");
         // The : line's list with 'cmdheight' 0: lifted (row -1), as high as every row above the
         // line (23 rows of a host of 23 plus the line's). It ends on the line's top, the bottom
         // row's (450), its top row cut by the 10 pixels the editor has no whole row for.
         assertEquals(new Box(0, -10, 200, 460), FloatPlacement.place(
-                new FloatWindow(place0(20, 23), -1, 0, 23, 80, 250, true), CELL_W, CELL_H, AREA_W, AREA_H));
+                new FloatWindow(place0(20, 23), -1, 0, 23, 80, 250, true), CELLS, AREA_W, AREA_H));
     }
 
     @Test
@@ -99,4 +101,18 @@ class FloatPlacementTest {
         return new GridSnapshot(1002, columns, rows, Collections.nCopies(columns * rows, " "), new int[columns * rows],
                 Map.of(), new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), -1, -1);
     }
+
+    /**
+     * A font of fractional advance (macOS: Menlo 12, 7.225 points): a float at column 80 begins where
+     * the text's column 80 does, 578, not at 80 cells rounded to 7 (560), and is as wide as its cells
+     * there.
+     */
+    @Test
+    void aFloatLiesOnTheTextsColumnsWithAFractionalAdvance() {
+        CellMetrics menlo = new CellMetrics(7.225, 15);
+        Box box = FloatPlacement.place(new FloatWindow(place0(10, 2), 3, 80, 40, 120, 50), menlo, 2000, 600);
+        assertEquals(578, box.x());
+        assertEquals(menlo.width(10), box.width());
+    }
+
 }

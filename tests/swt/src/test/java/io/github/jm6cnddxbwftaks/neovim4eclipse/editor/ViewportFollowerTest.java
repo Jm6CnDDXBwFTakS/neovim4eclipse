@@ -103,7 +103,7 @@ class ViewportFollowerTest {
     }
 
     private String size() {
-        int[] cells = ViewportFollower.cells(text, ViewportFollower.averageCharWidth(text));
+        int[] cells = ViewportFollower.cells(text, ViewportFollower.cellAdvance(text));
         return "size " + cells[0] + "x" + cells[1];
     }
 

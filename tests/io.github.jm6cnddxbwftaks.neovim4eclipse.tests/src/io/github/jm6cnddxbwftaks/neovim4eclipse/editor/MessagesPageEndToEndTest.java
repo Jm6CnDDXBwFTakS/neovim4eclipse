@@ -482,13 +482,13 @@ class MessagesPageEndToEndTest extends EndToEndTestBase {
                 + " return { vim.api.nvim_win_get_width(w), vim.api.nvim_win_get_height(w) }");
         // The canvas's rows less those kept under the window: its status line's, the command line's.
         int below = session.bottomRows().total();
-        return ((Number) window.get(0)).intValue() == ScreenInput.cells(size.x, canvas.cellWidth())
+        return ((Number) window.get(0)).intValue() == canvas.metrics().columnsIn(size.x)
                 && ((Number) window.get(1)).intValue() == ScreenInput.cells(size.y, canvas.cellHeight()) - below;
     }
 
     private String pageSizes(WindowPane pane) {
         GridCanvas canvas = pane.canvas();
-        return "; canvas " + ScreenInput.cells(canvas.getSize().x, canvas.cellWidth()) + "x"
+        return "; canvas " + canvas.metrics().columnsIn(canvas.getSize().x) + "x"
                 + ScreenInput.cells(canvas.getSize().y, canvas.cellHeight()) + ", window "
                 + SessionProbe.lua(session, "local w = " + pane.window()
                         + " return vim.api.nvim_win_get_width(w) .. 'x' .. vim.api.nvim_win_get_height(w)");

@@ -1,0 +1,69 @@
+// SPDX-FileCopyrightText: 2026 Jm6CnDDXBwFTakS
+// SPDX-License-Identifier: EPL-2.0
+
+package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
+
+/**
+ * Where Neovim's cells lie in an editor: the one measure every part that draws or counts cells uses
+ * (the grid canvases of floats, pages and the status row, the editor's size in columns, a mouse
+ * click's cell), so that a float's column 80 is the text's column 80.
+ *
+ * <p>The width of a cell is the editor font's real advance, a {@code double}: the width the editor
+ * gives one character in a line of text, which is fractional for most fonts on macOS (Menlo 12, the
+ * default there: 7.225 points). Column {@code c} starts at {@code round(c × advance)}, never at
+ * {@code c × round(advance)}: rounding each cell first adds the error up along the line. Example: with
+ * 7.225 and the cells rounded to 7, column 80 sat at 560 points while the text's column 80 is at 578;
+ * here it is at 578. On Linux and on Windows at 100 % the advance is a whole number, and both ways
+ * agree.
+ *
+ * @param advance    one character's width in pixels (points on macOS), more than 0
+ * @param lineHeight one line's height in pixels, at least 1
+ */
+public record CellMetrics(double advance, int lineHeight) {
+
+    public CellMetrics {
+        if (!(advance > 0) || lineHeight < 1) {
+            throw new IllegalArgumentException("cell metrics " + advance + " × " + lineHeight);
+        }
+    }
+
+    /** Where column {@code col} begins, in pixels from column 0. Example: 578 for column 80 at 7.225. */
+    public int x(int col) {
+        return (int) Math.round(col * advance);
+    }
+
+    /** The width of {@code cols} cells from column 0. */
+    public int width(int cols) {
+        return x(cols);
+    }
+
+    /** The width of column {@code col} itself: 7 or 8 pixels at 7.225, so that the next begins where it ends. */
+    public int cellWidth(int col) {
+        return x(col + 1) - x(col);
+    }
+
+    /** How many whole cells fit in {@code pixels}, at least 1. Example: 110 in 800 at 7.225. */
+    public int columnsIn(int pixels) {
+        return Math.max(1, (int) Math.floor(pixels / advance));
+    }
+
+    /**
+     * The column the pixel {@code px} lies in: the one whose cell ({@link #x} of it up to that of the
+     * next) holds it. Negative for a pixel before column 0.
+     */
+    public int columnAt(int px) {
+        int col = (int) Math.floor(px / advance);
+        while (x(col) > px) {
+            col--;
+        }
+        while (x(col + 1) <= px) {
+            col++;
+        }
+        return col;
+    }
+
+    /** A whole-pixel cell width, for what is counted in whole cells only (a split's size step). */
+    public int roundedWidth() {
+        return Math.max(1, (int) Math.round(advance));
+    }
+}

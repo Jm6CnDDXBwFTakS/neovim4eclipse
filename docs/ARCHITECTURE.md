@@ -504,8 +504,8 @@ editor does not scroll to the window's remembered view and back.
 
 The plug-in draws nothing of Neovim's screen, but Neovim's screen commands (`H`, `L`, `Ctrl-D`,
 `'scrolloff'`) count its rows, so they must be the editor's. `editor/ViewportFollower` measures the
-attached editor's text area in cells (width over the font's average character width, height over
-the line height) on every resize and paint, and sends a changed size with `setEditorSizeAsync`. The
+attached editor's text area in cells (width over the font's real advance, the one measure of a
+cell that the floats and the status row use too, `util/CellMetrics`; height over the line height) on every resize and paint, and sends a changed size with `setEditorSizeAsync`. The
 session asks `LuaScripts.VIEWPORT_OVERHEAD` what Neovim draws besides the window (status line rows,
 number and sign columns, the user's own settings), adds it (`util/ViewportSize`), and calls
 `nvim_ui_try_resize`; an `OptionSet` on such an option (`:set number`) makes it resize again. With

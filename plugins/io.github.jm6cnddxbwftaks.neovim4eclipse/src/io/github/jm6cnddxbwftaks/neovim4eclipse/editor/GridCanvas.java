@@ -13,6 +13,7 @@ import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Composite;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CellMetrics;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 
@@ -106,8 +107,8 @@ final class GridCanvas extends Canvas {
     private Font italic;
     private Font boldItalic;
     private Font fontOfStyles; // the host font the styled ones were made from
-    private Font fontOfWidth; // the host font cellWidth was measured for
-    private int width;
+    private Font fontOfWidth; // the host font the cells were measured for
+    private double advance;
 
     GridCanvas(Composite parent, StyledText host) {
         this(parent, host, SWT.NONE);
@@ -153,20 +154,49 @@ final class GridCanvas extends Canvas {
         return insertCursor;
     }
 
-    /** One cell's width: the editor font's average character width, measured once per font. */
-    int cellWidth() {
+    /**
+     * Where the cells lie ({@link CellMetrics}): the editor font's real advance, measured once per
+     * font ({@link #advanceOf}), and the editor's line height.
+     */
+    CellMetrics metrics() {
         Font font = look.font();
         if (font != fontOfWidth) {
             GC gc = new GC(this);
             try {
-                gc.setFont(font);
-                width = Math.max(1, (int) Math.round(gc.getFontMetrics().getAverageCharacterWidth()));
+                advance = advanceOf(gc, font);
                 fontOfWidth = font;
             } finally {
                 gc.dispose();
             }
         }
-        return width;
+        return new CellMetrics(advance, cellHeight());
+    }
+
+    /** Where column {@code col} begins on the canvas ({@link CellMetrics#x}). */
+    int cellX(int col) {
+        return metrics().x(col);
+    }
+
+    /** A whole-pixel cell width, for what moves in whole cells only (a split's size step). */
+    int cellWidth() {
+        return metrics().roundedWidth();
+    }
+
+    /** Characters measured for {@link #advanceOf}: enough that one pixel of rounding is 0.01 of a cell. */
+    private static final int ADVANCE_SAMPLE = 100;
+
+    /**
+     * The width {@code font} gives one character in a line of text, as a {@code double}: the width of
+     * a run of characters over their number. The one measure of a cell's width ({@link CellMetrics});
+     * the font's average character width differs from it on macOS (Menlo 12: 7.226 and 7.225), and
+     * rounded, as the plug-in once did, it put a float 18 points off the text at column 80. A
+     * monospace font gives every character this width. Example: 8.0 for DejaVu Sans Mono 10 on Linux
+     * at 96 dpi.
+     */
+    static double advanceOf(GC gc, Font font) {
+        gc.setFont(font);
+        double measured = gc.textExtent("0".repeat(ADVANCE_SAMPLE)).x / (double) ADVANCE_SAMPLE;
+        return measured > 0 ? measured : Math.max(1, gc.getFontMetrics().getAverageCharacterWidth());
     }
 
     /**
@@ -179,7 +209,7 @@ final class GridCanvas extends Canvas {
             return null;
         }
         int row = Math.clamp(Math.floorDiv(y, cellHeight()), 0, grid.height() - 1);
-        int col = Math.clamp(Math.floorDiv(x, cellWidth()), 0, grid.width() - 1);
+        int col = Math.clamp(metrics().columnAt(x), 0, grid.width() - 1);
         return new int[] { row, col };
     }
 
@@ -192,7 +222,7 @@ final class GridCanvas extends Canvas {
     Point gridSize() {
         int columns = grid == null ? 1 : Math.max(1, grid.width());
         int rows = grid == null ? 1 : Math.max(1, grid.height());
-        return new Point(columns * cellWidth(), rows * cellHeight());
+        return new Point(metrics().width(columns), rows * cellHeight());
     }
 
     /**
@@ -208,13 +238,13 @@ final class GridCanvas extends Canvas {
         if (grid == null) {
             return;
         }
-        int w = cellWidth();
+        CellMetrics cells = metrics();
         int h = cellHeight();
         gc.setFont(look.font());
         int ascentShift = Math.max(0, (h - gc.getFontMetrics().getHeight()) / 2); // text centered in the line
         // Only the cells that show: a floating window can be far larger than the editor that cuts it off.
         int rows = Math.min(grid.height(), size.y / h + 1);
-        int columns = Math.min(grid.width(), size.x / w + 1);
+        int columns = Math.min(grid.width(), cells.columnAt(size.x) + 1);
         // Each row in two passes, the backgrounds and then the text: a character can be wider than
         // its cell (a double-width one, whose second cell holds "", or an icon from a fallback font,
         // which Neovim counts as one cell and which-key follows with a blank), and painted cell by
@@ -225,7 +255,7 @@ final class GridCanvas extends Canvas {
                 int bg = cellColors(row, col, editorFg, editorBg)[1];
                 if (bg != editorBg || isBlockCursor(row, col)) {
                     gc.setBackground(color(bg));
-                    gc.fillRectangle(col * w, y, w, h);
+                    gc.fillRectangle(cells.x(col), y, cells.cellWidth(col), h);
                 }
             }
             for (int col = 0; col < columns; col++) {
@@ -233,7 +263,8 @@ final class GridCanvas extends Canvas {
                 if (text.isEmpty() || text.isBlank()) {
                     continue; // blank, or the right half of a double-width character drawn before
                 }
-                int x = col * w;
+                int x = cells.x(col);
+                int w = cells.cellWidth(col);
                 GridEvent.HlAttr attr = grid.attr(grid.hlAt(row, col));
                 gc.setFont(fontFor(attr.bold(), attr.italic()));
                 gc.setForeground(color(cellColors(row, col, editorFg, editorBg)[0]));
@@ -251,7 +282,7 @@ final class GridCanvas extends Canvas {
             // cursor was put; hlAt would read another row's cell, or past the end.)
             int[] colors = grid.colors(grid.hlAt(grid.cursorRow(), grid.cursorCol()), editorFg, editorBg);
             gc.setBackground(color(colors[0]));
-            gc.fillRectangle(grid.cursorCol() * w, grid.cursorRow() * h, BAR_WIDTH, h);
+            gc.fillRectangle(cells.x(grid.cursorCol()), grid.cursorRow() * h, BAR_WIDTH, h);
         }
     }
 
