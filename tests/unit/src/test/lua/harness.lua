@@ -54,7 +54,7 @@ Lua module and starts, per test (a script made of a file in core/lua/ is the tex
 sends, which compiles the file as a chunk named after it: an error reads
 neovim4eclipse/core/lua/folds.lua:120, the file's line):
 
-  nvim --clean --headless --cmd "let g:neovim4eclipse=1" -l harness.lua <module> <spec> --number <n>
+  nvim --clean --headless --cmd "let g:neovim4eclipse=1" -l harness.lua <module> <spec> --number <n> [<sha256>]
 
 which runs the spec's n-th test (1 is the first declared). The first line it prints is "TEMP", a tab
 and Neovim's folder for temporary files, gone when the process has ended. With "--list" instead it prints the
@@ -62,6 +62,9 @@ spec's test names, one per line after "TEST\t", in that order. By hand, a test n
 of "--number <n>". JUnit passes the number, not the name, because a name may hold a double quote
 ('"+p asks Eclipse ...'), and Windows splits a command-line argument at such a quote: Java does not
 escape it when it builds the command line (Linux passes arguments one by one and has no such issue).
+With the name's SHA-256 after the number (as JUnit passes it), the run fails unless test n has
+that name here: JUnit lists the tests in one Neovim and runs each in another, so a spec must make
+its tests in the same order every time (sorted keys, never a pairs() loop around t.test).
 A test passes when the process ends with status 0; a failed check prints "FAIL: ..." and a
 traceback, and ends with status 1. A test that cannot run on this system calls t.skip(why), which
 prints "SKIP: <why>" and ends with status 0; JUnit reports it as skipped, with that reason. Such a
@@ -469,11 +472,21 @@ if wanted == '--list' then
   finish(0)
 end
 
---- The test to run: by number ("--number 3", as JUnit asks) or by name (by hand).
+--- The test to run: by number ("--number 3 <sha256 of its name>", as JUnit asks) or by name (by hand).
+--- The runner took the number from another Neovim's --list, so the name's hash must match: a spec
+--- that makes its tests in pairs() order (a hash table's, which differs from one Neovim to the next)
+--- would otherwise run another test under this one's name, and leave some never run.
 local function find_test()
   if wanted == '--number' then
     local n = tonumber(arg[4])
-    return n and tests[n], ('number ' .. tostring(arg[4]))
+    local test = n and tests[n]
+    if test and arg[5] and vim.fn.sha256(test[1]) ~= arg[5] then
+      io.stdout:write('FAIL: test number ', tostring(n), ' of ', spec_path, ' is "', test[1],
+        '" in this Neovim, not the one listed: the spec makes its tests in another order each time',
+        ' (a loop over pairs()? walk the keys sorted)\n')
+      finish(1)
+    end
+    return test, ('number ' .. tostring(arg[4]))
   end
   for _, test in ipairs(tests) do
     if test[1] == wanted then

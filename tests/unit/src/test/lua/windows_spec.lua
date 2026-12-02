@@ -2287,7 +2287,12 @@ t.test('every command has a line in the side-window column', function()
   t.eq(names, rows)
 end)
 
-for name, row in pairs(IN_A_FLOAT) do
+-- In the names' order, not pairs()': the runner lists the tests in one Neovim and runs each by its
+-- number in another, so every process must make them in the same order (harness.lua, find_test).
+local float_rows = vim.tbl_keys(IN_A_FLOAT)
+table.sort(float_rows)
+for _, name in ipairs(float_rows) do
+  local row = IN_A_FLOAT[name]
   for _, route in ipairs(FLOAT_ROUTES) do
     t.test(name .. ' in a floating window, ' .. route.name .. ': ' .. (row.neovim and 'Neovim\'s' or 'Eclipse\'s'), function()
       if row.skip then

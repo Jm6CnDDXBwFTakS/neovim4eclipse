@@ -92,7 +92,7 @@ class LuaScriptsInNeovimTest {
             // double quote ('"+p asks Eclipse ...'), and on Windows ProcessBuilder does not escape
             // one, so the command line would split the name there and the harness would not find it.
             return DynamicContainer.dynamicContainer(spec.getFileName().toString(), IntStream.rangeClosed(1, names.size())
-                    .mapToObj(n -> DynamicTest.dynamicTest(names.get(n - 1), () -> runOne(spec, n))));
+                    .mapToObj(n -> DynamicTest.dynamicTest(names.get(n - 1), () -> runOne(spec, n, names.get(n - 1)))));
         });
     }
 
@@ -115,9 +115,13 @@ class LuaScriptsInNeovimTest {
      * Runs test {@code number} of {@code spec}. The harness's verdict is a line of its output (a message
      * Neovim had queued may follow it): {@code PASS}, {@code FAIL: ...}, or {@code SKIP: <why>} from {@code t.skip} (a test that cannot run on this
      * system), which becomes a skipped JUnit test with that reason.
+     *
+     * <p>The name's SHA-256 goes along (a hash, not the name, for the double quote above): the harness
+     * fails when its test {@code number} has another name, as when a spec makes its tests in
+     * {@code pairs()} order, which differs from one Neovim to the next.
      */
-    private static void runOne(Path spec, int number) {
-        Run run = nvim(spec, "--number", Integer.toString(number));
+    private static void runOne(Path spec, int number, String name) {
+        Run run = nvim(spec, "--number", Integer.toString(number), sha256(name));
         String verdict = run.output().substring(run.output().indexOf('\n') + 1); // without the folder's line
         int skip = verdict.lastIndexOf("SKIP: ");
         if (run.exit() == 0 && skip >= 0) {
@@ -128,6 +132,16 @@ class LuaScriptsInNeovimTest {
             fail("Lua test failed (exit " + run.exit() + "; module " + module + "):\n" + run.output());
         }
         assertTemporaryFolderGone(run, spec + " " + number);
+    }
+
+    /** The lowercase hex SHA-256 of {@code text}'s UTF-8 bytes, as Neovim's {@code sha256()} gives it. */
+    private static String sha256(String text) {
+        try {
+            return java.util.HexFormat.of().formatHex(
+                    java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
