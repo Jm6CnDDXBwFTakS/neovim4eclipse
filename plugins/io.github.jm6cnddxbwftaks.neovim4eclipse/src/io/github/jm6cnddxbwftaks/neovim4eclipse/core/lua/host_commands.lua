@@ -86,10 +86,12 @@
 --    turns `:vsplit` into `window split left same`, having read `'splitright'`. The words go to
 --    Eclipse as they are: never written into a line, never expanded again.
 --    `file_name(args)` reads a file argument as `:e` reads its name, for such a script.
--- 6. Commands left to Neovim. `leave_to_neovim(fn)`: when `fn(name, p)` returns true (`p` is
---    the command as `nvim_parse_cmd()` gives it), the command is not replaced and runs as Neovim's.
---    Example: LuaScripts.WINDOW_COMMANDS leaves `:q`, `:bd`, `:wq` and `:close` typed in a floating
---    window to Neovim, which closes that window, not the editor.
+-- 6. Commands Neovim owns here. `neovim_owns(name, p)` is the one rule for when a command that is
+--    Eclipse's elsewhere is Neovim's where it runs, decided from Neovim's state at that moment: in a
+--    side window (a float the user entered) `:q`, `:close` and `:file`, and `:bd`, `:wq`, `:x` with
+--    no buffer named where the window shows no file; and `:file` in any buffer that is not an
+--    editor's document. The command line (eclipse_form), `ZZ` and `ZQ` (LuaScripts.SETUP), the
+--    `Ctrl-W q` and `c` keys and `:wincmd q` (LuaScripts.WINDOW_COMMANDS) all ask it.
 --
 -- Why replace the line rather than cancel it (`v:event.abort` in `CmdlineLeave`): a cancelled line
 -- is not "the last command line", so `@:` would fail with E30, while the replaced one is, and `@:`
@@ -157,7 +159,6 @@ end
 -- history, which moves to the end) only when it was typed; then the last entry is cmd.
 local typed
 local refusals = {} -- built-in command name -> function(p) returning why it may not run, or nil
-local leaves = {} -- functions(name, p) returning true to leave that command to Neovim
 -- built-in command name -> function(p) returning the :Eclipse words to run instead
 -- ({ 'window', 'split', 'below', 'same' }), or nil and why it may not run, or nothing
 -- at all to leave the command to Neovim
@@ -226,32 +227,12 @@ package.loaded['neovim4eclipse.host_commands'] = {
   refuse = function(name, why)
     refusals[name] = why
   end,
-  leave_to_neovim = function(fn)
-    leaves[#leaves + 1] = fn
-  end,
   translate = function(name, fn)
     translations[name] = fn
   end,
 }
 local function refused(name, p)
   return refusals[name] and refusals[name](p) or nil
-end
-local function left_to_neovim(p)
-  local name = p.cmd
-  -- :file renames the attached editor's file (editor/FileRenames), so it is Eclipse's only in an
-  -- editor's own document buffer, decided from Neovim's state now: elsewhere (a picker's preview, a
-  -- scratch buffer, a page) :file renames that buffer, Neovim's own way, and no file on disk.
-  -- LuaScripts.WINDOW_COMMANDS also leaves it to Neovim in any float or side window, whatever
-  -- buffer it shows.
-  if name == 'file' and vim.b.neovim4eclipse_file == nil then
-    return true
-  end
-  for _, fn in ipairs(leaves) do
-    if fn(name, p) then
-      return true
-    end
-  end
-  return false
 end
 local file_commands = { edit = true, wq = true, xit = true, exit = true, file = true } -- take a file name
 -- Of those, the ones that take a +cmd before it: :e[dit] [++opt] [+cmd] {file}, while
@@ -519,6 +500,41 @@ local function tell(name, bang, args)
 end
 package.loaded['neovim4eclipse.host_commands'].tell = tell
 package.loaded['neovim4eclipse.host_commands'].in_file = in_file
+-- What acts on the buffer shown: in a side window that is the window's own, and Eclipse would
+-- close, save or discard the editor behind it (:bd! in a hover lost the editor's changes).
+local ON_BUFFER = { bdelete = true, bwipeout = true, bunload = true, wq = true, xit = true, exit = true }
+-- Whether Neovim, not Eclipse, carries out command `name` (Neovim's full name) here, now: the one
+-- rule every route asks (the header, step 6). `p` is the command as nvim_parse_cmd() gives it, or
+-- nil for a key (ZZ is `xit`, ZQ and Ctrl-W q `quit`, Ctrl-W c `close`), which names no buffer.
+-- Decided from Neovim's state when the command runs (its current window and buffer), never from a
+-- copy kept along the way. Examples: `:q` in an entered hover float closes the float (Neovim's), in
+-- the editor's window the editor (Eclipse's); `:bd 3` in the float is still for buffer 3's editor.
+local function neovim_owns(name, p)
+  -- :file renames the attached editor's file (editor/FileRenames), so it is Eclipse's only in an
+  -- editor's own document buffer: elsewhere (a picker's preview, a scratch buffer, a page) :file
+  -- renames that buffer, Neovim's own way, and no file on disk.
+  if name == 'file' and vim.b.neovim4eclipse_file == nil then
+    return true
+  end
+  local windows = package.loaded['neovim4eclipse.windows'] -- WINDOWS, which a session always has
+  if not (windows and windows.is_side_window(0)) then
+    return false
+  end
+  if ON_BUFFER[name] then
+    -- Not with a buffer named (:bd 3, :3bd), which may be a document, nor in a float that shows a
+    -- file (a plug-in's preview): the command is then for that file's editor, which Eclipse finds by
+    -- the buffer, or refuses when none is open. Neovim would delete a document's buffer under its
+    -- editor, and :wq of a file it did not read (PROJECT_FILES: a link to a pipe, a name with a line
+    -- break) would write the empty buffer over it.
+    local named = name:sub(1, 1) == 'b' and p ~= nil and (#(p.args or {}) > 0 or #(p.range or {}) > 0)
+    return not named and not in_file()
+  end
+  -- :file too: in a side window it would rename the attached editor's file, not the buffer shown
+  -- there (a plug-in's float may show another editor's document buffer).
+  return name == 'quit' or name == 'close' or name == 'file'
+end
+-- Looked up in the module by eclipse_form, so that a spec can stand in for a side window.
+package.loaded['neovim4eclipse.host_commands'].neovim_owns = neovim_owns
 
 -- Defined below: the :Eclipse form of one parsed command, which :Eclipse ++run asks for.
 local eclipse_form
@@ -916,7 +932,7 @@ function eclipse_form(p, dry)
   if why then
     return { refuse = p.cmd .. ': ' .. why } -- with any range and arguments: none of it runs
   end
-  if not dry and left_to_neovim(p) then
+  if not dry and package.loaded['neovim4eclipse.host_commands'].neovim_owns(p.cmd, p) then
     return nil -- :q in a floating window: Neovim closes that window (decided when it runs)
   end
   if translations[p.cmd] then

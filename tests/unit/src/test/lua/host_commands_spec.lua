@@ -1352,10 +1352,10 @@ t.test('an autocommand\'s error in a command left to Neovim lets a hand-written 
   start()
   vim.cmd('vsplit') -- a float would be the usual case; here a :q left to Neovim by a hook
   local host = package.loaded['neovim4eclipse.host_commands']
-  local leave = true
-  host.leave_to_neovim(function(name)
-    return leave and name == 'quit'
-  end)
+  local owns = host.neovim_owns
+  host.neovim_owns = function(name) -- as in a side window: Neovim owns :q
+    return name == 'quit'
+  end
   vim.api.nvim_create_autocmd('QuitPre', { once = true, command = 'echoerr "a plug-in failed"' })
   vim.g.after = nil
   run_by_hand('q', 'let g:after = 1')
@@ -1370,7 +1370,7 @@ t.test('an autocommand\'s error in a command left to Neovim lets a hand-written 
   vim.api.nvim_create_autocmd('QuitPre', { once = true, command = 'call PluginFails()' })
   vim.g.after = nil
   run_by_hand('q', 'let g:after = 2')
-  leave = false
+  host.neovim_owns = owns
   t.eq(2, vim.g.after, 'the rest of the line ran: ' .. vim.v.errmsg)
   t.eq('a function failed', vim.v.errmsg)
   t.eq({}, t.commands())

@@ -355,9 +355,8 @@ end
 -- Neovim's own, as :x and :q! are there (ZZ: one that shows no file).
 for key, command in pairs({ ZZ = { 'xit', false }, ZQ = { 'quit', true } }) do
   vim.keymap.set('n', key, function()
-    local windows = package.loaded['neovim4eclipse.windows']
     local host = package.loaded['neovim4eclipse.host_commands']
-    if windows and windows.is_side_window(0) and (key == 'ZQ' or not host.in_file()) then
+    if host.neovim_owns(command[1]) then -- the host commands' one rule
       vim.cmd('normal! ' .. key)
       return
     end

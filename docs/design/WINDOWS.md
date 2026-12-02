@@ -112,8 +112,8 @@ The Eclipse side:
   `:tabonly`). `LuaScripts.WINDOW_COMMANDS` refuses `:tabonly!`, and maps the `Ctrl-W` keys, unless
   the user's config maps them. `:tabclose` with a number or count is refused (Neovim would close another editor's
   window). In a *side window* (floating, such as hover documentation the user entered;
-  `is_side_window`), `:q`, `:close` and the `Ctrl-W q` / `c` keys are Neovim's again, through the
-  host commands' `leave_to_neovim` hook, and close that window, not the editor.
+  `is_side_window`), `:q`, `:close` and the `Ctrl-W q` / `c` keys are Neovim's again, by the
+  host commands' one rule (`neovim_owns`), and close that window, not the editor.
 - **The viewport.** Neovim's top lines are dropped while an attach places Neovim's cursor at the
   caret (`CaretSync.isPlacingNeovimCursor`), the same span in which its cursor reports are dropped
   (section 4). A switch back finds the window where it was, so the attach's top line usually

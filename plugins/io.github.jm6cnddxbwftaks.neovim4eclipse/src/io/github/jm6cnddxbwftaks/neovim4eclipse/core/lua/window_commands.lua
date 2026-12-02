@@ -50,7 +50,7 @@
 -- when Ctrl+W does (the default; its Normal box under Ctrl Keys: docs/KEYBOARD.md). In a side
 -- window (`is_side_window` of LuaScripts.WINDOWS: a floating window the user entered), `:q`,
 -- `:close`, `Ctrl-W q`, `Ctrl-W c`, `:wincmd q` and `:wincmd c` are Neovim's again: they close that
--- window, as in Neovim, not the editor.
+-- window, as in Neovim, not the editor (the host commands' one rule, `neovim_owns`).
 --
 -- A window opened some other way (a plug-in's `vim.cmd.split()`) reaches the `WinNew` safety net of
 -- LuaScripts.WINDOWS: on a file it becomes an editor through `open_beside`, on anything else it is
@@ -78,28 +78,6 @@ local JUMP_FIRST = 'a split that jumps to a tag is not supported; Ctrl-] goes to
 for _, name in ipairs({ 'stag', 'stjump', 'stselect' }) do
   host.refuse(name, function() return JUMP_FIRST end)
 end
--- What acts on the buffer shown: in a float or side window that is the float's own, and Eclipse would
--- close, save or discard the editor behind it (:bd! in a hover lost the editor's changes).
-local ON_BUFFER = { bdelete = true, bwipeout = true, bunload = true, wq = true, xit = true, exit = true }
-host.leave_to_neovim(function(name, p)
-  if not windows.is_side_window(0) then
-    return false
-  end
-  if ON_BUFFER[name] then
-    -- Not with a buffer named (:bd 3, :3bd), which may be a document, nor in a float that shows a
-    -- file (a plug-in's preview): the command is then for that file's editor, which Eclipse finds by
-    -- the buffer, or refuses when none is open. Neovim would delete a document's buffer under its
-    -- editor, and :wq of a file it did not read (PROJECT_FILES: a link to a pipe, a name with a line
-    -- break) would write the empty buffer over it.
-    local deletes = name:sub(1, 1) == 'b'
-    local named = deletes and (#p.args > 0 or #(p.range or {}) > 0)
-    return not named and not host.in_file()
-  end
-  -- :file too: in a float or side window it would rename the attached editor's file, not the
-  -- buffer shown there (a plug-in's float may show another editor's document buffer).
-  return name == 'quit' or name == 'close' or name == 'file'
-end)
-
 --- The side a split goes to: Vim's 'splitbelow' and 'splitright', unless a modifier of
 --- the command says otherwise (mods as nvim_parse_cmd gives them; nil for a key).
 local function side(vertical, mods)
@@ -355,7 +333,7 @@ host.translate('wincmd', function(p)
   if #key == 1 and byte and byte < 32 then -- :exe "wincmd \<C-W>": a control character
     key = byte == 30 and '^' or byte == 31 and '_' or byte == 29 and ']' or string.char(byte + 96)
   end
-  if (key == 'q' or key == 'c') and windows.is_side_window(0) then
+  if (key == 'q' or key == 'c') and host.neovim_owns(key == 'q' and 'quit' or 'close') then
     return -- in a floating window, as Ctrl-W q there (quit below): Neovim closes the window
   end
   local count = p.count and p.count > 0 and p.count or (p.range and p.range[1]) or 0
@@ -386,7 +364,7 @@ end)
 --- mapping is not recursive, so the key is Neovim's own there).
 local function quit(key)
   return function()
-    return windows.is_side_window(0) and key or '<Cmd>Eclipse quit<CR>'
+    return host.neovim_owns('quit') and key or '<Cmd>Eclipse quit<CR>'
   end
 end
 local function key_command(key)

@@ -340,7 +340,8 @@ message, and Neovim goes to the attached window. At once when Neovim has entered
 shown yet, the first one brings the float along and enters it. So Neovim can be in a float during
 an attach, and every step of the attach push names the document's buffer and window instead of
 using the current ones (`SET_INDENTATION`, `RELOAD_DOCUMENT_BUFFER`, `GO_TO_LAST_POSITION`). In a floating
-window, `:q` and `:close` are left to Neovim (the host commands' `leave_to_neovim` hook).
+window, `:q` and `:close` are left to Neovim (`neovim_owns`, the host commands' one rule for
+which command Neovim carries out where it runs, asked by the `:` line, `ZZ`/`ZQ` and the `Ctrl-W` keys).
 
 **The focus and the attached document.** Two things that used to be one: the *focused window*,
 Neovim's current window, and the *attached document*, the text editor whose buffer and caret
