@@ -11,6 +11,7 @@ import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WaitAnswer;
 
 /**
  * Answers a command Neovim waits for ({@code :e new.txt}, {@code :split}, {@code :tabnext}): once
@@ -56,40 +57,25 @@ final class CommandAnswers {
 
     private static void look(Display display, NeovimSession session, int id, long end) {
         // While a command runs, this can still be called: from the event loop of a dialog it opened.
-        Front front = HostCommands.isRunning() ? Front.NOT_YET : front();
-        if (front != Front.NOT_YET) {
-            String error = HostCommands.outcome(id);
-            // Never carried out, or what is in front is not Neovim's: the keys typed ahead are for neither.
-            session.answerCommandAsync(id, error == null ? "" : error, error != null && front == Front.NEOVIMS);
+        boolean running = HostCommands.isRunning();
+        WaitAnswer.Answer answer = WaitAnswer.answer(running, running ? WaitAnswer.Front.NOT_YET : front(),
+                HostCommands.outcome(id));
+        if (answer != null) {
+            session.answerCommandAsync(id, answer.error(), answer.goOn());
         } else if (System.nanoTime() < end) {
             display.timerExec(LOOK_AGAIN_MS, () -> look(display, session, id, end));
         }
     }
 
-    /** What the workbench has in front. */
-    private enum Front {
-        /** The editor or page Neovim is in. */
-        NEOVIMS,
-        /** One Neovim drives none of: a form page, an editor of no text, or Neovim mode is off. */
-        ANOTHERS,
-        /** A text editor Neovim is on the way to. */
-        NOT_YET
-    }
-
-    private static Front front() {
+    /** What the workbench has in front, read now ({@link WaitAnswer#front} decides). UI thread. */
+    private static WaitAnswer.Front front() {
         EditorAttachManager manager = EditorAttachManager.getInstance();
         IWorkbenchWindow window = PlatformUI.getWorkbench().getActiveWorkbenchWindow();
         IWorkbenchPage page = window == null ? null : window.getActivePage();
         IEditorPart front = page == null ? null : page.getActiveEditor();
-        if (front instanceof NeovimPageEditor) {
-            return Front.NEOVIMS;
-        }
-        ITextEditor text = front == null ? null : EditorAttachManager.textEditorOf(front);
-        if (text == null || !manager.isAutoAttach()) {
-            return Front.ANOTHERS;
-        }
+        ITextEditor text = front == null || front instanceof NeovimPageEditor ? null : EditorAttachManager.textEditorOf(front);
         NeovimEditorController controller = manager.getActiveController();
-        return controller != null && controller.getEditor() == text && !controller.isClosed() ? Front.NEOVIMS
-                : Front.NOT_YET;
+        boolean attached = text != null && controller != null && controller.getEditor() == text && !controller.isClosed();
+        return WaitAnswer.front(front instanceof NeovimPageEditor, text != null, manager.isAutoAttach(), attached);
     }
 }
