@@ -253,6 +253,20 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
      */
     public static final String NOT_AN_ECLIPSE_COMMAND = "E492: Not an Eclipse command: ";
 
+    /**
+     * The error shown for a command whose work in Eclipse threw (a bug, or a resource Eclipse could
+     * not reach): the exception's message, its first line only, so that it fits the message area,
+     * or its class's name when it has none. The whole trace goes to the plug-in's log. Example:
+     * {@code neovim4eclipse: Eclipse failed to carry out the command: NullPointerException (see the
+     * Error Log)}.
+     */
+    public static String failed(Throwable thrown) {
+        String message = thrown.getMessage();
+        String what = message == null || message.isBlank() ? thrown.getClass().getSimpleName()
+                : message.strip().lines().findFirst().orElse("");
+        return "neovim4eclipse: Eclipse failed to carry out the command: " + what + " (see the Error Log)";
+    }
+
     /** The largest count a {@link Arguments#COUNT} command takes: no editor has more tabs. */
     public static final int COUNT_MAX = 999_999;
 

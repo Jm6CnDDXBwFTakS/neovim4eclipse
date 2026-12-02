@@ -45,7 +45,7 @@ final class PageCommandsRun {
     }
 
     static void run(NeovimPageEditor page, HostCommand command) {
-        HostCommands.carryOut(command, () -> carryOut(page, command));
+        HostCommands.carryOut(command, message -> error(page, message), () -> carryOut(page, command));
     }
 
     private static void carryOut(NeovimPageEditor page, HostCommand command) {

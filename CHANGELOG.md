@@ -36,6 +36,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `:wq`, `:x`, `:exit` and `ZZ` write as `:w` does, through Neovim's write, so they give the same
   messages and refusals as `:w` (Neovim's E13 for an existing file without `!`, its E139). The editor
   still closes only once the write went through, also after a failed `:wq!`.
+- A `:` command that fails inside Eclipse (an error the plug-in did not expect) shows the failure on
+  the command line row, and its details in the Error Log. Nothing was shown.
 - A `:` command that Eclipse never carried out (you clicked into another editor before it arrived,
   or switched Neovim mode off) says so with an error. It ended without a word, and the keys typed
   after it were dropped unexplained.

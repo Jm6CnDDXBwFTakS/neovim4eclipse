@@ -17,10 +17,11 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  * is a form page instead, the hello is dropped, never typed into a.txt.
  *
  * <p>A command that was never carried out (typed in a page, then a click into the code before it
- * arrived; Neovim mode switched off meanwhile; or one that threw, whose error is in the log) ends the
- * wait with {@link #NOT_CARRIED_OUT}, so the keys dropped after it are explained instead of vanishing
- * without a word. Which cause it was is not known here ({@code HostCommands.outcome} keeps only that
- * no outcome was recorded), so the text names the two a user brings about.
+ * arrived; Neovim mode switched off meanwhile) ends the wait with {@link #NOT_CARRIED_OUT}, so the
+ * keys dropped after it are explained instead of vanishing without a word. Which of the two causes it
+ * was is not known here ({@code HostCommands.outcome} keeps only that no outcome was recorded), so the
+ * text names both. (A command whose work threw a {@code RuntimeException} was carried out, with its error:
+ * {@code HostCommands.carryOut}.)
  */
 public final class WaitAnswer {
 

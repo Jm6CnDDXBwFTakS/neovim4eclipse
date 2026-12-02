@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.core.resources.IFile;
@@ -106,6 +107,34 @@ class HostCommandsTest {
         ITextEditor last = (ITextEditor) page().getActiveEditor();
         run("tabfirst", last);
         waitUntil("a different tab for :tabfirst than :tablast", TIMEOUT_MS, () -> page().getActiveEditor() != last);
+    }
+
+    /**
+     * Work that throws is the command's error: kept for the answer of a command Neovim waits for,
+     * shown through the caller's error path otherwise, and the command counts as carried out (its
+     * error, not {@code WaitAnswer.NOT_CARRIED_OUT}).
+     */
+    @Test
+    void aCommandWhoseWorkThrowsEndsWithItsError() {
+        RuntimeException thrown = new IllegalStateException("out of sync");
+        HostCommands.forgetOutcome();
+        try {
+            HostCommand waited = HostCommand.of("tabnext", false, List.of()).awaited(41);
+            HostCommands.carryOut(waited, message -> HostCommands.showError(first, message), () -> {
+                throw thrown;
+            });
+            assertEquals(HostCommand.failed(thrown), HostCommands.outcome(41), "the answer carries the error");
+        } finally {
+            HostCommands.forgetOutcome(); // no outcome left for a later test's command 41
+        }
+
+        List<String> shown = new ArrayList<>();
+        HostCommand notWaited = HostCommand.of("tabnext", false, List.of());
+        HostCommands.carryOut(notWaited, shown::add, () -> {
+            throw thrown;
+        });
+        assertEquals(List.of(HostCommand.failed(thrown)), shown, "shown where the command's errors are");
+        assertEquals(false, HostCommands.isRunning(), "no command is left running");
     }
 
     /** Runs {@code "edit! three.txt"} (Neovim's full name, as {@code :Eclipse} hands it over) in {@code editor}. */

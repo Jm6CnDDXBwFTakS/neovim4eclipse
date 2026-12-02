@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -59,7 +60,7 @@ public final class HostCommands {
     /**
      * How the command Neovim waits for under {@code id} ended, for its answer ({@link CommandAnswers}):
      * its error, "" for none, or {@code null} when it was never carried out (Neovim mode was switched
-     * off, the part it ran in has lost the focus, or it threw). UI thread.
+     * off, the part it ran in has lost the focus). UI thread.
      */
     static String outcome(int id) {
         return id == lastAnswerTo ? lastError : null;
@@ -81,7 +82,7 @@ public final class HostCommands {
             return;
         }
         LOG.fine(() -> "host command " + command);
-        runOnUi(() -> carryOut(command, () -> {
+        runOnUi(() -> carryOut(command, message -> showError(editor, message), () -> {
             ITextEditor target = EditorAttachManager.getInstance().editorFor(command, editor);
             // An editor's :wq, :x and :exit never come here: Neovim writes, then sends :q
             // (LuaScripts.HOST_COMMANDS, write_quit). One that does is for a buffer no editor
@@ -98,10 +99,22 @@ public final class HostCommands {
      * Runs {@code work}, which carries {@code command} out, and keeps how it ended for the answer
      * Neovim waits for ({@link #outcome}). Every command is carried out through here, an editor's and a
      * page's ({@link PageCommandsRun}); one a page passes on to the code is one command. UI thread.
+     *
+     * <p>Work that throws a {@code RuntimeException} is an error of the command like any other
+     * ({@link HostCommand#failed}): shown
+     * through {@code showError}, the caller's way of showing an error (the editor's or the page's),
+     * so that it is the answer of a command Neovim waits for and is shown in the message area
+     * otherwise. Its trace goes to the log (a WARNING: the Error Log). Example: a bug in the plug-in
+     * that throws a NullPointerException in {@code :tabnext} says so on the command line, where before
+     * nothing was shown. Only the first error is kept for an answer: one the work showed before it
+     * threw wins, and the failure is then in the log only. An {@code Error} (a stale class's
+     * {@code NoSuchMethodError}) is not caught: it is no error of the command.
+     *
+     * @param showError shows an error of {@code command}, or keeps it for the answer
      */
-    static void carryOut(HostCommand command, Runnable work) {
+    static void carryOut(HostCommand command, Consumer<String> showError, Runnable work) {
         if (collecting != null && collectingFor == command.answerTo()) {
-            work.run(); // a page's, passed on
+            work.run(); // a page's, passed on: the page's own carryOut catches what it throws
             return;
         }
         StringBuilder outer = collecting;
@@ -110,8 +123,13 @@ public final class HostCommands {
         collectingFor = command.answerTo();
         running++;
         try {
-            work.run();
-            if (collecting != null) { // not in the finally: one that threw was not carried out
+            try {
+                work.run();
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "The host command " + command + " failed", e);
+                showError.accept(HostCommand.failed(e));
+            }
+            if (collecting != null) {
                 lastAnswerTo = command.answerTo();
                 lastError = collecting.toString();
             }

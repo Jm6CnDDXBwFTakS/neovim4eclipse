@@ -402,8 +402,9 @@ for each other. Only a `:` line waits: a script Eclipse sends must not, since th
 input thread that waits for the script. Without an answer in time, at `Ctrl-C`, and when Eclipse has
 something in front that Neovim does not drive (a form page), the keys typed ahead are dropped; a
 command never carried out (Neovim mode switched off, the focus gone to another editor before it
-arrived, or a command that threw) ends the wait with an error that says so
-(`util/WaitAnswer.NOT_CARRIED_OUT`), so the dropped keys are explained. Not covered: `<Cmd>`, the `Ctrl-W` keys, `gt` (they go on at once), a line inside `:normal` whose answer never
+arrived) ends the wait with an error that says so (`util/WaitAnswer.NOT_CARRIED_OUT`), so the dropped
+keys are explained. A command whose work throws a `RuntimeException` ends with its error like any other
+(`HostCommand.failed`, the trace in the log; `HostCommands.carryOut`). Not covered: `<Cmd>`, the `Ctrl-W` keys, `gt` (they go on at once), a line inside `:normal` whose answer never
 comes, and Neovim moving itself into a file no editor shows (`gf`, `:b closed.txt`), where what is typed
 ahead is lost when the editor attaches with the file's text.
 

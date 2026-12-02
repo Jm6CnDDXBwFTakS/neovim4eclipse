@@ -163,4 +163,16 @@ class HostCommandTest {
         assertEquals("E475: Invalid argument: bogus", HostCommand.refusal("window", false, List.of("bogus")));
         assertEquals("E492: Not an Eclipse command: substitute", HostCommand.refusal("substitute", false, List.of()));
     }
+
+    /** A command whose work threw: its message's first line, or the exception's name, in one line. */
+    @Test
+    void theErrorOfACommandThatThrewIsOneLine() {
+        String prefix = "neovim4eclipse: Eclipse failed to carry out the command: ";
+        String suffix = " (see the Error Log)";
+        assertEquals(prefix + "Resource is out of sync" + suffix,
+                HostCommand.failed(new IllegalStateException("Resource is out of sync\n\tat the second line")));
+        assertEquals(prefix + "NullPointerException" + suffix, HostCommand.failed(new NullPointerException()),
+                "no message: the exception's name");
+        assertEquals(prefix + "IllegalArgumentException" + suffix, HostCommand.failed(new IllegalArgumentException("  ")));
+    }
 }
