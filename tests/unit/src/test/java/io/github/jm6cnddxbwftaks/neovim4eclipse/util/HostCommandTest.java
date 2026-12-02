@@ -126,11 +126,13 @@ class HostCommandTest {
             rules.put(nameAndRule[0], nameAndRule[1]);
         }
         assertEquals("none", rules.get("quit"));
-        assertEquals("any,waits", rules.get("edit"));
-        assertEquals("any", rules.get("wq"));
+        assertEquals("any,waits,file,cmd", rules.get("edit"));
+        assertEquals("any,file,on_buffer,write", rules.get("wq"));
+        assertEquals("any,file,on_buffer,update", rules.get("xit"));
+        assertEquals("name,file", rules.get("file"));
+        assertEquals("buffers,on_buffer", rules.get("bdelete"));
         assertEquals("count,waits", rules.get("tabnext"));
         assertEquals("count,waits", rules.get("tabNext"));
-        assertEquals("buffers", rules.get("bdelete"));
         assertEquals(String.valueOf(HostCommand.COUNT_MAX), rules.remove("@count"));
         assertEquals("focus,split,tab,tabonly,totab", rules.remove("@window_waits"));
         assertEquals(HostCommand.TABLE.keySet(), rules.keySet());

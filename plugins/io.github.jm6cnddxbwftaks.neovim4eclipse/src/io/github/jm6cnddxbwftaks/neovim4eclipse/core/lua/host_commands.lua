@@ -3,9 +3,11 @@
 
 -- Hands the ex commands Eclipse carries out (`:w`, `:q`, `:e file`, `:tabn` ...; see
 -- `util/HostCommand`) from Neovim's command line to Eclipse. The argument names those commands by
--- Neovim's full name, with what each may have after it and whether Neovim waits for it ("The
--- wait"), then the largest count and the window commands Neovim waits for
--- (`HostCommand.rulesForNeovim()`), as words: `"edit=any,waits quit=none tabnext=count,waits ...
+-- Neovim's full name, with what each may have after it and what else this side must know of it
+-- (HostCommand.Flag: whether Neovim waits for it, "The wait"; whether it takes a file name or a
+-- +cmd; whether it acts on the buffer shown; which write it is), then the largest count and the
+-- window commands Neovim waits for (`HostCommand.rulesForNeovim()`), as words:
+-- `"edit=any,waits,file,cmd quit=none tabnext=count,waits wq=any,file,on_buffer,write ...
 -- @count=999999 @window_waits=focus,split,tab,tabonly,totab"`. HostCommand's table is the one
 -- place these are written: what this side checks before it hands a line over and what Eclipse
 -- checks are the same rules.
@@ -130,14 +132,33 @@
 -- Sent as LuaScripts.HOST_COMMANDS (core/LuaModules runs this file as a chunk of its own).
 
 local rules = {} -- { quit = 'none', edit = 'any', ... }
+-- What HostCommand's table says of each command besides its rule (HostCommand.Flag), each a set
+-- by name: no list here of its own, so a command added there is known here at once.
 local WAITS = {} -- { edit = true, tabnext = true, ... }: the commands Neovim waits for ("The wait")
+local file_commands = {} -- { edit = true, wq = true, ... }: take a file name, expanded once (file_words)
+-- Of those, the ones that take a +cmd before it: :e[dit] [++opt] [+cmd] {file}, while
+-- :wq, :x and :exit take [++opt] [file] only (:help :wq, :help :x). So :x +foo writes
+-- the file "+foo" and runs no :foo, as in Vim.
+local cmd_commands = {}
+-- Act on the buffer shown: in a side window that is the window's own, and Eclipse would close,
+-- save or discard the editor behind it (:bd! in a hover lost the editor's changes; neovim_owns).
+local ON_BUFFER = {}
+local WRITE_QUIT = {} -- { wq = 'write', xit = 'update', ... }: Neovim's write before the quit (write_quit)
 local WINDOW_WAITS = {} -- { split = true, ... }: the :Eclipse window commands it waits for
 local COUNT_MAX -- the largest count a 'count' command takes
 for word in select(1, ...):gmatch('%S+') do
   local name, rule, flags = word:match('^(%a+)=(%a+)(.*)$')
   if name then
     rules[name] = rule
-    WAITS[name] = flags == ',waits' or nil
+    local has = {}
+    for flag in flags:gmatch(',([%a_]+)') do
+      has[flag] = true
+    end
+    WAITS[name] = has.waits
+    file_commands[name] = has.file
+    cmd_commands[name] = has.cmd
+    ON_BUFFER[name] = has.on_buffer
+    WRITE_QUIT[name] = has.write and 'write' or has.update and 'update' or nil
   elseif word:match('^@count=') then
     COUNT_MAX = tonumber(word:match('=(%d+)$'))
   elseif word:match('^@window_waits=') then
@@ -234,11 +255,6 @@ package.loaded['neovim4eclipse.host_commands'] = {
 local function refused(name, p)
   return refusals[name] and refusals[name](p) or nil
 end
-local file_commands = { edit = true, wq = true, xit = true, exit = true, file = true } -- take a file name
--- Of those, the ones that take a +cmd before it: :e[dit] [++opt] [+cmd] {file}, while
--- :wq, :x and :exit take [++opt] [file] only (:help :wq, :help :x). So :x +foo writes
--- the file "+foo" and runs no :foo, as in Vim.
-local cmd_commands = { edit = true }
 local canonical = package.loaded['neovim4eclipse.paths'].canonical -- PATHS: case, links, separators
 local full = package.loaded['neovim4eclipse.paths'].full -- absolute, a leading ~ kept
 -- Runs the +cmd of :e +cmd name as Vim does: + alone goes to the last line, +10 to line
@@ -503,9 +519,6 @@ local function tell(name, bang, args)
 end
 package.loaded['neovim4eclipse.host_commands'].tell = tell
 package.loaded['neovim4eclipse.host_commands'].in_file = in_file
--- What acts on the buffer shown: in a side window that is the window's own, and Eclipse would
--- close, save or discard the editor behind it (:bd! in a hover lost the editor's changes).
-local ON_BUFFER = { bdelete = true, bwipeout = true, bunload = true, wq = true, xit = true, exit = true }
 -- Whether Neovim, not Eclipse, carries out command `name` (Neovim's full name) here, now: the one
 -- rule every route asks (the header, step 6). `p` is the command as nvim_parse_cmd() gives it, or
 -- nil for a key (ZZ is `xit`, ZQ and Ctrl-W q `quit`, Ctrl-W c `close`), which names no buffer.
@@ -602,7 +615,6 @@ end
 -- editor and its text, as Neovim keeps its window. Then `:q` with the command's `!`: `:wq
 -- other.txt` writes the copy and asks about the editor's own changes (where Vim says E37), `:wq!
 -- other.txt` discards them, as Vim's does.
-local WRITE_QUIT = { wq = 'write', xit = 'update', exit = 'update' }
 local neovim_writes = {} -- buffer -> BufWritePost count: writes Neovim made itself (not a document's)
 vim.api.nvim_create_autocmd('BufWritePost', {
   group = vim.api.nvim_create_augroup('neovim4eclipse_write_quit', { clear = true }),
@@ -625,7 +637,7 @@ local function write_quit(name, bang, args)
     return documents.writes(buf) + (neovim_writes[buf] or 0)
   end
   local wrote = false
-  if name == 'wq' or vim.bo[buf].modified then
+  if WRITE_QUIT[name] == 'write' or vim.bo[buf].modified then -- :wq writes even unchanged
     local before = writes()
     local cmd = { cmd = WRITE_QUIT[name], bang = bang, magic = { file = false, bar = false } }
     if #args > 0 then

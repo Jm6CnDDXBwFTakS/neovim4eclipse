@@ -156,32 +156,41 @@ class NotificationBridgeTest {
         assertEquals(List.of("action:next_tab:3", "action:definition:0", "action:history_back:2:step 7"), events);
     }
 
-    /** {@code :Eclipse[!] name args}: Neovim's full name, the bang, the arguments as a list. */
+    /**
+     * {@code :Eclipse[!] name args}: Neovim's full name, the bang, the arguments as a list, then the
+     * window, the buffer, the answer's id and its limit, always all seven ({@code tell}, the one
+     * sender). Any other shape is dropped.
+     */
     @Test
     void hostCommandCarriesNameBangAndArguments() {
-        notify("eclipse_command", "edit", false, List.of("my file.txt"));
-        notify("eclipse_command", "quit", true, List.of());
-        notify("eclipse_command", "substitute", false, List.of()); // not Eclipse's: refused
-        notify("eclipse_command", "quit");                          // malformed: dropped
+        try (ExpectedLog log = ExpectedLog.of(NotificationBridge.class)) {
+            notify("eclipse_command", "edit", false, List.of("my file.txt"), 0, 0, 0, 0);
+            notify("eclipse_command", "quit", true, List.of(), 0, 0, 0, 0);
+            notify("eclipse_command", "substitute", false, List.of(), 0, 0, 0, 0); // not Eclipse's: refused
+            notify("eclipse_command", "quit");                                       // malformed: dropped
+            notify("eclipse_command", "quit", false, List.of(), 1004, 7);            // short: dropped
+            log.assertLogged(Level.WARNING, "Ignored eclipse_command [quit]");
+            log.assertLogged(Level.WARNING, "Ignored eclipse_command [quit, false, [], 1004, 7]");
+        }
         assertEquals(List.of("command:EDIT:[my file.txt]", "command:QUIT!:[]",
                 "refused:0:E492: Not an Eclipse command: substitute"), events);
     }
 
-    /** The fourth value is the window the command ran in; without it, or not a number, the command has no origin. */
+    /** The fourth value is the window the command ran in; not a number of 1 or more, the command has no origin. */
     @Test
     void hostCommandCarriesTheWindowItRanIn() {
-        notify("eclipse_command", "quit", false, List.of(), 1004);
-        notify("eclipse_command", "quit", false, List.of());
-        notify("eclipse_command", "quit", false, List.of(), "not a window");
+        notify("eclipse_command", "quit", false, List.of(), 1004, 0, 0, 0);
+        notify("eclipse_command", "quit", false, List.of(), 0, 0, 0, 0);
+        notify("eclipse_command", "quit", false, List.of(), "not a window", 0, 0, 0);
         assertEquals(List.of("command:QUIT:[] in 1004", "command:QUIT:[]", "command:QUIT:[]"), events);
     }
 
-    /** The fifth value is the buffer the command ran in; without it, or not a number, the command names none. */
+    /** The fifth value is the buffer the command ran in; not a number of 1 or more, the command names none. */
     @Test
     void hostCommandCarriesTheBufferItRanIn() {
-        notify("eclipse_command", "quit", true, List.of(), 1004, 7);
-        notify("eclipse_command", "quit", false, List.of(), 1004, "not a buffer");
-        notify("eclipse_command", "quit", false, List.of(), "not a window", 7);
+        notify("eclipse_command", "quit", true, List.of(), 1004, 7, 0, 0);
+        notify("eclipse_command", "quit", false, List.of(), 1004, "not a buffer", 0, 0);
+        notify("eclipse_command", "quit", false, List.of(), "not a window", 7, 0, 0);
         assertEquals(List.of("command:QUIT!:[] in 1004 buffer 7", "command:QUIT:[] in 1004",
                 "command:QUIT:[] buffer 7"), events);
     }

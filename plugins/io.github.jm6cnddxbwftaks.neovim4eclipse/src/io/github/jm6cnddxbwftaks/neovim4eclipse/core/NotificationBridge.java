@@ -663,22 +663,25 @@ final class NotificationBridge implements Incoming {
     }
 
     /**
-     * Payload: {@code [name, bang, args]}, as {@code :Eclipse} sends it ({@code ["edit", false,
-     * ["a.txt"]]}). A name or arguments Eclipse does not take are refused with Neovim's error for
-     * them ({@link Sink#onCommandRefused}): the Lua side checks the same table first, so this
-     * happens only for a hand-written {@code :Eclipse} it let through. Before, it was only logged:
-     * nothing showed, and a command Neovim waited for dropped the keys typed after it.
+     * Payload: {@code [name, bang, args, window, buffer, id, limitMs]}, as {@code LuaScripts.HOST_COMMANDS}'
+     * one sender ({@code tell}) always sends it ({@code ["edit", false, ["/ws/a.txt"], 1004, 7, 3, 8000]}):
+     * the window and buffer it ran in, and the id of the answer Neovim waits for (0: none) with its
+     * limit. Any other shape is no command of the plug-in's and is dropped with a log line. A name
+     * or arguments Eclipse does not take are refused with Neovim's error for them
+     * ({@link Sink#onCommandRefused}): the Lua side checks the same table first, so this happens only
+     * for a hand-written {@code :Eclipse} it let through.
      */
     private void onCommand(List<?> args) {
-        if (args.size() < 3 || args.get(0) == null) {
+        if (args.size() != COMMAND_VALUES || args.get(0) == null) {
+            LOG.warning(() -> "Ignored eclipse_command " + args);
             return;
         }
         String name = String.valueOf(args.get(0));
         boolean bang = Boolean.TRUE.equals(args.get(1));
         List<String> commandArgs = toStringList(args.get(2));
         // The sixth and seventh: Neovim waits for this command, at most so many milliseconds.
-        Integer id = args.size() > 6 ? toInt(args.get(5)) : null;
-        Integer limitMs = args.size() > 6 ? toInt(args.get(6)) : null;
+        Integer id = toInt(args.get(5));
+        Integer limitMs = toInt(args.get(6));
         boolean waits = id != null && id > 0 && limitMs != null && limitMs > 0;
         HostCommand command = HostCommand.of(name, bang, commandArgs);
         if (command == null) {
@@ -692,15 +695,17 @@ final class NotificationBridge implements Incoming {
         }
     }
 
+    /** The values of an {@code eclipse_command} ({@link #onCommand}). */
+    private static final int COMMAND_VALUES = 7;
+
     /**
-     * {@code command} with the window (the fourth argument) and the buffer (the fifth) it ran in. A
-     * sender that names none (an older script, a test) leaves the command without, which the attached
-     * editor takes.
+     * {@code command} with the window (the fourth value) and the buffer (the fifth) it ran in; one
+     * that is not a number of 1 or more leaves the command without, which the attached editor takes.
      */
     private static HostCommand whereItRan(HostCommand command, List<?> args) {
-        Integer win = args.size() > 3 ? toInt(args.get(3)) : null;
+        Integer win = toInt(args.get(3));
         HostCommand ran = win == null || win < 1 ? command : command.from(win);
-        Integer buffer = args.size() > 4 ? toInt(args.get(4)) : null;
+        Integer buffer = toInt(args.get(4));
         return buffer == null || buffer < 1 ? ran : ran.in(buffer);
     }
 

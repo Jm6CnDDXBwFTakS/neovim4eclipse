@@ -198,13 +198,52 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
     }
 
     /**
-     * One row of {@link #TABLE}.
-     *
-     * @param waits whether Neovim waits until Eclipse has carried the command out, because it opens
-     *              or switches editors and the keys typed after it are for the editor it leads to
-     *              ({@code LuaScripts.HOST_COMMANDS}, "The wait"): {@code :e b.txt}, {@code :tabn}
+     * What else the Lua side must know of a command ({@link #rulesForNeovim}), each a word after its
+     * rule there ({@code edit=any,waits,file,cmd}).
      */
-    record Entry(Kind kind, Arguments arguments, boolean writesUnchanged, boolean waits) {
+    public enum Flag {
+        /**
+         * Neovim waits until Eclipse has carried the command out, because it opens or switches
+         * editors and the keys typed after it are for the editor it leads to
+         * ({@code LuaScripts.HOST_COMMANDS}, "The wait"): {@code :e b.txt}, {@code :tabn}.
+         */
+        WAITS,
+        /** Takes a file name, which the Lua side expands once and makes a full path: {@code :e}, {@code :wq}, {@code :file}. */
+        FILE,
+        /** Takes a {@code +cmd} before its name, which Neovim runs itself: {@code :e +10 a.txt}. */
+        CMD,
+        /**
+         * Acts on the buffer shown, so in a side window (a float) with no buffer named, where that is
+         * the float's own, it is Neovim's ({@code neovim_owns}): {@code :bd}, {@code :wq}, {@code :x}.
+         */
+        ON_BUFFER,
+        /** In an editor, Neovim's {@code :write} then {@code :q} ({@code write_quit}): {@code :wq}. */
+        WRITE,
+        /** In an editor, Neovim's {@code :update} then {@code :q}: {@code :x}, {@code :exit}. */
+        UPDATE;
+
+        /** The word the Lua side reads ({@code "waits"}, {@code "on_buffer"}, ...). */
+        String luaName() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    /** One row of {@link #TABLE}. */
+    record Entry(Kind kind, Arguments arguments, java.util.Set<Flag> flags) {
+
+        Entry(Kind kind, Arguments arguments, Flag... flags) {
+            this(kind, arguments, flags.length == 0 ? java.util.Set.of()
+                    : java.util.Collections.unmodifiableSet(java.util.EnumSet.copyOf(List.of(flags))));
+        }
+
+        boolean waits() {
+            return flags.contains(Flag.WAITS);
+        }
+
+        /** {@code :wq}: it writes even an unchanged buffer ({@link Flag#WRITE}); {@code :x} does not. */
+        boolean writesUnchanged() {
+            return flags.contains(Flag.WRITE);
+        }
     }
 
     /** The largest count a {@link Arguments#COUNT} command takes: no editor has more tabs. */
@@ -308,17 +347,18 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
     /**
      * The rules for {@code LuaScripts.HOST_COMMANDS}, which checks them before it hands a line to
      * Eclipse, as one string of words (script arguments are strings), sorted: for each command by
-     * Neovim's full name {@code name=rule}, and {@code ,waits} after the rule for one Neovim waits
-     * for ({@link Entry#waits}); then {@code @count=}{@link #COUNT_MAX} and
-     * {@code @window_waits=} the window commands Neovim waits for
-     * ({@link WindowCommand#WAITED}). Example: {@code "bdelete=buffers edit=any,waits quit=none
-     * tabnext=count,waits ... @count=999999 @window_waits=focus,split,tab,tabonly,totab"}. The Lua
-     * side keeps no list of its own: what it checks and what Eclipse checks are one table.
+     * Neovim's full name {@code name=rule}, then its {@link Flag}s, each after a comma; then
+     * {@code @count=}{@link #COUNT_MAX} and {@code @window_waits=} the window commands Neovim waits
+     * for ({@link WindowCommand#WAITED}). Example: {@code "bdelete=buffers,on_buffer
+     * edit=any,waits,file,cmd quit=none tabnext=count,waits wq=any,file,on_buffer,write ...
+     * @count=999999 @window_waits=focus,split,tab,tabonly,totab"}. The Lua side keeps no list of its
+     * own: what it checks and what Eclipse checks are one table.
      */
     public static String rulesForNeovim() {
         StringBuilder rules = new StringBuilder();
         new TreeMap<>(TABLE).forEach((name, entry) -> rules.append(rules.isEmpty() ? "" : " ")
-                .append(name).append('=').append(entry.arguments().luaName()).append(entry.waits() ? ",waits" : ""));
+                .append(name).append('=').append(entry.arguments().luaName())
+                .append(entry.flags().stream().sorted().map(flag -> "," + flag.luaName()).reduce("", String::concat)));
         rules.append(" @count=").append(COUNT_MAX);
         rules.append(" @window_waits=").append(String.join(",", new java.util.TreeSet<>(WindowCommand.WAITED)));
         return rules.toString();
@@ -367,34 +407,34 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
 
     private static Map<String, Entry> buildTable() {
         Map<String, Entry> table = new LinkedHashMap<>();
-        table.put("wall", new Entry(Kind.WRITE_ALL, Arguments.NONE, false, false));
-        table.put("quit", new Entry(Kind.QUIT, Arguments.NONE, false, false));
+        table.put("wall", new Entry(Kind.WRITE_ALL, Arguments.NONE));
+        table.put("quit", new Entry(Kind.QUIT, Arguments.NONE));
         // The editor is the window, and its tab (docs/design/WINDOWS.md): closing it closes the editor.
-        table.put("close", new Entry(Kind.QUIT, Arguments.NONE, false, false));
-        table.put("tabclose", new Entry(Kind.QUIT, Arguments.NONE, false, false));
+        table.put("close", new Entry(Kind.QUIT, Arguments.NONE));
+        table.put("tabclose", new Entry(Kind.QUIT, Arguments.NONE));
         // Without a buffer they close this editor (QUIT); with buffers, those editors (BUFFER_DELETE).
-        table.put("bdelete", new Entry(Kind.QUIT, Arguments.BUFFERS, false, false));
-        table.put("bwipeout", new Entry(Kind.QUIT, Arguments.BUFFERS, false, false));
-        table.put("bunload", new Entry(Kind.QUIT, Arguments.BUFFERS, false, false));
-        table.put("qall", new Entry(Kind.QUIT_ALL, Arguments.NONE, false, false));
-        table.put("quitall", new Entry(Kind.QUIT_ALL, Arguments.NONE, false, false));
-        table.put("wq", new Entry(Kind.WRITE_QUIT, Arguments.ANY, true, false));
-        table.put("xit", new Entry(Kind.WRITE_QUIT, Arguments.ANY, false, false));
-        table.put("exit", new Entry(Kind.WRITE_QUIT, Arguments.ANY, false, false));
-        table.put("wqall", new Entry(Kind.WRITE_QUIT_ALL, Arguments.NONE, false, false));
-        table.put("xall", new Entry(Kind.WRITE_QUIT_ALL, Arguments.NONE, false, false));
-        table.put("edit", new Entry(Kind.EDIT, Arguments.ANY, false, true));
-        table.put("enew", new Entry(Kind.NEW_UNTITLED, Arguments.NONE, false, true));
-        table.put("file", new Entry(Kind.RENAME, Arguments.NAME, false, false));
-        table.put("tabnext", new Entry(Kind.TAB_NEXT, Arguments.COUNT, false, true));
-        table.put("tabprevious", new Entry(Kind.TAB_PREVIOUS, Arguments.COUNT, false, true));
-        table.put("tabNext", new Entry(Kind.TAB_PREVIOUS, Arguments.COUNT, false, true));
-        table.put("tabfirst", new Entry(Kind.TAB_FIRST, Arguments.NONE, false, true));
-        table.put("tabrewind", new Entry(Kind.TAB_FIRST, Arguments.NONE, false, true));
-        table.put("tablast", new Entry(Kind.TAB_LAST, Arguments.NONE, false, true));
-        table.put("window", new Entry(Kind.WINDOW, Arguments.ANY, false, false));
+        table.put("bdelete", new Entry(Kind.QUIT, Arguments.BUFFERS, Flag.ON_BUFFER));
+        table.put("bwipeout", new Entry(Kind.QUIT, Arguments.BUFFERS, Flag.ON_BUFFER));
+        table.put("bunload", new Entry(Kind.QUIT, Arguments.BUFFERS, Flag.ON_BUFFER));
+        table.put("qall", new Entry(Kind.QUIT_ALL, Arguments.NONE));
+        table.put("quitall", new Entry(Kind.QUIT_ALL, Arguments.NONE));
+        table.put("wq", new Entry(Kind.WRITE_QUIT, Arguments.ANY, Flag.FILE, Flag.ON_BUFFER, Flag.WRITE));
+        table.put("xit", new Entry(Kind.WRITE_QUIT, Arguments.ANY, Flag.FILE, Flag.ON_BUFFER, Flag.UPDATE));
+        table.put("exit", new Entry(Kind.WRITE_QUIT, Arguments.ANY, Flag.FILE, Flag.ON_BUFFER, Flag.UPDATE));
+        table.put("wqall", new Entry(Kind.WRITE_QUIT_ALL, Arguments.NONE));
+        table.put("xall", new Entry(Kind.WRITE_QUIT_ALL, Arguments.NONE));
+        table.put("edit", new Entry(Kind.EDIT, Arguments.ANY, Flag.WAITS, Flag.FILE, Flag.CMD));
+        table.put("enew", new Entry(Kind.NEW_UNTITLED, Arguments.NONE, Flag.WAITS));
+        table.put("file", new Entry(Kind.RENAME, Arguments.NAME, Flag.FILE));
+        table.put("tabnext", new Entry(Kind.TAB_NEXT, Arguments.COUNT, Flag.WAITS));
+        table.put("tabprevious", new Entry(Kind.TAB_PREVIOUS, Arguments.COUNT, Flag.WAITS));
+        table.put("tabNext", new Entry(Kind.TAB_PREVIOUS, Arguments.COUNT, Flag.WAITS));
+        table.put("tabfirst", new Entry(Kind.TAB_FIRST, Arguments.NONE, Flag.WAITS));
+        table.put("tabrewind", new Entry(Kind.TAB_FIRST, Arguments.NONE, Flag.WAITS));
+        table.put("tablast", new Entry(Kind.TAB_LAST, Arguments.NONE, Flag.WAITS));
+        table.put("window", new Entry(Kind.WINDOW, Arguments.ANY));
         // Its arguments are a command line (:terminal make -j4), kept only for the message.
-        table.put("terminal", new Entry(Kind.TERMINAL, Arguments.ANY, false, false));
+        table.put("terminal", new Entry(Kind.TERMINAL, Arguments.ANY));
         return Map.copyOf(table);
     }
 }
