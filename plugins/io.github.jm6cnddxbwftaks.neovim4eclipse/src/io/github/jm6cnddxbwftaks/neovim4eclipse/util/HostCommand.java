@@ -246,6 +246,13 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
         }
     }
 
+    /**
+     * The error for a name that is no command of the table: {@code E492}, as Neovim says of an
+     * unknown command. The Lua side writes the same for a hand-typed {@code :Eclipse} it refuses
+     * before Eclipse is asked; {@code LuaScriptsTest} checks that the two agree.
+     */
+    public static final String NOT_AN_ECLIPSE_COMMAND = "E492: Not an Eclipse command: ";
+
     /** The largest count a {@link Arguments#COUNT} command takes: no editor has more tabs. */
     public static final int COUNT_MAX = 999_999;
 
@@ -335,7 +342,7 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
         Entry entry = name == null ? null : TABLE.get(name);
         String words = args == null ? "" : String.join(" ", args);
         if (entry == null) {
-            return "E492: Not an Eclipse command: " + name;
+            return NOT_AN_ECLIPSE_COMMAND + name;
         }
         return switch (entry.arguments()) {
             case NONE -> "E488: Trailing characters: " + words;

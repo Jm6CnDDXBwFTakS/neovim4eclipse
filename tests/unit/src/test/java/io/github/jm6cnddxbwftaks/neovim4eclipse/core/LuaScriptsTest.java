@@ -77,6 +77,26 @@ class LuaScriptsTest {
     }
 
     /** The helper itself: comments go, strings that hold -- stay, and so does every line. */
+    /**
+     * The one message written twice, in Java and in Lua (a hand-typed {@code :Eclipse} of an unknown
+     * name is refused on Neovim's side before Eclipse is asked): the Lua text is Java's.
+     */
+    /** Every flag HostCommand sends with its rules is one host_commands.lua reads ({@code has.<flag>}). */
+    @Test
+    void everyCommandFlagIsReadOnTheLuaSide() {
+        for (io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand.Flag flag
+                : io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand.Flag.values()) {
+            String word = flag.name().toLowerCase(java.util.Locale.ROOT);
+            assertTrue(LuaScripts.HOST_COMMANDS.contains("has." + word), "host_commands.lua reads has." + word);
+        }
+    }
+
+    @Test
+    void theUnknownCommandErrorIsHostCommandsOwn() {
+        assertTrue(LuaScripts.HOST_COMMANDS.contains("'" + io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand.NOT_AN_ECLIPSE_COMMAND + "'"),
+                "host_commands.lua writes HostCommand.NOT_AN_ECLIPSE_COMMAND as it is");
+    }
+
     @Test
     void aScriptsCodeIsItsTextWithoutComments() {
         assertEquals("x = 1\n\ns = '--' .. \"a--\" .. [[--]]\nt = 'it\\'s'",

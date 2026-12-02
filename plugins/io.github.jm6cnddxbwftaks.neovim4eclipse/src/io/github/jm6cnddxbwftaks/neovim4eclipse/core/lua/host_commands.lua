@@ -780,7 +780,7 @@ vim.api.nvim_create_user_command('Eclipse', function(o)
     fail(name .. ': ' .. why)
   end
   if not rules[name] then
-    fail('E492: Not an Eclipse command: ' .. name)
+    fail('E492: Not an Eclipse command: ' .. name) -- as HostCommand.NOT_AN_ECLIPSE_COMMAND (LuaScriptsTest)
   end
   local args = vim.list_slice(o.fargs, 2)
   if file_commands[name] then
@@ -1049,6 +1049,9 @@ function eclipse_form(p, dry)
   local range = p.range or {}
   if #range > 0 then
     if rule == 'buffers' and #args == 0 then
+      if dry then
+        return true -- which buffers the range covers is read when it runs, not at Enter
+      end
       -- :3,5bd, :%bd, :bd 3 (a number after :bd is a range too): the listed buffers it covers
       local last = range[2] or range[1]
       for _, b in ipairs(vim.fn.getbufinfo({ buflisted = 1 })) do
