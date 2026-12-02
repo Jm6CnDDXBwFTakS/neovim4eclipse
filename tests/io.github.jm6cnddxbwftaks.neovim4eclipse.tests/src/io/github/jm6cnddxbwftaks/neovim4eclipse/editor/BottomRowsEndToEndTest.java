@@ -40,9 +40,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
  * sent before Neovim's first status line, counted the status line's row as text, and Neovim's
  * screen grew a row, then shrank when the line came (two resizes for one attach).
  *
- * <p>{@code 'cmdheight'} 2 and more is left out: the editor keeps one row for the command line,
- * and ui2's window reaches up over the status line from the bottom edge
- * ({@code StatusLineRow}'s {@code rows}). A restart is {@code RestartNeovimEndToEndTest}'s.
+ * <p>A restart is {@code RestartNeovimEndToEndTest}'s.
  */
 class BottomRowsEndToEndTest extends EndToEndTestBase {
 
@@ -128,7 +126,7 @@ class BottomRowsEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * Every {@code 'laststatus'} (0 to 3) with {@code 'cmdheight'} 1 and 0, each set as a user
+     * Every {@code 'laststatus'} (0 to 3) with {@code 'cmdheight'} 1, 0 and 2, each set as a user
      * would, then an editor opened beside test.txt in its stack and test.txt brought back: the
      * same size, so no step resizes Neovim's screen unless the rows changed. All cases are run and
      * every disagreement is reported at once.
@@ -140,7 +138,7 @@ class BottomRowsEndToEndTest extends EndToEndTestBase {
         List<String> failures = new ArrayList<>();
         SessionProbe.lua(session, COUNT_RESIZES);
         try {
-            for (int cmdheight : new int[] { 1, 0 }) {
+            for (int cmdheight : new int[] { 1, 0, 2 }) {
                 for (int laststatus = 0; laststatus <= 3; laststatus++) {
                     String settings = "laststatus=" + laststatus + " cmdheight=" + cmdheight;
                     boolean overlay = cmdheight == 0;

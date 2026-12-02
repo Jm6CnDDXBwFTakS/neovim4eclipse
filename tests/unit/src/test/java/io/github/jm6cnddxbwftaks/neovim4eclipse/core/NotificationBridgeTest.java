@@ -57,8 +57,9 @@ class NotificationBridgeTest {
             }
             @Override public void onBufferReload(int bufnr, boolean kept) { events.add("reload:" + bufnr + (kept ? " kept" : "")); }
             @Override public void onWindowClosed(int winid) { events.add("winclosed:" + winid); }
-            @Override public void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay) {
-                events.add("ui2:" + wins + (overlay ? " overlay" : "") + (cmd != wins.stream().findFirst().orElse(-1) ? " cmd " + cmd : ""));
+            @Override public void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay, int commandRows) {
+                events.add("ui2:" + wins + (overlay ? " overlay" : "") + (cmd != wins.stream().findFirst().orElse(-1) ? " cmd " + cmd : "")
+                        + (commandRows != (overlay ? 0 : 1) ? " rows " + commandRows : ""));
             }
             @Override public void onStatusRows(int rows) { events.add("statusrows:" + rows); }
             @Override public void onStatusLines(List<StatusLines.Stamped> lines) {
@@ -353,8 +354,13 @@ class NotificationBridgeTest {
         notify("eclipse_ui2_windows", 1002L, 1003L, 1004L, 1005L, true); // the user's 'cmdheight' 0
         notify("eclipse_ui2_windows", 1002L, 1003L, 1004L, 1005L, "yes"); // only true is
         notify("eclipse_ui2_windows", -1L, 1003L, 1004L, 1005L, true); // no command line window yet
+        notify("eclipse_ui2_windows", 1002L, 1003L, 1004L, 1005L, false, 2L); // the user's 'cmdheight' 2
+        notify("eclipse_ui2_windows", 1002L, 1003L, 1004L, 1005L, true, 2L); // the overlay: none, whatever rows say
+        notify("eclipse_ui2_windows", 1002L, 1003L, 1004L, 1005L, false, "x"); // not a number: 1
         assertEquals(List.of("ui2:[1002, 1003, 1004, 1005]", "ui2:[1002, 1005]", "ui2:[1002, 1003, 1004, 1005] overlay",
-                "ui2:[1002, 1003, 1004, 1005]", "ui2:[1003, 1004, 1005] overlay cmd -1"), events);
+                "ui2:[1002, 1003, 1004, 1005]", "ui2:[1003, 1004, 1005] overlay cmd -1",
+                "ui2:[1002, 1003, 1004, 1005] rows 2", "ui2:[1002, 1003, 1004, 1005] overlay",
+                "ui2:[1002, 1003, 1004, 1005]"), events);
     }
 
     /** LuaScripts.STATUS_LINE's status rows ({@code util/BottomRows}): 0 only when Neovim says 0; anything else is Neovim's default, 1. */

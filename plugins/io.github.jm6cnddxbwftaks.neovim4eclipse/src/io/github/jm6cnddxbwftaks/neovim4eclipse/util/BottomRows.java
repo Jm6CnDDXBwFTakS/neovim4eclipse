@@ -14,8 +14,9 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  * window is alone in its tab page ({@code LuaScripts.STATUS_LINE}'s {@code rows}). With 3 a
  * background editor's window has no line of its own in Neovim, but its editor keeps the row
  * (empty): when it comes to the front its window has the line again, and the text does not move.</li>
- * <li>{@code command}: the command line's rows, 1, or 0 with a user's {@code 'cmdheight'} 0, where
- * ui2's line is drawn over the status line ({@code LuaScripts.UI2}'s overlay).</li>
+ * <li>{@code command}: the command line's rows, the user's {@code 'cmdheight'} (1 by default, 2 or
+ * more as set, as in a terminal), or 0 with a user's {@code 'cmdheight'} 0, where ui2's line is
+ * drawn over the status line ({@code LuaScripts.UI2}'s overlay; Neovim keeps 1 then).</li>
  * </ul>
  *
  * <p>Example: Neovim's defaults give {@code (1, 1)}, two rows under the text; {@code :set ls=0}
@@ -24,7 +25,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  * sent: Neovim's screen was resized twice for one change ({@code BottomRowsEndToEndTest}).
  *
  * @param status  the status line's rows, 0 or 1
- * @param command the command line's rows, 0 or 1
+ * @param command the command line's rows, 0 or more
  */
 public record BottomRows(int status, int command) {
 

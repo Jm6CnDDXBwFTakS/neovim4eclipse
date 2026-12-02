@@ -15,10 +15,14 @@
 -- and fires `FileType` each time.
 --
 -- What this adds to ui2:
--- - `'cmdheight'` 1, set after ui2 is on. ui2 leaves it at 0 and grows it to the line's height
---   while a `:` line is open; the window above then shrinks a row, and with the cursor on its last
---   row Neovim scrolls (0.12) or moves the cursor (0.13). At 1 the window keeps its height: the
---   screen is one row taller than the editor, and ui2's line lives in that row.
+-- - `'cmdheight'` 1, or the user's 2 or more, set after ui2 is on. ui2 leaves it at 0 and grows it
+--   to the line's height while a `:` line is open; the window above then shrinks a row, and with
+--   the cursor on its last row Neovim scrolls (0.12) or moves the cursor (0.13). At 1 the window
+--   keeps its height: the screen is one row taller than the editor's text, and ui2's line lives in
+--   that row. A user's 2 or more is kept as in a terminal, and the editor keeps that many rows
+--   under the status line: the last value sent to Eclipse (`rows`, the sixth of
+--   `eclipse_ui2_windows`; `util/BottomRows`). A set ui2 itself makes while a line is open fires no
+--   autocommand and is not sent.
 -- - A user's `'cmdheight'` 0 (in `init.lua`, or `:set ch=0` later), Neovim's way to give the line's
 --   row to the text, is kept as a wish, not as the option: Neovim stays at 1, for the reason above,
 --   and Eclipse is told (`overlay`, the fifth value of `eclipse_ui2_windows`). The editor then
@@ -74,12 +78,18 @@ end
 -- line over the status line. Read before ui2 and this script touch the option. Only a 0
 -- a script set (init.lua, --cmd: last_set_sid not 0) is the user's: Eclipse's UI attaches
 -- with ext_messages, and Neovim then sets 0 itself, with no script (measured on 0.12.6).
-local overlay = vim.o.cmdheight == 0
-  and vim.api.nvim_get_option_info2('cmdheight', {}).last_set_sid ~= 0
+local configured = vim.api.nvim_get_option_info2('cmdheight', {}).last_set_sid ~= 0
+local overlay = vim.o.cmdheight == 0 and configured
+-- The command line's rows the user chose, which the editor keeps under the status line
+-- (util/BottomRows): 'cmdheight' as a script set it, 1 when none did (Neovim's 0 then is
+-- its own, above), 0 for the overlay. Example: `vim.o.cmdheight = 2` in init.lua: two rows,
+-- as in a terminal. Changed only by a set of the user's (OptionSet below), never by ui2,
+-- which grows the option by itself, without autocommands, while a long line is open.
+local rows = overlay and 0 or (configured and math.max(1, vim.o.cmdheight) or 1)
 
 local function send()
   local w = ui2.wins
-  vim.rpcnotify(vim.g.neovim4eclipse_channel or 0, 'eclipse_ui2_windows', w.cmd, w.msg, w.pager, w.dialog, overlay)
+  vim.rpcnotify(vim.g.neovim4eclipse_channel or 0, 'eclipse_ui2_windows', w.cmd, w.msg, w.pager, w.dialog, overlay, rows)
 end
 
 -- With no row for the line, messages go to ui2's message window, which shows them for
@@ -211,7 +221,7 @@ vim.api.nvim_create_autocmd({ 'CmdlineEnter', 'CmdlineLeave' }, {
     vim.rpcnotify(vim.g.neovim4eclipse_channel or 0, 'eclipse_cmdline', open_lines[#open_lines] or '')
   end,
 })
-vim.o.cmdheight = 1
+vim.o.cmdheight = math.max(1, rows) -- the user's 2 or more stays; 0 is the overlay's 1
 place_messages()
 
 -- :set ch=0 later turns the overlay on, :set ch=1 (or more) off; Neovim's own goes back to
@@ -225,6 +235,12 @@ local restoring = false
 -- without autocommands, while a line is open, so a line opened before the restore
 -- would make it look done, and ui2 would then leave 0 for good.
 local sets = 0
+-- 'cmdheight' belongs to a tab page in Neovim, and each editor is a tab page of its own
+-- (LuaScripts.WINDOWS): a `:set ch=2` in one editor would leave the others at their own, while
+-- the editor keeps one number of rows for all (util/BottomRows). So the user's height goes to
+-- each tab page as it is entered, before Neovim draws it; a change Neovim makes itself while
+-- switching (taking the entered tab page's value) is not the user's.
+local switching = false
 -- Neovim's own back to 1, the user's 0 kept as the overlay; Eclipse hears it.
 local function restore()
   restoring = true
@@ -238,12 +254,14 @@ vim.api.nvim_create_autocmd('OptionSet', {
   group = group,
   pattern = 'cmdheight',
   callback = function()
-    if restoring then
+    if restoring or switching then
       return
     end
     sets = sets + 1
     local mine = sets
     local zero = tonumber(vim.v.option_new) == 0
+    -- What Neovim kept, not what was asked: `:set ch=1000` on a screen of 24 rows gives 22.
+    rows = zero and 0 or vim.o.cmdheight
     if zero ~= overlay then
       overlay = zero
       place_messages()
@@ -257,6 +275,26 @@ vim.api.nvim_create_autocmd('OptionSet', {
       end)
     else
       send()
+    end
+  end,
+})
+vim.api.nvim_create_autocmd('TabLeave', {
+  group = group,
+  callback = function()
+    switching = true
+  end,
+})
+vim.api.nvim_create_autocmd('TabEnter', {
+  group = group,
+  callback = function()
+    switching = false
+    local want = math.max(1, rows)
+    if vim.o.cmdheight ~= want then
+      restoring = true
+      pcall(function()
+        vim.o.cmdheight = want
+      end)
+      restoring = false
     end
   end,
 })
@@ -276,6 +314,7 @@ vim.api.nvim_create_autocmd('SafeState', {
       return
     end
     sets = sets + 1 -- a restore still scheduled for an earlier 0 is this one's
+    rows = 0
     if not overlay then
       overlay = true
       place_messages()

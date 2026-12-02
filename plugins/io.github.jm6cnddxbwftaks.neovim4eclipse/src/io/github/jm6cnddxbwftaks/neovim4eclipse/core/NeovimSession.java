@@ -1148,8 +1148,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     /**
-     * The command line's rows an editor keeps under its status line: 1, as Neovim's screen has
-     * ({@code 'cmdheight'} 1), or 0 when the user's {@code 'cmdheight'} is 0 ({@link LuaScripts#UI2}):
+     * The command line's rows an editor keeps under its status line: the user's {@code 'cmdheight'},
+     * as Neovim's screen has them (1 by default), or 0 when the user's {@code 'cmdheight'} is 0 ({@link LuaScripts#UI2}):
      * the editor then shows one more text row, and ui2's line is drawn over the status line while
      * it is open ({@code util/Grids}). Any thread.
      */
@@ -2749,9 +2749,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
 
         @Override
-        public void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay) {
+        public void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay, int commandRows) {
             grids.ui2Windows(wins, cmd, msg, overlay); // on the reader thread, as the grids' redraws
-            setBottomRows(bottomRows.withCommand(overlay ? 0 : 1)); // before the floats: the editor places them by its rows
+            setBottomRows(bottomRows.withCommand(commandRows)); // before the floats: the editor places them by its rows
             // A new ui2 window (ui2 makes its line's window anew after expanded output, and the
             // plug-in names it only once the redraw that made it has ended): until now it was an
             // ordinary float, drawn over the status line with the overlay. Between redraws no

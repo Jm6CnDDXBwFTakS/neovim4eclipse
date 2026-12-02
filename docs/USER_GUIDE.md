@@ -66,6 +66,9 @@ An editor Neovim has not shown yet (restored when Eclipse starts, or opened in t
 never clicked into) has no Neovim window, so it has no status line either; it gets one the first
 time you click into it, and keeps it from then on.
 
+`'cmdheight'` 2 or more (`vim.o.cmdheight = 2`, or `:set ch=2`) keeps that many rows under the status
+line, as in a terminal, and Neovim's line and messages use them.
+
 `'cmdheight'` 0 (`vim.o.cmdheight = 0` in `init.lua`, or `:set ch=0`) gives the command line's row
 to the text, as in Neovim: the editor keeps no row under the status line, and the `:` line, while
 open, is drawn over the status line; Enter or Esc shows the status line again. One-line messages

@@ -77,12 +77,11 @@ final class StatusLineRow {
     private final Listener onChange = e -> place();
     /**
      * The rows kept under the text ({@link BottomRows}): Neovim's defaults until {@link #rows}
-     * passes the session's. A user's larger {@code 'cmdheight'} still works with one command row:
-     * ui2's window then reaches up over the status line, from the editor's bottom edge
-     * ({@code util/FloatPlacement}). With a user's {@code 'cmdheight'} 0 no row is kept for the
-     * command line, and ui2's line, drawn only while open, lies on the editor's bottom edge, over
-     * the status line, as in Neovim with 0. Example: an editor of 30 rows shows 29 of text with 0,
-     * 28 with 1.
+     * passes the session's. A user's {@code 'cmdheight'} 2 or more keeps that many rows under the
+     * status line, as in a terminal, and ui2's line fills them. With a user's {@code 'cmdheight'} 0
+     * no row is kept for the command line, and ui2's line, drawn only while open, lies on the
+     * editor's bottom edge, over the status line, as in Neovim with 0. Example: an editor of 30
+     * rows shows 29 of text with 0, 28 with 1, 27 with 2.
      */
     private BottomRows rows = BottomRows.DEFAULT;
 

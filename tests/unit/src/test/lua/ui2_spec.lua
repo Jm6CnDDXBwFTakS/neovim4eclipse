@@ -183,6 +183,12 @@ local function sent_overlay()
   return sent[#sent][5]
 end
 
+--- The sixth value of the last eclipse_ui2_windows: the command line's rows the editor keeps.
+local function sent_rows()
+  local sent = t.sent('eclipse_ui2_windows')
+  return sent[#sent][6]
+end
+
 t.test("a user's 'cmdheight' 0 stays a wish: Neovim's is 1, Eclipse hears it, messages move", function()
   vim.o.cmdheight = 0 -- as init.lua does, before the plug-in's script
   local ui2 = start()
@@ -223,6 +229,42 @@ t.test(":set ch=0 then ch=2 in one line ends at 2: the restore is for a 0 still 
   end)
   t.eq(2, vim.o.cmdheight)
   t.eq(false, sent_overlay())
+  t.eq(2, sent_rows(), 'the editor keeps two rows')
+end)
+
+-- 'cmdheight' is a tab page's in Neovim, and each editor is a tab page: the user's height goes to
+-- each tab page entered, so every editor's rows (one value) match Neovim's.
+t.test("a user's 'cmdheight' set in one tab page reaches the others as they are entered", function()
+  start()
+  vim.cmd('tabnew')
+  vim.cmd('tabnext 1')
+  vim.cmd('set cmdheight=2')
+  vim.cmd('tabnext 2')
+  t.eq(2, vim.o.cmdheight, 'the entered tab page has it too')
+  t.eq(2, sent_rows(), 'still the user\'s rows')
+  vim.cmd('set cmdheight=1')
+  vim.cmd('tabnext 1')
+  t.eq(1, vim.o.cmdheight)
+  t.eq(1, sent_rows())
+  vim.cmd('tabonly')
+end)
+
+-- util/BottomRows: the command line's rows the editor keeps are the user's 'cmdheight', from
+-- init.lua or a later :set, 0 with the overlay; Neovim's own 1 under the overlay is not sent.
+t.test("a user's 'cmdheight' 2 in init.lua is kept, and sent as the rows", function()
+  vim.o.cmdheight = 2 -- as init.lua does, before the plug-in's script
+  start()
+  t.eq(2, vim.o.cmdheight, 'not set back to 1')
+  t.eq(2, sent_rows())
+  vim.cmd('set cmdheight=3')
+  t.eq(3, sent_rows())
+  vim.cmd('set cmdheight=0')
+  t.wait_for("Neovim's own back at 1", function()
+    return vim.o.cmdheight == 1
+  end)
+  t.eq(0, sent_rows(), 'the overlay: no row')
+  vim.cmd('set cmdheight=1')
+  t.eq(1, sent_rows())
 end)
 
 t.test("a config's own message target is kept when 'cmdheight' goes from 0 to 1", function()

@@ -921,7 +921,10 @@ What the plug-in adds, all in `LuaScripts.UI2`, the one place it talks to ui2:
   the window above then shrinks a row, and with the cursor on its last row Neovim scrolls the text
   (0.12) or moves the cursor (0.13). At 1 nothing moves: Neovim's screen is one row taller than the
   editor's window (decision 9, [design/VIEWPORT.md](design/VIEWPORT.md)), and ui2's line lives in
-  that row, which the editor keeps under its status line (`editor/StatusLineRow`).
+  that row, which the editor keeps under its status line (`editor/StatusLineRow`). A user's 2 or
+  more is kept, in `init.lua` or by `:set`, and the editor keeps that many rows (`rows`, the sixth
+  value of `eclipse_ui2_windows`; `util/BottomRows`); a height ui2 sets itself while a line is
+  open fires no autocommand and is not sent.
 - **A user's `'cmdheight'` 0** (`init.lua`, or `:set ch=0` later, through `OptionSet`, or a 0 set
   without autocommands, seen at the next `SafeState`) is kept as a
   wish: Neovim goes back to 1, for the reason above, and Eclipse is told (`overlay`, the fifth value

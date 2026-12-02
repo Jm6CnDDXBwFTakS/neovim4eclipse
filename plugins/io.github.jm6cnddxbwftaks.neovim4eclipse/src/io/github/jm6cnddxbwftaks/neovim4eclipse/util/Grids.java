@@ -701,7 +701,7 @@ public final class Grids {
 
     /**
      * How many rows Neovim's screen has below {@code host}, the editor's window: its status line
-     * and the command line ({@code 'cmdheight'} 1). The screen is the default grid, 1. Example: an
+     * and the command line ({@code 'cmdheight'}, 1 by default). The screen is the default grid, 1. Example: an
      * editor of 30 rows, a screen of 32: 2. 0 before both are known.
      */
     private int rowsBelow(GridEvent.WinPos host) {

@@ -116,12 +116,14 @@ final class NotificationBridge implements Incoming {
          * floats, and with the cursor in them. Sent at start, each time ui2 makes one again, and
          * when {@code overlay} changes: the user's {@code 'cmdheight'} is 0, so the editor keeps no
          * row for the command line and draws it over the status line while it is open.
-         * Example: {@code [1002, 1003, 1004, 1005]}, {@code false}.
+         * Example: {@code [1002, 1003, 1004, 1005]}, {@code false}, 1.
          *
-         * @param cmd the command line's window, the first of {@code wins}, or {@code -1} if not sent
-         * @param msg the message window, the second, or {@code -1} if not sent
+         * @param cmd          the command line's window, the first of {@code wins}, or {@code -1} if not sent
+         * @param msg          the message window, the second, or {@code -1} if not sent
+         * @param commandRows  the command line's rows the editor keeps under the status line: the
+         *                     user's {@code 'cmdheight'}, 1 by default, 0 with the overlay
          */
-        void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay);
+        void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay, int commandRows);
 
         /**
          * Every window's status line ({@link LuaScripts#STATUS_LINE}), sent when one that is not
@@ -465,9 +467,10 @@ final class NotificationBridge implements Incoming {
     }
 
     /**
-     * Payload: {@code [cmd, msg, pager, dialog, overlay]}, the window ids from {@link LuaScripts#UI2}
-     * (a window not sent is left out) and whether the user's {@code 'cmdheight'} is 0 (anything but
-     * {@code true} is no).
+     * Payload: {@code [cmd, msg, pager, dialog, overlay, rows]}, the window ids from {@link LuaScripts#UI2}
+     * (a window not sent is left out), whether the user's {@code 'cmdheight'} is 0 (anything but
+     * {@code true} is no) and the command line's rows (the user's {@code 'cmdheight'}; missing or
+     * not a number of 0 or more: 0 with the overlay, else 1).
      */
     private void onUi2Windows(List<?> args) {
         List<Integer> wins = new ArrayList<>();
@@ -479,8 +482,10 @@ final class NotificationBridge implements Incoming {
         }
         int cmd = args.isEmpty() ? -1 : window(args, 0);
         int msg = args.size() < 2 ? -1 : window(args, 1);
-        sink.onUi2Windows(List.copyOf(wins), cmd > 0 ? cmd : -1, msg > 0 ? msg : -1,
-                args.size() > 4 && Boolean.TRUE.equals(args.get(4)));
+        boolean overlay = args.size() > 4 && Boolean.TRUE.equals(args.get(4));
+        Integer rows = args.size() > 5 ? toInt(args.get(5)) : null;
+        int commandRows = overlay ? 0 : rows == null || rows < 1 ? 1 : rows;
+        sink.onUi2Windows(List.copyOf(wins), cmd > 0 ? cmd : -1, msg > 0 ? msg : -1, overlay, commandRows);
     }
 
     private void onWindowClosed(List<?> args) {
