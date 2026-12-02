@@ -314,8 +314,9 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         change();
         List<String> before = memberNames();
         // Each with a part of its refusal: :file has another for an editor with unsaved changes.
-        for (List<String> refused : List.of(List.of("w! note", "E212"), List.of("wq! note", "cannot tell where"),
-                List.of("x! note", "cannot tell where"), List.of("e note", "Can't find file"),
+        // :wq! and :x! are Neovim's :w! then :q, so they meet :w!'s own refusal, and the editor stays.
+        for (List<String> refused : List.of(List.of("w! note", "E212"), List.of("wq! note", "E212"),
+                List.of("x! note", "E212"), List.of("e note", "Can't find file"),
                 List.of("sp note", "Can't find file"), List.of("file fresh", "no such name"),
                 List.of("e fresh", "Can't find file"))) {
             String command = refused.get(0);
