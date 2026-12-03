@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-03
+
 ### Added
 
 - With word wrap off, the editor scrolls sideways where Neovim's window does: `zl`, `zh`, `zs`,
