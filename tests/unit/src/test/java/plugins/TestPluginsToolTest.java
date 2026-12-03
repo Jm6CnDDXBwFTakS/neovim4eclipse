@@ -201,11 +201,22 @@ class TestPluginsToolTest {
         assertEquals(Ask.Mode.YES, TestPluginsTool.modeFor("fetch", Ask.Mode.YES), "the other steps ask nothing; the flag does no harm");
     }
 
+    /**
+     * The time every entry of {@link #zip} carries (2026-01-01 00:00 UTC). A zip entry stores its
+     * time, by default the moment it was written, at the DOS format's two-second resolution: two
+     * zips of the same files made a moment apart could then fall in different two-second slots and
+     * hash differently, and a test that zips twice and expects the pinned hash failed now and then.
+     * With one fixed time the same files always make the same bytes.
+     */
+    private static final long ENTRY_TIME = 1_767_225_600_000L;
+
     private static Path zip(Path file, Map<String, String> entries) throws IOException {
         Files.createDirectories(file.getParent());
         try (OutputStream out = Files.newOutputStream(file); ZipOutputStream zip = new ZipOutputStream(out)) {
             for (Map.Entry<String, String> e : new TreeMap<>(entries).entrySet()) {
-                zip.putNextEntry(new ZipEntry(e.getKey()));
+                ZipEntry entry = new ZipEntry(e.getKey());
+                entry.setTime(ENTRY_TIME);
+                zip.putNextEntry(entry);
                 zip.write(e.getValue().getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();
             }
