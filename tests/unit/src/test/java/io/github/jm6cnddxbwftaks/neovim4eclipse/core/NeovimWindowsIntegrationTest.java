@@ -735,7 +735,16 @@ class NeovimWindowsIntegrationTest {
         }
     }
 
-    /** With two editors on one file the buffer is the same; only the window tells them apart. */
+    /**
+     * With two editors on one file the buffer is the same; only the window tells them apart.
+     *
+     * <p>The test checks for B's line (7), not for an exact list. Neovim reports A's real cursor
+     * (line 1) from {@code CursorMoved}, after it has answered the request that moved the cursor, so
+     * that report can reach the reader thread after the listener is added (it did once on CI).
+     * Lines 5 and 7 come only from the fake reports, since nothing moves either cursor, and Neovim
+     * sends notifications in order: once A's fake report (sent after B's) has arrived, B's would
+     * have arrived too.
+     */
     @Test
     void cursorReportsFromAnotherEditorsWindowAreNotTheCaret() throws Exception {
         try (NeovimSession s = start()) {
@@ -751,9 +760,8 @@ class NeovimWindowsIntegrationTest {
             String report = "vim.rpcnotify(0, 'eclipse_cursor', %d, 0, " + doc.bufnr() + ", 1, %d)";
             s.lua(report.formatted(7, b.winid()));
             s.lua(report.formatted(5, a.winid()));
-            waitFor(() -> !cursors.isEmpty(), "the attached window's report");
-            NeovimBarrier.pass(s);
-            assertEquals(List.of(new CursorPos(5, 0)), cursors, "B's report is dropped");
+            waitFor(() -> cursors.contains(new CursorPos(5, 0)), "the attached window's report");
+            assertFalse(cursors.contains(new CursorPos(7, 0)), "B's report is dropped: " + cursors);
         }
     }
 
