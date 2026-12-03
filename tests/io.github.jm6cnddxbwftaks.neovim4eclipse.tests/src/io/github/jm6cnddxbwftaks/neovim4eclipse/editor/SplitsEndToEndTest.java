@@ -513,13 +513,20 @@ class SplitsEndToEndTest extends EndToEndTestBase {
      * font's advance is fractional, and Eclipse's layout may make the width a pixel off). Below 12
      * it gets 12: Neovim's screen is never narrower (Vim's least {@code 'columns'}), however narrow
      * the editor is made. Without a number or sign column, so the window's columns are its text's.
+     *
+     * <p>The counts fit beside the clone in the test's workbench as it opens: a window of 1024
+     * pixels with the Project Explorer beside the editors leaves about 74 columns of 8 pixels for
+     * one editor, so {@code 80 Ctrl-W |} got 74 there (the widest the editor could be made),
+     * and passed only after an earlier test had left the window larger. 60 and 61 also land
+     * between whole pixels at a fractional advance (433.5 and 440.7 pixels at macOS's 7.225), the
+     * case the middle of the widths ({@code CellMetrics.aimingAt}) is for.
      */
     @Test
     void barGivesNeovimsWindowThatManyColumns() throws Exception {
         ex("vsplit");
         waitForNewEditor(editor, "the clone");
         ex("setlocal nonumber norelativenumber signcolumn=no foldcolumn=0");
-        for (int[] asked : new int[][] { { 80, 80 }, { 40, 40 }, { 10, 12 }, { 81, 81 } }) {
+        for (int[] asked : new int[][] { { 60, 60 }, { 40, 40 }, { 10, 12 }, { 61, 61 } }) {
             keys(asked[0] + "<C-w>|");
             waitUntil(asked[0] + " Ctrl-W |", TIMEOUT_MS,
                     () -> Long.valueOf(asked[1]).equals(SessionProbe.lua(session, "return vim.fn.winwidth(0)")),
