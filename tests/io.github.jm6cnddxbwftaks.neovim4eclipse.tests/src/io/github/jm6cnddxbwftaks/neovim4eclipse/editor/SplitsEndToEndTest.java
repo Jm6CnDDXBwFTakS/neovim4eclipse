@@ -514,24 +514,46 @@ class SplitsEndToEndTest extends EndToEndTestBase {
      * it gets 12: Neovim's screen is never narrower (Vim's least {@code 'columns'}), however narrow
      * the editor is made. Without a number or sign column, so the window's columns are its text's.
      *
-     * <p>The counts fit beside the clone in the test's workbench as it opens: a window of 1024
-     * pixels with the Project Explorer beside the editors leaves about 74 columns of 8 pixels for
-     * one editor, so {@code 80 Ctrl-W |} got 74 there (the widest the editor could be made),
-     * and passed only after an earlier test had left the window larger. 60 and 61 also land
-     * between whole pixels at a fractional advance (433.5 and 440.7 pixels at macOS's 7.225), the
-     * case the middle of the widths ({@code CellMetrics.aimingAt}) is for.
+     * <p>The counts come from the room the test finds, not from fixed numbers: {@code 999 Ctrl-W |}
+     * makes the editor as wide as the workbench lets it (W columns, read from the editor itself,
+     * as {@code ViewportFollower} counts them), then W−1, half of W, 10 and half of W plus one are
+     * asked. Fixed counts broke on a smaller room: 80 in a workbench of 1024 pixels with the
+     * Project Explorer open (about 74 columns of 8 pixels fit), 60 there at Windows' 150 % (about
+     * 54 of 11 pixels). Counts below W still land between whole pixels at a fractional advance
+     * (macOS's 7.2246), the case the middle of the widths ({@code CellMetrics.aimingAt}) is for;
+     * {@code CellMetricsTest} proves that rule for given counts and advances.
      */
     @Test
     void barGivesNeovimsWindowThatManyColumns() throws Exception {
         ex("vsplit");
-        waitForNewEditor(editor, "the clone");
+        ITextEditor clone = waitForNewEditor(editor, "the clone");
+        StyledText text = (StyledText) clone.getAdapter(org.eclipse.swt.widgets.Control.class);
         ex("setlocal nonumber norelativenumber signcolumn=no foldcolumn=0");
-        for (int[] asked : new int[][] { { 60, 60 }, { 40, 40 }, { 10, 12 }, { 61, 61 } }) {
+        long before = winwidth();
+        keys("999<C-w>|");
+        // The widest: Neovim's window grew and has the columns the editor shows.
+        waitUntil("999 Ctrl-W |: the editor as wide as it gets", TIMEOUT_MS,
+                () -> winwidth() > before && winwidth() == editorColumns(text),
+                () -> "; Neovim's window is " + winwidth() + " columns, the editor shows " + editorColumns(text)
+                        + ", was " + before);
+        int widest = editorColumns(text);
+        int half = widest / 2;
+        for (int[] asked : new int[][] { { widest - 1, widest - 1 }, { half, half }, { 10, 12 }, { half + 1, half + 1 } }) {
             keys(asked[0] + "<C-w>|");
-            waitUntil(asked[0] + " Ctrl-W |", TIMEOUT_MS,
-                    () -> Long.valueOf(asked[1]).equals(SessionProbe.lua(session, "return vim.fn.winwidth(0)")),
-                    () -> "; Neovim's window is " + SessionProbe.lua(session, "return vim.fn.winwidth(0)") + " columns");
+            waitUntil(asked[0] + " Ctrl-W | (the widest is " + widest + ")", TIMEOUT_MS,
+                    () -> winwidth() == asked[1],
+                    () -> "; Neovim's window is " + winwidth() + " columns");
         }
+    }
+
+    /** Neovim's current window's width in columns. */
+    private long winwidth() {
+        return ((Number) SessionProbe.lua(session, "return vim.fn.winwidth(0)")).longValue();
+    }
+
+    /** The columns {@code text} shows, as the plug-in counts them for Neovim's window ({@link ViewportFollower#cells}). */
+    private static int editorColumns(StyledText text) {
+        return ViewportFollower.cells(text, ViewportFollower.cellAdvance(text))[0]; // the test runs on the UI thread
     }
 
     /**
