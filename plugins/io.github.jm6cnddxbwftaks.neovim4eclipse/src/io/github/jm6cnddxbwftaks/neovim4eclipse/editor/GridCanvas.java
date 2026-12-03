@@ -107,8 +107,6 @@ final class GridCanvas extends Canvas {
     private Font italic;
     private Font boldItalic;
     private Font fontOfStyles; // the host font the styled ones were made from
-    private Font fontOfWidth; // the host font the cells were measured for
-    private double advance;
 
     GridCanvas(Composite parent, StyledText host) {
         this(parent, host, SWT.NONE);
@@ -155,21 +153,11 @@ final class GridCanvas extends Canvas {
     }
 
     /**
-     * Where the cells lie ({@link CellMetrics}): the editor font's real advance, measured once per
-     * font ({@link #advanceOf}), and the editor's line height.
+     * Where the cells lie ({@link CellMetrics}): the editor font's columns as its text layout puts
+     * them, measured once per font ({@link TextColumns}), and the editor's line height.
      */
     CellMetrics metrics() {
-        Font font = look.font();
-        if (font != fontOfWidth) {
-            GC gc = new GC(this);
-            try {
-                advance = advanceOf(gc, font);
-                fontOfWidth = font;
-            } finally {
-                gc.dispose();
-            }
-        }
-        return new CellMetrics(advance, cellHeight());
+        return TextColumns.cells(look.font(), cellHeight());
     }
 
     /** Where column {@code col} begins on the canvas ({@link CellMetrics#x}). */
@@ -181,12 +169,11 @@ final class GridCanvas extends Canvas {
     private static final int ADVANCE_SAMPLE = 100;
 
     /**
-     * The width {@code font} gives one character in a line of text, as a {@code double}: the width of
-     * a run of characters over their number. The one measure of a cell's width ({@link CellMetrics});
-     * the font's average character width differs from it on macOS (Menlo 12: 7.226 and 7.225), and
-     * rounded, as the plug-in once did, it put a float 18 points off the text at column 80. A
-     * monospace font gives every character this width. Example: 8.0 for DejaVu Sans Mono 10 on Linux
-     * at 96 dpi.
+     * The width {@code font} gives one character, as a {@code double}: the extent of a run of
+     * characters over their number. Only where the text layout gives no column positions
+     * ({@link TextColumns}, which measures the columns themselves): the extent is a whole number of
+     * pixels, so on macOS it comes out a little wide (Menlo 12: 723 points for 100 characters, 7.23,
+     * where the layout's advance is 7.2246). Example: 8.0 for DejaVu Sans Mono 10 on Linux at 96 dpi.
      */
     static double advanceOf(GC gc, Font font) {
         gc.setFont(font);

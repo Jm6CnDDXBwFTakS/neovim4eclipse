@@ -537,7 +537,7 @@ region*.
 
 - **On:** linux, macos, windows
 - **Launch:** normal
-- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, editor/WindowPane.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, editor/GridCanvas.java, util/CellMetrics.java, editor/ViewportFollower.java
+- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, editor/WindowPane.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, editor/GridCanvas.java, util/CellMetrics.java, editor/ViewportFollower.java, editor/TextColumns.java, util/ColumnStarts.java
 
 What the rows show and where are tested: the line itself (`status_line_spec.lua`,
 `StatusLinesTest`), the row and its margin (`StatusLineRowTest`, `StatusRowsTest`), both editors

@@ -189,7 +189,7 @@ class ViewportFollowerTest {
     }
 
     private CellMetrics cells() {
-        return new CellMetrics(ViewportFollower.cellAdvance(text), text.getLineHeight());
+        return TextColumns.cells(text.getFont(), text.getLineHeight());
     }
 
     /** The columns the editor shows, whole cells (its width over the cell, as Neovim's window has them). */

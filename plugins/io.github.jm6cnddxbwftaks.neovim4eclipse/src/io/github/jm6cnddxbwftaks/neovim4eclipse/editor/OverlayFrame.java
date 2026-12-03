@@ -175,20 +175,15 @@ final class OverlayFrame<T extends Control> {
 
     /**
      * Where the cells lie in {@code host} ({@link CellMetrics}), as {@link #lineHeight} a line's
-     * height: a page's grid cells, or the real advance of the host's font (a text editor's text
-     * font). Example: {@code 5 Ctrl-W >} from the messages page widens its tab group by five of its
+     * height: a page's grid cells, or the host font's columns as its text layout puts them
+     * ({@link TextColumns}; a text editor's text font). Example: {@code 5 Ctrl-W >} from the messages page widens its tab group by five of its
      * grid columns; {@code 80 Ctrl-W |} in a text editor makes it 80 of the text's columns wide.
      */
     static CellMetrics cells(Canvas host) {
         if (host instanceof GridCanvas grid) {
             return grid.metrics();
         }
-        GC gc = new GC(host);
-        try {
-            return new CellMetrics(GridCanvas.advanceOf(gc, host.getFont()), lineHeight(host));
-        } finally {
-            gc.dispose();
-        }
+        return TextColumns.cells(host.getFont(), lineHeight(host));
     }
 
     boolean isDisposed() {

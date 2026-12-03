@@ -5,36 +5,76 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 
 /**
  * Where Neovim's cells lie in an editor: the one measure every part that draws or counts cells uses
- * (the grid canvases of floats, pages and the status row, the editor's size in columns, a mouse
- * click's cell), so that a float's column 80 is the text's column 80.
+ * (the grid canvases of floats, pages and the status row, the editor's size in columns, its sideways
+ * scroll, a mouse click's cell), so that a float's column 80 is the text's column 80.
  *
- * <p>The width of a cell is the editor font's real advance, a {@code double}: the width the editor
- * gives one character in a line of text, which is fractional for most fonts on macOS (Menlo 12, the
- * default there: 7.225 points). Column {@code c} starts at {@code round(c × advance)}, never at
- * {@code c × round(advance)}: rounding each cell first adds the error up along the line. Example: with
- * 7.225 and the cells rounded to 7, column 80 sat at 560 points while the text's column 80 is at 578;
- * here it is at 578. On Linux and on Windows at 100 % the advance is a whole number, and both ways
- * agree.
+ * <p>The columns are the editor's text layout's own ({@link ColumnStarts}): measured once per font
+ * on a run of characters ({@code editor/TextColumns}), so column {@code c} begins on the pixel where
+ * the editor draws its character, at any column. The width of a cell, for counting cells in a width
+ * ({@link #columnsIn}, {@link #holding}, {@link #aimingAt}), is that run's average advance, a
+ * {@code double}: fractional for most fonts on macOS (Menlo 12, the default there: 7.2246 points).
+ * Never {@code c × round(advance)}: rounding each cell first adds the error up along the line.
+ * Example: with the cells rounded to 7, column 80 sat at 560 points while the text's column 80 is
+ * at 577. On Linux and on Windows at 100 % the advance is a whole number, and the measured columns
+ * are {@code c × advance}, as {@link #CellMetrics(double, int)} gives them without measuring.
  *
- * @param advance    one character's width in pixels (points on macOS), more than 0
+ * <p>In an editor scrolled sideways, {@link #scrolledBy} gives the columns as the editor shows them
+ * ({@link ColumnStarts#scrolledBy}): where a float is placed ({@link FloatPlacement}).
+ *
+ * @param columns    where each column begins
  * @param lineHeight one line's height in pixels, at least 1
  */
-public record CellMetrics(double advance, int lineHeight) {
+public record CellMetrics(ColumnStarts columns, int lineHeight) {
 
     public CellMetrics {
-        if (!(advance > 0) || lineHeight < 1) {
-            throw new IllegalArgumentException("cell metrics " + advance + " × " + lineHeight);
+        if (columns == null || lineHeight < 1) {
+            throw new IllegalArgumentException("cell metrics " + columns + " × " + lineHeight);
         }
     }
 
-    /** Where column {@code col} begins, in pixels from column 0. Example: 578 for column 80 at 7.225. */
+    /**
+     * Columns at {@code round(c × advance)} ({@link ColumnStarts#uniform}): arithmetic without a
+     * measured layout, for the tests (the plug-in's cells come from {@code editor/TextColumns}).
+     *
+     * @param advance    one character's width in pixels (points on macOS), more than 0
+     * @param lineHeight one line's height in pixels, at least 1
+     */
+    public CellMetrics(double advance, int lineHeight) {
+        this(validAdvance(advance, lineHeight), lineHeight);
+    }
+
+    private static ColumnStarts validAdvance(double advance, int lineHeight) {
+        if (!(advance > 0) || Double.isInfinite(advance)) {
+            throw new IllegalArgumentException("cell metrics " + advance + " × " + lineHeight);
+        }
+        return ColumnStarts.uniform(advance);
+    }
+
+    /** One cell's width for counting cells in a width: the measured run's average advance. */
+    public double advance() {
+        return columns.advance();
+    }
+
+    /**
+     * These cells as an editor scrolled sideways to {@code scrollPixel} shows them
+     * ({@link ColumnStarts#scrolledBy}): column 0 is the text's column at the editor's left edge.
+     */
+    public CellMetrics scrolledBy(int scrollPixel) {
+        return new CellMetrics(columns.scrolledBy(scrollPixel), lineHeight);
+    }
+
+    /**
+     * Where column {@code col} begins, in pixels from column 0 (scrolled: from the editor's left
+     * edge, {@link #scrolledBy}). Example: 578 for column 80 at a uniform 7.225; 577 for Menlo 12's
+     * measured column 80 on macOS.
+     */
     public int x(int col) {
-        return (int) Math.round(col * advance);
+        return columns.x(col);
     }
 
     /** The width of {@code cols} cells from column 0. */
     public int width(int cols) {
-        return x(cols);
+        return columns.width(cols);
     }
 
     /** The width of column {@code col} itself: 7 or 8 pixels at 7.225, so that the next begins where it ends. */
@@ -50,7 +90,7 @@ public record CellMetrics(double advance, int lineHeight) {
     public int holding(int cols) {
         // Less a hair, so that a product a double puts a little above a whole number (8 × 10 as
         // 80.00000000001) is not taken one pixel up.
-        return (int) Math.ceil(cols * advance - 1e-9);
+        return (int) Math.ceil(cols * advance() - 1e-9);
     }
 
     /**
@@ -64,12 +104,12 @@ public record CellMetrics(double advance, int lineHeight) {
      * as after a sash dragged by hand.
      */
     public int aimingAt(int cols) {
-        return (int) Math.floor((cols + 0.5) * advance);
+        return (int) Math.floor((cols + 0.5) * advance());
     }
 
     /** How many whole cells fit in {@code pixels}, at least 1. Example: 110 in 800 at 7.225. */
     public int columnsIn(int pixels) {
-        return Math.max(1, (int) Math.floor(pixels / advance));
+        return Math.max(1, (int) Math.floor(pixels / advance()));
     }
 
     /**
@@ -77,13 +117,6 @@ public record CellMetrics(double advance, int lineHeight) {
      * next) holds it. Negative for a pixel before column 0.
      */
     public int columnAt(int px) {
-        int col = (int) Math.floor(px / advance);
-        while (x(col) > px) {
-            col--;
-        }
-        while (x(col + 1) <= px) {
-            col++;
-        }
-        return col;
+        return columns.columnAt(px);
     }
 }

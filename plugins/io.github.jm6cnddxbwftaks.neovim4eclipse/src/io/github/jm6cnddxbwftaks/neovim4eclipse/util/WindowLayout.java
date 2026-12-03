@@ -108,12 +108,14 @@ public final class WindowLayout {
 
     /**
      * What the size commands need to know about the current editor, in pixels: where its cells lie
-     * ({@link CellMetrics}: a line's height and the font's real advance; Vim counts in those), and
+     * ({@link CellMetrics}: a line's height and the font's columns as its text layout puts them;
+     * Vim counts in those), and
      * the height and width of the text itself (the editor without its tab row, rulers and the
      * text widget's left and right margins: the width Neovim's columns are counted in), for
      * {@code 10 Ctrl-W _}, which means ten lines of text.
      *
-     * <p>N characters are counted at the font's real advance, never as N rounded cells: at Menlo 12
+     * <p>N characters are counted at the font's advance ({@link CellMetrics#advance}, the average
+     * of its measured columns), never as N rounded cells: at Menlo 12
      * (7.225 points, macOS) {@code 80 Ctrl-W |} makes the text 578 points wide, 80 of the text's
      * columns; 80 cells of 7 made it 560, about 77 columns. {@code N Ctrl-W |} aims at the middle of
      * the widths that hold N whole columns ({@link CellMetrics#aimingAt}: 75 for 10, where 73 to 79

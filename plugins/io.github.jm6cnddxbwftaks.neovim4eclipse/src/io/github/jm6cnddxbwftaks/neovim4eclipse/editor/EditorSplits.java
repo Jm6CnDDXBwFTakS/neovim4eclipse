@@ -680,7 +680,7 @@ final class EditorSplits {
             return;
         }
         Rectangle area = text.getClientArea();
-        // A page's grid cells, not its canvas's own font; a text editor's text font at its real advance.
+        // A page's grid cells, not its canvas's own font; a text editor's text font, its columns measured.
         CellMetrics cells = OverlayFrame.cells(text);
         // Neovim's columns are counted inside a text widget's margins (ViewportFollower.cells).
         int margins = text instanceof StyledText styled ? styled.getLeftMargin() + styled.getRightMargin() : 0;

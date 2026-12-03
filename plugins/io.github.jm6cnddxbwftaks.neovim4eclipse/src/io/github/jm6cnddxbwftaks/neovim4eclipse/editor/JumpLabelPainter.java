@@ -190,8 +190,8 @@ final class JumpLabelPainter {
         if (document == null) {
             return List.of();
         }
-        // The one measure of a cell (util/CellMetrics): the font's real advance, not its rounding.
-        CellMetrics cellsOf = new CellMetrics(GridCanvas.advanceOf(gc, widget.getFont()), 1);
+        // The one measure of a cell (util/CellMetrics): the font's columns as the text lays them out.
+        CellMetrics cellsOf = TextColumns.cells(widget.getFont(), 1);
         int chars = widget.getCharCount();
         int firstLine = widget.getTopIndex() - 1;
         int lastLine = widget.getLineIndex(widget.getClientArea().height) + 1;

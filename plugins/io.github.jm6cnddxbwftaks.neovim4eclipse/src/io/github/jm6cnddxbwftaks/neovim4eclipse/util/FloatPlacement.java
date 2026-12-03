@@ -8,9 +8,10 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  *
  * <h2>The rule</h2>
  * One rule for every float: the row and column Neovim worked out for it, counted from the editor's
- * window ({@link FloatWindow}), placed on Eclipse's cells ({@link CellMetrics}: column {@code c} at
- * {@code round(c × the font's real advance)}, row {@code r} at {@code r × the line height}). Neovim's window has the editor's rows and columns
- * ({@code LuaScripts.VIEWPORT}), so a cell of Neovim's is a cell of the editor's.
+ * window ({@link FloatWindow}), placed on Eclipse's cells ({@link CellMetrics}: column {@code c}
+ * where the editor's text layout puts it, row {@code r} at {@code r × the line height}). Neovim's
+ * window has the editor's rows and columns ({@code LuaScripts.VIEWPORT}), so a cell of Neovim's is a
+ * cell of the editor's.
  *
  * <p>Three corrections, because the editor is measured in pixels and its last row and column are
  * seldom whole:
@@ -40,7 +41,15 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  *
  * <p>Columns count from Neovim's window's first shown column, and so do the editor's: the two
  * scroll sideways together (docs/design/VIEWPORT.md, 3.5), so column {@code c} of Neovim's window
- * is the editor's column {@code c} from where its text begins, scrolled or not.
+ * is the text's column {@code first + c}, where {@code first} is the column at the editor's left
+ * edge. The caller passes the cells as the scrolled editor shows them
+ * ({@link CellMetrics#scrolledBy}): column {@code c} at the text layout's x of column
+ * {@code first + c} less the scroll, exactly where {@code StyledText} draws that character. Example:
+ * Menlo 12 on macOS, scrolled to 1473 (where column 204 begins), a box under the cursor at
+ * Neovim's column 45 stands at the text's column 249, 1798 − 1473 = 325 points from the text's left
+ * edge, under the caret; by {@code round(c × 7.23)}, the advance a run's extent gives, it stood 2
+ * points to the right. A float at the window's column 0 keeps the text's left edge (the first-column
+ * rule above), also when the edge cuts that column and the column begins a little before it.
  *
  * <h2>The text's margins</h2>
  * Eclipse's text does not begin at the widget's edge: {@code StyledText} keeps margins around it

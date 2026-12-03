@@ -421,8 +421,8 @@ refused with Vim's E382. A page's window is drawn from its grid (`NeovimSession.
 Neovim and keeps its last cells, so it changes only while it has the focus. The overlays a text
 editor shows (floats, ui2's line among them, and the `q:` panel) take any SWT `Canvas` as
 their host, sized by its line height (`OverlayFrame.lineHeight`: a `StyledText` line or a page's
-grid row) and placed on the cells of `util/CellMetrics` (`GridCanvas.metrics`: the font's real
-advance), so a page shows them over itself, Neovim's command line included. The split size
+grid row) and placed on the cells of `util/CellMetrics` (`GridCanvas.metrics`: the font's columns
+as its text layout puts them, `editor/TextColumns`), so a page shows them over itself, Neovim's command line included. The split size
 commands count characters with the same measure (`OverlayFrame.cells`). ([GLOSSARY.md](GLOSSARY.md) has the words.)
 
 ### 7. Eclipse is Neovim's clipboard provider
@@ -508,8 +508,9 @@ editor does not scroll to the window's remembered view and back.
 
 The plug-in draws nothing of Neovim's screen, but Neovim's screen commands (`H`, `L`, `Ctrl-D`,
 `'scrolloff'`) count its rows, so they must be the editor's. `editor/ViewportFollower` measures the
-attached editor's text area in cells (width over the font's real advance, the one measure of a
-cell that the floats and the status row use too, `util/CellMetrics`; height over the line height) on every resize and paint, and sends a changed size with `setEditorSizeAsync`. The
+attached editor's text area in cells (width over the font's advance, from its columns as the text
+layout puts them, `editor/TextColumns`, the one measure of a cell that the floats and the status row
+use too, `util/CellMetrics`; height over the line height) on every resize and paint, and sends a changed size with `setEditorSizeAsync`. The
 session asks `LuaScripts.VIEWPORT_OVERHEAD` what Neovim draws besides the window (status line rows,
 number and sign columns, the user's own settings), adds it (`util/ViewportSize`), and calls
 `nvim_ui_try_resize`; an `OptionSet` on such an option (`:set number`) makes it resize again. With

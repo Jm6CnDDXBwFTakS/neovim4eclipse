@@ -11,6 +11,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatPlacement.Box;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatPlacement.Margins;
 
 /**
  * Where a floating window goes in the editor: cells of 10x20 pixels in an editor of 805x470, whose
@@ -134,6 +135,27 @@ class FloatPlacementTest {
         Box box = FloatPlacement.place(new FloatWindow(place0(10, 2), 3, 80, 40, 120, 50), menlo, 2000, 600);
         assertEquals(578, box.x());
         assertEquals(menlo.width(10), box.width());
+    }
+
+    /**
+     * A box under the cursor in an editor scrolled sideways (FloatingWindowsEndToEndTest's column
+     * 249, Menlo 12 on macOS, its columns as the text layout puts them: ColumnStartsTest): Neovim's
+     * window column 45 is the text's column 249, and the box begins where the editor draws it, the
+     * left margin of 2 plus 1798 less the scroll. Scrolled to column 204's first pixel (1473) that
+     * is 327; scrolled to 1475, inside column 204's cell, 325, the caret's x either way.
+     */
+    @Test
+    void aBoxUnderTheCursorStandsWhereTheScrolledEditorDrawsItsColumn() {
+        int[] starts = new int[4097];
+        for (int c = 0; c <= 4096; c++) {
+            starts[c] = (int) Math.floor(c * 14796 / 2048.0);
+        }
+        CellMetrics menlo = new CellMetrics(ColumnStarts.measured(starts), 15);
+        FloatWindow under = new FloatWindow(place0(8, 3), 1, 45, 40, 138, 50);
+        Margins margins = new Margins(2, 0, 0);
+        assertEquals(2 + 1798 - 1473, FloatPlacement.place(under, menlo.scrolledBy(1473), 1004, 600, margins).x());
+        assertEquals(2 + 1798 - 1475, FloatPlacement.place(under, menlo.scrolledBy(1475), 1004, 600, margins).x());
+        assertEquals(2 + 325, FloatPlacement.place(under, menlo, 1004, 600, margins).x(), "unscrolled: the text's column 45");
     }
 
 }

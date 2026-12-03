@@ -19,6 +19,7 @@ import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CellMetrics;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatPlacement;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 
@@ -385,12 +386,18 @@ final class FloatingWindows {
         FloatPlacement.Margins margins = host instanceof StyledText text
                 ? new FloatPlacement.Margins(text.getLeftMargin(), text.getTopMargin(), text.getRightMargin())
                 : FloatPlacement.Margins.NONE;
+        // The text's columns as the editor shows them now, scrolled sideways or not
+        // (CellMetrics.scrolledBy): a float's column c is where the editor draws its character.
+        // ui2's windows and the : line's list keep the unscrolled cells: they lie on the status
+        // line's and command line's rows, drawn across the client area (StatusLineRow).
+        int scroll = host instanceof StyledText text && !text.getWordWrap() ? text.getHorizontalPixel() : 0;
         for (FloatWindow window : shown) {
             GridCanvas canvas = canvases.get(window.grid().window());
             if (canvas == null || canvas.isDisposed()) {
                 continue;
             }
-            FloatPlacement.Box box = FloatPlacement.place(window, canvas.metrics(), area.width, area.height, margins);
+            CellMetrics cells = window.fromBottom() ? canvas.metrics() : canvas.metrics().scrolledBy(scroll);
+            FloatPlacement.Box box = FloatPlacement.place(window, cells, area.width, area.height, margins);
             Rectangle bounds = new Rectangle(area.x + box.x(), area.y + box.y(), box.width(), box.height());
             if (!bounds.equals(canvas.getBounds())) {
                 canvas.setBounds(bounds);

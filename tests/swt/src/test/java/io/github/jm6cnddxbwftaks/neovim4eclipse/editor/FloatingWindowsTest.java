@@ -29,6 +29,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ColumnStarts;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
@@ -270,6 +271,27 @@ class FloatingWindowsTest {
                 2 * canvas.cellHeight()), canvas.getBounds());
         assertEquals("xxxxxx", canvas.grid().row(0));
         assertTrue((canvas.getStyle() & SWT.NO_FOCUS) != 0, "it only shows: the keys stay the editor's");
+    }
+
+    /**
+     * In an editor scrolled sideways, here to 3 pixels inside column 204's cell (where the scroll bar
+     * can leave it), Neovim's window column 45 is the text's column 249, and the window stands where
+     * the editor draws that character, the caret's x ({@code CellMetrics.scrolledBy}). Placed on
+     * the unscrolled columns it would stand 3 pixels to the right, on every platform.
+     */
+    @Test
+    void aWindowInAnEditorScrolledSidewaysStandsOnTheColumnTheEditorDraws() {
+        host.setMargins(2, 0, 0, 0);
+        host.setText("0".repeat(2000));
+        shell.setSize(700, 400);
+        shell.open();
+        ColumnStarts columns = TextColumns.of(host.getFont());
+        host.setHorizontalPixel(columns.x(204) + 3);
+        assertEquals(columns.x(204) + 3, host.getHorizontalPixel(), "scrolled inside column 204");
+        floats.show(List.of(new FloatWindow(window(1002, 6, 2, 3, 45, 50).grid(), 3, 45, 10, 80, 50)));
+        GridCanvas canvas = floats.canvas(1002);
+        int caretX = host.getLocationAtOffset(249).x;
+        assertEquals(host.getClientArea().x + caretX, canvas.getBounds().x, "under the text's column 249");
     }
 
     /**

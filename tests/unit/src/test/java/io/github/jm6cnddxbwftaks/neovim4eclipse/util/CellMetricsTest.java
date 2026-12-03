@@ -9,8 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 
 /**
- * {@link CellMetrics}: cells at the font's real advance, the error not added up along the line. The
- * numbers are the macOS session's probe (Menlo 12, Eclipse's default text font there: 7.225 points).
+ * {@link CellMetrics}: cells at the font's advance, the error not added up along the line. Most
+ * numbers use a uniform advance of 7.225 points (an early probe's Menlo 12 on macOS); the columns
+ * the text layout really gives are {@link ColumnStartsTest}'s, and {@link #measuredColumnsAsScrolled}
+ * uses them.
  */
 class CellMetricsTest {
 
@@ -102,5 +104,27 @@ class CellMetricsTest {
     void noCellsOfNoWidth() {
         assertThrows(IllegalArgumentException.class, () -> new CellMetrics(0, 15));
         assertThrows(IllegalArgumentException.class, () -> new CellMetrics(7.2, 0));
+        assertThrows(IllegalArgumentException.class, () -> new CellMetrics(Double.POSITIVE_INFINITY, 15));
+        assertThrows(IllegalArgumentException.class, () -> new CellMetrics((ColumnStarts) null, 15));
+    }
+
+    /**
+     * The text layout's columns (Menlo 12 on macOS, as {@link ColumnStartsTest} measured them),
+     * and the same as an editor scrolled sideways to 1475 shows them: column 45 of the view is the
+     * text's 249, at 1798 − 1475 = 323, where the caret is; the line height stays.
+     */
+    @Test
+    void measuredColumnsAsScrolled() {
+        int[] starts = new int[4097];
+        for (int c = 0; c <= 4096; c++) {
+            starts[c] = (int) Math.floor(c * 14796 / 2048.0);
+        }
+        CellMetrics menlo = new CellMetrics(ColumnStarts.measured(starts), 15);
+        assertEquals(1798, menlo.x(249));
+        CellMetrics scrolled = menlo.scrolledBy(1475);
+        assertEquals(323, scrolled.x(45));
+        assertEquals(15, scrolled.lineHeight());
+        assertEquals(menlo.advance(), scrolled.advance());
+        assertEquals(44, scrolled.columnAt(scrolled.x(44)));
     }
 }

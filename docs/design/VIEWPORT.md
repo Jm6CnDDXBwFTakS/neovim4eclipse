@@ -142,8 +142,8 @@ numbers sent (section 3.1).
 
 - `editor/ViewportFollower.cells` (SWT, tested in `tests/swt`, `ViewportFollowerTest`) reads the
   `StyledText`'s area, margins and line height, and `util/ViewportSize.editorCells` (tested in
-  `tests/unit`) turns them into cells: the text area's width over the font's real advance (a run of
-  characters' `GC.textExtent` over their number, `GridCanvas.advanceOf`, the one measure of a cell,
+  `tests/unit`) turns them into cells: the text area's width over the font's advance (the average
+  of its columns as the text layout puts them, `editor/TextColumns`, the one measure of a cell,
   `util/CellMetrics`, fractional on macOS), its height over the line height. Only whole
   characters and whole lines count (a partly visible last line does not, as in Vim). Example:
   720 × 520 pixels of a font 9 pixels wide and 13 high are 80 columns and 40 rows.
@@ -281,7 +281,11 @@ With word wrap off, Neovim's `leftcol` (the window's first shown column, 0-based
   cursor, so only `WinScrolled` reports it). `NotificationBridge` hands it to `Sink.onTopLine` with
   the top line, so the editor scrolls sideways before the caret is placed, and Eclipse's own reveal
   has nothing to do. `ViewportFollower` scrolls to the column's first pixel,
-  `CellMetrics.x(leftcol)`: column 30 in a font of 8-pixel cells is pixel 240.
+  `CellMetrics.x(leftcol)`: column 30 in a font of 8-pixel cells is pixel 240. That pixel is the
+  editor's own: the font's columns are measured once on its text layout (`editor/TextColumns`,
+  `util/ColumnStarts`), where `StyledText` draws them, not worked out from an advance. On macOS the
+  two differ: Menlo 12's layout puts column 204 at 1473 points, while `round(204 × 7.23)`, the
+  advance a run's extent gives, is 1475.
 - **Eclipse to Neovim.** A paint that finds the editor scrolled sideways sends the column holding
   its first pixel (`CellMetrics.columnAt`) with the top line (`scrollToAsync(…, leftcol)`), and
   `SET_TOPLINE` drags Neovim's cursor into the new columns as `zl` would (`set_leftcol(…, 'drag')`,
@@ -297,8 +301,14 @@ With word wrap off, Neovim's `leftcol` (the window's first shown column, 0-based
   (`NeovimWheel.sidewaysNotch`), as the vertical wheel there is a notch of lines.
 - **Floats and the margins.** A float's column counts from Neovim's window's first shown column,
   now the editor's too, and is placed from the text's left margin (`util/FloatPlacement`, "The
-  text's margins"), where the editor's columns begin: a box under the cursor stands under the
-  caret, scrolled or not.
+  text's margins"), where the editor's columns begin, on the columns as the scrolled editor shows
+  them (`CellMetrics.scrolledBy` of its horizontal pixel): column `c` at the text layout's x of
+  the column at the left edge plus `c`, less the scroll. A box under the cursor stands under the
+  caret at any column, scrolled or not, also where the scroll bar left the editor inside a column;
+  the one exception is a float at the window's column 0 when the edge cuts that column: it keeps
+  the text's left edge, as every float starting at column 0 does (`FloatPlacement`'s first-column
+  rule). Before the columns were measured, macOS put the box 2 points right of the caret at column
+  249.
 - **Where Eclipse cannot follow.** `StyledText` scrolls no further than its longest measured line
   ends, while Neovim centers the cursor on a long jump (`250|` in a window of 80 columns gives a
   leftcol of 209, past where Eclipse stops on a line of 300). The editor then stops short; its

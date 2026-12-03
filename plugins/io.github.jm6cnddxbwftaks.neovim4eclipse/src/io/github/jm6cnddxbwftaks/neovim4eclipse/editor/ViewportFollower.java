@@ -6,12 +6,12 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Font;
-import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Listener;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CellMetrics;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ColumnStarts;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
 
 /**
@@ -19,8 +19,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
  * editor's word wrap, in both directions, and the editor scrolled to Neovim's top line and leftcol
  * (docs/design/VIEWPORT.md, 3.1, 3.2, 3.5 and D2). One per attached editor.
  *
- * <p><b>Size.</b> The text area is measured in cells: its width over the font's real advance
- * ({@link #cellAdvance}, the one measure of a cell, {@code util/CellMetrics}), its height over the
+ * <p><b>Size.</b> The text area is measured in cells: its width over the font's advance, the
+ * average of its columns as the text layout puts them ({@link #cellAdvance}, the one measure of a
+ * cell, {@code util/CellMetrics}), its height over the
  * line height ({@link #cells}). Example: 720 × 520 pixels of a font
  * 9 pixels wide and 13 high are 80 columns and 40 rows. The size is sent when it changes, which
  * catches a resized window or part, a new font (Ctrl+= zooms it) and word wrap toggled on or off
@@ -52,7 +53,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
  *
  * <p><b>Sideways</b> (only without word wrap; docs/design/VIEWPORT.md, 3.5), the same in cells:
  * Neovim's leftcol (its first text column, {@code winsaveview().leftcol}) comes with each top line,
- * and the editor scrolls to that column's pixel ({@code CellMetrics.x}), before the caret moves; a
+ * and the editor scrolls to that column's first pixel ({@code CellMetrics.x}, the font's columns as
+ * its text layout puts them: {@link TextColumns}), before the caret moves; a
  * sideways scroll of Eclipse's own (the scroll bar) goes to Neovim at the next paint, as the column
  * whose cell holds the editor's first pixel. Example, cells of 8 pixels: {@code 90|} on a long line
  * in an editor of 40 columns makes Neovim's leftcol 69, and the editor scrolls to pixel 552. That is
@@ -128,8 +130,10 @@ final class ViewportFollower {
     private final Editor editor;
     private final Listener listener = this::onWidgetEvent;
 
-    /** The font {@link #charWidth} was measured with; a new font is measured again. */
+    /** The font {@link #columns} were measured for; a new font is measured again. */
     private Font measuredFont;
+    /** Where the font's columns begin ({@link TextColumns}); {@code null} before the first measure. */
+    private ColumnStarts columns;
     private double charWidth;
     /** The cells last sent, {@code {columns, rows}}; {@code null} before the first. */
     private int[] sent;
@@ -266,9 +270,12 @@ final class ViewportFollower {
         return Math.max(0, cells().columnAt(text.getHorizontalPixel()));
     }
 
-    /** Where the editor's cells lie: the font's real advance, the one measure of a cell. */
+    /**
+     * Where the editor's cells lie: the font's columns as its text layout puts them, the one measure
+     * of a cell, so that the scroll to a leftcol lands on that column's first pixel exactly.
+     */
     private CellMetrics cells() {
-        return new CellMetrics(charWidth, text.getLineHeight());
+        return new CellMetrics(columns, Math.max(1, text.getLineHeight()));
     }
 
     /**
@@ -338,7 +345,8 @@ final class ViewportFollower {
         Font font = text.getFont();
         if (font != measuredFont) {
             measuredFont = font;
-            charWidth = cellAdvance(text);
+            columns = TextColumns.of(font);
+            charWidth = columns.advance();
         }
         int[] cells = cells(text, charWidth);
         if (sent == null || sent[0] != cells[0] || sent[1] != cells[1]) {
@@ -361,16 +369,11 @@ final class ViewportFollower {
     }
 
     /**
-     * One cell's width for the widget's font: the editor font's real advance, the one measure of a
-     * cell ({@code util/CellMetrics}, {@link GridCanvas#advanceOf}), which the floats and the status
-     * row draw with too, so that Neovim's window has exactly the columns the editor shows.
+     * One cell's width for the widget's font: the average advance of its columns as the text layout
+     * puts them ({@link TextColumns}, {@code util/CellMetrics}), which the floats and the status row
+     * draw with too, so that Neovim's window has exactly the columns the editor shows.
      */
     static double cellAdvance(StyledText text) {
-        GC gc = new GC(text);
-        try {
-            return GridCanvas.advanceOf(gc, text.getFont());
-        } finally {
-            gc.dispose();
-        }
+        return TextColumns.of(text.getFont()).advance();
     }
 }
