@@ -272,6 +272,34 @@ class FloatingWindowsTest {
         assertTrue((canvas.getStyle() & SWT.NO_FOCUS) != 0, "it only shows: the keys stay the editor's");
     }
 
+    /**
+     * Inside the text's margins ({@code util/FloatPlacement}, "The text's margins"): a window at
+     * column 4 begins the left margin plus 4 cells in, where the text's column 4 is drawn, and the
+     * top margin down; ui2's windows keep the client area, as the status line's row does; a host
+     * that is not a {@code StyledText} (a page editor's grid) has no margins.
+     */
+    @Test
+    void aWindowLiesInsideTheTextsMarginsExceptUi2sAndOnAHostWithoutThem() {
+        host.setMargins(2, 3, 4, 0);
+        floats.show(List.of(window(1002, 6, 2, 3, 4, 50)));
+        GridCanvas canvas = floats.canvas(1002);
+        Rectangle area = host.getClientArea();
+        assertEquals(area.x + 2 + canvas.cellX(4), canvas.getBounds().x, "the left margin and 4 cells");
+        assertEquals(area.y + 3 + 3 * canvas.cellHeight(), canvas.getBounds().y, "the top margin and 3 rows");
+
+        floats.show(List.of(withCursor(1003, 0, 0, true)));
+        assertEquals(area.x + floats.canvas(1003).cellX(4), floats.canvas(1003).getBounds().x,
+                "ui2's window: from the client area's edge");
+
+        GridCanvas page = new GridCanvas(shell, GridCanvas.lookOf(host), SWT.NONE); // a page editor's grid
+        page.setSize(600, 300);
+        FloatingWindows pageFloats = new FloatingWindows(page, (grid, button, action, modifier, row, col) -> { });
+        pageFloats.show(List.of(window(1004, 6, 2, 3, 4, 50)));
+        GridCanvas onPage = pageFloats.canvas(1004);
+        assertEquals(onPage.cellX(4), onPage.getBounds().x - page.getClientArea().x, "no margins");
+        pageFloats.dispose();
+    }
+
     @Test
     void aWindowOnTheLastRowSitsOnTheEditorsBottomEdgeAlsoAfterAResize() {
         floats.show(List.of(window(1002, 40, 2, 8, 0, 50)));

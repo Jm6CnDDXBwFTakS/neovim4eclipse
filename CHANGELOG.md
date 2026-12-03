@@ -23,6 +23,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- Floating windows (a completion list, a hover box, a picker) lined up 2 pixels left of the text's
+  characters: they were placed from the editor's edge, not from the margin where its text begins.
+  They now stand on the text's columns.
 - A picker or another floating window opened right after an editor opens is laid out for the
   editor's real height. Neovim's screen was one row taller for a few milliseconds, until the status
   line under the editor appeared, and a picker opened then moved its list a row when Neovim shrank,

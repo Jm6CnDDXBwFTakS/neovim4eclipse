@@ -97,6 +97,27 @@ class FloatPlacementTest {
         assertEquals(new Box(0, 0, 140, 40), place(14, 2, -1, -3));
     }
 
+    /**
+     * Inside the text's margins (left 2, top 5, right 3, as {@code StyledText} keeps them): a float
+     * in the middle begins under its column of text, 2 pixels in; one that reaches the last column
+     * ends at the text's right edge, not over the right margin; one from the first column begins at
+     * the text's left edge. ui2's windows keep the client area, as the status line's row does.
+     */
+    @Test
+    void aFloatLiesInsideTheTextsMarginsExceptUi2s() {
+        FloatPlacement.Margins margins = new FloatPlacement.Margins(2, 5, 3);
+        int width = AREA_W + 5;
+        int height = AREA_H + 5;
+        assertEquals(new Box(42, 125, 140, 40), FloatPlacement.place(
+                new FloatWindow(place0(14, 2), 6, 4, 23, 80, 50), CELLS, width, height, margins));
+        assertEquals(new Box(647, 5, 160, 80), FloatPlacement.place(
+                new FloatWindow(place0(16, 4), 0, 64, 23, 80, 50), CELLS, width, height, margins));
+        assertEquals(new Box(2, 375, 800, 100), FloatPlacement.place(
+                new FloatWindow(place0(80, 5), 18, 0, 23, 80, 50), CELLS, width, height, margins));
+        assertEquals(new Box(780, 415, 30, 20), FloatPlacement.place(
+                new FloatWindow(place0(3, 1), 20, 77, 23, 80, 50, true), CELLS, width, height, margins));
+    }
+
     private static GridSnapshot place0(int columns, int rows) {
         return new GridSnapshot(1002, columns, rows, Collections.nCopies(columns * rows, " "), new int[columns * rows],
                 Map.of(), new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), -1, -1);

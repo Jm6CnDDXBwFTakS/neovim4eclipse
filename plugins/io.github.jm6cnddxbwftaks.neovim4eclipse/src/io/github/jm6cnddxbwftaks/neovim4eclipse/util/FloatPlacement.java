@@ -40,7 +40,19 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  *
  * <p>Columns count from Neovim's window's first shown column, and so do the editor's: the two
  * scroll sideways together (docs/design/VIEWPORT.md, 3.5), so column {@code c} of Neovim's window
- * is the editor's column {@code c} from its left edge, scrolled or not.
+ * is the editor's column {@code c} from where its text begins, scrolled or not.
+ *
+ * <h2>The text's margins</h2>
+ * Eclipse's text does not begin at the widget's edge: {@code StyledText} keeps margins around it
+ * (a left margin of 2 pixels in Eclipse's text editors), and Neovim's window has the columns and
+ * rows inside them ({@code ViewportFollower.cells}). So a float is placed in the text area
+ * ({@link Margins}): column {@code c} at {@code left + cells.x(c)}, row {@code r} at
+ * {@code top + r × the line height}, and the edges of the rules above are the text area's. Example:
+ * a completion list under column 4 of 10-pixel cells, with a left margin of 2, begins at pixel 42,
+ * under the character, not at 40, 2 pixels to its left. ui2's windows and the {@code :} line's list
+ * ({@link FloatWindow#fromBottom}) are the exception: they lie on the status line's and the
+ * command line's rows, which are drawn across the whole client area from its left edge
+ * ({@code editor/StatusLineRow}), so they keep the client area.
  *
  * <p>Not corrected: a row of Eclipse's that is higher than a line (a code mining above it) or a
  * line Eclipse wraps at another character than Neovim. A float anchored to a text position can
@@ -52,11 +64,23 @@ public final class FloatPlacement {
     public record Box(int x, int y, int width, int height) {
     }
 
+    /**
+     * The widget's margins around its text, in pixels ({@code StyledText.getLeftMargin()} and its
+     * like): the text area is the client area less these. The bottom one is left out on purpose:
+     * the status line's row is drawn in it ({@code editor/StatusLineRow}), and a float that reaches
+     * the window's last row sits on the client area's bottom edge, as it did before margins counted.
+     */
+    public record Margins(int left, int top, int right) {
+        /** No margins: a host whose cells start at its edge (a page editor's canvas). */
+        public static final Margins NONE = new Margins(0, 0, 0);
+    }
+
     private FloatPlacement() {
     }
 
     /**
-     * The rectangle of {@code window}.
+     * The rectangle of {@code window} in an area without margins: its cells start at its top left
+     * corner.
      *
      * @param cells      where the cells lie ({@link CellMetrics}): column {@code c} begins at
      *                   {@code cells.x(c)}, as the text's column {@code c} does
@@ -64,6 +88,31 @@ public final class FloatPlacement {
      * @param areaHeight likewise
      */
     public static Box place(FloatWindow window, CellMetrics cells, int areaWidth, int areaHeight) {
+        return place(window, cells, areaWidth, areaHeight, Margins.NONE);
+    }
+
+    /**
+     * The rectangle of {@code window} in a client area whose text lies inside {@code margins}
+     * (see "The text's margins" above).
+     *
+     * @param cells      where the cells lie ({@link CellMetrics}), counted from the text area's
+     *                   left edge
+     * @param areaWidth  the editor's client area, margins included
+     * @param areaHeight likewise
+     * @param margins    the widget's margins around its text
+     */
+    public static Box place(FloatWindow window, CellMetrics cells, int areaWidth, int areaHeight, Margins margins) {
+        if (window.fromBottom()) {
+            return placeIn(window, cells, areaWidth, areaHeight);
+        }
+        int textWidth = Math.max(0, areaWidth - margins.left() - margins.right());
+        int textHeight = Math.max(0, areaHeight - margins.top());
+        Box box = placeIn(window, cells, textWidth, textHeight);
+        return new Box(margins.left() + box.x(), margins.top() + box.y(), box.width(), box.height());
+    }
+
+    /** {@link #place} in an area whose cells start at its top left corner. */
+    private static Box placeIn(FloatWindow window, CellMetrics cells, int areaWidth, int areaHeight) {
         int columns = window.grid().width();
         int rows = window.grid().height();
         int cellHeight = cells.lineHeight();

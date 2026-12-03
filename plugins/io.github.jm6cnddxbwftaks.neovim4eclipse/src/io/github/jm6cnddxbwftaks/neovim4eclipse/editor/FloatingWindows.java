@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.eclipse.swt.SWT;
+import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.events.ControlListener;
 import org.eclipse.swt.events.PaintListener;
 import org.eclipse.swt.graphics.Rectangle;
@@ -379,12 +380,17 @@ final class FloatingWindows {
             return;
         }
         Rectangle area = host.getClientArea();
+        // The editor's text lies inside its margins, and Neovim's columns with it (FloatPlacement,
+        // "The text's margins"); a page editor's canvas has none.
+        FloatPlacement.Margins margins = host instanceof StyledText text
+                ? new FloatPlacement.Margins(text.getLeftMargin(), text.getTopMargin(), text.getRightMargin())
+                : FloatPlacement.Margins.NONE;
         for (FloatWindow window : shown) {
             GridCanvas canvas = canvases.get(window.grid().window());
             if (canvas == null || canvas.isDisposed()) {
                 continue;
             }
-            FloatPlacement.Box box = FloatPlacement.place(window, canvas.metrics(), area.width, area.height);
+            FloatPlacement.Box box = FloatPlacement.place(window, canvas.metrics(), area.width, area.height, margins);
             Rectangle bounds = new Rectangle(area.x + box.x(), area.y + box.y(), box.width(), box.height());
             if (!bounds.equals(canvas.getBounds())) {
                 canvas.setBounds(bounds);

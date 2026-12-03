@@ -456,6 +456,7 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
      * editor not scrolled sideways, and sometimes above the line. The routes: a jump to the
      * column ({@code 250|}, which Neovim centers in its window), and the line's end
      * then back ({@code $} then {@code 50h}, which scrolls one column at a time on the way back).
+     * The box's left edge is the caret's: both count from the text's left margin.
      */
     @Test
     void aBoxUnderTheCursorStandsUnderTheCaretAfterAJumpSideways() {
@@ -489,9 +490,9 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
             settle();
             Point caret = widget.getLocationAtOffset(widget.getCaretOffset());
             Rectangle b = box.getBounds();
-            // Floats are placed from the client area's edge, the text from its left margin.
-            int textX = caret.x - widget.getLeftMargin();
-            return Math.abs(b.x - textX) <= 1 && b.y >= caret.y + widget.getLineHeight() - 1;
+            // Both from the text's left margin (FloatPlacement, "The text's margins"): Eclipse's
+            // text editors have one of 2 pixels, which the box once left out.
+            return Math.abs(b.x - caret.x) <= 1 && b.y >= caret.y + widget.getLineHeight() - 1;
         }, () -> "; the box is at " + box.getBounds() + ", the caret at "
                 + widget.getLocationAtOffset(widget.getCaretOffset()) + ", the editor scrolled "
                 + widget.getHorizontalPixel() + " px, Neovim's leftcol "

@@ -292,6 +292,10 @@ With word wrap off, Neovim's `leftcol` (the window's first shown column, 0-based
   `scrollColumnsAsync`, added up while Neovim is busy, as the vertical wheel; `SCROLL_COLUMNS` moves
   the leftcol by them and drags the cursor. SWT's `count` is the cells (GTK reports 3 per notch,
   negative to the right); `'mousescroll'`'s `hor:` is not used, as `ver:` is not.
+- **Floats and the margins.** A float's column counts from Neovim's window's first shown column,
+  now the editor's too, and is placed from the text's left margin (`util/FloatPlacement`, "The
+  text's margins"), where the editor's columns begin: a box under the cursor stands under the
+  caret, scrolled or not.
 - **Where Eclipse cannot follow.** `StyledText` scrolls no further than its longest measured line
   ends, while Neovim centers the cursor on a long jump (`250|` in a window of 80 columns gives a
   leftcol of 209, past where Eclipse stops on a line of 300). The editor then stops short; its
