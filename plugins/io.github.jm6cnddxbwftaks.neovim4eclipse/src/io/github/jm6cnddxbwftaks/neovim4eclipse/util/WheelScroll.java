@@ -46,6 +46,45 @@ public final class WheelScroll {
     private WheelScroll() {
     }
 
+    /** What one wheel step that fell through a float does to the text below ({@link #throughFloat}). */
+    public enum ThroughFloat {
+        /** Nothing: a modifier the text's wheel does not scroll with (Alt). */
+        NONE,
+        /** A notch of lines up. */
+        LINES_UP,
+        /** A notch of lines down. */
+        LINES_DOWN,
+        /** A notch of cells to the left. */
+        CELLS_LEFT,
+        /** A notch of cells to the right. */
+        CELLS_RIGHT
+    }
+
+    /**
+     * What a wheel step Neovim would have had on a float that lets the mouse through does to the
+     * text below: what the same wheel does on the text ({@code editor/NeovimWheel}). The plain wheel
+     * scrolls lines; the sideways wheel, alone or with Shift, and Shift+wheel scroll cells (GTK and
+     * Windows send Shift+wheel as the vertical wheel with Shift held; up is to the left). Ctrl and
+     * Cmd never get here ({@code editor/GridMouse} leaves them out).
+     *
+     * @param action   Neovim's wheel action: {@code up}, {@code down}, {@code left} or {@code right}
+     * @param modifier Neovim's modifier letters ({@code GridMouse.modifiers}): {@code ""}, {@code "S"}, ...
+     * @return the scroll; example: {@code throughFloat("up", "S")} is {@link ThroughFloat#CELLS_LEFT}
+     */
+    public static ThroughFloat throughFloat(String action, String modifier) {
+        boolean shift = "S".equals(modifier);
+        if (!shift && !modifier.isEmpty()) {
+            return ThroughFloat.NONE;
+        }
+        return switch (action) {
+            case "up" -> shift ? ThroughFloat.CELLS_LEFT : ThroughFloat.LINES_UP;
+            case "down" -> shift ? ThroughFloat.CELLS_RIGHT : ThroughFloat.LINES_DOWN;
+            case "left" -> ThroughFloat.CELLS_LEFT;
+            case "right" -> ThroughFloat.CELLS_RIGHT;
+            default -> ThroughFloat.NONE;
+        };
+    }
+
     /**
      * The lines to scroll for one event.
      *

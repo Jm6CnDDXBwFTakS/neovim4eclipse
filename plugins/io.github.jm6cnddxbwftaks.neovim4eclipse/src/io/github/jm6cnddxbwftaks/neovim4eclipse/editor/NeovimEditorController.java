@@ -58,6 +58,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimModes;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WheelScroll;
 
 /**
  * Binds one {@link ITextEditor} to a {@link NeovimSession}.
@@ -1133,16 +1134,23 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /**
      * The mouse that fell through a float with {@code mouse = false} onto the text: the left button
-     * as a click in the text, the wheel as the wheel on it. The middle button in the text stays
-     * Eclipse's ({@link NeovimMouse}), and Eclipse does not see an event on the float's canvas, so
-     * it does nothing here; the sideways wheel is not passed on either (Neovim reports it as
-     * {@code left} and {@code right}). UI thread.
+     * as a click in the text, the wheel as the wheel on it, sideways too
+     * ({@code WheelScroll.throughFloat}: the sideways wheel and Shift+wheel scroll sideways), when
+     * Neovim scrolls for the wheel now ({@link NeovimWheel}). The middle button in the text stays Eclipse's
+     * ({@link NeovimMouse}), and Eclipse does not see an event on the float's canvas, so it does
+     * nothing here. UI thread.
      */
     private void mouseThroughFloat(String button, String action, String modifier, int x, int y) {
         if ("left".equals(button)) {
             mouse.fromFloat(action, modifier, x, y);
-        } else if ("wheel".equals(button) && modifier.isEmpty() && ("up".equals(action) || "down".equals(action))) {
-            wheel.notch("up".equals(action));
+        } else if ("wheel".equals(button)) {
+            switch (WheelScroll.throughFloat(action, modifier)) {
+                case LINES_UP -> wheel.notch(true);
+                case LINES_DOWN -> wheel.notch(false);
+                case CELLS_LEFT -> wheel.sidewaysNotch(true);
+                case CELLS_RIGHT -> wheel.sidewaysNotch(false);
+                case NONE -> { }
+            }
         }
     }
 

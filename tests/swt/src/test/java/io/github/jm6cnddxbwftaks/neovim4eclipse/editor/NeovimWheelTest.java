@@ -90,6 +90,21 @@ class NeovimWheelTest {
         assertEquals(List.of(3, -3), sent);
     }
 
+    /**
+     * A sideways notch that fell through a float scrolls the text below 3 cells, to the left
+     * negative, unless the sideways wheel is Eclipse's now (word wrap, insert mode).
+     */
+    @Test
+    void aSidewaysNotchThroughAFloatScrollsTheTextBelowSideways() {
+        wheel.sidewaysNotch(false);
+        wheel.sidewaysNotch(true);
+        assertEquals(List.of(3, -3), sentColumns);
+        sideways = false;
+        wheel.sidewaysNotch(true);
+        assertEquals(List.of(3, -3), sentColumns);
+        assertEquals(List.of(), sent, "no lines");
+    }
+
     @Test
     void aPageIsTheEditorLessTwoLines() {
         roll(-1, SWT.SCROLL_PAGE, 0);

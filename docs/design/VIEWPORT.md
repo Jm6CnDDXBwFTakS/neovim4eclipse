@@ -291,7 +291,10 @@ With word wrap off, Neovim's `leftcol` (the window's first shown column, 0-based
 - **The wheel.** `NeovimWheel` sends the sideways wheel and Shift+wheel as cells,
   `scrollColumnsAsync`, added up while Neovim is busy, as the vertical wheel; `SCROLL_COLUMNS` moves
   the leftcol by them and drags the cursor. SWT's `count` is the cells (GTK reports 3 per notch,
-  negative to the right); `'mousescroll'`'s `hor:` is not used, as `ver:` is not.
+  negative to the right); `'mousescroll'`'s `hor:` is not used, as `ver:` is not. Over a float
+  that lets the mouse through (which-key's panel), each notch Neovim would have had
+  (`GridMouse`: `<ScrollWheelLeft>`, or Shift+wheel up) is 3 cells the same way
+  (`NeovimWheel.sidewaysNotch`), as the vertical wheel there is a notch of lines.
 - **Floats and the margins.** A float's column counts from Neovim's window's first shown column,
   now the editor's too, and is placed from the text's left margin (`util/FloatPlacement`, "The
   text's margins"), where the editor's columns begin: a box under the cursor stands under the

@@ -313,6 +313,47 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
         });
     }
 
+    /**
+     * The sideways wheel and Shift+wheel on a float that takes no mouse (which-key's panel) scroll
+     * the text under it sideways, as they would without the float: a notch is 3 cells
+     * ({@code NeovimWheel.sidewaysNotch}), to the right for a swipe right (count −3) and for
+     * Shift+wheel down.
+     */
+    @Test
+    void theSidewaysWheelOnAFloatWithoutTheMouseScrollsTheTextBelowSideways() {
+        String line = "x".repeat(300);
+        document.set(line + "\n" + line + "\n");
+        settle();
+        SessionProbe.lua(session, """
+                vim.cmd('normal! gg0')
+                local buf = vim.api.nvim_create_buf(false, true)
+                vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'tip' })
+                vim.g.n4e_float = vim.api.nvim_open_win(buf, false, { relative = 'win', row = 1, col = 0,
+                  width = 3, height = 1, style = 'minimal', focusable = false })
+                """);
+        GridCanvas canvas = floatShowing("tip");
+        UiTestSupport.requireKeyboardFocus(widget, TIMEOUT_MS);
+        Event swipe = new Event();
+        swipe.x = 1;
+        swipe.y = 1;
+        swipe.count = -3;
+        swipe.doit = true;
+        canvas.notifyListeners(SWT.MouseHorizontalWheel, swipe);
+        waitUntil("Neovim's window scrolled 3 cells right", TIMEOUT_MS,
+                () -> Long.valueOf(3).equals(SessionProbe.lua(session, "return vim.fn.winsaveview().leftcol")),
+                () -> "; leftcol " + SessionProbe.lua(session, "return vim.fn.winsaveview().leftcol"));
+        Event shiftWheel = new Event();
+        shiftWheel.x = 1;
+        shiftWheel.y = 1;
+        shiftWheel.count = -3;
+        shiftWheel.stateMask = SWT.SHIFT;
+        shiftWheel.doit = true;
+        canvas.notifyListeners(SWT.MouseVerticalWheel, shiftWheel);
+        waitUntil("Shift+wheel down: 3 cells more", TIMEOUT_MS,
+                () -> Long.valueOf(6).equals(SessionProbe.lua(session, "return vim.fn.winsaveview().leftcol")),
+                () -> "; leftcol " + SessionProbe.lua(session, "return vim.fn.winsaveview().leftcol"));
+    }
+
     /** One notch of the wheel away from the user, on {@code canvas}. */
     private static void wheelDown(GridCanvas canvas) {
         Event wheel = new Event();

@@ -47,4 +47,21 @@ class WheelScrollTest {
     void nothingIsNothing() {
         assertEquals(0, WheelScroll.lines(0, SCROLL_LINE, 40));
     }
+
+    /**
+     * A wheel step through a float does what the same wheel does on the text: the plain wheel
+     * lines, the sideways wheel (alone or with Shift) and Shift+wheel cells, Shift+wheel up to the
+     * left; any other modifier nothing.
+     */
+    @Test
+    void aWheelStepThroughAFloatScrollsAsOnTheText() {
+        assertEquals(WheelScroll.ThroughFloat.LINES_UP, WheelScroll.throughFloat("up", ""));
+        assertEquals(WheelScroll.ThroughFloat.LINES_DOWN, WheelScroll.throughFloat("down", ""));
+        assertEquals(WheelScroll.ThroughFloat.CELLS_LEFT, WheelScroll.throughFloat("up", "S"));
+        assertEquals(WheelScroll.ThroughFloat.CELLS_RIGHT, WheelScroll.throughFloat("down", "S"));
+        assertEquals(WheelScroll.ThroughFloat.CELLS_LEFT, WheelScroll.throughFloat("left", ""));
+        assertEquals(WheelScroll.ThroughFloat.CELLS_RIGHT, WheelScroll.throughFloat("right", "S"));
+        assertEquals(WheelScroll.ThroughFloat.NONE, WheelScroll.throughFloat("up", "A"));
+        assertEquals(WheelScroll.ThroughFloat.NONE, WheelScroll.throughFloat("left", "SA"));
+    }
 }

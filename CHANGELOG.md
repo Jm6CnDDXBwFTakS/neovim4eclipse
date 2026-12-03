@@ -16,7 +16,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 - With word wrap off, the editor scrolls sideways where Neovim's window does: `zl`, `zh`, `zs`,
   `ze`, a jump to a far column, `'sidescroll'` and `'sidescrolloff'` now show. The sideways wheel and
-  Shift+wheel scroll Neovim's window sideways in normal and visual mode, and the scroll bar drags
+  Shift+wheel scroll Neovim's window sideways in normal and visual mode, also over a floating window
+  that lets the mouse through (which-key's panel), and the scroll bar drags
   the cursor into the columns it shows. A box a plug-in puts under the cursor, which landed a few
   columns off (or above the line) in an editor scrolled sideways, depending on how the cursor got
   there, now stands under the caret.

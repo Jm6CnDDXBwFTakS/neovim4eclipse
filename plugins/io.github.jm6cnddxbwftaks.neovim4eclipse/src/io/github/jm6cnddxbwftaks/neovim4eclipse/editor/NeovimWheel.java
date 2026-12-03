@@ -97,6 +97,19 @@ final class NeovimWheel {
         }
     }
 
+    /**
+     * One notch of the sideways wheel (or of Shift+wheel) on a float that lets the mouse through:
+     * the text under it scrolls sideways, as it would without the float, by the cells of a notch
+     * ({@link WheelScroll#COUNT_PER_NOTCH}, as {@link #onWheel} counts them). Example: a notch to
+     * the right scrolls three cells right. Nothing when the sideways wheel is Eclipse's now
+     * ({@link #sideways}: insert mode, Eclipse mode, word wrap).
+     */
+    void sidewaysNotch(boolean left) {
+        if (!widget.isDisposed() && sideways.getAsBoolean()) {
+            neovimColumns.accept(left ? -WheelScroll.COUNT_PER_NOTCH : WheelScroll.COUNT_PER_NOTCH);
+        }
+    }
+
     private void onWheel(Event event) {
         if (event.widget != widget || widget.isDisposed()) {
             return;

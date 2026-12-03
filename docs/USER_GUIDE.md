@@ -811,7 +811,8 @@ It draws them all, one that takes the keyboard (a picker's prompt) with Neovim's
   picker's list while its prompt is in Insert mode). A window
   opened with `mouse = false` (by default one with `focusable = false`, such as which-key's panel)
   is not there for the mouse, as in a terminal: a click or the wheel goes to the window under it,
-  or to the text. Only the middle button and the sideways wheel stop there. ui2's windows take a click only while your cursor is already in one (the pager after
+  or to the text; in Normal and Visual mode the wheel on the text scrolls it as without the
+  window, sideways too (the sideways wheel and Shift+wheel). The middle button stops there. ui2's windows take a click only while your cursor is already in one (the pager after
   `g<`); otherwise they and the popup menu keep it and do nothing with it, since Neovim would put
   the keyboard in a window of messages. Ctrl+click,
   Cmd+click and the wheel with either held do nothing on a floating window, the `q:` window or a
