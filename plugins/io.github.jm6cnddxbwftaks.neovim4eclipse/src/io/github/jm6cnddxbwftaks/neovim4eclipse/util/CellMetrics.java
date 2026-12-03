@@ -64,6 +64,15 @@ public record CellMetrics(ColumnStarts columns, int lineHeight) {
     }
 
     /**
+     * These cells as an editor scrolled sideways to {@code scrollPixel} shows them, counted from
+     * the text's column {@code firstColumn} ({@link ColumnStarts#scrolledBy(int, int)}): Neovim's
+     * window, whose leftcol the editor could not scroll to.
+     */
+    public CellMetrics scrolledBy(int scrollPixel, int firstColumn) {
+        return new CellMetrics(columns.scrolledBy(scrollPixel, firstColumn), lineHeight);
+    }
+
+    /**
      * Where column {@code col} begins, in pixels from column 0 (scrolled: from the editor's left
      * edge, {@link #scrolledBy}). Example: 578 for column 80 at a uniform 7.225; 577 for Menlo 12's
      * measured column 80 on macOS.

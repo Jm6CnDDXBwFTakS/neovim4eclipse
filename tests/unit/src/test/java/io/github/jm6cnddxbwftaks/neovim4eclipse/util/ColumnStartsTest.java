@@ -102,6 +102,24 @@ class ColumnStartsTest {
         }
     }
 
+    /**
+     * Counted from a given column (Neovim's leftcol, where the editor stopped short of it): column
+     * {@code c} is the text's {@code first + c}, still where the editor shows it.
+     */
+    @Test
+    void aViewFromAGivenColumnCountsFromItAtTheEditorsPositions() {
+        ColumnStarts view = MENLO_12.scrolledBy(1473, 205);
+        assertEquals(205, view.first());
+        assertEquals(325, view.x(44), "the text's 249, at 1798 − 1473");
+        assertEquals(318, MENLO_12.scrolledBy(1473).x(44), "counted from the editor's 204: the text's 248");
+        assertEquals(menlo(215) - menlo(205), view.width(10));
+        for (int c = 0; c < 300; c++) {
+            assertEquals(c, view.columnAt(view.x(c)), "the column at its first pixel: " + c);
+        }
+        assertEquals(MENLO_12.scrolledBy(1473).x(7), MENLO_12.scrolledBy(1473, 204).x(7),
+                "from the column at the edge: the same as scrolledBy(pixel)");
+    }
+
     @Test
     void aWidthIsTheTextsSpan() {
         assertEquals(577, MENLO_12.width(80));

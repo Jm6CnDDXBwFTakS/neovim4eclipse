@@ -307,6 +307,9 @@ public final class NeovimEditorController implements AutoCloseable {
         this.commandWindowPanel = new NeovimWindowPanel(styledText, new PanelCommands(session),
                 this::onCommandLineStateChanged);
         this.floatingWindows = new FloatingWindows(styledText, this::floatMouse, this::mouseThroughFloat);
+        // Neovim's floats count their columns from Neovim's leftcol, which the editor cannot always
+        // scroll to (docs/design/VIEWPORT.md, "Where Eclipse cannot follow"); the follower knows it.
+        floatingWindows.followNeovimLeftCol(viewport::neovimLeftColAhead);
         this.lineOnFocusLoss = new LineOnFocusLoss(styledText,
                 () -> !closed && neovimModeActive && session.commandLineOpen()
                         && !VimModes.isExMode(session.getMode()), // gQ: Vim cannot cancel its line
@@ -599,6 +602,7 @@ public final class NeovimEditorController implements AutoCloseable {
         SwtUiExecutor.INSTANCE.asyncExec(() -> {
             if (!closed && !styledText.isDisposed()) {
                 caretSync.runAsFromNeovim(() -> viewport.onNeovimTopLine(top.line1(), top.leftcol()));
+                floatingWindows.placeAgain(); // the editor may not have moved: no paint places them
             }
         });
     }

@@ -126,5 +126,8 @@ class CellMetricsTest {
         assertEquals(15, scrolled.lineHeight());
         assertEquals(menlo.advance(), scrolled.advance());
         assertEquals(44, scrolled.columnAt(scrolled.x(44)));
+        CellMetrics fromNeovim = menlo.scrolledBy(1473, 205); // Neovim's leftcol past the editor's 204
+        assertEquals(325, fromNeovim.x(44), "the text's 249");
+        assertEquals(15, fromNeovim.lineHeight());
     }
 }

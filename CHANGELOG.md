@@ -20,7 +20,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   that lets the mouse through (which-key's panel), and the scroll bar drags
   the cursor into the columns it shows. A box a plug-in puts under the cursor, which landed a few
   columns off (or above the line) in an editor scrolled sideways, depending on how the cursor got
-  there, now stands under the caret.
+  there, now stands under the caret, also near the end of a long line, where the editor cannot
+  scroll as far as Neovim's window.
 
 ### Fixed
 

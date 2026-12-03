@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntSupplier;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
@@ -22,6 +23,7 @@ import org.eclipse.swt.widgets.Event;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CellMetrics;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatPlacement;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
 
 /**
  * Draws Neovim's floating windows over the editor's text (docs/ARCHITECTURE.md, "Neovim's windows
@@ -33,7 +35,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
  * One {@link GridCanvas} per window, a child of the editor's {@code StyledText}, so the editor's
  * edges cut off what does not fit. Each is placed by
  * {@link FloatPlacement} from the row and column Neovim gave the window, and placed again when
- * the editor is resized or paints itself. Why at a paint: when the text scrolls, {@code StyledText}
+ * the editor is resized or paints itself, and after each report of Neovim's view
+ * ({@link #placeAgain}: where the editor cannot scroll as far as Neovim, the report moves no pixel
+ * and nothing repaints). Why at a paint: when the text scrolls, {@code StyledText}
  * moves its children along with it ({@code scroll(..., all = true)}), and a float that does not
  * hang on text (a panel at the bottom) must stay where it is; a scroll repaints, so the paint puts
  * it back. A change of the editor's font, which changes the cell,
@@ -117,6 +121,8 @@ final class FloatingWindows {
     private Control under;
     /** Whether Neovim is in Insert or Replace mode: a cursor in a drawn window is a bar then. */
     private boolean insert;
+    /** Neovim's leftcol while the editor could not scroll to it ({@link #followNeovimLeftCol}). */
+    private IntSupplier neovimLeftCol = () -> ViewportSize.NO_LEFTCOL;
 
     /**
      * @param host  the control the windows are drawn over
@@ -136,6 +142,25 @@ final class FloatingWindows {
         this.host = host;
         this.mouse = mouse;
         this.below = below;
+    }
+
+    /**
+     * Counts a float's columns from {@code leftcol}'s text column when it gives one: Neovim's
+     * leftcol while the editor could not scroll as far ({@code ViewportFollower.neovimLeftColAhead},
+     * {@code ViewportSize.NO_LEFTCOL} otherwise). Read at each placing, so it is never a stale copy.
+     */
+    void followNeovimLeftCol(IntSupplier leftcol) {
+        neovimLeftCol = leftcol;
+    }
+
+    /**
+     * Places the windows again: Neovim's leftcol changed and the editor did not scroll (it could
+     * not), so no paint places them. UI thread.
+     */
+    void placeAgain() {
+        if (!shown.isEmpty()) {
+            place();
+        }
     }
 
     /** Keeps {@code control}, a child of the host, under every window drawn (the status line's row). */
@@ -388,15 +413,21 @@ final class FloatingWindows {
                 : FloatPlacement.Margins.NONE;
         // The text's columns as the editor shows them now, scrolled sideways or not
         // (CellMetrics.scrolledBy): a float's column c is where the editor draws its character.
-        // ui2's windows and the : line's list keep the unscrolled cells: they lie on the status
-        // line's and command line's rows, drawn across the client area (StatusLineRow).
-        int scroll = host instanceof StyledText text && !text.getWordWrap() ? text.getHorizontalPixel() : 0;
+        // Counted from Neovim's leftcol where the editor stopped short of it (the longest line's
+        // end at the right edge): Neovim's column c is then the text's leftcol + c, not the editor's
+        // first column + c. ui2's windows and the : line's list keep the unscrolled cells: they lie
+        // on the status line's and command line's rows, drawn across the client area (StatusLineRow).
+        boolean sideways = host instanceof StyledText text && !text.getWordWrap();
+        int scroll = sideways ? ((StyledText) host).getHorizontalPixel() : 0;
+        int leftcol = sideways ? neovimLeftCol.getAsInt() : ViewportSize.NO_LEFTCOL;
         for (FloatWindow window : shown) {
             GridCanvas canvas = canvases.get(window.grid().window());
             if (canvas == null || canvas.isDisposed()) {
                 continue;
             }
-            CellMetrics cells = window.fromBottom() ? canvas.metrics() : canvas.metrics().scrolledBy(scroll);
+            CellMetrics cells = window.fromBottom() ? canvas.metrics()
+                    : leftcol >= 0 ? canvas.metrics().scrolledBy(scroll, leftcol)
+                    : canvas.metrics().scrolledBy(scroll);
             FloatPlacement.Box box = FloatPlacement.place(window, cells, area.width, area.height, margins);
             Rectangle bounds = new Rectangle(area.x + box.x(), area.y + box.y(), box.width(), box.height());
             if (!bounds.equals(canvas.getBounds())) {

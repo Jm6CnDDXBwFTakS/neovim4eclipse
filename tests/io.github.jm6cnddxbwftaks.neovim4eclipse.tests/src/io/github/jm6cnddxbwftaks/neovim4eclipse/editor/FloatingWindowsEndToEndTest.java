@@ -510,6 +510,49 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
         boxUnderTheCaretAfter("$50h");
     }
 
+    /**
+     * As {@link #aBoxUnderTheCursorStandsUnderTheCaretAfterAJumpSideways}, where the editor cannot
+     * scroll as far as Neovim: {@code 285|} on a line of 300 centers the cursor, the editor stops
+     * where the line's end meets its right edge, and {@code 'sidescrolloff'} makes Neovim refuse
+     * the editor's column (docs/design/VIEWPORT.md, "Where Eclipse cannot follow"). Neovim's window
+     * then begins at a later column than the editor's, and the box, counted from Neovim's leftcol,
+     * still stands under the caret; counted from the editor's first column it stood columns to the
+     * left. The cursor is far enough from the line's end that the box fits in the editor (one
+     * that does not is moved back in at the right edge, {@code util/FloatPlacement}).
+     */
+    @Test
+    void aBoxUnderTheCursorStandsUnderTheCaretWhereTheEditorStoppedShortOfNeovim() {
+        SessionProbe.lua(session, "vim.opt_local.sidescrolloff = 20");
+        try {
+            String line = "x".repeat(300);
+            document.set(line + "\n" + line + "\n");
+            settle();
+            SessionProbe.lua(session, "vim.cmd('normal! gg0')");
+            for (char key : "285|".toCharArray()) {
+                session.inputAsync(String.valueOf(key));
+            }
+            waitUntil("the cursor on column 285, the editor stopped short of Neovim's leftcol", TIMEOUT_MS, () -> {
+                settle();
+                Object leftcol = SessionProbe.lua(session, "return vim.fn.winsaveview().leftcol");
+                return Long.valueOf(285).equals(SessionProbe.lua(session, "return vim.fn.virtcol('.')"))
+                        && widget.getCaretOffset() == 284 && leftcol instanceof Long left
+                        && widget.getHorizontalPixel() > 0
+                        && widget.getHorizontalPixel() < left * ViewportFollower.cellAdvance(widget) - 1;
+            }, () -> "; the editor scrolled " + widget.getHorizontalPixel() + " px, Neovim's leftcol "
+                    + SessionProbe.lua(session, "return vim.fn.winsaveview().leftcol"));
+            SessionProbe.lua(session, OPEN_UNDER_CURSOR);
+            GridCanvas box = floatShowing("here");
+            waitUntil("the box's left border under the caret", TIMEOUT_MS, () -> {
+                settle();
+                return Math.abs(box.getBounds().x - widget.getLocationAtOffset(284).x) <= 1;
+            }, () -> "; the box is at " + box.getBounds() + ", the caret at " + widget.getLocationAtOffset(284)
+                    + ", the editor scrolled " + widget.getHorizontalPixel() + " px, Neovim's leftcol "
+                    + SessionProbe.lua(session, "return vim.fn.winsaveview().leftcol"));
+        } finally {
+            SessionProbe.lua(session, "vim.cmd('setlocal sidescrolloff<')");
+        }
+    }
+
     private void boxUnderTheCaretAfter(String keys) {
         String line = IntStream.range(0, 30).mapToObj(i -> String.format("%-10s", "c" + (i * 10 + 1)))
                 .collect(Collectors.joining());

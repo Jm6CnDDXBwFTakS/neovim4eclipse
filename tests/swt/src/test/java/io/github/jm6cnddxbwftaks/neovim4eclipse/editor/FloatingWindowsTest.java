@@ -33,6 +33,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ColumnStarts;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
 
 /**
  * {@link FloatingWindows} on a real {@code StyledText}: a canvas per window, where Neovim put the
@@ -292,6 +293,32 @@ class FloatingWindowsTest {
         GridCanvas canvas = floats.canvas(1002);
         int caretX = host.getLocationAtOffset(249).x;
         assertEquals(host.getClientArea().x + caretX, canvas.getBounds().x, "under the text's column 249");
+    }
+
+    /**
+     * Where the editor stopped short of Neovim's leftcol (the longest line's end at the right
+     * edge), Neovim's window column 44 is the text's column leftcol + 44: here the editor shows the
+     * text from column 204 and Neovim's window from 205, and the window stands on the text's column
+     * 249, the caret's, not on 248 one column to the left. Without a leftcol of Neovim's it counts
+     * from the editor's first column again, and {@code placeAgain} moves it at once.
+     */
+    @Test
+    void aWindowCountsFromNeovimsLeftColWhereTheEditorStoppedShortOfIt() {
+        host.setText("0".repeat(2000));
+        shell.setSize(700, 400);
+        shell.open();
+        ColumnStarts columns = TextColumns.of(host.getFont());
+        host.setHorizontalPixel(columns.x(204));
+        int[] neovimLeftCol = { 205 };
+        floats.followNeovimLeftCol(() -> neovimLeftCol[0]);
+        floats.show(List.of(new FloatWindow(window(1002, 6, 2, 3, 44, 50).grid(), 3, 44, 10, 80, 50)));
+        GridCanvas canvas = floats.canvas(1002);
+        int x = host.getClientArea().x;
+        assertEquals(x + host.getLocationAtOffset(249).x, canvas.getBounds().x, "under the text's column 205 + 44");
+
+        neovimLeftCol[0] = ViewportSize.NO_LEFTCOL; // the two agree again
+        floats.placeAgain();
+        assertEquals(x + host.getLocationAtOffset(248).x, canvas.getBounds().x, "under the editor's column 204 + 44");
     }
 
     /**

@@ -300,7 +300,8 @@ With word wrap off, Neovim's `leftcol` (the window's first shown column, 0-based
   (`GridMouse`: `<ScrollWheelLeft>`, or Shift+wheel up) is 3 cells the same way
   (`NeovimWheel.sidewaysNotch`), as the vertical wheel there is a notch of lines.
 - **Floats and the margins.** A float's column counts from Neovim's window's first shown column,
-  now the editor's too, and is placed from the text's left margin (`util/FloatPlacement`, "The
+  now the editor's too where the two agree (else from Neovim's leftcol: "Where Eclipse cannot
+  follow", below, with `CellMetrics.scrolledBy(pixel, leftcol)`), and is placed from the text's left margin (`util/FloatPlacement`, "The
   text's margins"), where the editor's columns begin, on the columns as the scrolled editor shows
   them (`CellMetrics.scrolledBy` of its horizontal pixel): column `c` at the text layout's x of
   the column at the left edge plus `c`, less the scroll. A box under the cursor stands under the
@@ -320,6 +321,19 @@ With word wrap off, Neovim's `leftcol` (the window's first shown column, 0-based
   apart until the next sideways scroll: the follower offers one fit per leftcol of Neovim's while
   they disagree (a later cursor report still carries that leftcol), so the offer and its answer
   cannot go round in a loop.
+  While they stay apart, Neovim's window begins at a later text column than the editor's left
+  edge, and a float Neovim places in its window counts its column from Neovim's leftcol, not from
+  the editor's first column: the follower keeps Neovim's leftcol while the editor is short of it
+  (`ViewportFollower.neovimLeftColAhead`; none once they agree, after the user's own sideways
+  scroll, or with word wrap), and `FloatingWindows` reads it at each placing and places on
+  `CellMetrics.scrolledBy(pixel, leftcol)`: column `c` at the text's column `leftcol + c`, where
+  the editor draws it. Example: `285|` on a line of 300 in an editor of 80 columns with
+  `'sidescrolloff'` 20: Neovim keeps a leftcol of 244, the editor stops near 220, and a box under
+  the cursor (Neovim's window column 40) stands on the text's column 284, the caret's, not on 260.
+  The report that leaves the two apart moves no pixel of the editor, so nothing repaints: the
+  controller places the floats again after each report (`FloatingWindows.placeAgain`). A float
+  that would reach past the editor's right edge is moved back in, as any float that sticks out
+  (`util/FloatPlacement`): the editor shows fewer columns right of the cursor than Neovim's window.
 - **Insert mode.** Eclipse scrolls alone, as for the top line (3.3); at Esc its leftcol goes with
   its top line (`SET_TOPLINE`'s `show`): a cursor in the view stays where you typed, even within
   `'sidescrolloff'` of an edge (Neovim's redraw then scrolls a little, and the editor follows), one
@@ -355,7 +369,9 @@ With word wrap off, Neovim's `leftcol` (the window's first shown column, 0-based
   in its window's columns, and only a shared leftcol makes those the editor's. Rejected: Eclipse's
   sideways scroll deciding (Neovim's cursor must stay on its screen, so Neovim would still move it
   and need a stale-event rule, as D1 found for the top line), and correcting the floats by the
-  difference alone (`zl` and `'sidescroll'` would still do nothing visible).
+  difference alone (`zl` and `'sidescroll'` would still do nothing visible). The floats are
+  counted from Neovim's leftcol only in the leftover case where the editor cannot scroll as far
+  (3.5, "Where Eclipse cannot follow"); the shared leftcol stays the rule.
 - **D5, an opt-out, removed in 0.3.3**: `vim.g.neovim4eclipse_viewport = 0` kept the fixed
   120 × 40 screen and Eclipse's wheel. It went because Neovim follows its screen's size in a
   terminal and in every GUI, and none offers a way back: a second mode that every feature
@@ -413,10 +429,13 @@ With word wrap off, Neovim's `leftcol` (the window's first shown column, 0-based
   editor's top line comes back; a size arriving mid-command is sent when the command ends.
 - `tests/swt`: `ViewportFollowerTest` (cells, sizes sent once, wrap both ways without echo, top
   lines both ways without echo, the leftcol both ways, a scroll down alone sends none, Eclipse's
-  stop offered once, nothing sideways with word wrap); `NeovimWheelTest` (the wheel goes to
+  stop offered once, Neovim's leftcol kept while Eclipse is short of it, nothing sideways with
+  word wrap); `FloatingWindowsTest` (a float counts from Neovim's leftcol where the editor stopped
+  short of it); `NeovimWheelTest` (the wheel goes to
   Neovim, a page, insert mode and modifiers stay Eclipse's, the sideways wheel and Shift+wheel as
   cells, none with word wrap).
 - UI tests: `ViewportEndToEndTest` (size and resize, `L`, a jump, `Ctrl-E`, an editor switch keeps
   each view, the wheel, a scroll kept by the next key, Esc after scrolling in insert mode, word wrap
   both ways); `FloatingWindowsEndToEndTest` (a box under the cursor stands under the caret in an
-  editor scrolled sideways, by a jump and by the line's end); `FoldingEndToEndTest` for top lines with collapsed folds. All waits with `TestWait`.
+  editor scrolled sideways, by a jump, by the line's end, and where the editor stopped short of
+  Neovim's leftcol); `FoldingEndToEndTest` for top lines with collapsed folds. All waits with `TestWait`.

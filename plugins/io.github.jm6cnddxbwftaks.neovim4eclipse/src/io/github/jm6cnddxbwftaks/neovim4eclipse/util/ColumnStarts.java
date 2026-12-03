@@ -41,7 +41,10 @@ import java.util.Arrays;
  * {@code c} of the window is the text's column {@code first + c}, where {@code first} is the column
  * holding the scroll's first pixel, at {@code x(first + c) − pixel}: exactly where
  * {@code StyledText} shows it. This is the one place the scroll enters, so a float placed by these
- * columns and the editor scrolled by them read the same positions.
+ * columns and the editor scrolled by them read the same positions. Where Neovim's window starts
+ * at another column than the editor's left edge (the editor could not scroll as far as Neovim's
+ * leftcol), {@link #scrolledBy(int, int)} counts from Neovim's column, still at the editor's
+ * positions.
  */
 public final class ColumnStarts {
 
@@ -141,6 +144,26 @@ public final class ColumnStarts {
     public ColumnStarts scrolledBy(int scrollPixel) {
         int col = columnOf(Math.max(0, scrollPixel));
         return new ColumnStarts(starts, advance, Math.max(0, col), Math.max(0, scrollPixel));
+    }
+
+    /**
+     * The view of these columns in an editor scrolled sideways to {@code scrollPixel}, counted from
+     * the text's column {@code firstColumn} rather than from the column at the editor's left edge:
+     * column {@code c} is the text's column {@code firstColumn + c}, still where the editor shows
+     * it ({@code x(firstColumn + c) − scrollPixel}). For Neovim's window when its first column (its
+     * leftcol) is not the editor's: where the longest line's end stops {@code StyledText} short of
+     * Neovim's leftcol. Example: Menlo 12 on macOS, scrolled to 1473 (the text's column 204), with
+     * Neovim's leftcol 205: Neovim's cursor on the text's column 249 is in its window's column 44,
+     * and this view puts column 44 at 325 ({@code 1798 − 1473}), where the caret is.
+     * {@link #scrolledBy(int)} would count from the text's column 204 and put column 44 (its 248) at
+     * 318: a box under the cursor one column left of the caret. See docs/design/VIEWPORT.md, "Where
+     * Eclipse cannot follow".
+     *
+     * @param scrollPixel 0 or more
+     * @param firstColumn 0 or more: the text's column that is the view's column 0
+     */
+    public ColumnStarts scrolledBy(int scrollPixel, int firstColumn) {
+        return new ColumnStarts(starts, advance, Math.max(0, firstColumn), Math.max(0, scrollPixel));
     }
 
     /** The text's column that is this view's column 0: 0 unscrolled. */

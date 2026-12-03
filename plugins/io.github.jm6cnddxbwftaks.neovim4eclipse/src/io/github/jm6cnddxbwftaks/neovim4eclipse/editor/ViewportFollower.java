@@ -150,6 +150,12 @@ final class ViewportFollower {
      * Eclipse cannot follow".
      */
     private int fittedFor = ViewportSize.NO_LEFTCOL;
+    /**
+     * Neovim's leftcol while the editor stopped short of it ({@code agreedLeftCol} smaller), else
+     * {@code NO_LEFTCOL}: Neovim's window then begins at another text column than the editor's left
+     * edge, and a float Neovim places in its window counts from that column ({@link #neovimLeftColAhead}).
+     */
+    private int neovimAhead = ViewportSize.NO_LEFTCOL;
 
     ViewportFollower(StyledText text, Neovim neovim, Editor editor) {
         this.text = text;
@@ -172,6 +178,7 @@ final class ViewportFollower {
         update();
         agreedTopLine = eclipseTopLine();
         agreedLeftCol = eclipseLeftCol();
+        neovimAhead = ViewportSize.NO_LEFTCOL; // agreed: nothing kept from before a restart
         neovim.sendTopLine(agreedTopLine, agreedLeftCol);
         text.addListener(SWT.Resize, listener);
         text.addListener(SWT.Paint, listener);
@@ -232,6 +239,7 @@ final class ViewportFollower {
             text.setHorizontalPixel(pixel);
         }
         agreedLeftCol = eclipseLeftCol();
+        neovimAhead = agreedLeftCol < leftcol ? leftcol : ViewportSize.NO_LEFTCOL;
         if (agreedLeftCol < leftcol) {
             // Eclipse stopped short (the longest line's end is at the right edge): offer its column,
             // but not again for the same column of Neovim's while Neovim keeps refusing it.
@@ -242,6 +250,18 @@ final class ViewportFollower {
         } else {
             fittedFor = ViewportSize.NO_LEFTCOL; // agreed: the next stop short is a new one
         }
+    }
+
+    /**
+     * Neovim's leftcol while the editor could not scroll as far ({@code ViewportSize.NO_LEFTCOL}
+     * when the two agree, or the user scrolled since): the text column Neovim's window begins at,
+     * from which {@code FloatingWindows} counts a float's column. Example: {@code 90|} on a line of
+     * 100 in an editor of 40 columns, with {@code 'sidescrolloff'} keeping Neovim at 69 while
+     * Eclipse stops at 60: 69, and a box under the cursor at Neovim's window column 20 is drawn
+     * over the text's column 89, the caret's, not 80. UI thread.
+     */
+    int neovimLeftColAhead() {
+        return started && !text.getWordWrap() ? neovimAhead : ViewportSize.NO_LEFTCOL;
     }
 
     /** The editor's height in rows, as last sent to Neovim (1 before the first); for a wheel page. */
@@ -295,6 +315,7 @@ final class ViewportFollower {
             neovim.sendWrap(wrap); // an editor without word wrap
         }
         agreedLeftCol = eclipseLeftCol(); // 0 both ways: wrapped, nothing scrolls sideways
+        neovimAhead = ViewportSize.NO_LEFTCOL;
         update(); // the horizontal scroll bar came or went
     }
 
@@ -314,6 +335,7 @@ final class ViewportFollower {
             wrap = text.getWordWrap(); // Alt+Shift+Y (Cmd+Option+Y on macOS), the menu, the toolbar
             neovim.sendWrap(wrap);
             agreedLeftCol = eclipseLeftCol(); // Neovim's 'wrap' scrolls it to 0 as well
+            neovimAhead = ViewportSize.NO_LEFTCOL;
         }
         update();
         if (event.type == SWT.Paint) {
@@ -323,6 +345,9 @@ final class ViewportFollower {
                 // The scroll bar, a reveal. The leftcol only when it moved: where Eclipse could not
                 // follow Neovim sideways, a scroll down must not drag Neovim's cursor sideways.
                 boolean sideways = left != agreedLeftCol;
+                if (sideways) {
+                    neovimAhead = ViewportSize.NO_LEFTCOL; // the user's scroll: Neovim's next report says
+                }
                 agreedTopLine = top;
                 agreedLeftCol = left;
                 neovim.sendScroll(top, sideways ? left : ViewportSize.NO_LEFTCOL);

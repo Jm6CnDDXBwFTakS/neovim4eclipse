@@ -258,6 +258,33 @@ class ViewportFollowerTest {
         assertEquals(List.of("fit " + stopped, "fit " + stopped), sent, "once agreed, the next stop short is offered again");
     }
 
+    /**
+     * While Eclipse stops short of Neovim's leftcol, the follower gives Neovim's leftcol for the
+     * floats to count from; none once the two agree, once the user scrolls sideways (Neovim's next
+     * report decides), or with word wrap.
+     */
+    @Test
+    void neovimsLeftColIsGivenWhileEclipseStopsShortOfIt() {
+        int width = 100;
+        wideLines(width);
+        follower.start();
+        assertEquals(ViewportSize.NO_LEFTCOL, follower.neovimLeftColAhead(), "agreed at start");
+        follower.onNeovimTopLine(1, width - 5); // past where Eclipse can scroll
+        assertTrue(follower.eclipseLeftCol() < width - 5, "Eclipse stopped short");
+        assertEquals(width - 5, follower.neovimLeftColAhead());
+        follower.onNeovimTopLine(1, follower.eclipseLeftCol()); // Neovim took Eclipse's column
+        assertEquals(ViewportSize.NO_LEFTCOL, follower.neovimLeftColAhead(), "agreed again");
+
+        follower.onNeovimTopLine(1, width - 5);
+        text.setHorizontalPixel(0); // the user's scroll bar
+        paint();
+        assertEquals(ViewportSize.NO_LEFTCOL, follower.neovimLeftColAhead(), "the user scrolled: Neovim's next report says");
+
+        follower.onNeovimTopLine(1, width - 5);
+        text.setWordWrap(true);
+        assertEquals(ViewportSize.NO_LEFTCOL, follower.neovimLeftColAhead(), "nothing scrolls sideways with word wrap");
+    }
+
     @Test
     void withWordWrapNothingScrollsSideways() {
         wideLines(400);
