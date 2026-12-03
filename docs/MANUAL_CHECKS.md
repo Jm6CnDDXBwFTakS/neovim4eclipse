@@ -537,7 +537,7 @@ region*.
 
 - **On:** linux, macos, windows
 - **Launch:** normal
-- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, editor/WindowPane.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, editor/GridCanvas.java, util/CellMetrics.java, editor/ViewportFollower.java, editor/TextColumns.java, util/ColumnStarts.java
+- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, editor/WindowPane.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, editor/GridCanvas.java, util/CellMetrics.java, editor/ViewportFollower.java, editor/TextColumns.java, util/ColumnStarts.java, editor/NeovimWheel.java, util/WheelScroll.java
 
 What the rows show and where are tested: the line itself (`status_line_spec.lua`,
 `StatusLinesTest`), the row and its margin (`StatusLineRowTest`, `StatusRowsTest`), both editors
@@ -546,8 +546,11 @@ output and one key taking it away (`StatusBarEndToEndTest`; a page editor's in
 `MessagesPageEndToEndTest`), where ui2's windows lie (`FloatPlacementTest`, `GridsTest`), and an
 open line abandoned when a view takes the keyboard (`LineOnFocusLossTest`,
 `FloatingWindowsEndToEndTest`), and a box under the cursor in an editor scrolled sideways
-(`FloatingWindowsEndToEndTest`, with the test font). How the rows look beside Eclipse's own editor frame, and another
-application taking the keyboard, need a person.
+(`FloatingWindowsEndToEndTest`, with the test font), and the sideways wheel through a float that
+takes no mouse (`FloatingWindowsEndToEndTest`, `NeovimWheelTest`, with synthetic events). How the
+rows look beside Eclipse's own editor frame, another application taking the keyboard, and a real
+touchpad's or mouse's sideways scroll (what each system reports is not measured everywhere) need a
+person.
 
 1. Open `n4e-alpha`'s `notes.txt` and `ideas.txt` and drag one tab beside the other, so both show.
    Click into `ideas.txt`, then into `notes.txt`.
@@ -567,8 +570,17 @@ application taking the keyboard, need a person.
    <kbd>Enter</kbd>.
    ⇒ The little box's left edge is right under the caret's character, each way, not a few
    characters to its left or right, nor above the line (where cells were once rounded to whole pixels, on macOS it sat 18 points
-   short at column 80; `util/CellMetrics`). Close it with `:fclose!` (a plain `:fclose` closes
-   one of ui2's own windows, which lie above it, and leaves the box; ui2 opens its own again).
+   short at column 80; where they were counted from one average width, 2 points off at column 249;
+   columns now come from the text's own layout, `editor/TextColumns`). Close it with `:fclose!` (a
+   plain `:fclose` closes one of ui2's own windows, which lie above it, and leaves the box; ui2
+   opens its own again).
+4. On the same line, in Normal mode, scroll sideways a few notches each way with the touchpad,
+   a mouse's sideways wheel, or Shift+wheel, over the text. Then
+   `:lua vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, {relative = 'cursor', row = 1, col = 0, width = 6, height = 1, border = 'single', focusable = false})`
+   <kbd>Enter</kbd> and scroll sideways the same way with the pointer over the box.
+   ⇒ Both times the text scrolls sideways, a few columns per notch, and the caret stays in view
+   (Neovim drags it along, as with `zl`); the box does not swallow the scroll. `:fclose!` closes
+   the box.
 
 **Expect:** each step's result, after its ⇒.
 
