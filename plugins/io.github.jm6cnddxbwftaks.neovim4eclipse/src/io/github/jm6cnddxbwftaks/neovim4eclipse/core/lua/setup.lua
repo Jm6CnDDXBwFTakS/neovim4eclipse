@@ -33,17 +33,10 @@
 --   it from its grid, over the bottom of the editor (`editor/NeovimWindowPanel`). Its buffer sends
 --   no ` eclipse_buf_enter`: Eclipse would take Neovim back to the editor's window, which Neovim
 --   refuses while the command-line window is open (E11).
--- - Two guards against files a cloned repository brings, both kept when your config already
---   decided:
---   - `g:rmd_dynamic_fenced_languages` is off. Neovim 0.12.6's R Markdown syntax file runs a
---     backtick part of a crafted chunk header in a shell (Vim advisory GHSA-x2w5-pj55-7hpc, fixed
---     in Vim 9.2.1178; no stable Neovim has the fix yet). Neovim highlights only files it reads
---     itself (not files of open projects), and Eclipse shows none of its highlighting; the setting
---     only stops Neovim guessing each chunk's language from the file. Drop this once the pinned
---     Neovim has the fix (docs/UPGRADING.md).
---   - `package.path` and `package.cpath` lose their `./` entries. Neovim's folder is the project's
---     (`:lcd`), so a `require` of a module not on the runtimepath (a config's `pcall(require,
---     'optional')`) would load `./optional.lua` from the cloned repository.
+-- - A guard against files a cloned repository brings: `package.path` and `package.cpath` lose
+--   their `./` entries. Neovim's folder is the project's (`:lcd`), so a `require` of a module not
+--   on the runtimepath (a config's `pcall(require, 'optional')`) would load `./optional.lua` from
+--   the cloned repository.
 --
 -- Sent as LuaScripts.SETUP (core/LuaModules runs this file as a chunk of its own).
 
@@ -52,12 +45,8 @@
 -- nvim_exec_lua, nvim_get_chan_info(0) does not know which channel called.
 local chan = tonumber(select(1, ...))
 vim.g.neovim4eclipse_channel = chan
--- Guards against files of a cloned repository (see this file's header): no R Markdown chunk
--- language guessing, which runs a crafted header's backticks in Neovim 0.12.6, and no
--- Lua modules from the working folder (the project's).
-if vim.g.rmd_dynamic_fenced_languages == nil then
-  vim.g.rmd_dynamic_fenced_languages = false
-end
+-- A guard against files of a cloned repository (see this file's header): no Lua modules from
+-- the working folder (the project's).
 local function without_working_folder(path)
   local kept = {}
   for entry in path:gmatch('[^;]+') do

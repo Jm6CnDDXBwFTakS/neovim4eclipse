@@ -316,25 +316,25 @@ t.test('a BufEnter in Neovim\'s autocommand window (bufload, nvim_buf_call) is n
 end)
 
 -- File-by-file security review of 0.2.1: Neovim 0.12.6's R Markdown syntax ran a crafted chunk
--- header's backticks in a shell (Vim advisory GHSA-x2w5-pj55-7hpc). SETUP turns the chunk language
--- guessing off, unless the user's config set it.
-t.test('an Rmd file with a crafted chunk header runs nothing; a config\'s own choice stays', function()
+-- header's backticks in a shell (Vim advisory GHSA-x2w5-pj55-7hpc), so SETUP turned the chunk
+-- language guessing off. Neovim 0.12.7, the oldest the plug-in runs, has the fix (its
+-- syntax/rmd.vim keeps only the word characters of a chunk's language), so SETUP leaves the
+-- setting to Neovim, and this checks the pinned Neovim itself, guessing on: a later pin that lost
+-- the fix fails here.
+t.test('an Rmd file with a crafted chunk header runs nothing, with the chunk guessing on', function()
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, 'p')
   local mark = dir .. '/MARK'
   local file = dir .. '/t.Rmd'
-  -- {r, an overlong NUL (C0 80) the syntax file's pattern takes as the end, then backticks
+  -- {r, an overlong NUL (C0 80) the old syntax file's pattern took as the end, then backticks
   vim.fn.writefile({ '```{r' .. string.char(0xC0, 0x80) .. '`touch ' .. mark .. '`}', 'x', '```' }, file)
   t.setup()
-  t.eq(false, vim.g.rmd_dynamic_fenced_languages)
+  t.eq(nil, vim.g.rmd_dynamic_fenced_languages, 'SETUP leaves the setting to Neovim')
   vim.cmd('syntax on')
   vim.cmd.edit(vim.fn.fnameescape(file))
   t.eq('rmd', vim.bo.filetype)
+  t.eq(true, vim.g.rmd_dynamic_fenced_languages, 'the syntax file guessed the chunk languages')
   t.eq(0, vim.fn.filereadable(mark), 'the backticks did not run')
-
-  vim.g.rmd_dynamic_fenced_languages = 1
-  t.setup()
-  t.eq(1, vim.g.rmd_dynamic_fenced_languages, 'set by the config: kept')
 end)
 
 t.test('Lua modules are not loaded from the working folder (a project\'s)', function()

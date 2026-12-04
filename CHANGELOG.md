@@ -16,6 +16,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 - *Get Neovim* installs Neovim 0.12.7, which is also the oldest the plug-in runs (it was 0.12.6).
   After updating the plug-in, Eclipse offers *Get Neovim* at its next start.
+- The plug-in no longer turns off `g:rmd_dynamic_fenced_languages`: Neovim 0.12.7 fixes the
+  R Markdown chunk header that ran a shell command (Vim advisory GHSA-x2w5-pj55-7hpc), so Neovim
+  guesses each chunk's language again, as in a terminal. A plug-in that brings its own, older
+  `syntax/rmd.vim` (R-Vim-runtime, say) should be updated, or set the variable to `false` yourself.
 
 ### Fixed
 

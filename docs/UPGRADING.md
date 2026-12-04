@@ -525,10 +525,12 @@ too, as they are one setting. For a release that fixes something urgent, `--allo
 sooner.
 
 Where the plug-in can guard against a known issue in the pinned Neovim, it does so in
-`core/lua/setup.lua` (`LuaScripts.SETUP`) until a release fixes it. Example: Neovim 0.12.6 runs a crafted R Markdown chunk
-header's backticks in a shell (Vim 9.2.1178, GHSA-x2w5-pj55-7hpc; fixed on master, not in
-release-0.12 when 0.12.6 was pinned), so SETUP turns `g:rmd_dynamic_fenced_languages` off; remove
-that guard, and the `setup_spec.lua` test for it, once the pinned Neovim has the fix.
+`core/lua/setup.lua` (`LuaScripts.SETUP`) until a release fixes it, and the move to that release
+removes the guard. Example: Neovim 0.12.6 ran a crafted R Markdown chunk header's backticks in a
+shell (Vim 9.2.1178, GHSA-x2w5-pj55-7hpc), so SETUP turned `g:rmd_dynamic_fenced_languages` off;
+0.12.7 has the fix in its `syntax/rmd.vim`, so the move to it removed that guard, and
+`setup_spec.lua` now checks the pinned Neovim itself with the setting on, so that a later pin
+without the fix fails there.
 
 **Downloads in CI**: every job installs Neovim with
 `java releng/UpdateNeovimDownloads.java install auto <folder>`, which takes the archive for the
