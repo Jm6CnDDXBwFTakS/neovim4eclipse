@@ -275,7 +275,8 @@ class ToolShellTest {
      * Waits as every test does ({@link TestWait}).
      */
     private static String run(List<String> launcher, Path home, String input, String... args) throws Exception {
-        List<String> command = new ArrayList<>(launcher);
+        List<String> command = new ArrayList<>(withoutTerminal());
+        command.addAll(launcher);
         command.addAll(List.of(args));
         ProcessBuilder builder = new ProcessBuilder(command).directory(root().toFile()).redirectErrorStream(true);
         Map<String, String> env = builder.environment();
@@ -332,6 +333,33 @@ class ToolShellTest {
         }
         assumeTrue(false, program + " is not on PATH");
         return program;
+    }
+
+    /**
+     * The prefix that starts a launcher with no terminal: {@code setsid -w} where it is installed
+     * (Linux, util-linux), else nothing.
+     *
+     * <p>Why: an interactive shell takes the terminal for its job control even when its input is a
+     * pipe. bash opens {@code /dev/tty} itself (seen as its fd 255) and makes itself the terminal's
+     * foreground; zsh does the like. Run from a terminal ({@code LikeCi} or {@code NeovimUpgrade}
+     * typed in one), that leaves the test's Java in the background, and the shell stops the whole
+     * job with "suspended (tty input)" until someone types {@code fg}. CI and a session without a
+     * terminal never see it. {@code setsid} starts the shell in a session of its own, which has no
+     * terminal, so {@code /dev/tty} cannot be opened and the shell runs without job control;
+     * {@code -w} waits for it, so its exit status is the shell's. macOS has no {@code setsid}
+     * command: there the stall can still happen when the tests run from a terminal.
+     */
+    private static List<String> withoutTerminal() {
+        if (windows()) {
+            return List.of();
+        }
+        String path = System.getenv("PATH");
+        for (String folder : (path == null ? "" : path).split(File.pathSeparator)) {
+            if (!folder.isEmpty() && Files.isExecutable(Path.of(folder, "setsid"))) {
+                return List.of(Path.of(folder, "setsid").toString(), "-w");
+            }
+        }
+        return List.of();
     }
 
     private static boolean windows() {
