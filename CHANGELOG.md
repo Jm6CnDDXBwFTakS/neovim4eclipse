@@ -12,6 +12,14 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Changed
+
+- For contributors: `ManualChecks.java launch mp-setup --eclipse <program>` starts the manual
+  check `mp-setup` on a fresh copy of the Eclipse package you unpacked, with an empty plug-in
+  folder and workspace of its own, so the second run no longer needs the package unpacked again;
+  `--proxy` sets the copy's *Network Connections* to `Proxy.java` before it starts. It refuses an
+  Eclipse that has the plug-in, and downloads nothing.
+
 ## [0.3.7] - 2026-12-04
 
 ### Changed

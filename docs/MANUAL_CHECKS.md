@@ -50,7 +50,7 @@ itself (see below).
 - **`setup`** creates the folders under `~/var/n4e-checks` (`--root <folder>` for another place): a
   project `n4e-alpha` to import into Eclipse (with `notes.txt`, and `float-prompt.lua` for
   `fl-prompt`), the workspaces `ws1` and `ws2`, and `xdg`, a plug-in folder of the checks' own. It
-  leaves what is there and adds only what is missing; `launch` runs it too, so a folder made before
+  leaves what is there and adds only what is missing; `launch` runs it too (but not a `new` launch), so a folder made before
   a card needed a new file gets it. `float-prompt.lua` and `blink.lua` are the tool's own and are
   written every time.
 - **`launch <card>`** starts *the checks' Eclipse* with the plug-in just built (see below), in
@@ -59,6 +59,14 @@ itself (see below).
     Neovim, as on a new machine. It asks before emptying the folder.
   - `checks`: the same `xdg` folder as it is (after a `fresh` card installed Neovim there).
   - `normal`: your own plug-in folder and Neovim, workspace `ws1`.
+  - `new`: not the checks' Eclipse but a new one, a package you downloaded and unpacked, named
+    with `--eclipse` (card `mp-setup`). Each launch starts a fresh copy of it, made as the checks'
+    Eclipse is (below), under `mp-eclipse`, with an empty plug-in folder `xdg-mp` and an empty
+    workspace `ws-mp`; it asks before emptying the three. The package itself is never changed,
+    must lie outside the root (`~/var/n4e-checks` unless `--root`), and must not have the plug-in:
+    p2 is asked of the copy before it starts, and your own Eclipse is refused. `--proxy` sets the
+    copy's *Network Connections* to `Proxy.java` before it starts.
+    The tool downloads no Eclipse: the package is yours to fetch and check.
   - `none`: no Eclipse (a command to run, or something to look at).
 
   `XDG_DATA_HOME` moves Neovim's own data folder too, so Neovim plug-ins installed by a plugin
@@ -109,7 +117,7 @@ steps, and the expected result:
 
 - **On:** the platforms (`linux`, `macos`, `windows`), or `any` for a check done once on any
   machine.
-- **Launch:** `fresh`, `checks`, `normal` or `none` (see above).
+- **Launch:** `fresh`, `checks`, `normal`, `new` or `none` (see above).
 - **Areas:** the files the card depends on, as globs. A path without a leading `/` is inside the
   plug-in's source package (`plugins/io.github.jm6cnddxbwftaks.neovim4eclipse/src/io/github/jm6cnddxbwftaks/neovim4eclipse/`),
   so `util/NeovimDownload.java` is that class; `/pom.xml` is the root POM. `**` matches any number
@@ -589,7 +597,7 @@ person.
 ### `mp-setup` First-time setup from the Marketplace, direct and behind a proxy
 
 - **On:** linux, macos, windows
-- **Launch:** none
+- **Launch:** new
 - **Areas:** /features/io.github.jm6cnddxbwftaks.neovim4eclipse.feature/feature.xml, /releng/io.github.jm6cnddxbwftaks.neovim4eclipse.updatesite/category.xml, /releng/marketplace/listing.txt, prefs/GetNeovim*.java, prefs/EclipseProxies.java, util/ProxyChoice.java, util/NeovimDownload.java
 
 What a new user does, from end to end: install from the Marketplace into a new Eclipse, let Get
@@ -602,34 +610,43 @@ not among its files: its own test, `ProxyTest`, covers it, and a change to it al
 to install from the Marketplace again.)
 
 The Eclipse is a new one, not yours or the checks' copy: a package downloaded from
-[eclipse.org/downloads/packages](https://www.eclipse.org/downloads/packages/) and unpacked into a
-new folder, one with the Marketplace client (*Eclipse IDE for Java Developers*, say). It starts
-with a plug-in folder and a workspace of its own, emptied first, so the plug-in finds no Neovim, as
-on a new machine (`XDG_DATA_HOME` moves the plug-in's folder on every system):
-
-```sh linux macos
-rm -rf ~/var/n4e-checks/xdg-mp ~/var/n4e-checks/ws-mp
-XDG_DATA_HOME=~/var/n4e-checks/xdg-mp /path/to/new/eclipse/eclipse -data ~/var/n4e-checks/ws-mp
-```
-
-```powershell windows
-Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$HOME\var\n4e-checks\xdg-mp", "$HOME\var\n4e-checks\ws-mp"
-$env:XDG_DATA_HOME = "$HOME\var\n4e-checks\xdg-mp"
-C:\path\to\new\eclipse\eclipse.exe -data "$HOME\var\n4e-checks\ws-mp"
-```
-
-On macOS the package is a disk image: copy `Eclipse.app` out of it into a new folder; the program
-is inside the app, `/path/to/new/Eclipse.app/Contents/MacOS/eclipse`. macOS marks a downloaded app
-as quarantined, and Gatekeeper may then refuse to start it from a terminal ("cannot be opened").
-Open the app once in Finder and confirm, or clear the mark, then start it as above:
+[eclipse.org/downloads/packages](https://www.eclipse.org/downloads/packages/) and unpacked once,
+outside the checks' root (`~/var/n4e-checks`), one with the Marketplace client (*Eclipse IDE for Java Developers*,
+say; an Eclipse made by the Eclipse Installer shares its bundles and p2 data under `~/.p2` and
+is not one). `launch` starts a fresh copy of it each time, with a plug-in folder and a workspace of its
+own, emptied first, so the plug-in finds no Neovim, as on a new machine; the package you unpacked
+stays without the plug-in for the second run. On macOS the package is a disk image: copy
+`Eclipse.app` out of it; the program is inside the app. macOS marks a downloaded app as
+quarantined, and Gatekeeper may then refuse to start the copy ("cannot be opened"): open the app
+once in Finder and confirm, or clear the mark, before the launch:
 
 ```sh macos
 xattr -dr com.apple.quarantine /path/to/new/Eclipse.app
 ```
 
-In PowerShell, `Remove-Item Env:XDG_DATA_HOME` afterward, or close the window.
+The launch for the first run, direct (on Windows in Git Bash, as every tool):
 
-1. Unpack a new Eclipse and start it as above.
+```sh linux
+java releng/tools/checks/ManualChecks.java launch mp-setup --eclipse /path/to/new/eclipse/eclipse
+```
+
+```sh macos
+java releng/tools/checks/ManualChecks.java launch mp-setup --eclipse /path/to/new/Eclipse.app/Contents/MacOS/eclipse
+```
+
+```sh windows
+java releng/tools/checks/ManualChecks.java launch mp-setup --eclipse 'C:\path\to\new\eclipse\eclipse.exe'
+```
+
+For the second run, through a proxy, start the proxy in a window of its own (it prints a line for
+each connection), then the same launch with `--proxy`, which sets the copy's *Window → Preferences
+→ General → Network Connections* to *Manual*, HTTP and HTTPS through `127.0.0.1:3128`:
+
+```sh
+java releng/tools/checks/Proxy.java
+```
+
+1. Launch for this card (above).
    ⇒ Eclipse starts; nothing about Neovim yet.
 2. *Help → Eclipse Marketplace…*, search for `Neovim`, and *Install* on **Neovim for Eclipse**;
    confirm, accept the license (EPL-2.0), *Finish*.
@@ -643,23 +660,14 @@ In PowerShell, `Remove-Item Env:XDG_DATA_HOME` afterward, or close the window.
 5. *File → New → Project… → General → Project*, then a file `a.txt` in it, and open it.
    ⇒ Neovim attaches: the mode in the status bar, the welcome note. `ihello`, Esc, `:w` saves
    the file.
-6. Behind a proxy: close Eclipse, unpack the package again into a new folder (the first one has
-   the plug-in now), and start the proxy below in a window of its own; it prints a line for each
-   connection. Start the new Eclipse as above (the commands empty the two folders again). Before
-   anything else, *Window → Preferences → General → Network Connections*: *Active Provider*
-   **Manual**, edit **HTTP** and **HTTPS** to host `127.0.0.1`, port `3128`; *Apply and Close*.
-   Then steps 2 to 5 again.
-   ⇒ The same results. The proxy's lines include `CONNECT marketplace.eclipse.org:443` (the
-   Marketplace client), `CONNECT jm6cnddxbwftaks.github.io:443` (the update site), and
-   `CONNECT github.com:443` and `CONNECT release-assets.githubusercontent.com:443` (Get Neovim's
-   download): all of them took the proxy.
-
-On Windows start the proxy in Git Bash, which every tool needs there (CONTRIBUTING.md, "Developer
-tools: where they run"):
-
-```sh
-java releng/tools/checks/Proxy.java
-```
+6. Behind a proxy: close Eclipse, start the proxy (above), and launch again with `--proxy`. Look
+   at *Window → Preferences → General → Network Connections*, then steps 2 to 5 again.
+   ⇒ The dialog shows *Active Provider* **Manual** and `127.0.0.1`, port `3128`, for HTTP and
+   HTTPS. Then the same results as before. The proxy's lines include
+   `CONNECT marketplace.eclipse.org:443` (the Marketplace client),
+   `CONNECT jm6cnddxbwftaks.github.io:443` (the update site), and `CONNECT github.com:443` and
+   `CONNECT release-assets.githubusercontent.com:443` (Get Neovim's download): all of them took
+   the proxy.
 
 **Expect:** each step's result, after its ⇒, on each platform.
 
