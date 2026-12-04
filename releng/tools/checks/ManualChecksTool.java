@@ -41,7 +41,7 @@ import common.ToolFailure;
  *   java releng/tools/checks/ManualChecks.java list
  *   java releng/tools/checks/ManualChecks.java setup [--root &lt;folder&gt;]
  *   java releng/tools/checks/ManualChecks.java launch &lt;card&gt; [--root &lt;folder&gt;] [--eclipse &lt;program&gt;] [--zip &lt;file&gt;] [--own-eclipse] [--workspace ws2] [--yes]
- *   java releng/tools/checks/ManualChecks.java launch mp-setup [--root &lt;folder&gt;] [--eclipse &lt;program&gt;] [--proxy] [--yes]
+ *   java releng/tools/checks/ManualChecks.java launch mp-setup [--root &lt;folder&gt;] [--eclipse &lt;program&gt;] [--proxy | --proxy-port &lt;port&gt;] [--yes]
  *   java releng/tools/checks/ManualChecks.java json            the cards as JSON, for a page that keeps ticks
  * </pre>
  *
@@ -537,10 +537,11 @@ public final class ManualChecksTool {
                   launch <card> [--root <folder>] [--eclipse <program>] [--zip <file>] [--own-eclipse]
                                 [--workspace ws2] [--yes]
                                 starts the checks' Eclipse, a copy of yours with the plug-in just built
-                  launch mp-setup [--root <folder>] [--eclipse <program>] [--proxy] [--yes]
+                  launch mp-setup [--root <folder>] [--eclipse <program>] [--proxy | --proxy-port <port>] [--yes]
                                 starts a copy of yours made a new user's Eclipse, without the plug-in;
                                 --proxy sets its Network Connections to java releng/tools/checks/Proxy.java
-                  json                          the cards as JSON, for a page that keeps ticks""";
+                                (port %d; --proxy-port for Proxy.java --port <port>)
+                  json                          the cards as JSON, for a page that keeps ticks""".formatted(Proxy.DEFAULT_PORT);
     }
 
     private static String line(Card card, String why) {
@@ -551,7 +552,7 @@ public final class ManualChecksTool {
 
     /** The command line's options after the command; unknown ones stop the program. */
     record Options(String card, String since, boolean all, Path root, String eclipse, Path zip, boolean ownEclipse,
-            String workspace, boolean yes, boolean proxy) {
+            String workspace, boolean yes, boolean proxy, int proxyPort) {
 
         static Options of(String[] args) {
             String card = null;
@@ -564,6 +565,7 @@ public final class ManualChecksTool {
             String workspace = "ws1";
             boolean yes = false;
             boolean proxy = false;
+            int proxyPort = Proxy.DEFAULT_PORT;
             for (int i = 1; i < args.length; i++) {
                 switch (args[i]) {
                     case "--since" -> since = value(args, ++i);
@@ -578,6 +580,10 @@ public final class ManualChecksTool {
                     case "--workspace" -> workspace = value(args, ++i);
                     case "--yes" -> yes = true;
                     case "--proxy" -> proxy = true;
+                    case "--proxy-port" -> {
+                        proxy = true;
+                        proxyPort = portOrFail(value(args, ++i));
+                    }
                     default -> {
                         if (args[i].startsWith("-") || card != null) {
                             fail("unknown argument " + args[i] + "\n" + usage());
@@ -592,7 +598,17 @@ public final class ManualChecksTool {
                 // looks only at the root's own folders).
                 fail("--workspace takes a folder name under the root, such as ws2, not " + workspace);
             }
-            return new Options(card, since, all, root.toAbsolutePath(), eclipse, zip, ownEclipse, workspace, yes, proxy);
+            return new Options(card, since, all, root.toAbsolutePath(), eclipse, zip, ownEclipse, workspace, yes, proxy,
+                    proxyPort);
+        }
+
+        /** The port {@code text} names, as {@code Proxy.java --port} takes it ({@link Proxy#parsePort}); else the program stops. */
+        static int portOrFail(String text) {
+            java.util.OptionalInt port = Proxy.parsePort(text);
+            if (port.isEmpty()) {
+                fail("--proxy-port takes a port from 1 to 65535, not " + text);
+            }
+            return port.orElseThrow();
         }
 
         /** A plain folder name: {@code ws2}, not {@code /tmp/ws}, {@code ../ws} or {@code a/b}. */
@@ -782,7 +798,7 @@ public final class ManualChecksTool {
             fail(card.id() + " is a check for " + String.join(", ", card.on()) + ", not " + here);
         }
         if (options.proxy() && !card.launch().equals("new")) {
-            fail("--proxy is for a card that starts a new Eclipse (mp-setup), not " + card.id());
+            fail("--proxy and --proxy-port are for a card that starts a new Eclipse (mp-setup), not " + card.id());
         }
         if (card.launch().equals("new")) {
             launchNew(card, options); // no setup: the card needs none of its files, and the root may be refused
@@ -916,7 +932,7 @@ public final class ManualChecksTool {
                     // InstallCheck's own steps, on this copy: the plug-in uninstalled, p2's trust choices dropped.
                     System.out.println("Making the copy a new user's Eclipse (p2's director, output in " + log + "):");
                     // dropins/ and links/ out first, so no director run reads what they name.
-                    NewEclipse.newUserState(copy, options.proxy());
+                    NewEclipse.newUserState(copy, options.proxy(), options.proxyPort());
                     InstallCheckTool.forgetTrust(director, copy.resolve(EclipseCopy.inner(copy)), log);
                 }
                 case READY -> {

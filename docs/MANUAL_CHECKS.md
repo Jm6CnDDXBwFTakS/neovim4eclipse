@@ -68,7 +68,8 @@ itself (see below).
     it asks before emptying the three. Your Eclipse is never changed and must lie outside the root,
     and keep to itself, as for the checks' Eclipse (below).
     The copy starts only when p2 and its `bundles.info` show no plug-in and it has the Marketplace
-    client. `--proxy` sets the copy's *Network Connections* to `Proxy.java`.
+    client. `--proxy` sets the copy's *Network Connections* to `Proxy.java` (`--proxy-port <port>`
+    for another port than 3128).
   - `none`: no Eclipse (a command to run, or something to look at).
 
   `XDG_DATA_HOME` moves Neovim's own data folder too, so Neovim plug-ins installed by a plugin
@@ -643,6 +644,9 @@ each connection), then the same launch with `--proxy`, which sets the copy's *Wi
 java releng/tools/checks/Proxy.java
 ```
 
+If port 3128 is taken (the proxy says so), start it with `--port <number>` and launch with
+`--proxy-port <number>` in place of `--proxy`.
+
 1. Launch for this card (above).
    ⇒ Eclipse starts; nothing about Neovim yet.
 2. *Help → Eclipse Marketplace…*, search for `Neovim`, and *Install* on **Neovim for Eclipse**;
@@ -660,7 +664,8 @@ java releng/tools/checks/Proxy.java
 6. Behind a proxy: close Eclipse, start the proxy (above), and launch again with
    `java releng/tools/checks/ManualChecks.java launch mp-setup --proxy`. Look at *Window →
    Preferences → General → Network Connections*, then steps 2 to 5 again.
-   ⇒ The dialog shows *Active Provider* **Manual** and `127.0.0.1`, port `3128`, for HTTP and
+   ⇒ The dialog shows *Active Provider* **Manual** and `127.0.0.1`, port `3128` (or the one
+   `--proxy-port` gave), for HTTP and
    HTTPS. Then the same results as before. The proxy's lines include
    `CONNECT marketplace.eclipse.org:443` (the Marketplace client),
    `CONNECT jm6cnddxbwftaks.github.io:443` (the update site), and `CONNECT github.com:443` and

@@ -72,7 +72,8 @@ import common.Folders;
  * in its configuration area, {@code configuration/.settings/org.eclipse.core.net.prefs}. Written
  * there before the first start ({@link #proxyPreferences}), they are what the dialog shows and
  * what p2, the Marketplace client and the plug-in's download use: Active Provider <i>Manual</i>,
- * HTTP and HTTPS through {@code checks/Proxy.java} on {@code 127.0.0.1:3128}. The proxy prints
+ * HTTP and HTTPS through {@code checks/Proxy.java} on {@code 127.0.0.1:3128} (or the port
+ * {@code --proxy-port} gives, for {@code Proxy.java --port}). The proxy prints
  * each host it reaches, which is the check that the setting was used: without the file nothing
  * goes through it.
  */
@@ -224,7 +225,7 @@ final class NewEclipse {
      * its configuration area. That takes your Network Connections ({@link #NET_PREFERENCES}) and
      * the plug-in's record that its welcome note was shown ({@code editor/WelcomeNotice}) out of
      * the copy, with the rest (recent workspaces, the update schedule), which the card does not
-     * use. With {@code proxy}, {@link #proxyPreferences} is then written there.</li>
+     * use. With {@code proxy}, {@link #proxyPreferences} for {@code port} is then written there.</li>
      * <li>{@code dropins/} emptied and {@code links/} removed: a new user has dropped nothing in,
      * and p2 does not uninstall what was.</li>
      * <li>the plug-in's own settings ({@code -Dneovim4eclipse.*}, such as
@@ -233,7 +234,7 @@ final class NewEclipse {
      * Every path is the copy's, which holds no links ({@link #copy}); each changed file is deleted
      * before it is written, so even a hard link would only lose the copy's name.
      */
-    static void newUserState(Path copy, boolean proxy) throws IOException {
+    static void newUserState(Path copy, boolean proxy, int port) throws IOException {
         Path inner = copy.resolve(EclipseCopy.inner(copy));
         Path settings = inner.resolve(NET_PREFERENCES).getParent();
         Folders.deleteTree(settings);
@@ -253,9 +254,10 @@ final class NewEclipse {
         }
         if (proxy) {
             Files.createDirectories(settings);
-            Files.writeString(inner.resolve(NET_PREFERENCES), proxyPreferences(Proxy.DEFAULT_PORT));
-            System.out.println("Network Connections of the copy: Manual, HTTP and HTTPS through 127.0.0.1:"
-                    + Proxy.DEFAULT_PORT + " (start java releng/tools/checks/Proxy.java in a window of its own)");
+            Files.writeString(inner.resolve(NET_PREFERENCES), proxyPreferences(port));
+            System.out.println("Network Connections of the copy: Manual, HTTP and HTTPS through 127.0.0.1:" + port
+                    + " (start java releng/tools/checks/Proxy.java" + (port == Proxy.DEFAULT_PORT ? "" : " --port " + port)
+                    + " in a window of its own)");
         }
     }
 

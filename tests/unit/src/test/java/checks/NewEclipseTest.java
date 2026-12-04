@@ -134,9 +134,9 @@ class NewEclipseTest {
         Files.writeString(elsewhere.resolve("org.eclipse.core.net.prefs"), "proxiesEnabled=false\n");
         Path copy = NewEclipse.copy(eclipse, Files.createDirectories(dir.resolve("n4e-checks/mp-eclipse")));
         assertFalse(Files.isSymbolicLink(copy.resolve("configuration/.settings")), "copied, not linked");
-        NewEclipse.newUserState(copy, true);
+        NewEclipse.newUserState(copy, true, 3128);
         assertTrue(Files.readString(copy.resolve(NewEclipse.NET_PREFERENCES)).contains("3128"));
-        NewEclipse.newUserState(copy, false);
+        NewEclipse.newUserState(copy, false, 3128);
         assertEquals("proxiesEnabled=false\n", Files.readString(elsewhere.resolve("org.eclipse.core.net.prefs")),
                 "nothing written or deleted outside the copy");
     }
@@ -164,9 +164,9 @@ class NewEclipseTest {
         Path copy = NewEclipse.copy(eclipse, copies);
         assertEquals(copies.resolve("eclipse"), copy);
         assertEquals("swt", Files.readString(copy.resolve("plugins/org.eclipse.swt_3.130.jar")));
-        NewEclipse.newUserState(copy, true);
+        NewEclipse.newUserState(copy, true, 3128);
         assertTrue(Files.readString(copy.resolve(NewEclipse.NET_PREFERENCES)).contains("proxyData/HTTPS/port=3128"));
-        NewEclipse.newUserState(copy, false);
+        NewEclipse.newUserState(copy, false, 3128);
         assertFalse(Files.exists(copy.resolve(NewEclipse.NET_PREFERENCES)), "no --proxy: Eclipse's defaults");
         assertEquals("proxiesEnabled=false\n", Files.readString(eclipse.resolve(NewEclipse.NET_PREFERENCES)), "yours kept");
     }
@@ -184,7 +184,7 @@ class NewEclipseTest {
         Files.writeString(eclipse.resolve("links/neovim.link"), "path=/opt/neovim4eclipse\n");
         Files.writeString(eclipse.resolve("eclipse.ini"), "-vmargs\n-Dneovim4eclipse.nvim=/usr/bin/nvim\n-Xmx2g\n");
         Path copy = NewEclipse.copy(eclipse, Files.createDirectories(dir.resolve("n4e-checks/mp-eclipse")));
-        NewEclipse.newUserState(copy, false);
+        NewEclipse.newUserState(copy, false, 3128);
         assertFalse(Files.exists(copy.resolve(welcome)), "no record of a welcome note shown");
         try (var dropins = Files.list(copy.resolve("dropins"))) {
             assertEquals(0, dropins.count(), "dropins emptied");
@@ -249,5 +249,18 @@ class NewEclipseTest {
                 """;
         String json = ManualChecksTool.json(ManualChecksTool.parse(checklist));
         assertTrue(json.contains("ManualChecks.java launch mp-one</pre>"), json);
+    }
+
+    /** --proxy-port writes its port and implies --proxy; a port out of range stops the program. */
+    @Test
+    void theProxyPortIsTheOneGiven(@TempDir Path dir) throws IOException {
+        ManualChecksTool.Options options = ManualChecksTool.Options.of(new String[] {"launch", "mp-setup", "--proxy-port", "8080"});
+        assertTrue(options.proxy());
+        assertEquals(8080, options.proxyPort());
+        assertEquals(Proxy.DEFAULT_PORT, ManualChecksTool.Options.of(new String[] {"launch", "mp-setup", "--proxy"}).proxyPort());
+        assertEquals(8080, ManualChecksTool.Options.portOrFail("8080"));
+        Path copy = NewEclipse.copy(packageAt(dir.resolve("downloads/eclipse")), Files.createDirectories(dir.resolve("mp")));
+        NewEclipse.newUserState(copy, true, 8080);
+        assertTrue(Files.readString(copy.resolve(NewEclipse.NET_PREFERENCES)).contains("proxyData/HTTP/port=8080"));
     }
 }

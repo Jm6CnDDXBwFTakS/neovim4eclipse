@@ -106,15 +106,30 @@ public final class Proxy implements AutoCloseable {
         } catch (BindException e) {
             // Example: a Squid already listens on 3128, its default port too.
             System.err.println("Proxy: port " + port + " is in use (" + e.getMessage() + "); choose another with --port <number>,"
-                    + " and give Eclipse that port.");
+                    + " and give Eclipse that port (for mp-setup: ManualChecks.java launch mp-setup --proxy-port <number>).");
             System.exit(1);
             return;
         }
         try (Proxy proxy = started) {
             System.out.println("Proxy on 127.0.0.1:" + proxy.port() + ". In Eclipse: Window > Preferences > General >"
                     + " Network Connections, Active Provider: Manual, HTTP and HTTPS: host 127.0.0.1, port "
-                    + proxy.port() + ". Ctrl+C stops it.");
+                    + proxy.port() + " (launch mp-setup --proxy" + (proxy.port() == DEFAULT_PORT ? "" : "-port " + proxy.port())
+                    + " sets this in the card's Eclipse). Ctrl+C stops it.");
             new CountDownLatch(1).await(); // until Ctrl+C
+        }
+    }
+
+    /**
+     * The TCP port {@code text} names, 1 to 65535, or empty: the one rule for a port given to the
+     * proxy, also read by {@code ManualChecks launch mp-setup --proxy-port}. Example: {@code "8080"}
+     * gives 8080; {@code "0"}, {@code "70000"} and {@code "http"} give none.
+     */
+    static java.util.OptionalInt parsePort(String text) {
+        try {
+            int port = Integer.parseInt(text);
+            return port >= 1 && port <= 65_535 ? java.util.OptionalInt.of(port) : java.util.OptionalInt.empty();
+        } catch (NumberFormatException e) {
+            return java.util.OptionalInt.empty();
         }
     }
 
@@ -123,15 +138,8 @@ public final class Proxy implements AutoCloseable {
         if (args.length == 0) {
             return DEFAULT_PORT;
         }
-        if (args.length == 2 && args[0].equals("--port")) {
-            try {
-                int port = Integer.parseInt(args[1]);
-                if (port >= 1 && port <= 65_535) {
-                    return port;
-                }
-            } catch (NumberFormatException e) {
-                // the usage below says what a port is
-            }
+        if (args.length == 2 && args[0].equals("--port") && parsePort(args[1]).isPresent()) {
+            return parsePort(args[1]).getAsInt();
         }
         System.err.println("Usage: java releng/tools/checks/Proxy.java [--port <number from 1 to 65535>]   (default "
                 + DEFAULT_PORT + ")");
