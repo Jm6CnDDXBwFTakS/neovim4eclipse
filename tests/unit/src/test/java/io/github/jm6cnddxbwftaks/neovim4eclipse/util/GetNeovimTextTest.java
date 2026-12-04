@@ -63,7 +63,10 @@ class GetNeovimTextTest {
         assertTrue(point(m, "Folder").text().startsWith("Dedicated to the plug-in"), "not a Neovim of the user's");
         assertEquals(home.toString(), point(m, "Folder").copy());
         String download = point(m, "Download").text();
-        assertTrue(download.startsWith("nvim-linux-arm64.tar.gz, 10.8 MB, from github.com"), download);
+        // The size comes from the data file (neovim-downloads.properties), which each Neovim upgrade
+        // rewrites; its form is checked with a fixed number in labelsAndLinks.
+        assertTrue(download.startsWith("nvim-linux-arm64.tar.gz, " + GetNeovimText.megabytes(LA.size())
+                + ", from github.com"), download);
         assertTrue(download.contains("release-assets.githubusercontent.com"), "the host a proxy must allow");
         assertEquals(List.of(LA.url()), urls(point(m, "From File")), "the archive itself, for a browser");
         assertEquals("Download nvim-linux-arm64.tar.gz", point(m, "From File").links().get(0).label(),
@@ -124,7 +127,8 @@ class GetNeovimTextTest {
         assertEquals(List.of("Why", "Expected", "Your File", "Instead"), headings(m));
         assertEquals("nvim(1).tar.gz is not the Neovim " + RELEASE.version() + " archive for Linux arm64: this file "
                 + "is another version, or damaged.", point(m, "Why").text());
-        assertEquals("nvim-linux-arm64.tar.gz, 11,367,117 bytes, SHA-256:", point(m, "Expected").text());
+        assertEquals("nvim-linux-arm64.tar.gz, " + GetNeovimText.bytes(LA.size()) + ", SHA-256:",
+                point(m, "Expected").text(), "the data file's size, as labelsAndLinks shows its form");
         assertEquals(LA.sha256(), point(m, "Expected").copy());
         assertEquals("11,000 bytes, SHA-256:", point(m, "Your File").text());
         assertEquals(other, point(m, "Your File").copy());
@@ -151,6 +155,7 @@ class GetNeovimTextTest {
         assertEquals(URI.create("https://www.virustotal.com/gui/file/" + "ab".repeat(32)),
                 GetNeovimText.virusTotal("AB".repeat(32)));
         assertEquals("10.8 MB", GetNeovimText.megabytes(11367117));
+        assertEquals("11,367,117 bytes", GetNeovimText.bytes(11367117), "exact, with separators, in any locale");
         assertEquals("&Download", GetNeovimText.CONFIRM_BUTTONS.get(0), "the default button");
     }
 
