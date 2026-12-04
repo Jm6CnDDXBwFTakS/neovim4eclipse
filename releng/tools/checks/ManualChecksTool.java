@@ -796,6 +796,7 @@ public final class ManualChecksTool {
         String eclipse = null;
         for (Step step : plan(card.launch(), isNotEmpty(xdg), options.ownEclipse())) {
             switch (step) {
+                case REFUSE -> ChecksEclipse.source(EclipseCopy.program(yours(options)));
                 case WORKSPACE_FREE -> {
                     if (EclipseCopy.inUse(workspace)) {
                         // Eclipse would only say "workspace in use"; say it here, before anything changes.
@@ -827,15 +828,18 @@ public final class ManualChecksTool {
     /**
      * The steps of {@code launch}, in order. The order is the point: nothing that changes what a
      * running checks' Eclipse uses ({@code xdg}, where its Neovim may run, or the copy) comes before
-     * the check that none runs. Example: a {@code fresh} card with a filled {@code xdg} is
-     * WORKSPACE_FREE, ASK_TO_EMPTY_XDG, NONE_RUNNING, EMPTY_XDG, PREPARE_COPY, START. (PREPARE_COPY
-     * checks again before it changes the copy, as it may be called with nothing to empty.)
+     * the check that none runs, and nothing is emptied for an Eclipse that is then refused: REFUSE
+     * ({@link ChecksEclipse#source}) comes first whenever a copy is made. Example: a {@code fresh}
+     * card with a filled {@code xdg} is REFUSE, WORKSPACE_FREE, ASK_TO_EMPTY_XDG, NONE_RUNNING,
+     * EMPTY_XDG, PREPARE_COPY, START. (PREPARE_COPY checks again that none runs before it changes
+     * the copy, as it may come with nothing emptied before it, and reads the source afresh.)
      */
-    enum Step { WORKSPACE_FREE, ASK_TO_EMPTY_XDG, NONE_RUNNING, EMPTY_XDG, PREPARE_COPY, START }
+    enum Step { REFUSE, WORKSPACE_FREE, ASK_TO_EMPTY_XDG, NONE_RUNNING, EMPTY_XDG, PREPARE_COPY, START }
 
     /** Testable core of {@code launch}: its steps for a card's {@code Launch} kind. */
     static List<Step> plan(String launch, boolean xdgFilled, boolean ownEclipse) {
-        List<Step> steps = new ArrayList<>(List.of(Step.WORKSPACE_FREE));
+        List<Step> steps = new ArrayList<>(ownEclipse ? List.of() : List.of(Step.REFUSE));
+        steps.add(Step.WORKSPACE_FREE);
         if (launch.equals("fresh") && xdgFilled) {
             steps.addAll(List.of(Step.ASK_TO_EMPTY_XDG, Step.NONE_RUNNING, Step.EMPTY_XDG));
         }
@@ -1019,6 +1023,24 @@ public final class ManualChecksTool {
         }
 
         /**
+         * The installation of the Eclipse program {@code yours}, once it is found fit to copy: an
+         * Eclipse ({@code eclipse.ini} and {@code plugins/}), whose copy keeps to itself
+         * ({@link EclipseCopy#notSelfContained}); else the launch stops. {@code launch} asks it
+         * as its first step (REFUSE), so that nothing (not even the checks' {@code xdg}) is emptied for
+         * an Eclipse that is then refused; {@link #prepare} asks again before it copies.
+         */
+        static Path source(Path yours) throws IOException {
+            Path source = EclipseCopy.installation(yours.toRealPath());
+            if (!EclipseCopy.isEclipse(source)) {
+                fail(source + " (the folder of " + yours + ") is not an Eclipse installation: no eclipse.ini and"
+                        + " plugins/ there. Name the eclipse program itself with --eclipse or the ECLIPSE environment variable, not a"
+                        + " script that starts it");
+            }
+            EclipseCopy.notSelfContained(source).ifPresent(ManualChecksTool::fail);
+            return source;
+        }
+
+        /**
          * Makes or refreshes the copy of the Eclipse {@code yours} starts and installs the ZIP into it;
          * returns the copy's program, which {@code launch} starts.
          *
@@ -1026,13 +1048,7 @@ public final class ManualChecksTool {
          */
         static Path prepare(Path root, Path yours, Path zip, boolean yes) throws IOException, InterruptedException {
             Path real = yours.toRealPath();
-            Path source = EclipseCopy.installation(real);
-            if (!EclipseCopy.isEclipse(source)) {
-                fail(source + " (the folder of " + yours + ") is not an Eclipse installation: no eclipse.ini and"
-                        + " plugins/ there. Name the eclipse program itself with --eclipse or the ECLIPSE environment variable, not a"
-                        + " script that starts it");
-            }
-            EclipseCopy.notSelfContained(source).ifPresent(ManualChecksTool::fail); // before anything is deleted
+            Path source = source(yours); // before anything is deleted
             Path copies = root.resolve("eclipse");
             Path copy = copies.resolve(source.getFileName().toString());
             Path stateFile = root.resolve(STATE);

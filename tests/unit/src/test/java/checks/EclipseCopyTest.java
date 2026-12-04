@@ -251,6 +251,7 @@ class EclipseCopyTest {
      */
     private static Path selfContained(Path folder, String roaming) throws IOException {
         Files.createDirectories(folder.resolve("plugins"));
+        Files.writeString(folder.resolve("plugins/org.eclipse.equinox.launcher_1.8.0.jar"), "jar");
         Files.writeString(folder.resolve("eclipse.ini"), "-startup\nplugins/org.eclipse.equinox.launcher_1.8.0.jar\n-vmargs\n");
         Files.createDirectories(folder.resolve("configuration"));
         Files.writeString(folder.resolve("configuration/config.ini"),
@@ -316,6 +317,9 @@ class EclipseCopyTest {
         for (String ini : List.of("-install\n/opt/eclipse\n", "-configuration\n/opt/conf\n", "-Install\n/opt/eclipse\n",
                 "-vmargs\n-Declipse.p2.data.area=/home/you/.p2\n", "-vmargs\n-Dosgi.install.area=/opt/eclipse\n",
                 "-startup\n" + dir.toAbsolutePath().resolve("plugins/launcher.jar") + "\n",
+                "-startup\nplugins/missing-launcher.jar\n",
+                "-startup\n../" + e.getFileName() + "/plugins/org.eclipse.equinox.launcher_1.8.0.jar\n",
+                "-startup\n../" + e.getFileName() + "-other/plugins/launcher.jar\n",
                 "-vmargs\n-Dosgi.configuration.area.default=/opt/eclipse/configuration\n",
                 "-vmargs\n-Dosgi.baseConfiguration.area=/opt/eclipse/configuration\n",
                 "-vmargs\n-Declipse.p2.profile=SDKProfile\n")) {
@@ -328,7 +332,7 @@ class EclipseCopyTest {
     @Test
     void theWorkspaceAreasOfAPackageAreAllowed(@TempDir Path dir) throws IOException {
         Path e = selfContained(dir.resolve("e"), "true");
-        Files.writeString(e.resolve("eclipse.ini"), "-startup\nplugins/launcher.jar\n-vmargs\n"
+        Files.writeString(e.resolve("eclipse.ini"), "-startup\nplugins/org.eclipse.equinox.launcher_1.8.0.jar\n-vmargs\n"
                 + "-Dosgi.instance.area.default=@user.home/eclipse-workspace\n-Dosgi.dataAreaRequiresExplicitInit=true\n");
         assertTrue(EclipseCopy.notSelfContained(e).isEmpty());
     }
@@ -372,5 +376,41 @@ class EclipseCopyTest {
             org.junit.jupiter.api.Assumptions.abort("no symbolic links here (Windows without the right): " + ex);
         }
         assertTrue(EclipseCopy.notSelfContained(e).orElseThrow().contains("configuration/ ends outside"));
+    }
+
+    /**
+     * A macOS app's launcher arguments in Info.plist count as eclipse.ini's, read only in the plain
+     * form Eclipse ships: any other form (CDATA or a character reference anywhere, two Eclipse keys,
+     * something but strings in the array, UTF-16, binary) is refused. Comments are left out first.
+     */
+    @Test
+    void aMacAppsInfoPlistArgumentsAreChecked(@TempDir Path dir) throws IOException {
+        Path app = dir.resolve("Eclipse.app");
+        Path inner = selfContained(app.resolve("Contents/Eclipse"), "true");
+        Files.createDirectories(app.resolve("Contents/MacOS"));
+        Files.writeString(inner.resolve("eclipse.ini"), "-startup\n../Eclipse/plugins/org.eclipse.equinox.launcher_1.8.0.jar\n");
+        Path plist = app.resolve("Contents/Info.plist");
+        String shipped = "<plist><dict><key>CFBundleName</key><string>Eclipse</string><key>Eclipse</key>%s<array>"
+                + "<string>-keyring</string><string>~/.eclipse_keyring</string>"
+                + "<!-- <string>-Dosgi.configuration.area=/opt/conf</string> -->%s</array></dict></plist>";
+        Files.writeString(plist, String.format(shipped, "", ""));
+        assertTrue(EclipseCopy.notSelfContained(app).isEmpty(), "a package's plist, a commented-out line in it");
+        Files.writeString(plist, String.format(shipped, "", "<string>-Dosgi.configuration.area=/opt/conf</string>"));
+        assertTrue(EclipseCopy.notSelfContained(app).orElseThrow().contains("-Dosgi.configuration.area"));
+        for (String odd : List.of(String.format(shipped, "<!-- x -->", "<string><![CDATA[-install]]></string>"),
+                String.format(shipped, "", "<string>&#45;install</string>"),
+                String.format(shipped, "", "").replace("<key>Eclipse</key>", "<key>Ecl&#105;pse</key>"),
+                "<string><![CDATA[<!--]]></string>" + String.format(shipped, "", "<string>-install</string>")
+                        + "<string><![CDATA[-->]]></string>",
+                String.format(shipped, "", "") + "<key>Eclipse</key><array></array>",
+                String.format(shipped, "\n  ", "<string>-install</string><!-- </array> --><string>/opt</string>")
+                        .replace("<array>", "<array><dict/>"))) {
+            Files.writeString(plist, odd);
+            assertTrue(EclipseCopy.notSelfContained(app).orElseThrow().contains("not read"), odd);
+        }
+        Files.write(plist, String.format(shipped, "", "").getBytes(java.nio.charset.StandardCharsets.UTF_16));
+        assertTrue(EclipseCopy.notSelfContained(app).orElseThrow().contains("not read"), "UTF-16");
+        Files.writeString(plist, "bplist00...");
+        assertTrue(EclipseCopy.notSelfContained(app).orElseThrow().contains("binary"));
     }
 }

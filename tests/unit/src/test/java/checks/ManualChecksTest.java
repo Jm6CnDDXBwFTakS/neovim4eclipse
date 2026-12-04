@@ -312,17 +312,20 @@ class ManualChecksTest {
         assertEquals(a, ManualChecksTool.ChecksEclipse.newerThan(500_000, List.of(deleted, a)).orElseThrow());
     }
 
-    /** Nothing a running checks' Eclipse uses changes before the check that none runs. */
+    /**
+     * The Eclipse to copy is refused, if at all, before anything changes; nothing a running checks'
+     * Eclipse uses changes before the check that none runs.
+     */
     @Test
     void launchChecksForARunningEclipseBeforeItChangesAnything() {
         List<ManualChecksTool.Step> fresh = ManualChecksTool.plan("fresh", true, false);
-        assertEquals(List.of(ManualChecksTool.Step.WORKSPACE_FREE, ManualChecksTool.Step.ASK_TO_EMPTY_XDG,
+        assertEquals(List.of(ManualChecksTool.Step.REFUSE, ManualChecksTool.Step.WORKSPACE_FREE, ManualChecksTool.Step.ASK_TO_EMPTY_XDG,
                 ManualChecksTool.Step.NONE_RUNNING, ManualChecksTool.Step.EMPTY_XDG, ManualChecksTool.Step.PREPARE_COPY,
                 ManualChecksTool.Step.START), fresh);
         assertTrue(ManualChecksTool.plan("fresh", true, true).indexOf(ManualChecksTool.Step.NONE_RUNNING)
                 < ManualChecksTool.plan("fresh", true, true).indexOf(ManualChecksTool.Step.EMPTY_XDG), "--own-eclipse too");
-        assertEquals(List.of(ManualChecksTool.Step.WORKSPACE_FREE, ManualChecksTool.Step.PREPARE_COPY, ManualChecksTool.Step.START),
-                ManualChecksTool.plan("checks", true, false), "xdg is kept");
+        assertEquals(List.of(ManualChecksTool.Step.REFUSE, ManualChecksTool.Step.WORKSPACE_FREE, ManualChecksTool.Step.PREPARE_COPY,
+                ManualChecksTool.Step.START), ManualChecksTool.plan("checks", true, false), "xdg is kept");
         assertEquals(List.of(ManualChecksTool.Step.WORKSPACE_FREE, ManualChecksTool.Step.START),
                 ManualChecksTool.plan("fresh", false, true), "nothing to empty, nothing to install");
     }

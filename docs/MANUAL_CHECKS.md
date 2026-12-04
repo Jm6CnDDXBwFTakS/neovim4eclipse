@@ -96,7 +96,9 @@ Build the version under test first: `./mvnw verify -DskipTests` makes the update
   Eclipse (an `eclipse.ini` and `plugins/`): if `eclipse` on `PATH` is a script that starts one,
   name the real program with `--eclipse`. It must also keep to itself, or the copy's installs
   would land in yours: its p2 data and configuration inside it, and a p2 profile that *roams*
-  (p2 then moves the profile's install folder to wherever the copy runs). Every package from
+  (p2 then moves the profile's install folder to wherever the copy runs); `eclipse.ini`, and a
+  macOS app's `Info.plist` (read only in the plain XML form Eclipse ships), may move no area out
+  of it, and its `-startup` jar lies inside it. Every package from
   eclipse.org does; an Eclipse Installer install with its shared bundle pool under `~/.p2`, or
   one the director made without `-roaming`, is refused (`common/EclipseCopy.notSelfContained`).
   An Eclipse at another place (another `--eclipse`) replaces the copy, after a question.

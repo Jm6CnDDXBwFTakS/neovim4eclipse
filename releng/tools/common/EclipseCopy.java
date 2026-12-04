@@ -176,9 +176,10 @@ public final class EclipseCopy {
      * <li>{@code configuration/config.ini}: {@code eclipse.p2.data.area} absent or under
      * {@code @config.dir/}, ending (by its real path) inside the installation; no other area but
      * the {@link #HARMLESS_AREAS};</li>
-     * <li>{@code eclipse.ini}: no {@code -install} or {@code -configuration}, no {@code -D} of an
-     * area but the {@link #HARMLESS_AREAS}, of p2's area or of its profile, and a
-     * {@code -startup} jar given relative to the installation;</li>
+     * <li>{@code eclipse.ini}, and on macOS the launcher arguments of the app's
+     * {@code Contents/Info.plist} ({@link #plistArguments}): no {@code -install} or
+     * {@code -configuration}, no {@code -D} of an area but the {@link #HARMLESS_AREAS}, of p2's
+     * area or of its profile, and a {@code -startup} jar that really ends inside the installation;</li>
      * <li>the self profile ({@code eclipse.p2.profile}), its newest file in p2's profile
      * registry: {@code org.eclipse.equinox.p2.roaming=true}, so p2 moves its folders to the copy
      * (see the class comment).</li>
@@ -208,17 +209,33 @@ public final class EclipseCopy {
             }
         }
         Path ini = inner.resolve("eclipse.ini");
-        if (Files.isRegularFile(ini)) {
-            List<String> lines = Files.readAllLines(ini, StandardCharsets.ISO_8859_1).stream().map(String::strip).toList();
+        Path plist = installation.resolve(Path.of("Contents", "Info.plist"));
+        for (Path file : List.of(ini, plist)) {
+            if (!Files.isRegularFile(file)) {
+                continue;
+            }
+            String where = file.equals(ini) ? "eclipse.ini" : "Contents/Info.plist";
+            String text = Files.readString(file, StandardCharsets.ISO_8859_1);
+            if (file.equals(plist) && text.startsWith("bplist")) {
+                return Optional.of(installation + "'s Contents/Info.plist is a binary property list, whose launcher"
+                        + " arguments are not read" + use);
+            }
+            boolean isIni = file.equals(ini);
+            Optional<List<String>> read = isIni ? Optional.of(text.lines().map(String::strip).toList()) : plistArguments(text);
+            if (read.isEmpty()) {
+                return Optional.of(installation + "'s Contents/Info.plist gives launcher arguments in a form that is not"
+                        + " read (CDATA, character references, two Eclipse keys, no array after it, or not UTF-8)" + use);
+            }
+            List<String> lines = read.get();
             for (int i = 0; i < lines.size(); i++) {
                 String option = lines.get(i);
                 String property = option.startsWith("-D") ? option.substring(2).split("=", 2)[0] : "";
                 // The launcher reads its own options in any case (-Install is -install).
-                boolean absoluteStartup = option.equalsIgnoreCase("-startup") && i + 1 < lines.size()
-                        && Path.of(lines.get(i + 1)).isAbsolute();
-                if (option.equalsIgnoreCase("-install") || option.equalsIgnoreCase("-configuration") || absoluteStartup
+                boolean startupOutside = option.equalsIgnoreCase("-startup") && i + 1 < lines.size()
+                        && !startupInside(installation, lines.get(i + 1));
+                if (option.equalsIgnoreCase("-install") || option.equalsIgnoreCase("-configuration") || startupOutside
                         || property.equals(P2_AREA) || property.equals(P2_PROFILE) || movesAnArea(property)) {
-                    return Optional.of(installation + " sets " + option + " in eclipse.ini" + use);
+                    return Optional.of(installation + " sets " + option + " in " + where + use);
                 }
             }
         }
@@ -250,6 +267,86 @@ public final class EclipseCopy {
             }
         }
         return Optional.empty();
+    }
+
+    /**
+     * Whether the launcher jar {@code -startup} names really ends inside {@code installation}: the
+     * launcher reads it from its own folder ({@code Contents/MacOS} in a macOS app, else the one
+     * with {@code eclipse.ini}), and Equinox takes its install area from where that jar lies. One
+     * that is absolute, steps out of the installation on its way, is missing, cannot be read as a
+     * path, or really ends elsewhere is not. Example:
+     * {@code plugins/org.eclipse.equinox.launcher_1.8.0.jar} in a package is inside;
+     * {@code ../../other/plugins/launcher.jar} is not.
+     */
+    private static boolean startupInside(Path installation, String path) throws IOException {
+        Path mac = installation.resolve(Path.of("Contents", "MacOS"));
+        Path base = Files.isDirectory(mac) ? mac : installation.resolve(inner(installation));
+        try {
+            Path given = Path.of(path);
+            if (given.isAbsolute() || given.getRoot() != null) {
+                return false; // the copy would read the same jar, outside it (C:x.jar, \x.jar too)
+            }
+            // Step by step from the launcher's folder: one that leaves the installation on its way
+            // reads, from the copy, a path the copy does not have.
+            int depth = base.equals(installation) ? 0 : installation.relativize(base).getNameCount();
+            for (Path step : given) {
+                depth += step.toString().equals("..") ? -1 : step.toString().equals(".") ? 0 : 1;
+                if (depth < 0) {
+                    return false;
+                }
+            }
+            Path jar = base.resolve(given);
+            return Files.exists(jar) && jar.toRealPath().startsWith(installation.toRealPath());
+        } catch (java.nio.file.InvalidPathException e) {
+            return false;
+        }
+    }
+
+    /**
+     * The launcher arguments a macOS app's {@code Info.plist} gives under the key {@code Eclipse},
+     * each {@code <string>} of its {@code <array>}, as {@code eclipse.ini} gives one per line; an
+     * empty list when the key is missing. Read only in the plain form Eclipse ships (comments taken
+     * out first), and empty, so refused, when it is in any other: a CDATA section or a character
+     * reference anywhere in the file (only the five XML entities), two such keys, no array right
+     * after the key, anything in the array but plain strings, or a file that is not ASCII or UTF-8
+     * (a NUL byte, as UTF-16 has).
+     * A known form allowed, rather than the forms XML allows each guarded. Example:
+     * {@code <key>Eclipse</key><array><string>-keyring</string><string>~/.eclipse_keyring</string></array>}
+     * gives {@code -keyring}, {@code ~/.eclipse_keyring}.
+     */
+    static Optional<List<String>> plistArguments(String plist) {
+        // Anywhere in the file, not only in the array: a CDATA section or a reference can hide the
+        // key itself (Ecl&#105;pse) or fake a comment that would take the real key out.
+        if (plist.indexOf('\0') >= 0 || plist.contains("<![CDATA[")
+                || java.util.regex.Pattern.compile("&(?!(?:lt|gt|amp|quot|apos);)").matcher(plist).find()) {
+            return Optional.empty();
+        }
+        String text = plist.replaceAll("(?s)<!--.*?-->", "");
+        var key = java.util.regex.Pattern.compile("<key>\\s*Eclipse\\s*</key>").matcher(text);
+        if (!key.find()) {
+            return Optional.of(List.of());
+        }
+        int after = key.end();
+        if (key.find()) {
+            return Optional.empty();
+        }
+        String rest = text.substring(after);
+        var empty = java.util.regex.Pattern.compile("^\\s*<array\\s*/>").matcher(rest);
+        if (empty.find()) {
+            return Optional.of(List.of());
+        }
+        String string = "<string>[^<&]*(?:&(?:lt|gt|amp|quot|apos);[^<&]*)*</string>";
+        var array = java.util.regex.Pattern.compile("^\\s*<array>((?:\\s*" + string + ")*)\\s*</array>").matcher(rest);
+        if (!array.find()) {
+            return Optional.empty();
+        }
+        var strings = java.util.regex.Pattern.compile("<string>([^<]*)</string>").matcher(array.group(1));
+        List<String> arguments = new java.util.ArrayList<>();
+        while (strings.find()) {
+            arguments.add(strings.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+                    .replace("&apos;", "'").replace("&amp;", "&").strip());
+        }
+        return Optional.of(arguments);
     }
 
     private static final String P2_AREA = "eclipse.p2.data.area";
