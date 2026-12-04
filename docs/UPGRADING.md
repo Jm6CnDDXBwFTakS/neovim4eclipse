@@ -479,8 +479,11 @@ put back as it was. It needs a JDK of release 22 or newer, as the Release tool d
    Neovim renamed an asset, the updater stops with a 404: fix that `.asset` line by hand and run the
    tool again. `NeovimVersion.MINIMUM` reads the file, so it moves too.
 2. **The copies** of the number that `releng/version-copies.txt` lists (README, CONTRIBUTING,
-   LEARNING, PACKAGING, `feature.xml`, `category.xml`). `VersionConsistencyTest` checks that every
-   listed pattern still finds the version: a reworded sentence needs its pattern changed with it.
+   USER_GUIDE, LEARNING, PACKAGING, `feature.xml`, `category.xml`). `VersionConsistencyTest` checks
+   that every listed pattern still finds the version: a reworded sentence needs its pattern changed
+   with it. It also checks the other way: every Neovim version it finds in those docs ("Neovim
+   0.12.6", "0.12.6 or newer") must be one a listed pattern finds, so a new sentence needs a pattern
+   before the next upgrade, not during it.
 3. **The changelog**: a *Changed* entry under *Unreleased* naming the new minimum, so users see it
    before updating.
 4. **The archives as *Get Neovim* installs them**: the plug-in is compiled, and each archive the

@@ -272,6 +272,43 @@ class VersionConsistencyTest {
         assertTrue(wrong.isEmpty(), "Neovim copies in " + VersionCopies.FILE + " differ from " + NeovimVersion.MINIMUM + ": " + wrong);
     }
 
+    /**
+     * Every Neovim version that {@link #docsNameTheMinimumNeovim} checks is one the Neovim tool
+     * rewrites: some {@code [neovim]} pattern of {@code releng/version-copies.txt} finds it, at the
+     * same place in the same file. Without this, a mention the docs test knows and the list does not
+     * passes until the first upgrade, which then fails on it (as {@code USER_GUIDE.md}'s
+     * "Neovim, 0.12.6 or newer" once did: the list had only its {@code Neovim 0.12.6} wording).
+     */
+    @Test
+    void eachNeovimMentionInTheDocsIsAListedCopy() throws Exception {
+        List<VersionCopies.Copy> copies = VersionCopies.parse(read(VersionCopies.FILE)).get("neovim");
+        assertNotNull(copies, VersionCopies.FILE + " has no [neovim] section");
+        List<String> unlisted = new ArrayList<>();
+        for (String doc : NEOVIM_DOCS) {
+            String text = read(doc);
+            // Where each listed pattern finds the version: the start of its first group.
+            Set<Integer> listed = new HashSet<>();
+            for (VersionCopies.Copy copy : copies) {
+                if (copy.file().equals(doc)) {
+                    Matcher m = copy.pattern().matcher(text);
+                    while (m.find()) {
+                        listed.add(m.start(1));
+                    }
+                }
+            }
+            Matcher m = NEOVIM_MENTION.matcher(text);
+            while (m.find()) {
+                int at = m.group(1) != null ? m.start(1) : m.start(2);
+                if (!listed.contains(at)) {
+                    int line = text.substring(0, at).split("\n", -1).length;
+                    unlisted.add(doc + ":" + line + " '" + m.group() + "'");
+                }
+            }
+        }
+        assertTrue(unlisted.isEmpty(), "Neovim versions in the docs that no [neovim] pattern of "
+                + VersionCopies.FILE + " finds, so NeovimUpgrade would not rewrite them: " + unlisted);
+    }
+
     @Test
     void docsNameTheMinimumNeovim() throws Exception {
         String expected = NeovimVersion.MINIMUM.toString();
