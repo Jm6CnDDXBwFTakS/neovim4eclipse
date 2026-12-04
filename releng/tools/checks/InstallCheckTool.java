@@ -114,7 +114,7 @@ public final class InstallCheckTool {
     private static final String BUNDLE = "io.github.jm6cnddxbwftaks.neovim4eclipse";
 
     /** The p2 director's application, run inside the Eclipse copy. */
-    private static final List<String> DIRECTOR = List.of("--launcher.suppressErrors", "-nosplash", "-application",
+    static final List<String> DIRECTOR = List.of("--launcher.suppressErrors", "-nosplash", "-application",
             "org.eclipse.equinox.p2.director");
 
     private InstallCheckTool() {
@@ -327,9 +327,10 @@ public final class InstallCheckTool {
      * Makes the copy forget the trust in the release key it has from your Eclipse (see the class
      * comment): uninstalls the plug-in if the copy has it, then drops the trust choices
      * ({@link #TRUST_CHOICES}) from every p2 profile's preferences under {@code inner}, the copy's
-     * folder that holds {@code p2/} ({@code Contents/Eclipse} on macOS).
+     * folder that holds {@code p2/} ({@code Contents/Eclipse} on macOS). {@code ManualChecks launch
+     * mp-setup} makes its copy a new user's Eclipse with it too ({@code NewEclipse}).
      */
-    private static void forgetTrust(Path director, Path inner, Path log) throws IOException, InterruptedException {
+    static void forgetTrust(Path director, Path inner, Path log) throws IOException, InterruptedException {
         Optional<String> had = installedVersion(director, log);
         if (had.isPresent()) {
             List<String> uninstall = new ArrayList<>(List.of(director.toString()));

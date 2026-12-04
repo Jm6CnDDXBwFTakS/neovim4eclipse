@@ -41,7 +41,7 @@ import common.ToolFailure;
  *   java releng/tools/checks/ManualChecks.java list
  *   java releng/tools/checks/ManualChecks.java setup [--root &lt;folder&gt;]
  *   java releng/tools/checks/ManualChecks.java launch &lt;card&gt; [--root &lt;folder&gt;] [--eclipse &lt;program&gt;] [--zip &lt;file&gt;] [--own-eclipse] [--workspace ws2] [--yes]
- *   java releng/tools/checks/ManualChecks.java launch mp-setup --eclipse &lt;new Eclipse's program&gt; [--proxy] [--yes]
+ *   java releng/tools/checks/ManualChecks.java launch mp-setup [--root &lt;folder&gt;] [--eclipse &lt;program&gt;] [--proxy] [--yes]
  *   java releng/tools/checks/ManualChecks.java json            the cards as JSON, for a page that keeps ticks
  * </pre>
  *
@@ -459,8 +459,7 @@ public final class ManualChecksTool {
             int c = 0;
             for (Card card : section.getValue()) {
                 String launch = card.launch().equals("none") ? ""
-                        : "<div class=\"snip\"><pre>java releng/tools/checks/ManualChecks.java launch " + card.id()
-                                + (card.launch().equals("new") ? " --eclipse &lt;the new Eclipse&#39;s program&gt;" : "") + "</pre></div>";
+                        : "<div class=\"snip\"><pre>java releng/tools/checks/ManualChecks.java launch " + card.id() + "</pre></div>";
                 out.append(c++ == 0 ? "" : ",\n").append("  {\"id\": ").append(quote(card.id()))
                         .append(", \"on\": [").append(String.join(", ", card.on().stream().map(ManualChecksTool::quote).toList()))
                         .append("], \"launch\": ").append(quote(card.launch()))
@@ -538,8 +537,8 @@ public final class ManualChecksTool {
                   launch <card> [--root <folder>] [--eclipse <program>] [--zip <file>] [--own-eclipse]
                                 [--workspace ws2] [--yes]
                                 starts the checks' Eclipse, a copy of yours with the plug-in just built
-                  launch mp-setup --eclipse <program> [--proxy] [--yes]
-                                starts a fresh copy of a new Eclipse you unpacked, without the plug-in;
+                  launch mp-setup [--root <folder>] [--eclipse <program>] [--proxy] [--yes]
+                                starts a copy of yours made a new user's Eclipse, without the plug-in;
                                 --proxy sets its Network Connections to java releng/tools/checks/Proxy.java
                   json                          the cards as JSON, for a page that keeps ticks""";
     }
@@ -551,8 +550,8 @@ public final class ManualChecksTool {
     }
 
     /** The command line's options after the command; unknown ones stop the program. */
-    record Options(String card, String since, boolean all, Path root, String eclipse, boolean eclipseGiven, Path zip,
-            boolean ownEclipse, String workspace, boolean yes, boolean proxy) {
+    record Options(String card, String since, boolean all, Path root, String eclipse, Path zip, boolean ownEclipse,
+            String workspace, boolean yes, boolean proxy) {
 
         static Options of(String[] args) {
             String card = null;
@@ -560,7 +559,6 @@ public final class ManualChecksTool {
             boolean all = false;
             Path root = Path.of(System.getProperty("user.home"), "var", "n4e-checks");
             String eclipse = System.getenv("ECLIPSE");
-            boolean eclipseGiven = false; // on the command line: a new launch takes no default
             Path zip = null;
             boolean ownEclipse = false;
             String workspace = "ws1";
@@ -573,7 +571,6 @@ public final class ManualChecksTool {
                     case "--root" -> root = Shell.path("--root", value(args, ++i));
                     case "--eclipse" -> {
                         eclipse = value(args, ++i);
-                        eclipseGiven = true;
                         Shell.path("--eclipse", eclipse); // a program's name or its path: checked here, looked up later
                     }
                     case "--zip" -> zip = Shell.path("--zip", value(args, ++i)).toAbsolutePath();
@@ -595,8 +592,7 @@ public final class ManualChecksTool {
                 // looks only at the root's own folders).
                 fail("--workspace takes a folder name under the root, such as ws2, not " + workspace);
             }
-            return new Options(card, since, all, root.toAbsolutePath(), eclipse, eclipseGiven, zip, ownEclipse, workspace,
-                    yes, proxy);
+            return new Options(card, since, all, root.toAbsolutePath(), eclipse, zip, ownEclipse, workspace, yes, proxy);
         }
 
         /** A plain folder name: {@code ws2}, not {@code /tmp/ws}, {@code ../ws} or {@code a/b}. */
@@ -855,34 +851,36 @@ public final class ManualChecksTool {
     }
 
     /**
-     * The {@code new} launch ({@link NewEclipse}): a fresh copy of the package {@code --eclipse}
-     * names, its own empty plug-in folder and workspace. The order is the point, as in
+     * The {@code new} launch ({@link NewEclipse}): a fresh copy of your Eclipse made a new user's
+     * Eclipse, its own empty plug-in folder and workspace. The order is the point, as in
      * {@link #plan}, and is {@link NewEclipse#STEPS}: what is refused is refused before anything
      * changes, nothing is emptied while an Eclipse runs in its workspace (asked again after the
-     * question), and the copy starts only once p2 says it has no plug-in.
+     * question), and the copy starts only once {@link NewEclipse#readiness} finds nothing of the
+     * plug-in in it.
      */
     private static void launchNew(Card card, Options options) throws IOException, InterruptedException {
-        if (!options.eclipseGiven()) {
-            fail(card.id() + " starts a new Eclipse, the package you unpacked: name its program with --eclipse"
-                    + " (on macOS .../Eclipse.app/Contents/MacOS/eclipse, on Windows ...\\eclipse.exe)");
-        }
         if (options.zip() != null || options.ownEclipse() || !options.workspace().equals("ws1")) {
-            fail(card.id() + " starts a fresh copy of the new Eclipse in " + NewEclipse.WORKSPACE
+            fail(card.id() + " starts a fresh copy of your Eclipse in " + NewEclipse.WORKSPACE
                     + ": --zip, --own-eclipse and --workspace are for the checks' Eclipse");
         }
         // Real, as NewEclipse.refusal compares real paths; the root may not exist yet, and is made
-        // only after the refusal, so that a root inside the package is refused before it is written.
+        // only after the refusal, so that a root inside your Eclipse is refused before it is written.
         Path root = NewEclipse.realPath(options.root());
-        Path program = EclipseCopy.program(options.eclipse()).toRealPath();
+        Path program = EclipseCopy.program(yours(options)).toRealPath();
         Path installation = EclipseCopy.installation(program);
         Path workspace = root.resolve(NewEclipse.WORKSPACE);
         List<Path> folders = NewEclipse.FOLDERS.stream().map(root::resolve).toList();
+        Path log = root.resolve("director-mp.log");
         Path copy = null;
+        Path director = null;
         for (NewEclipse.Step step : NewEclipse.STEPS) {
             switch (step) {
                 case REFUSE -> {
                     NewEclipse.refusal(installation, root).ifPresent(ManualChecksTool::fail);
-                    folders.forEach(f -> NewEclipse.folderRefusal(f).ifPresent(ManualChecksTool::fail));
+                    EclipseCopy.notSelfContained(installation).ifPresent(ManualChecksTool::fail);
+                    for (Path folder : folders) {
+                        NewEclipse.folderRefusal(folder).ifPresent(ManualChecksTool::fail);
+                    }
                 }
                 case WORKSPACE_FREE, WORKSPACE_STILL_FREE -> {
                     Files.createDirectories(root);
@@ -904,26 +902,26 @@ public final class ManualChecksTool {
                     for (Path folder : folders) {
                         emptyOrFail(folder);
                     }
-                }
-                case COPY -> copy = NewEclipse.copy(installation, root.resolve(NewEclipse.COPY), options.proxy());
-                case NOT_INSTALLED_IN_COPY -> {
-                    // p2's answer, asked of the copy (the package is never run): it sees a bundle pool
-                    // and nested dropins, which a look into plugins/ would miss.
-                    Path inCopy = NewEclipse.programInCopy(installation, program, copy);
-                    Path log = root.resolve("director-mp.log");
                     Files.deleteIfExists(log);
-                    String listing = EclipseCopy.run(List.of(EclipseCopy.director(inCopy).toString(), "--launcher.suppressErrors",
-                            "-nosplash", "-application", "org.eclipse.equinox.p2.director", "-listInstalledRoots",
-                            "-data", "@none"), log);
-                    if (!listing.contains("Operation completed")) {
-                        fail("could not ask the copy which features it has:\n" + listing + "\n(output in " + log + ")");
-                    }
-                    Optional<String> version = EclipseCopy.installedVersion(listing);
-                    if (version.isPresent()) {
-                        emptyOrFail(root.resolve(NewEclipse.COPY));
-                        fail(installation + " has the plug-in installed (" + version.get() + ", p2 says): mp-setup wants a"
-                                + " new Eclipse, a package from eclipse.org/downloads/packages unpacked into a new folder");
-                    }
+                }
+                case COPY -> {
+                    copy = NewEclipse.copy(installation, root.resolve(NewEclipse.COPY));
+                    director = EclipseCopy.director(NewEclipse.programInCopy(installation, program, copy));
+                }
+                case MAKE_NEW -> {
+                    // InstallCheck's own steps, on this copy: the plug-in uninstalled, p2's trust choices dropped.
+                    System.out.println("Making the copy a new user's Eclipse (p2's director, output in " + log + "):");
+                    // dropins/ and links/ out first, so no director run reads what they name.
+                    NewEclipse.newUserState(copy, options.proxy());
+                    InstallCheckTool.forgetTrust(director, copy.resolve(EclipseCopy.inner(copy)), log);
+                }
+                case READY -> {
+                    List<String> list = new ArrayList<>(List.of(director.toString()));
+                    list.addAll(InstallCheckTool.DIRECTOR);
+                    list.addAll(List.of("-listInstalledRoots", "-data", "@none"));
+                    String roots = EclipseCopy.run(list, log);
+                    NewEclipse.readiness(roots, copy.resolve(EclipseCopy.inner(copy)))
+                            .ifPresent(why -> fail(why + "; the copy is not started (" + log + ")"));
                 }
                 case START -> start(card, root, workspace, root.resolve(NewEclipse.XDG),
                         NewEclipse.programInCopy(installation, program, copy).toString());

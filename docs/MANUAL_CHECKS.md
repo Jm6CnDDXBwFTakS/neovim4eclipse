@@ -59,14 +59,16 @@ itself (see below).
     Neovim, as on a new machine. It asks before emptying the folder.
   - `checks`: the same `xdg` folder as it is (after a `fresh` card installed Neovim there).
   - `normal`: your own plug-in folder and Neovim, workspace `ws1`.
-  - `new`: not the checks' Eclipse but a new one, a package you downloaded and unpacked, named
-    with `--eclipse` (card `mp-setup`). Each launch starts a fresh copy of it, made as the checks'
-    Eclipse is (below), under `mp-eclipse`, with an empty plug-in folder `xdg-mp` and an empty
-    workspace `ws-mp`; it asks before emptying the three. The package itself is never changed,
-    must lie outside the root (`~/var/n4e-checks` unless `--root`), and must not have the plug-in:
-    p2 is asked of the copy before it starts, and your own Eclipse is refused. `--proxy` sets the
-    copy's *Network Connections* to `Proxy.java` before it starts.
-    The tool downloads no Eclipse: the package is yours to fetch and check.
+  - `new`: not the checks' Eclipse but a copy of yours (`--eclipse`, else `ECLIPSE`, as for the
+    checks' Eclipse) made a new user's Eclipse (card `mp-setup`), as `InstallCheck` makes its
+    copy: the plug-in uninstalled with p2's director, the keys and certificates you told p2 to
+    trust left out, its configuration-scope preferences (your *Network Connections* among them),
+    `dropins/` and the plug-in's `-Dneovim4eclipse.*` settings removed. Each launch makes the copy
+    anew under `mp-eclipse`, with an empty plug-in folder `xdg-mp` and an empty workspace `ws-mp`;
+    it asks before emptying the three. Your Eclipse is never changed and must lie outside the root,
+    and keep to itself, as for the checks' Eclipse (below).
+    The copy starts only when p2 and its `bundles.info` show no plug-in and it has the Marketplace
+    client. `--proxy` sets the copy's *Network Connections* to `Proxy.java`.
   - `none`: no Eclipse (a command to run, or something to look at).
 
   `XDG_DATA_HOME` moves Neovim's own data folder too, so Neovim plug-ins installed by a plugin
@@ -613,33 +615,22 @@ client, as a user meets them. It needs the listing live on the Marketplace. (The
 not among its files: its own test, `ProxyTest`, covers it, and a change to it alone is no reason
 to install from the Marketplace again.)
 
-The Eclipse is a new one, not yours or the checks' copy: a package downloaded from
-[eclipse.org/downloads/packages](https://www.eclipse.org/downloads/packages/) and unpacked once,
-outside the checks' root (`~/var/n4e-checks`), one with the Marketplace client (*Eclipse IDE for Java Developers*,
-say; an Eclipse made by the Eclipse Installer shares its bundles and p2 data under `~/.p2` and
-is not one). `launch` starts a fresh copy of it each time, with a plug-in folder and a workspace of its
-own, emptied first, so the plug-in finds no Neovim, as on a new machine; the package you unpacked
-stays without the plug-in for the second run. On macOS the package is a disk image: copy
-`Eclipse.app` out of it; the program is inside the app. macOS marks a downloaded app as
-quarantined, and Gatekeeper may then refuse to start the copy ("cannot be opened"): open the app
-once in Finder and confirm, or clear the mark, before the launch:
+The Eclipse is a new user's: a copy of yours (`ECLIPSE`, or `--eclipse <program>`), of any
+version the plug-in supports. `launch` makes the copy anew
+each time and makes it what a new user has, as `InstallCheck` makes its copy: the plug-in
+uninstalled, the keys you told p2 to trust left out (so the install shows the Trust dialog), the
+preferences of its configuration area (your *Network Connections*, the plug-in's record of its
+welcome note) and `dropins/` emptied (`links/` removed), the plug-in's own `-Dneovim4eclipse.*` settings left out of
+`eclipse.ini`, and a plug-in folder and a workspace of its own, emptied first, so the plug-in
+finds no Neovim, as on a new machine. Your other installed plug-ins stay; none of them is part of
+the install. It needs the Marketplace client (*Eclipse IDE for Java Developers* and the other
+packages from eclipse.org have it) and refuses a copy without it, or one that still has the
+plug-in after the uninstall. An
+Eclipse that does not keep to itself (one the Eclipse Installer made with its shared bundle pool
+under `~/.p2`, say) is refused too, as for every copy: the uninstall would reach yours. The launch for the first run, direct (on Windows in Git Bash, as every tool):
 
-```sh macos
-xattr -dr com.apple.quarantine /path/to/new/Eclipse.app
-```
-
-The launch for the first run, direct (on Windows in Git Bash, as every tool):
-
-```sh linux
-java releng/tools/checks/ManualChecks.java launch mp-setup --eclipse /path/to/new/eclipse/eclipse
-```
-
-```sh macos
-java releng/tools/checks/ManualChecks.java launch mp-setup --eclipse /path/to/new/Eclipse.app/Contents/MacOS/eclipse
-```
-
-```sh windows
-java releng/tools/checks/ManualChecks.java launch mp-setup --eclipse 'C:\path\to\new\eclipse\eclipse.exe'
+```sh
+java releng/tools/checks/ManualChecks.java launch mp-setup
 ```
 
 For the second run, through a proxy, start the proxy in a window of its own (it prints a line for
@@ -664,8 +655,9 @@ java releng/tools/checks/Proxy.java
 5. *File → New → Project… → General → Project*, then a file `a.txt` in it, and open it.
    ⇒ Neovim attaches: the mode in the status bar, the welcome note. `ihello`, Esc, `:w` saves
    the file.
-6. Behind a proxy: close Eclipse, start the proxy (above), and launch again with `--proxy`. Look
-   at *Window → Preferences → General → Network Connections*, then steps 2 to 5 again.
+6. Behind a proxy: close Eclipse, start the proxy (above), and launch again with
+   `java releng/tools/checks/ManualChecks.java launch mp-setup --proxy`. Look at *Window →
+   Preferences → General → Network Connections*, then steps 2 to 5 again.
    ⇒ The dialog shows *Active Provider* **Manual** and `127.0.0.1`, port `3128`, for HTTP and
    HTTPS. Then the same results as before. The proxy's lines include
    `CONNECT marketplace.eclipse.org:443` (the Marketplace client),
