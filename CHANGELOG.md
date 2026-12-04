@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-04
+
 ### Changed
 
 - *Get Neovim* installs Neovim 0.12.7, which is also the oldest the plug-in runs (it was 0.12.6).
