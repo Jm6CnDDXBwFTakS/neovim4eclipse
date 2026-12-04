@@ -19,6 +19,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   folder and workspace of its own, so the second run no longer needs the package unpacked again;
   `--proxy` sets the copy's *Network Connections* to `Proxy.java` before it starts. It refuses an
   Eclipse that has the plug-in, and downloads nothing.
+- For contributors: `ManualChecks.java launch` and `InstallCheck.java` refuse to copy an Eclipse
+  whose copy would install into it: one whose p2 profile does not roam, or that names its p2 data
+  or configuration outside itself (an Eclipse Installer install with a shared bundle pool). Every
+  package from eclipse.org may still be copied. A symbolic link that leads out of the Eclipse is
+  copied as what it points to, so no copy writes through it.
 
 ## [0.3.7] - 2026-12-04
 

@@ -31,8 +31,10 @@ import java.util.stream.Stream;
  * real copy. Where a link cannot be made (the copy on another disk), the file is copied.
  * Two things are not copied as they are: the OSGi framework's cache
  * ({@code configuration/org.eclipse.osgi}, about 30 MB, which a running Eclipse rewrites and the
- * copy rebuilds at its first start), and an absolute symbolic link into your Eclipse, which
- * would let the copy write through it into yours: it is pointed at the same place in the copy.
+ * copy rebuilds at its first start), and a symbolic link: one that ends inside your Eclipse
+ * points at the same place in the copy, and one that leads out of it (which would let the copy
+ * write through it) is copied as what it points to ({@link #keptLink}). No link of a copy ends
+ * outside it.
  * Example, on Linux: {@code /opt/eclipse/eclipse-committers-2026-09-R-linux-gtk-aarch64} becomes
  * {@code ~/var/n4e-checks/eclipse/eclipse-committers-2026-09-R-linux-gtk-aarch64}; on macOS
  * {@code /Applications/Eclipse.app} becomes {@code ~/var/n4e-checks/eclipse/Eclipse.app}.
@@ -40,8 +42,14 @@ import java.util.stream.Stream;
  * <h2>p2's director</h2>
  * The director ({@code -application org.eclipse.equinox.p2.director}) is <i>Install New
  * Software</i> without a window. Run from the copy ({@link #director}), it installs into the copy
- * itself: p2 takes the install folder from where it runs, not from the copied profile. Each tool
- * gives it its own repository and trust arguments; {@link #installedVersion} reads what it lists.
+ * itself, but only because the copied p2 profile <i>roams</i>: a profile records the absolute
+ * folders it installs into ({@code org.eclipse.equinox.p2.installFolder}, {@code ...cache}), and
+ * p2 moves them to where it runs only when {@code org.eclipse.equinox.p2.roaming} is
+ * {@code true}, as in every package from eclipse.org. A profile that does not roam (an Eclipse
+ * made by the director without {@code -roaming}, say) still names your Eclipse in its copy, and
+ * the copy's director would install into yours. So a copy is made only of an Eclipse that keeps
+ * itself to itself ({@link #notSelfContained}). Each tool gives the director its own repository
+ * and trust arguments; {@link #installedVersion} reads what it lists.
  */
 public final class EclipseCopy {
 
@@ -127,14 +135,209 @@ public final class EclipseCopy {
     }
 
     /**
-     * Where a symbolic link of the copy points: an absolute link into the installation is turned
-     * to the same place in the copy, so nothing written through it reaches yours; any other link
-     * is kept as it is. Example: {@code /opt/eclipse/plugins/x} in {@code /opt/eclipse} copied to
-     * {@code ~/c} becomes {@code ~/c/plugins/x}; {@code ../lib/y} stays {@code ../lib/y}.
+     * What a symbolic link {@code link} of the source becomes in the copy {@code target}, if it is
+     * kept as a link: only one that really ends inside the source ({@code sourceReal}, a real
+     * path), so that the copy's link ends inside the copy. An absolute one points at the same
+     * place in the copy, read from where it really ends; a relative one stays as it is if it never
+     * steps out of the source on its way. Any other (one that leads out, one to nothing) is empty:
+     * the copy gets what it points to instead. Example: {@code bin/npm -> ../lib/npm-cli.js} stays;
+     * {@code p2 -> /data/p2} is copied as a folder.
      */
-    public static Path linkTarget(Path target, Path source, Path copy) {
-        return target.isAbsolute() && target.startsWith(source)
-                ? copy.resolve(source.relativize(target).toString()) : target;
+    static Optional<Path> keptLink(Path link, Path source, Path sourceReal, Path target) throws IOException {
+        if (!Files.exists(link) || !link.toRealPath().startsWith(sourceReal)) {
+            return Optional.empty();
+        }
+        Path to = Files.readSymbolicLink(link);
+        if (to.isAbsolute()) {
+            return Optional.of(target.resolve(sourceReal.relativize(link.toRealPath()).toString()));
+        }
+        // Step by step, not by the normalized end: ../eclipse/plugins from the top ends inside on
+        // paper, but its first step is outside, where the copy's own parent folder is another.
+        int depth = source.relativize(link.getParent()).getNameCount();
+        if (link.getParent().equals(source)) {
+            depth = 0;
+        }
+        for (Path step : to) {
+            depth += step.toString().equals("..") ? -1 : step.toString().equals(".") ? 0 : 1;
+            if (depth < 0) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(to);
+    }
+
+
+    /**
+     * Why a copy of {@code installation} would not keep to itself, or empty when it would: p2's
+     * director and the Eclipse run from the copy must install into the copy alone, never into
+     * {@code installation}. The check is on where the copy's install, configuration and p2 areas
+     * end, read from the files that decide them, before anything is copied or deleted:
+     * <ul>
+     * <li>{@code configuration/config.ini}: {@code eclipse.p2.data.area} absent or under
+     * {@code @config.dir/}, ending (by its real path) inside the installation; no other area but
+     * the {@link #HARMLESS_AREAS};</li>
+     * <li>{@code eclipse.ini}: no {@code -install} or {@code -configuration}, no {@code -D} of an
+     * area but the {@link #HARMLESS_AREAS}, of p2's area or of its profile, and a
+     * {@code -startup} jar given relative to the installation;</li>
+     * <li>the self profile ({@code eclipse.p2.profile}), its newest file in p2's profile
+     * registry: {@code org.eclipse.equinox.p2.roaming=true}, so p2 moves its folders to the copy
+     * (see the class comment).</li>
+     * </ul>
+     * What it cannot read it refuses, so an Eclipse laid out otherwise is refused rather than
+     * trusted. Examples: a package from eclipse.org passes; an Eclipse Installer install with its
+     * bundle pool ({@code eclipse.p2.data.area=file:/home/you/.p2/}) does not, nor one the director
+     * made without {@code -roaming}.
+     */
+    public static Optional<String> notSelfContained(Path installation) throws IOException {
+        Path inner = installation.resolve(inner(installation)).toRealPath();
+        String use = ", so a copy of it is not made. Use an Eclipse package from eclipse.org/downloads/packages, unpacked";
+        Path configuration = inner.resolve("configuration");
+        if (Files.exists(configuration) && !configuration.toRealPath().startsWith(inner)) {
+            return Optional.of(installation + "'s configuration/ ends outside it (" + configuration.toRealPath() + ")" + use);
+        }
+        Path configIni = configuration.resolve("config.ini");
+        java.util.Properties config = new java.util.Properties();
+        if (Files.isRegularFile(configIni)) {
+            try (var in = Files.newInputStream(configIni)) {
+                config.load(in);
+            }
+        }
+        for (String key : config.stringPropertyNames()) {
+            if (!key.equals(P2_AREA) && movesAnArea(key)) {
+                return Optional.of(installation + " names an area of its own (" + key + " in configuration/config.ini)" + use);
+            }
+        }
+        Path ini = inner.resolve("eclipse.ini");
+        if (Files.isRegularFile(ini)) {
+            List<String> lines = Files.readAllLines(ini, StandardCharsets.ISO_8859_1).stream().map(String::strip).toList();
+            for (int i = 0; i < lines.size(); i++) {
+                String option = lines.get(i);
+                String property = option.startsWith("-D") ? option.substring(2).split("=", 2)[0] : "";
+                // The launcher reads its own options in any case (-Install is -install).
+                boolean absoluteStartup = option.equalsIgnoreCase("-startup") && i + 1 < lines.size()
+                        && Path.of(lines.get(i + 1)).isAbsolute();
+                if (option.equalsIgnoreCase("-install") || option.equalsIgnoreCase("-configuration") || absoluteStartup
+                        || property.equals(P2_AREA) || property.equals(P2_PROFILE) || movesAnArea(property)) {
+                    return Optional.of(installation + " sets " + option + " in eclipse.ini" + use);
+                }
+            }
+        }
+        String p2Area = config.getProperty(P2_AREA, "@config.dir/../p2/").strip();
+        Optional<Path> p2 = insideFromConfiguration(inner, p2Area);
+        if (p2.isEmpty()) {
+            return Optional.of(installation + " keeps its p2 data in " + p2Area + " (configuration/config.ini), outside"
+                    + " itself" + use);
+        }
+        String profile = config.getProperty(P2_PROFILE, "").strip();
+        if (profile.isEmpty()) {
+            return Optional.of(installation + " names no p2 profile (" + P2_PROFILE + " in configuration/config.ini)" + use);
+        }
+        Path registry = p2.get().resolve(Path.of("org.eclipse.equinox.p2.engine", "profileRegistry", profile + ".profile"));
+        Optional<Map<String, String>> properties = profileProperties(registry);
+        if (properties.isEmpty()) {
+            return Optional.of("the p2 profile " + profile + " of " + installation + " cannot be read in " + registry
+                    + ", so whether it roams is not known" + use);
+        }
+        String roaming = properties.get().getOrDefault(ROAMING, "false");
+        if (!roaming.equals("true")) {
+            return Optional.of("the p2 profile " + profile + " of " + installation + " does not roam"
+                    + " (" + ROAMING + "=" + roaming + ") and names its folders" + use);
+        }
+        for (String fixed : FIXED_FOLDERS) {
+            if (properties.get().containsKey(fixed)) {
+                return Optional.of("the p2 profile " + profile + " of " + installation + " names a folder roaming does"
+                        + " not move (" + fixed + ")" + use);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static final String P2_AREA = "eclipse.p2.data.area";
+    private static final String ROAMING = "org.eclipse.equinox.p2.roaming";
+
+    /**
+     * Profile properties that name a folder p2 writes to and that roaming leaves as it is (p2's
+     * roaming update moves only {@code installFolder} and {@code cache}; the Eclipse touchpoint
+     * writes {@code config.ini}, {@code bundles.info} and {@code eclipse.ini} where these say). A
+     * package's profile has neither.
+     */
+    static final List<String> FIXED_FOLDERS = List.of("org.eclipse.equinox.p2.configurationFolder",
+            "org.eclipse.equinox.p2.launcherConfiguration");
+    private static final String P2_PROFILE = "eclipse.p2.profile";
+
+    /**
+     * The properties naming an area that a copy may carry as it is: the workspace and the user's
+     * folder, which the copy is started with its own of ({@code -data}), and the switch that
+     * makes the workspace wait for that choice. Every other property with {@code area} in its
+     * name moves an area the launcher or p2 reads (install, configuration, its default, its
+     * shared and base forms, p2's data), so it is refused: a known set allowed, not a list of the
+     * bad ones. A package from eclipse.org sets only {@code osgi.instance.area.default} and
+     * {@code osgi.dataAreaRequiresExplicitInit}.
+     */
+    static final List<String> HARMLESS_AREAS = List.of("osgi.instance.area", "osgi.instance.area.default",
+            "osgi.user.area", "osgi.user.area.default", "osgi.dataAreaRequiresExplicitInit");
+
+    /** Whether {@code property} may move an area a copy would then share (see {@link #HARMLESS_AREAS}). */
+    static boolean movesAnArea(String property) {
+        return property.toLowerCase(Locale.ROOT).contains("area") && !HARMLESS_AREAS.contains(property);
+    }
+
+    /**
+     * Where {@code area}, a value of {@code eclipse.p2.data.area}, really ends, if inside the folder
+     * {@code inner} (a real path): only {@code @config.dir/...}, resolved against
+     * {@code configuration/}, and only a folder that exists, compared by its real path, so a link
+     * cannot lead it out. Example: {@code @config.dir/../p2/} is {@code <inner>/p2};
+     * {@code @config.dir/../../.p2}, {@code file:/home/you/.p2/} and a {@code p2} linked to
+     * {@code /shared/p2} are empty.
+     */
+    static Optional<Path> insideFromConfiguration(Path inner, String area) throws IOException {
+        String prefix = "@config.dir/";
+        if (!area.startsWith(prefix)) {
+            return Optional.empty();
+        }
+        Path end = inner.resolve("configuration").resolve(area.substring(prefix.length()));
+        if (!Files.isDirectory(end)) {
+            return Optional.empty();
+        }
+        Path real = end.toRealPath();
+        return real.startsWith(inner) ? Optional.of(real) : Optional.empty();
+    }
+
+    /**
+     * The profile's own properties in the newest profile file of a profile's folder in p2's
+     * registry ({@code <timestamp>.profile.gz} or {@code .profile}; the largest timestamp is the
+     * one p2 reads), or empty if there is none to read. They are the first {@code <properties>}
+     * block, before the units' own. Example: a package's {@code 1795771435539.profile.gz} has
+     * {@code <property name='org.eclipse.equinox.p2.roaming' value='true'/>} there.
+     */
+    static Optional<Map<String, String>> profileProperties(Path profileFolder) throws IOException {
+        if (!Files.isDirectory(profileFolder)) {
+            return Optional.empty();
+        }
+        Optional<Path> newest;
+        try (Stream<Path> files = Files.list(profileFolder)) {
+            newest = files.filter(f -> f.getFileName().toString().matches("\\d{1,18}\\.profile(\\.gz)?"))
+                    .max(java.util.Comparator.comparingLong(f -> Long.parseLong(f.getFileName().toString().split("\\.")[0])));
+        }
+        if (newest.isEmpty()) {
+            return Optional.empty();
+        }
+        String xml;
+        try (var in = Files.newInputStream(newest.get());
+                var plain = newest.get().toString().endsWith(".gz") ? new java.util.zip.GZIPInputStream(in) : in) {
+            xml = new String(plain.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        int end = xml.indexOf("</properties>");
+        if (end < 0) {
+            return Optional.of(Map.of());
+        }
+        Map<String, String> properties = new java.util.HashMap<>();
+        var m = java.util.regex.Pattern.compile("name=['\"]([^'\"]*)['\"]\\s+value=['\"]([^'\"]*)['\"]")
+                .matcher(xml.substring(0, end));
+        while (m.find()) {
+            properties.putIfAbsent(m.group(1), m.group(2));
+        }
+        return Optional.of(properties);
     }
 
     /** The feature's version in the director's {@code -listInstalledRoots} output, if installed. */
@@ -165,6 +368,8 @@ public final class EclipseCopy {
      */
     public static long[] copyTree(Path source, Path target, Path inner, boolean symlinks) throws IOException {
         long[] counts = new long[3];
+        Path sourceReal = source.toRealPath();
+        Path sourceSpelled = source.toAbsolutePath().normalize();
         Files.walkFileTree(source, new java.nio.file.SimpleFileVisitor<>() {
             @Override
             public java.nio.file.FileVisitResult preVisitDirectory(Path dir,
@@ -186,9 +391,14 @@ public final class EclipseCopy {
                     return java.nio.file.FileVisitResult.CONTINUE;
                 }
                 if (attrs.isSymbolicLink()) {
-                    if (symlinks) {
+                    // A link is kept as a link only where it really ends inside the source (Node.js's
+                    // bin/npm -> ../lib/...), so that the copy's link ends inside the copy. One that
+                    // leads out (an absolute one elsewhere, a relative ../.., one to nothing) would let
+                    // a write in the copy land outside it: it is copied as what it points to.
+                    Optional<Path> kept = symlinks ? keptLink(file.toAbsolutePath().normalize(), sourceSpelled, sourceReal, target) : Optional.empty();
+                    if (kept.isPresent()) {
                         try {
-                            Files.createSymbolicLink(to, linkTarget(Files.readSymbolicLink(file), source, target));
+                            Files.createSymbolicLink(to, kept.get());
                             counts[1]++;
                             return java.nio.file.FileVisitResult.CONTINUE;
                         } catch (IOException | UnsupportedOperationException e) {

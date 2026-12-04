@@ -247,6 +247,10 @@ public final class InstallCheckTool {
             throw new ToolFailure(source + " (the folder of " + yours + ") is not an Eclipse installation: no eclipse.ini and plugins/"
                     + " there. Name the eclipse program itself with --eclipse or the ECLIPSE environment variable");
         }
+        Optional<String> shared = EclipseCopy.notSelfContained(source);
+        if (shared.isPresent()) {
+            throw new ToolFailure(shared.get());
+        }
         if (!mayDelete(root)) {
             throw new ToolFailure(root + " holds files but is not an InstallCheck folder (no " + MARK + " in it), so it is not"
                     + " deleted. Name an empty or new folder with --root, or leave it out for ~/var/n4e-checks/install-check");

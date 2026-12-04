@@ -937,7 +937,8 @@ java releng/tools/checks/InstallCheck.java 0.2.4    # a given one
 ```
 
 It copies your Eclipse (with hard links, as `ManualChecks launch` does; `--eclipse` or `ECLIPSE`
-names it) to `~/var/n4e-checks/install-check/`, afresh each run, and installs the release there from
+names it, and it must keep to itself, as `docs/MANUAL_CHECKS.md` says under "The copy") to
+`~/var/n4e-checks/install-check/`, afresh each run, and installs the release there from
 the live update site with p2's director, trusting only the site's host and the release key (its
 fingerprint computed from `releng/signing-key.asc`), no jar-signing certificate and no unsigned
 artifact: what a careful user accepts in Eclipse's trust dialog. It also reads the director's trust

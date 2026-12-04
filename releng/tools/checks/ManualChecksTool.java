@@ -1034,6 +1034,7 @@ public final class ManualChecksTool {
                         + " plugins/ there. Name the eclipse program itself with --eclipse or the ECLIPSE environment variable, not a"
                         + " script that starts it");
             }
+            EclipseCopy.notSelfContained(source).ifPresent(ManualChecksTool::fail); // before anything is deleted
             Path copies = root.resolve("eclipse");
             Path copy = copies.resolve(source.getFileName().toString());
             Path stateFile = root.resolve(STATE);

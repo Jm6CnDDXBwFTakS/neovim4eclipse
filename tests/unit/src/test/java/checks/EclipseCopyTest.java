@@ -163,16 +163,32 @@ class EclipseCopyTest {
                 Path.of("Contents", "Eclipse")));
     }
 
-    /** An absolute link into your Eclipse points into the copy instead; other links stay as they are. */
+    /**
+     * A link that leads out of your Eclipse (absolute, or relative past its top) is copied as what
+     * it points to, so nothing written in the copy goes through it; one inside stays a link.
+     */
     @Test
-    void absoluteLinksIntoTheSourcePointIntoTheCopy() {
-        Path source = Path.of("/opt/eclipse").toAbsolutePath();
-        Path copy = Path.of("/home/you/c").toAbsolutePath();
-        assertEquals(copy.resolve("plugins/x"),
-                EclipseCopy.linkTarget(source.resolve("plugins/x"), source, copy));
-        assertEquals(Path.of("../lib/y"), EclipseCopy.linkTarget(Path.of("../lib/y"), source, copy));
-        Path elsewhere = Path.of("/usr/lib/z").toAbsolutePath();
-        assertEquals(elsewhere, EclipseCopy.linkTarget(elsewhere, source, copy));
+    void aLinkOutOfTheSourceIsCopiedNotKept(@TempDir Path dir) throws IOException {
+        Path source = dir.resolve("eclipse").toAbsolutePath();
+        Files.createDirectories(source.resolve("plugins"));
+        Path shared = Files.createDirectories(dir.resolve("shared-p2"));
+        Files.writeString(shared.resolve("profile.txt"), "yours");
+        try {
+            Files.createSymbolicLink(source.resolve("p2"), shared);
+        } catch (IOException | UnsupportedOperationException e) {
+            org.junit.jupiter.api.Assumptions.abort("this account may not make symbolic links: " + e);
+        }
+        Files.createSymbolicLink(source.resolve("up"), Path.of("..", "shared-p2"));
+        Files.createSymbolicLink(source.resolve("around"), Path.of("..", "eclipse", "plugins"));
+        Files.createSymbolicLink(source.resolve("inside"), Path.of("plugins"));
+        Path copy = dir.resolve("copy").toAbsolutePath();
+        EclipseCopy.copyTree(source, copy, Path.of(""));
+        for (String name : List.of("p2", "up", "around")) {
+            assertFalse(Files.isSymbolicLink(copy.resolve(name)), name + " leads out (or steps out on its way): copied");
+        }
+        assertEquals(Path.of("plugins"), Files.readSymbolicLink(copy.resolve("inside")));
+        Files.writeString(copy.resolve("p2/profile.txt"), "the copy's");
+        assertEquals("yours", Files.readString(shared.resolve("profile.txt")));
     }
 
     /**
@@ -226,5 +242,135 @@ class EclipseCopyTest {
         Files.writeString(file, "");
         file.toFile().setExecutable(true);
         return file;
+    }
+
+    /**
+     * An Eclipse as a package from eclipse.org lays it out: {@code eclipse.ini}, {@code plugins/},
+     * a {@code config.ini} naming its self profile, and that profile's newest file in p2's
+     * registry, gzipped, with {@code roaming} as given.
+     */
+    private static Path selfContained(Path folder, String roaming) throws IOException {
+        Files.createDirectories(folder.resolve("plugins"));
+        Files.writeString(folder.resolve("eclipse.ini"), "-startup\nplugins/org.eclipse.equinox.launcher_1.8.0.jar\n-vmargs\n");
+        Files.createDirectories(folder.resolve("configuration"));
+        Files.writeString(folder.resolve("configuration/config.ini"),
+                "eclipse.p2.data.area=@config.dir/../p2/\neclipse.p2.profile=epp.package.java\n");
+        Path profile = Files.createDirectories(folder.resolve("p2/org.eclipse.equinox.p2.engine/profileRegistry/epp.package.java.profile"));
+        Files.write(profile.resolve("1700000000000.profile.gz"), gzip("<profile><properties size='1'>"
+                + "<property name='org.eclipse.equinox.p2.roaming' value='false'/></properties></profile>"));
+        Files.write(profile.resolve("1800000000000.profile.gz"), gzip("<profile id='epp.package.java'><properties size='2'>"
+                + "<property name='org.eclipse.equinox.p2.installFolder' value='/opt/eclipse'/>"
+                + (roaming == null ? "" : "<property name='org.eclipse.equinox.p2.roaming' value='" + roaming + "'/>")
+                + "</properties></profile>"));
+        return folder;
+    }
+
+    private static byte[] gzip(String text) throws IOException {
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var out = new java.util.zip.GZIPOutputStream(bytes)) {
+            out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        return bytes.toByteArray();
+    }
+
+    /** A package's own areas and a roaming profile: a copy keeps to itself. */
+    @Test
+    void aPackageWithARoamingProfileMayBeCopied(@TempDir Path dir) throws IOException {
+        assertTrue(EclipseCopy.notSelfContained(selfContained(dir.resolve("e"), "true")).isEmpty());
+        Path noArea = selfContained(dir.resolve("f"), "true");
+        Files.writeString(noArea.resolve("configuration/config.ini"), "eclipse.p2.profile=epp.package.java\n");
+        assertTrue(EclipseCopy.notSelfContained(noArea).isEmpty(), "no p2 area named: the default, inside");
+    }
+
+    /**
+     * A profile that does not roam names your Eclipse's folders, and the copy's director would
+     * install into it: the newest file decides (here it says false, or nothing, which is false).
+     */
+    @Test
+    void aProfileThatDoesNotRoamIsRefused(@TempDir Path dir) throws IOException {
+        assertTrue(EclipseCopy.notSelfContained(selfContained(dir.resolve("a"), "false")).orElseThrow().contains("does not roam"));
+        assertTrue(EclipseCopy.notSelfContained(selfContained(dir.resolve("b"), null)).orElseThrow().contains("does not roam"),
+                "no roaming property: p2 does not roam");
+        Path unread = selfContained(dir.resolve("c"), "true");
+        Files.writeString(unread.resolve("configuration/config.ini"), "eclipse.p2.profile=SDKProfile\n");
+        assertTrue(EclipseCopy.notSelfContained(unread).orElseThrow().contains("cannot be read"), "what cannot be read is refused");
+        Files.writeString(unread.resolve("configuration/config.ini"), "");
+        assertTrue(EclipseCopy.notSelfContained(unread).orElseThrow().contains("names no p2 profile"));
+    }
+
+    /** Each way an area is moved out of the Eclipse, in config.ini or eclipse.ini, is refused. */
+    @Test
+    void anAreaNamedOutsideTheEclipseIsRefused(@TempDir Path dir) throws IOException {
+        Path e = selfContained(dir.resolve("e"), "true");
+        Path configIni = e.resolve("configuration/config.ini");
+        String profile = "eclipse.p2.profile=epp.package.java\n";
+        for (String line : List.of("eclipse.p2.data.area=file\\:/home/you/.p2/", "eclipse.p2.data.area=@config.dir/../../../.p2/",
+                "osgi.install.area=file\\:/opt/eclipse/", "osgi.configuration.area=file\\:/opt/conf/",
+                "osgi.sharedConfiguration.area=file\\:/opt/eclipse/configuration/",
+                "osgi.configuration.area.default=file\\:/opt/eclipse/configuration/",
+                "osgi.baseConfiguration.area=file\\:/opt/eclipse/configuration/")) {
+            Files.writeString(configIni, profile + line + "\n");
+            assertTrue(EclipseCopy.notSelfContained(e).isPresent(), line);
+        }
+        Files.writeString(configIni, profile + "eclipse.p2.data.area=@config.dir/../p2/\n");
+        for (String ini : List.of("-install\n/opt/eclipse\n", "-configuration\n/opt/conf\n", "-Install\n/opt/eclipse\n",
+                "-vmargs\n-Declipse.p2.data.area=/home/you/.p2\n", "-vmargs\n-Dosgi.install.area=/opt/eclipse\n",
+                "-startup\n" + dir.toAbsolutePath().resolve("plugins/launcher.jar") + "\n",
+                "-vmargs\n-Dosgi.configuration.area.default=/opt/eclipse/configuration\n",
+                "-vmargs\n-Dosgi.baseConfiguration.area=/opt/eclipse/configuration\n",
+                "-vmargs\n-Declipse.p2.profile=SDKProfile\n")) {
+            Files.writeString(e.resolve("eclipse.ini"), ini);
+            assertTrue(EclipseCopy.notSelfContained(e).isPresent(), ini);
+        }
+    }
+
+    /** What a package from eclipse.org sets about areas in eclipse.ini is allowed: only the workspace's. */
+    @Test
+    void theWorkspaceAreasOfAPackageAreAllowed(@TempDir Path dir) throws IOException {
+        Path e = selfContained(dir.resolve("e"), "true");
+        Files.writeString(e.resolve("eclipse.ini"), "-startup\nplugins/launcher.jar\n-vmargs\n"
+                + "-Dosgi.instance.area.default=@user.home/eclipse-workspace\n-Dosgi.dataAreaRequiresExplicitInit=true\n");
+        assertTrue(EclipseCopy.notSelfContained(e).isEmpty());
+    }
+
+    /** A p2 folder linked out of the Eclipse ends outside it, whatever its spelled path: refused. */
+    @Test
+    void aP2FolderLinkedOutOfTheEclipseIsRefused(@TempDir Path dir) throws IOException {
+        Path e = selfContained(dir.resolve("e"), "true");
+        Path shared = dir.resolve("shared-p2");
+        Files.move(e.resolve("p2"), shared);
+        try {
+            Files.createSymbolicLink(e.resolve("p2"), shared);
+        } catch (IOException | UnsupportedOperationException ex) {
+            org.junit.jupiter.api.Assumptions.abort("no symbolic links here (Windows without the right): " + ex);
+        }
+        assertTrue(EclipseCopy.notSelfContained(e).orElseThrow().contains("outside itself"));
+    }
+
+    /** A roaming profile that names a configuration folder of its own: roaming does not move it, so refused. */
+    @Test
+    void aProfileNamingAFolderRoamingDoesNotMoveIsRefused(@TempDir Path dir) throws IOException {
+        Path e = selfContained(dir.resolve("e"), "true");
+        Path profile = e.resolve("p2/org.eclipse.equinox.p2.engine/profileRegistry/epp.package.java.profile");
+        Files.write(profile.resolve("1900000000000.profile.gz"), gzip("<profile><properties size='2'>"
+                + "<property name='org.eclipse.equinox.p2.roaming' value='true'/>"
+                + "<property name='org.eclipse.equinox.p2.configurationFolder' value='/opt/eclipse/configuration'/>"
+                + "</properties><units><unit><properties><property name='org.eclipse.equinox.p2.roaming' value='x'/>"
+                + "</properties></unit></units></profile>"));
+        assertTrue(EclipseCopy.notSelfContained(e).orElseThrow().contains("configurationFolder"));
+    }
+
+    /** A configuration folder linked out of the Eclipse ends outside it: refused. */
+    @Test
+    void aConfigurationLinkedOutOfTheEclipseIsRefused(@TempDir Path dir) throws IOException {
+        Path e = selfContained(dir.resolve("e"), "true");
+        Path elsewhere = dir.resolve("conf");
+        Files.move(e.resolve("configuration"), elsewhere);
+        try {
+            Files.createSymbolicLink(e.resolve("configuration"), elsewhere);
+        } catch (IOException | UnsupportedOperationException ex) {
+            org.junit.jupiter.api.Assumptions.abort("no symbolic links here (Windows without the right): " + ex);
+        }
+        assertTrue(EclipseCopy.notSelfContained(e).orElseThrow().contains("configuration/ ends outside"));
     }
 }

@@ -92,8 +92,12 @@ Build the version under test first: `./mvnw verify -DskipTests` makes the update
   `configuration/`, which Eclipse writes to (without its OSGi cache, which the copy rebuilds).
   On another disk than your Eclipse, the files are copied instead. The folder copied must be an
   Eclipse (an `eclipse.ini` and `plugins/`): if `eclipse` on `PATH` is a script that starts one,
-  name the real program with `--eclipse`. An Eclipse at another place (another `--eclipse`)
-  replaces the copy, after a question.
+  name the real program with `--eclipse`. It must also keep to itself, or the copy's installs
+  would land in yours: its p2 data and configuration inside it, and a p2 profile that *roams*
+  (p2 then moves the profile's install folder to wherever the copy runs). Every package from
+  eclipse.org does; an Eclipse Installer install with its shared bundle pool under `~/.p2`, or
+  one the director made without `-roaming`, is refused (`common/EclipseCopy.notSelfContained`).
+  An Eclipse at another place (another `--eclipse`) replaces the copy, after a question.
 - **The install.** p2's *director*, Eclipse's installer without a window, installs the newest ZIP
   into the copy, replacing the build it had: the same as *Help → Install New Software → Add… →
   Archive…*, in about two seconds. `--zip <file>` names another ZIP. A ZIP already installed (the

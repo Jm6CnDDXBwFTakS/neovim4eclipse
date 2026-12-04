@@ -5,7 +5,6 @@ package checks;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -120,7 +119,7 @@ class NewEclipseTest {
         assertEquals(List.of(NewEclipse.Step.values()), steps, "each step once");
     }
 
-    /** A link in the package that leads out of it: --proxy does not write through it. */
+    /** A link in the package that leads out of it is copied as what it holds: --proxy does not write through it. */
     @Test
     void theProxyIsNotWrittenThroughALinkOutOfTheCopy(@TempDir Path dir) throws IOException {
         Path eclipse = packageAt(dir.resolve("downloads/eclipse"));
@@ -131,7 +130,9 @@ class NewEclipseTest {
             org.junit.jupiter.api.Assumptions.abort("no symbolic links here (Windows without the right): " + e);
         }
         Path copies = Files.createDirectories(dir.resolve("n4e-checks/mp-eclipse"));
-        assertThrows(common.ToolFailure.class, () -> NewEclipse.copy(eclipse, copies, true));
+        Path copy = NewEclipse.copy(eclipse, copies, true);
+        assertFalse(Files.isSymbolicLink(copy.resolve("configuration/.settings")), "copied, not linked");
+        assertTrue(Files.exists(copy.resolve(NewEclipse.NET_PREFERENCES)));
         assertFalse(Files.exists(elsewhere.resolve("org.eclipse.core.net.prefs")), "nothing written outside the copy");
     }
 
