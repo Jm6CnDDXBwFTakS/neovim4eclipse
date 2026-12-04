@@ -226,7 +226,10 @@ click handler before a click in the text, `NeovimEditorController.abandonLineAnd
 begun in the float ends first, in the float, in a call of its own (`DocumentBuffers.leavingFloat`,
 `end_float_insert`), since an insert that has only auto-indented removes the white space at the
 cursor of the window it ends in, and from the editor's window that would be the document's line.
-That first call is told the route and its arguments (`LuaScripts.FLOAT_EXITS`), and ends the insert
+`:stopinsert` takes effect only after its call, and not always before Neovim reads the next one, so
+the second call waits until `nvim_get_mode` reports the insert over
+(`DocumentBuffers.awaitInsertEnded`). That first call is told the route and its arguments
+(`LuaScripts.FLOAT_EXITS`), and ends the insert
 only where the second will leave the float, by the same rule (`WINDOWS`' `leaves`): a background
 editor closing leaves a picker's prompt in its insert, and one whose document a float shows ends
 that float's insert. It also ends an insert waiting to go on after `Ctrl-O` (`i<C-o>v`), which

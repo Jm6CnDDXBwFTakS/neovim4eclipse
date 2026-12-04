@@ -17,6 +17,13 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - *Get Neovim* installs Neovim 0.12.7, which is also the oldest the plug-in runs (it was 0.12.6).
   After updating the plug-in, Eclipse offers *Get Neovim* at its next start.
 
+### Fixed
+
+- Leaving a plug-in's floating window (a picker's prompt) during an insert that had only
+  auto-indented, by a click in the text or another part, could on a busy machine end that insert
+  in the editor instead, removing the white space of a line of only white space at the editor's
+  cursor. The insert now ends in the float before Neovim leaves it.
+
 ## [0.3.6] - 2026-12-03
 
 ### Added

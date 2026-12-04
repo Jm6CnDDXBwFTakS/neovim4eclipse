@@ -64,6 +64,17 @@ class VimModesTest {
         }
     }
 
+    /** An insert goes on in Insert, Replace and Ctrl-O's one command; not in any other mode. */
+    @Test
+    void anInsertGoesOnInItsModesAndCtrlOsCommand() {
+        for (String m : new String[] { "i", "ic", "ix", "R", "Rc", "Rv", "Rvx", "niI", "niR", "niV" }) {
+            assertTrue(VimModes.insertGoesOn(m), m);
+        }
+        for (String m : new String[] { "n", "no", "nt", "ntT", "v", "V", "c", "t", "", null }) {
+            assertFalse(VimModes.insertGoesOn(m), String.valueOf(m));
+        }
+    }
+
     @Test
     void cmdlineAndThinCaret() {
         assertTrue(VimModes.isCmdline("c"));

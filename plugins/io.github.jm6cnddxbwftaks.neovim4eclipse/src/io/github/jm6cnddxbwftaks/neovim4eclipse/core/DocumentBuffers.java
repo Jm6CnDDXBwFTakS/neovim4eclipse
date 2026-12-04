@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -20,6 +21,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.NeovimApi;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.NeovimConnectionClosedException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EnterDecision;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PageBuffer;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimModes;
 
 /**
  * The Neovim buffers that mirror Eclipse documents, the windows of the editors that show them, and
@@ -515,8 +517,12 @@ final class DocumentBuffers {
      * route of Eclipse's leaves a float: a click, the keyboard going to another part, showing or
      * closing an editor or a page. Ended from the window Neovim lands in, an insert that has only
      * auto-indented would strip the white space at that window's cursor, a line of the document.
-     * Two calls because {@code :stopinsert} takes effect once the running call is over, and before
-     * Neovim reads the next one. Input thread.
+     * Two calls because {@code :stopinsert} takes effect only once the running call is over, when
+     * Neovim is back in the insert's own loop. That is not always before it reads the next call:
+     * under load Neovim can take both calls in one batch, and the move then runs with the insert
+     * still on, which ends in the editor's window. So when the first step stopped an insert, the second is sent only once
+     * Neovim reports a mode with no insert going on ({@link #awaitInsertEnded}), read from
+     * Neovim at that moment. Input thread.
      *
      * <p>The first step is sent the script's route ({@link LuaScripts#FLOAT_EXITS}) and arguments,
      * so that it ends an insert only where the script will leave the float: a background editor
@@ -539,7 +545,9 @@ final class DocumentBuffers {
         first.add(route);
         first.addAll(args);
         try {
-            await(api.execLua(LuaScripts.END_FLOAT_INSERT, first));
+            if (Boolean.TRUE.equals(await(api.execLua(LuaScripts.END_FLOAT_INSERT, first)))) {
+                awaitInsertEnded();
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); // kept: the script below is still sent, its wait ends at once
             LOG.fine("Interrupted while ending a float's insert; leaving the float all the same");
@@ -547,6 +555,30 @@ final class DocumentBuffers {
             LOG.log(Level.FINE, "Could not end a float's insert first; leaving the float all the same", e);
         }
         return await(api.execLua(script, args));
+    }
+
+    /**
+     * Returns once Neovim reports a mode in which no insert goes on
+     * ({@link VimModes#insertGoesOn}), after the first step of {@link #leavingFloat} ran
+     * {@code :stopinsert} in the float. {@code nvim_get_mode} is answered at once, even while
+     * Neovim is busy, and reports the mode as it is: Insert until the insert's own loop has seen
+     * the {@code :stopinsert} and ended it, in the float. Example: {@code o} in a float, a click
+     * on the text: {@code i} once or twice, then {@code n}, and only then the move.
+     *
+     * <p>At most {@link Rpc#TIMEOUT_SEC}: then it gives up with a message in the log, and the
+     * caller leaves the float all the same, as when the first step fails. A short pause between
+     * the questions, as each one is a round trip Neovim answers at once.
+     */
+    private void awaitInsertEnded() throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(Rpc.TIMEOUT_SEC);
+        while (VimModes.insertGoesOn(await(api.getMode()).mode())) {
+            if (System.nanoTime() - deadline > 0) {
+                LOG.info("A float's insert had not ended after :stopinsert; "
+                        + "leaving the float all the same");
+                return;
+            }
+            Thread.sleep(1);
+        }
     }
 
     /**

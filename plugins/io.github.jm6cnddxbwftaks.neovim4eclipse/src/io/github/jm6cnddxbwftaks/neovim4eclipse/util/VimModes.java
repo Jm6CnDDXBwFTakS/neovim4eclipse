@@ -93,6 +93,16 @@ public final class VimModes {
         return mode != null && mode.startsWith("ni");
     }
 
+    /**
+     * Whether an insert is still on: Insert or Replace ({@link #isTyping}), or the one command of
+     * {@code Ctrl-O} inside one ({@link #isInsertCommand}), after which the insert goes on. The
+     * same rule as the windows module's {@code in_insert} in Lua. Example: {@code niI} is still
+     * an insert, {@code n} and {@code v} are not.
+     */
+    public static boolean insertGoesOn(String mode) {
+        return isTyping(mode) || isInsertCommand(mode);
+    }
+
     /** Operator-pending (after {@code d}, {@code c}, {@code y}, ... waiting for a motion). */
     public static boolean isOperatorPending(String mode) {
         return mode != null && mode.startsWith("no");

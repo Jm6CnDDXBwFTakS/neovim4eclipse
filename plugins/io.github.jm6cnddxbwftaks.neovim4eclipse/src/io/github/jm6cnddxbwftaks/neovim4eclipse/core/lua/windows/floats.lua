@@ -323,8 +323,10 @@ local leaves = {
 --- (core/DocumentBuffers.leavingFloat): ends the insert begun in the float while Neovim is
 --- still in it, when the second step, route's script with these arguments, will leave it
 --- (leaves). The second step, the move or the close, is the next call: :stopinsert takes
---- effect as this call returns, before Neovim reads the next one. Why not in one step: an
---- insert that has only auto-indented ('o', nothing typed) ends by removing the white space
+--- effect once this call is over, when Neovim is back in the insert's loop, which is not
+--- always before it reads the next call, so Eclipse sends that one only once Neovim reports
+--- the insert over (DocumentBuffers.awaitInsertEnded, when this answers true). Why not in
+--- one step: an insert that has only auto-indented ('o', nothing typed) ends by removing the white space
 --- at the cursor of the window Neovim is in, and ended from the editor's window that is the
 --- document's line. Example: 'o' in a float, a click on the text: the float's empty line
 --- loses its indent, the document keeps its own. Also an insert waiting to go on after

@@ -55,7 +55,7 @@ class DocumentBuffersTest {
     private final Map<String, Object> answers = new HashMap<>();
     /** The arguments of each first step of a route out of a float (END_FLOAT_INSERT), in order. */
     private final List<String> firstSteps = new CopyOnWriteArrayList<>();
-    /** The first step's answer: false (nothing ended), or an Exception that fails it. */
+    /** The first step's answer: false (nothing ended), true (it ran :stopinsert), or an Exception that fails it. */
     private Object firstStepAnswer = false;
 
     @SuppressWarnings("unchecked") // the Function answers take the call's argument list
@@ -712,6 +712,49 @@ class DocumentBuffersTest {
 
         assertEquals(List.of("[close, 1001, 1]"), firstSteps);
         assertEquals(List.of("CLOSE_WINDOW [1001, 1]"), calls);
+    }
+
+    /**
+     * A first step that stopped an insert holds the second until Neovim reports the insert over:
+     * {@code :stopinsert} takes effect only once its call is over, and under load Neovim can take
+     * both calls in one batch, ending the insert in the editor's window instead of the float.
+     */
+    @Test
+    void aStoppedInsertIsWaitedForBeforeTheClose() throws Exception {
+        EditorWindow other = shownInWindow("/ws/b.txt", 6);
+        calls.clear();
+        firstStepAnswer = true;
+        java.util.Iterator<String> modes = List.of("i", "niI", "n").iterator();
+        answers.put("nvim_get_mode", (Function<List<Object>, Object>) args -> Map.of("mode", modes.next(), "blocking", false));
+
+        buffers.closeWindow(other);
+
+        assertEquals(List.of("nvim_get_mode []", "nvim_get_mode []", "nvim_get_mode []", "CLOSE_WINDOW [1001, 1]"), calls,
+                "the close only once the mode is no insert's");
+    }
+
+    /** No insert stopped, no wait: the second step follows the first at once. */
+    @Test
+    void nothingStoppedNoWait() throws Exception {
+        EditorWindow other = shownInWindow("/ws/b.txt", 6);
+        calls.clear();
+
+        buffers.closeWindow(other);
+
+        assertEquals(List.of("CLOSE_WINDOW [1001, 1]"), calls);
+    }
+
+    /** A mode that cannot be read (Neovim gone, say) does not cost the second step either. */
+    @Test
+    void aFailedModeQuestionStillSendsTheClose() throws Exception {
+        EditorWindow other = shownInWindow("/ws/b.txt", 6);
+        calls.clear();
+        firstStepAnswer = true;
+        answers.put("nvim_get_mode", new IllegalStateException("connection closed"));
+
+        buffers.closeWindow(other);
+
+        assertEquals(List.of("nvim_get_mode []", "CLOSE_WINDOW [1001, 1]"), calls);
     }
 
     /** Only the scripts listed with their route go through the two steps; any other is refused. */
