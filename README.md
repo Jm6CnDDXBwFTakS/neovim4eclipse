@@ -26,8 +26,8 @@ To use the plug-in in your own Eclipse, without building it.
 - Eclipse IDE **2024-12 (4.34) or newer**, any package (Java, C/C++, Committers, ...), running on
   Java 21 or newer (the Eclipse packages bring their own Java 21+). Every release is installed into
   the oldest and the newest Eclipse before it is published: tested up to 2026-09 (4.41).
-- **Nothing else**: the plug-in installs the Neovim it runs, its *dedicated Neovim* (0.12.6), with
-  **Get Neovim 0.12.6…** (offered in the "Neovim not started" notice, on
+- **Nothing else**: the plug-in installs the Neovim it runs, its *dedicated Neovim* (0.12.7), with
+  **Get Neovim 0.12.7…** (offered in the "Neovim not started" notice, on
   *Window → Preferences → Neovim* and in the *Neovim* menu). It offers two ways, checked alike:
   - *Download*: Eclipse fetches Neovim's official release from GitHub.
   - *Install from File…*: you download that same archive yourself (in a browser, on another
@@ -67,7 +67,7 @@ To use the plug-in in your own Eclipse, without building it.
    fails the install, and the site is checked again each time it is rebuilt. To check a release by
    hand, the key is `releng/signing-key.asc` in this repository and on [keys.openpgp.org](https://keys.openpgp.org/search?q=A91F53D8931B7FD0D14686186CC9E446147B063C).
 4. Restart Eclipse when asked.
-5. The first start opens *Get Neovim 0.12.6…*, which installs the dedicated Neovim: *Download*, or
+5. The first start opens *Get Neovim 0.12.7…*, which installs the dedicated Neovim: *Download*, or
    *Install from File…* with the archive it names. Then open any text file: Neovim attaches to the
    editor automatically. *Neovim → Attach Neovim* attaches by hand; the toolbar toggle turns it off
    and on. The first time, a welcome note says how to turn it off and where the preferences and documentation are
@@ -84,7 +84,7 @@ To use the plug-in in your own Eclipse, without building it.
 
 ## First five minutes
 
-1. **Get Neovim.** The first time, the *Get Neovim 0.12.6…* dialog opens. Choose *Download*, and
+1. **Get Neovim.** The first time, the *Get Neovim 0.12.7…* dialog opens. Choose *Download*, and
    Eclipse fetches the Neovim release from GitHub; or download the archive the dialog names
    yourself and choose *Install from File…* (also the way when Eclipse cannot reach GitHub:
    offline, a blocked host, a proxy that asks for a password). Either way the archive is checked
@@ -426,7 +426,7 @@ build for, or one where the official build does not run: Alpine and other musl-b
 without nix-ld, FreeBSD), or for a security fix newer than *Get Neovim* offers, start Eclipse with
 another Neovim program: add the line `-Dneovim4eclipse.nvim=/usr/local/bin/nvim` after `-vmargs`
 in `eclipse.ini`. The value is the program's absolute path. That program is **run unchecked and unsupported**, so be sure it is
-Neovim, 0.12.6 or newer. Remove the line, and restart Eclipse, to go back to the dedicated Neovim.
+Neovim, 0.12.7 or newer. Remove the line, and restart Eclipse, to go back to the dedicated Neovim.
 The details (which paths are accepted, the command line on each system, where `eclipse.ini` is)
 are in [A Neovim of your own](docs/USER_GUIDE.md#a-neovim-of-your-own).
 

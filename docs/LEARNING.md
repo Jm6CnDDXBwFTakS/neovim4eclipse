@@ -558,7 +558,7 @@ waits for that), so an old Neovim is turned away before it runs the user's confi
 hard minimum instead of feature checks: the plug-in prefers to let Neovim do the work with its
 newest APIs, and an old Neovim would fail later in a confusing way (a Lua error in a script, a
 timeout). The "Neovim not started" notice then says `Neovim 0.12.4 is too old: Neovim for Eclipse
-needs 0.12.6 or newer.` (docs/UPGRADING.md, "Neovim", says when the minimum goes up).
+needs 0.12.7 or newer.` (docs/UPGRADING.md, "Neovim", says when the minimum goes up).
 
 ### 2.5 Sending keys: `nvim_input`
 
@@ -852,7 +852,7 @@ probes behind each step: [BUFFER_NUMBERS.md](design/BUFFER_NUMBERS.md), 1.1 and 
 
 ### 3.2d Get Neovim: a download in a background Job
 
-The user presses *Get Neovim 0.12.6…* in the "Neovim not started" notice and chooses *Download*.
+The user presses *Get Neovim 0.12.7…* in the "Neovim not started" notice and chooses *Download*.
 
 1. `prefs/GetNeovim.open` reads `util/neovim-downloads.properties` through `util/NeovimRelease`: the
    version, and for this machine's platform code (`util/NeovimPlatform`, decided by the real

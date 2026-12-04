@@ -7,7 +7,7 @@
    </feature>
    <category-def name="neovim4eclipse" label="Neovim for Eclipse">
       <description>
-         Vim mode for Eclipse, powered by a real Neovim 0.12.6, which the plug-in's Get Neovim installs.
+         Vim mode for Eclipse, powered by a real Neovim 0.12.7, which the plug-in's Get Neovim installs.
       </description>
    </category-def>
 </site>

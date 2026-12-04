@@ -12,6 +12,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Changed
+
+- *Get Neovim* installs Neovim 0.12.7, which is also the oldest the plug-in runs (it was 0.12.6).
+  After updating the plug-in, Eclipse offers *Get Neovim* at its next start.
+
 ## [0.3.6] - 2026-12-03
 
 ### Added

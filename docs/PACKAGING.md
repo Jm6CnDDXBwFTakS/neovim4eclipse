@@ -169,7 +169,7 @@ as described in [HOWTO_ECLIPSE.md](HOWTO_ECLIPSE.md). Tycho and PDE share the sa
 
 ## Runtime requirement
 
-Neovim 0.12.6: the plug-in's own, which *Get Neovim* installs into
+Neovim 0.12.7: the plug-in's own, which *Get Neovim* installs into
 `~/.local/share/neovim4eclipse-plugin/neovim/<code>`, or a program named with the startup option
 `-Dneovim4eclipse.nvim` (unchecked; docs/PLATFORM.md, "Neovim executable"). The `PATH` is not
 searched. The plug-in does not ship Neovim: *Get Neovim* downloads the official release archive, or takes one the user picks, and

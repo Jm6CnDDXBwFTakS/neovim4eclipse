@@ -1226,7 +1226,7 @@ mode but `Ctrl+A`, `Ctrl+C` and `Ctrl+V` (on macOS those three too). Changes app
 
 ### Get Neovim
 
-**Get Neovim 0.12.6…** installs the Neovim the plug-in needs into its own folder,
+**Get Neovim 0.12.7…** installs the Neovim the plug-in needs into its own folder,
 `~/.local/share/neovim4eclipse-plugin/neovim/<code>` (Windows:
 `%LOCALAPPDATA%\neovim4eclipse-plugin\neovim\<code>`; see [Finding Neovim](#finding-neovim) for the
 folder and the code). The dialogs and the preference page call it the **dedicated Neovim**: it is
@@ -1295,7 +1295,7 @@ Uninstalling the plug-in leaves this folder (about 40 MB per platform); delete i
 The plug-in runs exactly one Neovim, and looks nowhere else for it: not on `PATH`, not in the usual
 install folders. The note in the *Neovim* group of *Window → Preferences → Neovim* shows which, for
 example
-`Found: dedicated Neovim 0.12.6, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/lx/bin/nvim`.
+`Found: dedicated Neovim 0.12.7, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/lx/bin/nvim`.
 When Neovim would not start with it, the note is in the theme's error color.
 
 - **Normally** (the default): the **dedicated Neovim**, the one *Get Neovim* installs, at
@@ -1350,7 +1350,7 @@ as long as it is the official archive.
 
 The value is the program's absolute path (`/usr/bin/nvim`, `C:\tools\nvim\bin\nvim.exe`; a
 leading `~` stands for the home folder). That program is **run unchecked and unsupported**, so be
-sure it is Neovim, 0.12.6 or newer. A folder is refused (the note names the program inside it, such
+sure it is Neovim, 0.12.7 or newer. A folder is refused (the note names the program inside it, such
 as `<folder>/bin/nvim`), as are a command name (`nvim`) and a relative path: nothing is looked up or
 searched. Naming a dedicated Neovim's own `bin/nvim` runs that install as the dedicated Neovim:
 checked before every start.
