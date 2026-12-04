@@ -335,19 +335,28 @@ class ToolShellTest {
         return program;
     }
 
+    /** Perl's call that starts a program in a session of its own, as {@code setsid} does (macOS). */
+    private static final List<String> PERL_SETSID = List.of("/usr/bin/perl", "-MPOSIX", "-e",
+            "POSIX::setsid() or die; exec @ARGV or die", "--");
+
     /**
      * The prefix that starts a launcher with no terminal: {@code setsid -w} where it is installed
-     * (Linux, util-linux), else nothing.
+     * (Linux, util-linux); else, where {@code /usr/bin/perl} is (macOS, which has no {@code setsid}
+     * command), Perl's {@code POSIX::setsid} followed by an {@code exec} of the launcher; else
+     * nothing.
      *
-     * <p>Why: an interactive shell takes the terminal for its job control even when its input is a
-     * pipe. bash opens {@code /dev/tty} itself (seen as its fd 255) and makes itself the terminal's
-     * foreground; zsh does the like. Run from a terminal ({@code LikeCi} or {@code NeovimUpgrade}
-     * typed in one), that leaves the test's Java in the background, and the shell stops the whole
-     * job with "suspended (tty input)" until someone types {@code fg}. CI and a session without a
-     * terminal never see it. {@code setsid} starts the shell in a session of its own, which has no
-     * terminal, so {@code /dev/tty} cannot be opened and the shell runs without job control;
-     * {@code -w} waits for it, so its exit status is the shell's. macOS has no {@code setsid}
-     * command: there the stall can still happen when the tests run from a terminal.
+     * <p>Why: an interactive shell takes the terminal even when its input is a pipe, if the test's
+     * Java has one ({@code LikeCi} or a {@code ./mvnw} typed in a terminal). bash opens
+     * {@code /dev/tty} on Linux (seen as its fd 255) for its job control and makes itself the
+     * terminal's foreground, which leaves the test's Java in the background: the shell stops the
+     * whole job with "suspended (tty input)" until someone types {@code fg}. zsh opens
+     * {@code /dev/tty} on both systems when its input is not a terminal, and its line editor reads
+     * the commands from there, not from the pipe: it draws its prompt on the terminal and waits for
+     * keys until the test gives up ({@link TestWait}). CI and a session without a terminal never
+     * see either. Both helpers start the shell in a session of its own, which has no terminal, so
+     * {@code /dev/tty} cannot be opened (ENXIO) and the shell reads the pipe without job control.
+     * {@code setsid -w} waits for the shell; Perl's {@code exec} becomes the shell, in the same
+     * process: either way the exit status is the shell's.
      */
     private static List<String> withoutTerminal() {
         if (windows()) {
@@ -359,7 +368,7 @@ class ToolShellTest {
                 return List.of(Path.of(folder, "setsid").toString(), "-w");
             }
         }
-        return List.of();
+        return Files.isExecutable(Path.of(PERL_SETSID.get(0))) ? PERL_SETSID : List.of();
     }
 
     private static boolean windows() {
