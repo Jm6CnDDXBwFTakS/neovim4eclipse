@@ -107,7 +107,12 @@ Build the version under test first: `./mvnw verify -DskipTests` makes the update
   into the copy, replacing the build it had: the same as *Help → Install New Software → Add… →
   Archive…*, in about two seconds. `--zip <file>` names another ZIP. A ZIP already installed (the
   same SHA-256) is not installed again. `launch` warns when a file in `plugins/` or `features/`,
-  committed or not, changed after the ZIP was built.
+  committed or not, changed after the ZIP was built. Then it reads the copy's `bundles.info` (the
+  list of bundles Eclipse starts) and requires exactly one build of the plug-in there: once, an
+  old build's line stayed behind when p2 replaced it, and every start then loaded it beside the
+  new one ("Another singleton bundle selected" in the Error Log). If it finds more or none, it
+  offers to make the copy anew (`--yes` does), and stops if the new copy is no better. If your
+  Eclipse itself starts more than one build, it stops at once and deletes nothing.
 - **While a checks' Eclipse runs,** `launch` changes nothing it uses: it will not install into
   the copy, empty `xdg` for a `fresh` card (its Neovim may run from there), or start a second
   Eclipse in the same workspace. Close it first. (`launch` finds it by the lock Eclipse keeps in

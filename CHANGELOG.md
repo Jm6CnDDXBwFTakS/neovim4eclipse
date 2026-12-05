@@ -24,6 +24,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   or configuration outside itself (an Eclipse Installer install with a shared bundle pool). Every
   package from eclipse.org may still be copied. A symbolic link that leads out of the Eclipse is
   copied as what it points to, so no copy writes through it.
+- For contributors: `ManualChecks.java launch` checks that the checks' Eclipse starts exactly one
+  build of the plug-in, and offers to make the copy anew when an earlier install left an old
+  build's line in its `bundles.info` (which made every start log "Another singleton bundle
+  selected").
 
 ### Fixed
 

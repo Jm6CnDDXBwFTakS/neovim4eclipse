@@ -1058,11 +1058,104 @@ public final class ManualChecksTool {
 
         /**
          * Makes or refreshes the copy of the Eclipse {@code yours} starts and installs the ZIP into it;
-         * returns the copy's program, which {@code launch} starts.
+         * returns the copy's program, which {@code launch} starts. Then checks that the copy starts
+         * one build of the plug-in ({@link #buildsProblem}); if not, offers to make the copy anew,
+         * and stops if it still does not.
+         *
+         * <h2>Why the check</h2>
+         * The copy is kept from launch to launch, and each new build replaces the last in one director
+         * run. Once, p2 removed a build from its profile but its line stayed in the copy's
+         * {@code bundles.info}, the list of bundles Eclipse starts: from then on every start loaded
+         * that old build beside the new one, the newest won, and the Error Log got "Another singleton
+         * bundle selected" at each start, for a month. The check reads the file Eclipse itself reads
+         * at start, after every launch's install (or none), so whatever the cause it is caught at the
+         * next launch. Making the copy anew is the cure, not editing {@code bundles.info}: that file is
+         * p2's, and a copy p2 has lost track of may hold more than one stale line. Your Eclipse is read
+         * first: a new copy takes its {@code bundles.info}, so if that starts more than one build too,
+         * nothing is deleted and the launch stops, naming it.
          *
          * @param zip the update site ZIP, or {@code null} for the newest in {@link #SITE_TARGET}
          */
         static Path prepare(Path root, Path yours, Path zip, boolean yes) throws IOException, InterruptedException {
+            Path program = install(root, yours, zip, yes);
+            Path source = source(yours);
+            Path copy = root.resolve("eclipse").resolve(source.getFileName().toString());
+            Optional<String> problem = buildsProblem(copy);
+            if (problem.isEmpty()) {
+                return program;
+            }
+            // A new copy takes configuration/ from your Eclipse: if that already starts more than one
+            // build, making it anew cannot help, so nothing is deleted.
+            Path yourBundles = source.resolve(EclipseCopy.inner(source)).resolve(NewEclipse.BUNDLES);
+            if (Files.isRegularFile(yourBundles)
+                    && plugInBuilds(Files.readAllLines(yourBundles, StandardCharsets.UTF_8)).size() > 1) {
+                fail("the checks' Eclipse " + problem.get() + ", and so does your Eclipse, which every copy is made from ("
+                        + yourBundles + "): remove the old build there (Help > About Eclipse > Installation Details), then"
+                        + " launch again");
+            }
+            refuseWhileRunning(root);
+            if (!yes && !confirm("The checks' Eclipse " + problem.get() + ". Empty " + root.resolve("eclipse")
+                    + ", make the copy anew from your Eclipse and install the build again?")) {
+                fail("stopped: the checks' Eclipse " + problem.get() + " (--yes makes it anew)");
+            }
+            try {
+                deleteContents(root.resolve("eclipse")); // links and copies only: your Eclipse keeps its files
+            } catch (UncheckedIOException e) {
+                fail("could not empty " + root.resolve("eclipse") + " (" + e.getCause().getMessage() + "). Close whatever"
+                        + " still uses a file there, then launch again; the old copy may be partly deleted.");
+            }
+            Files.deleteIfExists(root.resolve(STATE)); // a new copy: nothing of the old one's installs holds
+            program = install(root, yours, zip, yes);
+            problem = buildsProblem(copy);
+            if (problem.isPresent()) {
+                fail("the checks' Eclipse " + problem.get() + ", even made anew (" + copy + ")");
+            }
+            return program;
+        }
+
+        /**
+         * Why the copy at {@code copy} does not start exactly one build of the plug-in, or empty:
+         * read from its {@code bundles.info} ({@link #bundlesProblem}).
+         */
+        static Optional<String> buildsProblem(Path copy) throws IOException {
+            Path bundles = copy.resolve(EclipseCopy.inner(copy)).resolve(NewEclipse.BUNDLES);
+            if (!Files.isRegularFile(bundles)) {
+                return Optional.of("has no " + NewEclipse.BUNDLES + ", the list of the bundles it starts");
+            }
+            return bundlesProblem(Files.readAllLines(bundles, StandardCharsets.UTF_8));
+        }
+
+        /**
+         * Why the lines of a {@code bundles.info} do not start exactly one build of the plug-in's
+         * bundle, or empty. A line is {@code name,version,location,startLevel,autoStart}; {@code #}
+         * starts a comment. Only the bundle's own name counts, not the feature's or another
+         * bundle's that begins with it. Example:
+         * <pre>
+         * io.github.jm6cnddxbwftaks.neovim4eclipse,0.3.8.202612050907,plugins/...0.3.8.202612050907.jar,4,false
+         * io.github.jm6cnddxbwftaks.neovim4eclipse,0.2.1.202611052019,plugins/...0.2.1.202611052019.jar,4,false
+         * </pre>
+         * is "starts 2 builds of the plug-in (0.3.8.202612050907, 0.2.1.202611052019) ...".
+         */
+        static Optional<String> bundlesProblem(List<String> lines) {
+            List<String> builds = plugInBuilds(lines);
+            if (builds.size() == 1) {
+                return Optional.empty();
+            }
+            if (builds.isEmpty()) {
+                return Optional.of("starts no build of the plug-in after the install");
+            }
+            return Optional.of("starts " + builds.size() + " builds of the plug-in (" + String.join(", ", builds)
+                    + "): Eclipse runs the newest and logs an error for each other at every start");
+        }
+
+        /** The versions of the plug-in's bundle that the lines of a {@code bundles.info} start, in order. */
+        static List<String> plugInBuilds(List<String> lines) {
+            return lines.stream().filter(l -> !l.startsWith("#")).map(l -> l.split(",", 3))
+                    .filter(f -> f.length >= 2 && f[0].strip().equals(NewEclipse.PLUGIN)).map(f -> f[1].strip()).toList();
+        }
+
+        /** {@link #prepare} without its check: makes or refreshes the copy, installs the ZIP. */
+        private static Path install(Path root, Path yours, Path zip, boolean yes) throws IOException, InterruptedException {
             Path real = yours.toRealPath();
             Path source = source(yours); // before anything is deleted
             Path copies = root.resolve("eclipse");

@@ -281,6 +281,52 @@ class ManualChecksTest {
 
     // ---- The checks' own Eclipse ----
 
+    /**
+     * The checks' Eclipse starts exactly one build of the plug-in after an install: a stale line in
+     * its bundles.info made every start load an old build beside the new one.
+     */
+    @Test
+    void theChecksEclipseMustStartOneBuildOfThePlugIn(@TempDir Path dir) throws IOException {
+        String current = "io.github.jm6cnddxbwftaks.neovim4eclipse,0.3.8.202612050907,"
+                + "plugins/io.github.jm6cnddxbwftaks.neovim4eclipse_0.3.8.202612050907.jar,4,false";
+        String stale = "io.github.jm6cnddxbwftaks.neovim4eclipse,0.2.1.202611052019,"
+                + "plugins/io.github.jm6cnddxbwftaks.neovim4eclipse_0.2.1.202611052019.jar,4,false";
+        List<String> others = List.of("#version=1", "org.eclipse.epp.mpc.ui,1.12.0,plugins/org.eclipse.epp.mpc.ui_1.12.0.jar,4,false",
+                "io.github.jm6cnddxbwftaks.neovim4eclipse.other,1.0.0,plugins/x.jar,4,false",
+                "# io.github.jm6cnddxbwftaks.neovim4eclipse,0.1.0,plugins/old.jar,4,false");
+
+        List<String> one = new ArrayList<>(others);
+        one.add(current);
+        assertTrue(ManualChecksTool.ChecksEclipse.bundlesProblem(one).isEmpty(),
+                "one build; comments and other bundles, even one whose name starts with the plug-in's, do not count");
+
+        List<String> two = new ArrayList<>(one);
+        two.add(stale);
+        String problem = ManualChecksTool.ChecksEclipse.bundlesProblem(two).orElseThrow();
+        assertTrue(problem.contains("starts 2 builds") && problem.contains("0.3.8.202612050907")
+                && problem.contains("0.2.1.202611052019"), problem);
+
+        assertTrue(ManualChecksTool.ChecksEclipse.bundlesProblem(others).orElseThrow().contains("no build"),
+                "none after an install is wrong too");
+
+        Path copy = dir.resolve("eclipse");
+        assertTrue(ManualChecksTool.ChecksEclipse.buildsProblem(copy).orElseThrow().contains("bundles.info"), "no file");
+        Path bundles = copy.resolve(NewEclipse.BUNDLES);
+        Files.createDirectories(bundles.getParent());
+        Files.write(bundles, two, StandardCharsets.UTF_8);
+        assertTrue(ManualChecksTool.ChecksEclipse.buildsProblem(copy).orElseThrow().contains("starts 2 builds"),
+                "the file Eclipse reads at start");
+        assertEquals(List.of("0.3.8.202612050907", "0.2.1.202611052019"), ManualChecksTool.ChecksEclipse.plugInBuilds(two));
+
+        // macOS: the copy is Eclipse.app, its files in Contents/Eclipse.
+        Path app = dir.resolve("Eclipse.app");
+        Path inner = app.resolve("Contents").resolve("Eclipse");
+        Files.createDirectories(inner.resolve(NewEclipse.BUNDLES).getParent());
+        Files.writeString(inner.resolve("eclipse.ini"), "-vmargs\n");
+        Files.write(inner.resolve(NewEclipse.BUNDLES), one, StandardCharsets.UTF_8);
+        assertTrue(ManualChecksTool.ChecksEclipse.buildsProblem(app).isEmpty(), "read in Contents/Eclipse");
+    }
+
     /** A new ZIP replaces the installed feature in one step; a first install has nothing to remove. */
     @Test
     void theDirectorReplacesAnInstalledFeature() {
