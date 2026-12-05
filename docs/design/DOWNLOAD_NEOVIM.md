@@ -5,20 +5,21 @@ The experiments below used Neovim 0.12.6 on Linux arm64, Windows 11 arm64 and ma
 
 ## Summary
 
-The plug-in needs Neovim `NeovimVersion.MINIMUM` (0.12.6) and raises it readily
-([UPGRADING.md](../UPGRADING.md)), so many users' system Neovim is too old. Without help, a
-Marketplace user without a new enough Neovim installs the plug-in and finds that nothing works, and
-the fix is a hand install: download a release archive, extract it into the plug-in's folder, on
-macOS remove the quarantine flag.
+The plug-in needs Neovim `NeovimVersion.MINIMUM`, the release the data file pins (section 5), and
+raises it readily ([UPGRADING.md](../UPGRADING.md)), so many users' system Neovim is too old.
+Without help, a Marketplace user without a new enough Neovim installs the plug-in and finds that
+nothing works, and the fix is a hand install: download a release archive, extract it into the
+plug-in's folder, on macOS remove the quarantine flag.
 
-So one entry, *Get Neovim 0.12.6…*, is offered in three places. It opens a dialog that can
-**download** the official release archive from GitHub or **install one from a file** the user
-already has. Either way the plug-in checks the archive against a SHA-256 pinned in the plug-in,
-unpacks it into its own folder (`neovim/<platform code>/`), checks that it runs, and uses it. This
-copy is called the **dedicated Neovim** in everything the user sees: the dialogs ("Install the
-dedicated Neovim 0.12.6…?", the *Folder* point "Dedicated to the plug-in; no other Neovim is
-changed."), the preference note ("Found: dedicated Neovim 0.12.6, …") and the help. The name tells
-the plug-in's copy apart from a Neovim the user installed.
+So one entry, *Get Neovim X.Y.Z…* (X.Y.Z standing for that pinned release here and below), is
+offered in three places. It opens a dialog that can **download** the official release archive from
+GitHub or **install one from a file** the user already has. Either way the plug-in checks the
+archive against a SHA-256 pinned in the plug-in, unpacks it into its own folder
+(`neovim/<platform code>/`), checks that it runs, and uses it. This copy is called the **dedicated
+Neovim** in everything the user sees: the dialogs ("Install the dedicated Neovim X.Y.Z…?", the
+*Folder* point "Dedicated to the plug-in; no other Neovim is changed."), the preference note
+("Found: dedicated Neovim X.Y.Z, …") and the help. The name tells the plug-in's copy apart from a
+Neovim the user installed.
 
 Without a startup option the plug-in runs only the dedicated Neovim, and only if every file of it
 matches the release (section 7). A Neovim of one's own is named by a startup option, not a
@@ -26,7 +27,7 @@ preference (section 8).
 
 ## 1. Where it is offered
 
-One entry everywhere, **Get Neovim 0.12.6…** (the version comes from the data file, section 5):
+One entry everywhere, **Get Neovim X.Y.Z…** (the version comes from the data file, section 5):
 
 - **Preference page** (*Window → Preferences → Neovim*): in the *Neovim* group, on a row of its own
   under the note (a second button in a field's row would widen every field of the page's grid).
@@ -46,7 +47,7 @@ One entry everywhere, **Get Neovim 0.12.6…** (the version comes from the data 
 Not in the welcome dialog, which only shows after Neovim has started.
 
 "Get Neovim" is in quotes in running text where it names the button or the menu entry. The button
-keeps its short label, *Get Neovim 0.12.6…*, not *Get Dedicated Neovim 0.12.6…*: it sits in a row
+keeps its short label, *Get Neovim X.Y.Z…*, not *Get Dedicated Neovim X.Y.Z…*: it sits in a row
 of three in the notice, and the dialog it opens says "dedicated" in its first line.
 
 ### The confirmation dialog
@@ -312,7 +313,7 @@ other special file fails it. The whole `bin` folder counts, not just the program
 DLLs from the program's folder first, and the official `bin` holds `lua51.dll` beside `nvim.exe`.
 
 A failed check runs nothing of the install, not even `--version`: an older plug-in's Neovim and a
-damaged one look alike ("The dedicated Neovim is missing, or its files differ from Neovim 0.12.6's
+damaged one look alike ("The dedicated Neovim is missing, or its files differ from Neovim X.Y.Z's
 release"), and Get Neovim replaces it. Not protection against malware already on the machine, which
 could change `init.lua` or `eclipse.ini` as easily; what it gives is that nothing found by
 searching runs, and that corruption is caught.
@@ -367,7 +368,7 @@ for a permanent setting; editing `eclipse.ini` inside a signed macOS `Eclipse.ap
   broke at the `/` of its path) (`prefs/NeovimStatusSection`).
 - The "Neovim not started" notice's *Fix* for a named program: remove the option (from the command
   line or `eclipse.ini`) and restart Eclipse to use the dedicated Neovim, or set it to a working
-  Neovim 0.12.6 or newer.
+  Neovim X.Y.Z or newer.
 - Get Neovim's done note: an *Option* row when the option names another Neovim (section 2).
 - **A value still stored** from 0.2.0 (the old preference key `nvimExecutable`) is shown once at
   Eclipse's start, with the value and the `-vmargs` line to *Copy*, and then removed ("Neovim
