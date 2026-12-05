@@ -82,7 +82,10 @@ class NewEclipseTest {
 
     /** A folder a launch empties that is a link would be removed as a link and its target written into. */
     @Test
-    void aLinkedFolderUnderTheRootIsRefused(@TempDir Path dir) throws IOException {
+    void aLinkedFolderUnderTheRootIsRefused(@TempDir Path temp) throws IOException {
+        // folderRefusal expects a folder under the real root, as the launch passes it: on macOS the
+        // temporary folder is under /var, a link to /private/var, and its own path would read as a link.
+        Path dir = temp.toRealPath();
         Path plain = Files.createDirectories(dir.resolve("ws-mp"));
         assertTrue(NewEclipse.folderRefusal(plain).isEmpty());
         assertTrue(NewEclipse.folderRefusal(dir.resolve("missing")).isEmpty(), "made by the launch");
