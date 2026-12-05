@@ -80,11 +80,15 @@ import common.Version;
  *       the rest of the run that uninstalls it;</li>
  *   <li>the key under {@code pgp.trustedPublicKeys} in the copy's p2 profile preferences: p2 puts
  *       every key there that you clicked <i>Trust</i> for (Preferences &gt; Install/Update &gt;
- *       Trust). The other choices of that dialog go too ({@link #TRUST_CHOICES}): trusted
+ *       Trust). The other choices of that dialog go too ({@link #FORGOTTEN}): trusted
  *       certificates, and "Always trust all content", which skips the report altogether.</li>
  * </ul>
  * Either one left in place keeps the report empty. Example: 0.2.20 installed into a copy of an
- * Eclipse that had 0.2.19 printed no line about the release key, and the check failed.
+ * Eclipse that had 0.2.19 printed no line about the release key, and the check failed. The hosts
+ * you trusted and the licenses you accepted go as well: the director needs neither (it trusts the
+ * update site's host by its own {@code -trustedAuthorities}, and asks about no license), but
+ * {@code ManualChecks launch mp-setup} uses the same code, and there the Marketplace install must
+ * show the host's Trust dialog and the license page a new user sees.
  *
  * <p>So the check installs as a new user does, not as an update over the plug-in you have: an
  * update's trust comes from the installed plug-in, and could not show what signed the release.
@@ -325,8 +329,8 @@ public final class InstallCheckTool {
 
     /**
      * Makes the copy forget the trust in the release key it has from your Eclipse (see the class
-     * comment): uninstalls the plug-in if the copy has it, then drops the trust choices
-     * ({@link #TRUST_CHOICES}) from every p2 profile's preferences under {@code inner}, the copy's
+     * comment): uninstalls the plug-in if the copy has it, then drops the trust and license choices
+     * ({@link #FORGOTTEN}) from every p2 profile's preferences under {@code inner}, the copy's
      * folder that holds {@code p2/} ({@code Contents/Eclipse} on macOS). {@code ManualChecks launch
      * mp-setup} makes its copy a new user's Eclipse with it too ({@code NewEclipse}).
      */
@@ -344,7 +348,8 @@ public final class InstallCheckTool {
         }
         int forgotten = forgetTrustChoices(inner);
         if (forgotten > 0) {
-            System.out.println("  the keys and certificates your Eclipse trusts left out of the copy's p2 profile (" + forgotten + ")");
+            System.out.println("  the keys, hosts and licenses your Eclipse trusts or accepted left out of the copy's p2 profile ("
+                    + forgotten + (forgotten == 1 ? " file)" : " files)"));
         }
     }
 
@@ -356,19 +361,30 @@ public final class InstallCheckTool {
     }
 
     /**
-     * The preferences in which a p2 profile keeps what you chose in the Trust dialog (p2's
-     * {@code CertificateChecker} and {@code TrustPreferencePage}): the PGP keys and certificates
-     * you trusted, and the "Always trust all content" and "all authorities" ticks. Without them the
-     * copy trusts what a new user's Eclipse trusts. {@code trustedAuthorities} stays: the director's
-     * {@code -trustedAuthorities} replaces it for the run.
+     * The preferences a new user's Eclipse does not have, by the file of a p2 profile's
+     * {@code .data/.settings/} that holds them. Without them the copy falls back to Eclipse's own
+     * defaults, as a new user's does.
+     * <ul>
+     * <li>{@code org.eclipse.equinox.p2.engine.prefs}: what you chose in the Trust dialogs (p2's
+     *     {@code CertificateChecker} and {@code TrustPreferencePage}): the PGP keys and certificates
+     *     you trusted, the hosts content may come from ({@code trustedAuthorities}, which may hold
+     *     the update site's host, {@code https\://jm6cnddxbwftaks.github.io}, once you installed
+     *     the plug-in), and the "Always trust all content" and "all authorities" ticks. The director
+     *     takes its own {@code -trustedAuthorities} for the run, so InstallCheck does not need yours.</li>
+     * <li>{@code org.eclipse.equinox.p2.ui.sdk.prefs}: {@code licenseDigestList}, a digest of each
+     *     license you accepted (the EPL-2.0 among them, from any plug-in under it), so that the
+     *     install wizard skips its license page for them.</li>
+     * </ul>
      */
-    static final List<String> TRUST_CHOICES = List.of("pgp.trustedPublicKeys", "trustedCertificates", "trustAlways",
-            "trustAllAuthorities");
+    static final Map<String, List<String>> FORGOTTEN = Map.of(
+            "org.eclipse.equinox.p2.engine.prefs",
+            List.of("pgp.trustedPublicKeys", "trustedCertificates", "trustAlways", "trustAllAuthorities", "trustedAuthorities"),
+            "org.eclipse.equinox.p2.ui.sdk.prefs", List.of("licenseDigestList"));
 
     /**
-     * Drops {@link #TRUST_CHOICES} from each p2 profile's preferences under {@code inner}, which
+     * Drops {@link #FORGOTTEN} from each p2 profile's preferences under {@code inner}, which
      * is the copy's: {@code p2/org.eclipse.equinox.p2.engine/profileRegistry/<profile>/.data/
-     * .settings/org.eclipse.equinox.p2.engine.prefs}. The copy has its own copy of these files
+     * .settings/<file>}. The copy has its own copy of these files
      * ({@code EclipseCopy.shared} links only {@code plugins/} and {@code features/}); each changed
      * one is still deleted before it is written, so that even a hard link to your Eclipse's file
      * would only lose the copy's name and yours keeps its choices. Returns how many files changed;
@@ -382,17 +398,19 @@ public final class InstallCheckTool {
         int changed = 0;
         try (var profiles = Files.list(registry)) {
             for (Path profile : profiles.toList()) {
-                Path prefs = profile.resolve(Path.of(".data", ".settings", "org.eclipse.equinox.p2.engine.prefs"));
-                if (!Files.isRegularFile(prefs)) {
-                    continue;
-                }
-                // Preference files are written in ISO 8859-1, as java.util.Properties files are.
-                String text = Files.readString(prefs, StandardCharsets.ISO_8859_1);
-                String without = withoutTrustChoices(text);
-                if (!without.equals(text)) {
-                    Files.delete(prefs);
-                    Files.writeString(prefs, without, StandardCharsets.ISO_8859_1);
-                    changed++;
+                for (Map.Entry<String, List<String>> file : FORGOTTEN.entrySet()) {
+                    Path prefs = profile.resolve(Path.of(".data", ".settings", file.getKey()));
+                    if (!Files.isRegularFile(prefs)) {
+                        continue;
+                    }
+                    // Preference files are written in ISO 8859-1, as java.util.Properties files are.
+                    String text = Files.readString(prefs, StandardCharsets.ISO_8859_1);
+                    String without = withoutKeys(text, file.getValue());
+                    if (!without.equals(text)) {
+                        Files.delete(prefs);
+                        Files.writeString(prefs, without, StandardCharsets.ISO_8859_1);
+                        changed++;
+                    }
                 }
             }
         }
@@ -400,7 +418,7 @@ public final class InstallCheckTool {
     }
 
     /**
-     * {@code prefs} without its {@link #TRUST_CHOICES} entries, every other line kept as it is.
+     * {@code prefs} without the entries of {@code keys}, every other line kept as it is.
      * The file has the syntax of {@link java.util.Properties}: a key ends at the first {@code =},
      * {@code :} or blank, may have blanks before it, and a value goes on over lines that end in an
      * odd number of {@code \}. p2 writes the armored keys on one line ({@code \n} escaped).
@@ -408,11 +426,11 @@ public final class InstallCheckTool {
      * <pre>
      * eclipse.preferences.version=1
      * pgp.trustedPublicKeys=-----BEGIN PGP MESSAGE-----\nVersion\: BCPG v1.85\n...
-     * trustedAuthorities=https\://download.eclipse.org
+     * trustAlways=false
      * </pre>
-     * keeps the first and the last line.
+     * without {@code pgp.trustedPublicKeys} and {@code trustAlways} keeps the first line.
      */
-    static String withoutTrustChoices(String prefs) {
+    static String withoutKeys(String prefs, List<String> keys) {
         StringBuilder kept = new StringBuilder();
         boolean continued = false; // this line goes on the entry of the line before
         boolean dropping = false; // the entry this line belongs to is dropped
@@ -421,7 +439,7 @@ public final class InstallCheckTool {
             String start = bare.stripLeading();
             boolean comment = !continued && (start.startsWith("#") || start.startsWith("!"));
             if (!continued) {
-                dropping = !comment && TRUST_CHOICES.contains(start.split("[=:\\s]", 2)[0]);
+                dropping = !comment && keys.contains(start.split("[=:\\s]", 2)[0]);
             }
             if (!dropping) {
                 kept.append(line);

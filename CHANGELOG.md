@@ -16,7 +16,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 - For contributors: `ManualChecks.java launch mp-setup` starts the manual check `mp-setup` on a
   copy of your Eclipse made a new user's Eclipse, as `InstallCheck` makes its copy (the plug-in
-  uninstalled, p2's trusted keys, the configuration-scope preferences and `dropins/` left out), with an empty
+  uninstalled, p2's trusted keys and hosts and accepted licenses, the configuration-scope preferences and `dropins/` left out), with an empty
   plug-in folder and workspace of its own; `--proxy` (or `--proxy-port <port>`) sets the copy's
   *Network Connections* to `Proxy.java` before it starts. No Eclipse to download and unpack for the card any more.
 - For contributors: `ManualChecks.java launch` and `InstallCheck.java` refuse to copy an Eclipse

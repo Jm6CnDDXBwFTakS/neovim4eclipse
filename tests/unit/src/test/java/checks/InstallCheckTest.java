@@ -62,24 +62,28 @@ class InstallCheckTest {
         assertEquals(EclipseCopy.FEATURE, after(InstallCheckTool.uninstallArguments(), "-uninstallIU"));
     }
 
+    /** The keys p2's engine preferences hold the Trust dialogs' choices in. */
+    private static final List<String> TRUST = InstallCheckTool.FORGOTTEN.get("org.eclipse.equinox.p2.engine.prefs");
+
     @Test
     void theTrustChoicesLeaveThePrefsAndNothingElse() {
         String prefs = "eclipse.preferences.version=1\n"
                 + "pgp.trustedPublicKeys=-----BEGIN PGP MESSAGE-----\\nVersion\\: BCPG v1.85\\n\\nuQINBGSil\n"
                 + "trustAlways=false\n"
-                + "trustedAuthorities=https\\://download.eclipse.org\n";
-        assertEquals("eclipse.preferences.version=1\ntrustedAuthorities=https\\://download.eclipse.org\n",
-                InstallCheckTool.withoutTrustChoices(prefs), "p2's own layout: the keys on one line; trustAlways goes too");
-        assertEquals("a=1\n# trustAlways=true\n", InstallCheckTool.withoutTrustChoices(
-                "a=1\n  trustAlways = true\ntrustAllAuthorities:true\n# trustAlways=true\ntrustedCertificates\tMCMG\n"),
+                + "trustedAuthorities=https\\://download.eclipse.org https\\://jm6cnddxbwftaks.github.io\n"
+                + "other=1\n";
+        assertEquals("eclipse.preferences.version=1\nother=1\n", InstallCheckTool.withoutKeys(prefs, TRUST),
+                "p2's own layout: the keys on one line; trustAlways and the trusted hosts go too");
+        assertEquals("a=1\n# trustAlways=true\n", InstallCheckTool.withoutKeys(
+                "a=1\n  trustAlways = true\ntrustAllAuthorities:true\n# trustAlways=true\ntrustedCertificates\tMCMG\n", TRUST),
                 "blanks before the key, and =, : or a blank after it; a comment stays");
-        assertEquals("a=x\\\n trustAlways=true\nb=2\n", InstallCheckTool.withoutTrustChoices("a=x\\\n trustAlways=true\nb=2\n"),
+        assertEquals("a=x\\\n trustAlways=true\nb=2\n", InstallCheckTool.withoutKeys("a=x\\\n trustAlways=true\nb=2\n", TRUST),
                 "a line that goes on another entry's value is that value, not a key");
         assertEquals("a=1\r\nb=2",
-                InstallCheckTool.withoutTrustChoices("a=1\r\npgp.trustedPublicKeys=x\\\r\n  y\\\\\\\n  z\r\nb=2"),
+                InstallCheckTool.withoutKeys("a=1\r\npgp.trustedPublicKeys=x\\\r\n  y\\\\\\\n  z\r\nb=2", TRUST),
                 "lines ending in an odd number of \\ go on; Windows line ends and a last line without one kept");
-        assertEquals("a=x\\\\\nb=2\n", InstallCheckTool.withoutTrustChoices("a=x\\\\\nb=2\n"), "nothing to drop");
-        assertEquals("other.pgp.trustedPublicKeys=1\n", InstallCheckTool.withoutTrustChoices("other.pgp.trustedPublicKeys=1\n"),
+        assertEquals("a=x\\\\\nb=2\n", InstallCheckTool.withoutKeys("a=x\\\\\nb=2\n", TRUST), "nothing to drop");
+        assertEquals("other.pgp.trustedPublicKeys=1\n", InstallCheckTool.withoutKeys("other.pgp.trustedPublicKeys=1\n", TRUST),
                 "only the key itself");
     }
 
@@ -88,18 +92,26 @@ class InstallCheckTest {
         assertEquals(0, InstallCheckTool.forgetTrustChoices(dir.resolve("copy")), "no p2 folder: nothing to do");
 
         Path settings = Path.of("p2", "org.eclipse.equinox.p2.engine", "profileRegistry", "SDKProfile.profile", ".data",
-                ".settings", "org.eclipse.equinox.p2.engine.prefs");
-        Path yours = dir.resolve("yours").resolve(settings);
-        Path copied = dir.resolve("copy").resolve(settings);
+                ".settings");
+        Path engine = settings.resolve("org.eclipse.equinox.p2.engine.prefs");
+        Path yours = dir.resolve("yours").resolve(engine);
+        Path copied = dir.resolve("copy").resolve(engine);
         Files.createDirectories(yours.getParent());
         Files.createDirectories(copied.getParent());
-        String text = "eclipse.preferences.version=1\npgp.trustedPublicKeys=KEYS\ntrustAlways=true\nother=1\n";
+        String text = "eclipse.preferences.version=1\npgp.trustedPublicKeys=KEYS\ntrustAlways=true\n"
+                + "trustedAuthorities=https\\://jm6cnddxbwftaks.github.io\nother=1\n";
         Files.writeString(yours, text);
         Files.createLink(copied, yours); // as EclipseCopy may link a file the copy only reads
+        // The licenses you accepted, as p2's install wizard keeps them; a new user has none.
+        Path licenses = dir.resolve("copy").resolve(settings).resolve("org.eclipse.equinox.p2.ui.sdk.prefs");
+        Files.writeString(licenses, "allowNonOKPlan=prompt\neclipse.preferences.version=1\n"
+                + "licenseDigestList=940c08729ee74be4de8cfe98a4439003,e680761d762e39b585139e7fde7aadc0\n");
         Files.createDirectories(dir.resolve("copy/p2/org.eclipse.equinox.p2.engine/profileRegistry/Other.profile"));
 
-        assertEquals(1, InstallCheckTool.forgetTrustChoices(dir.resolve("copy")), "one profile with prefs");
+        assertEquals(2, InstallCheckTool.forgetTrustChoices(dir.resolve("copy")), "one profile, its two files");
         assertEquals("eclipse.preferences.version=1\nother=1\n", Files.readString(copied));
+        assertEquals("allowNonOKPlan=prompt\neclipse.preferences.version=1\n", Files.readString(licenses),
+                "no accepted license: the Marketplace install shows the license page");
         assertEquals(text, Files.readString(yours), "your Eclipse keeps its keys: the link is broken, not written through");
         assertEquals(0, InstallCheckTool.forgetTrustChoices(dir.resolve("copy")), "a second time: nothing left");
     }

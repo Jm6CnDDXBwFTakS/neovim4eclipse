@@ -929,7 +929,7 @@ public final class ManualChecksTool {
                     director = EclipseCopy.director(NewEclipse.programInCopy(installation, program, copy));
                 }
                 case MAKE_NEW -> {
-                    // InstallCheck's own steps, on this copy: the plug-in uninstalled, p2's trust choices dropped.
+                    // InstallCheck's own steps, on this copy: the plug-in uninstalled, p2's trust and license choices dropped.
                     System.out.println("Making the copy a new user's Eclipse (p2's director, output in " + log + "):");
                     // dropins/ and links/ out first, so no director run reads what they name.
                     NewEclipse.newUserState(copy, options.proxy(), options.proxyPort());

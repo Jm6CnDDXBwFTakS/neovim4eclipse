@@ -61,8 +61,8 @@ itself (see below).
   - `normal`: your own plug-in folder and Neovim, workspace `ws1`.
   - `new`: not the checks' Eclipse but a copy of yours (`--eclipse`, else `ECLIPSE`, as for the
     checks' Eclipse) made a new user's Eclipse (card `mp-setup`), as `InstallCheck` makes its
-    copy: the plug-in uninstalled with p2's director, the keys and certificates you told p2 to
-    trust left out, its configuration-scope preferences (your *Network Connections* among them),
+    copy: the plug-in uninstalled with p2's director, the keys, certificates and hosts you told p2
+    to trust and the licenses you accepted left out, its configuration-scope preferences (your *Network Connections* among them),
     `dropins/` and the plug-in's `-Dneovim4eclipse.*` settings removed. Each launch makes the copy
     anew under `mp-eclipse`, with an empty plug-in folder `xdg-mp` and an empty workspace `ws-mp`;
     it asks before emptying the three. Your Eclipse is never changed and must lie outside the root,
@@ -621,7 +621,8 @@ to install from the Marketplace again.)
 The Eclipse is a new user's: a copy of yours (`ECLIPSE`, or `--eclipse <program>`), of any
 version the plug-in supports. `launch` makes the copy anew
 each time and makes it what a new user has, as `InstallCheck` makes its copy: the plug-in
-uninstalled, the keys you told p2 to trust left out (so the install shows the Trust dialog), the
+uninstalled, the keys and hosts you told p2 to trust and the licenses you accepted left out (so the
+install shows the license page and the Trust dialogs), the
 preferences of its configuration area (your *Network Connections*, the plug-in's record of its
 welcome note) and `dropins/` emptied (`links/` removed), the plug-in's own `-Dneovim4eclipse.*` settings left out of
 `eclipse.ini`, and a plug-in folder and a workspace of its own, emptied first, so the plug-in
@@ -651,7 +652,9 @@ If port 3128 is taken (the proxy says so), start it with `--port <number>` and l
    ⇒ Eclipse starts; nothing about Neovim yet.
 2. *Help → Eclipse Marketplace…*, search for `Neovim`, and *Install* on **Neovim for Eclipse**;
    confirm, accept the license (EPL-2.0), *Finish*.
-   ⇒ Eclipse asks to trust the PGP key *Neovim for Eclipse releases*, fingerprint
+   ⇒ The license page shows the EPL-2.0. Eclipse asks to trust the host
+   `https://jm6cnddxbwftaks.github.io` (an older Eclipse may not ask this), then the PGP key
+   *Neovim for Eclipse releases*, fingerprint
    `A91F 53D8 931B 7FD0 D146 8618 6CC9 E446 147B 063C` (README, *Install*); after *Trust
    Selected*, it asks to restart. No question about *unsigned content*.
 3. Restart.

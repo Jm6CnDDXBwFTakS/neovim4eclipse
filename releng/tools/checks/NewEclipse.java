@@ -34,8 +34,9 @@ import common.Folders;
  * makes its copy ({@link InstallCheckTool#forgetTrust}, the same code):
  * <ul>
  * <li>the plug-in is uninstalled with p2's director, if your Eclipse has it;</li>
- * <li>the keys and certificates you told p2 to trust are dropped from the copy's p2 profile, so
- * the Marketplace install shows the Trust dialog a new user sees;</li>
+ * <li>the keys, certificates and hosts you told p2 to trust, and the licenses you accepted, are
+ * dropped from the copy's p2 profile, so the Marketplace install shows the license page and the
+ * Trust dialogs (the update site's host, then the release key) a new user sees;</li>
  * <li>the copy's configuration-scope preferences are emptied ({@link #newUserState}): your
  * Network Connections ({@link #NET_PREFERENCES}) go, so it starts with Eclipse's defaults, or, with
  * {@code --proxy}, set to the loopback proxy; so does the plug-in's record that its welcome note was
