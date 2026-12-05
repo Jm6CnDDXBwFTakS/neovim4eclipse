@@ -139,7 +139,7 @@ public final class StartFailureReport {
      *   Neovim for Eclipse could not start Neovim. Editors keep their normal Eclipse keys.
      *
      *   Reason   The dedicated Neovim is not installed.
-     *   Fix      "Get Neovim" installs Neovim 0.12.6 into the plug-in's folder. It downloads the
+     *   Fix      "Get Neovim" installs Neovim X.Y.Z into the plug-in's folder. It downloads the
      *            release from github.com, or takes a release archive file.
      *            [/home/you/.local/share/neovim4eclipse-plugin/neovim]
      * </pre>
@@ -151,10 +151,10 @@ public final class StartFailureReport {
      *
      * <pre>
      *   Program  [/opt/nvim/bin/nvim]
-     *   Reason   It is Neovim 0.11.2. Neovim for Eclipse needs 0.12.6 or newer.
+     *   Reason   It is Neovim 0.11.2. Neovim for Eclipse needs X.Y.Z or newer.
      *   Fix      Remove -Dneovim4eclipse.nvim (from the command line or eclipse.ini) and restart
      *            Eclipse to use the dedicated Neovim, which can be installed with "Get Neovim".
-     *            Otherwise, set it to a working Neovim 0.12.6 or newer. The plug-in runs that program
+     *            Otherwise, set it to a working Neovim X.Y.Z or newer. The plug-in runs that program
      *            unchecked, so be sure it is Neovim.
      * </pre>
      *
@@ -231,7 +231,7 @@ public final class StartFailureReport {
     /**
      * What the plug-in can see about the program the startup option names, which it runs unchecked. The
      * <i>Program</i> row above it shows the path, so the sentence starts from there. Examples:
-     * {@code The file is missing.}, or {@code It is Neovim 0.12.4. Neovim for Eclipse needs 0.12.6 or newer.}
+     * {@code The file is missing.}, or {@code It is Neovim 0.12.4. Neovim for Eclipse needs X.Y.Z or newer.}
      */
     static Reason namedProgramReason(NvimExecutable.Resolved resolved, Function<Path, NeovimVersion> versionOf) {
         return switch (resolved.kind()) {

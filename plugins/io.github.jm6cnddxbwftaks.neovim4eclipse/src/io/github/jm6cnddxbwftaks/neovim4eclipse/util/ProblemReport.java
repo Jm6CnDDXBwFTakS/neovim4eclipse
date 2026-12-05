@@ -23,8 +23,8 @@ import java.util.regex.Pattern;
  * - Eclipse: 4.41.0 (Eclipse IDE for Java Developers)
  * - Java: 21.0.5 (Eclipse Adoptium)
  * - System: Linux 6.12 aarch64, SWT gtk
- * - Neovim: Found: dedicated Neovim 0.12.6, checked, ~/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim
- * - Running: Neovim 0.12.6
+ * - Neovim: Found: dedicated Neovim X.Y.Z, checked, ~/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim
+ * - Running: Neovim X.Y.Z
  * - NVIM_APPNAME: not set
  * - Errors in the config at start: none
  * - init.lua settings: vim.g.neovim4eclipse_folds = 0

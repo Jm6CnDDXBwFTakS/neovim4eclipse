@@ -19,9 +19,12 @@ import java.util.regex.Pattern;
  *
  * <pre>
  *   NeovimVersion.fromLua(List.of(0, 12, 4)).isSupported()   false
- *   NeovimVersion.fromLua(List.of(0, 12, 6)).isSupported()   true
- *   NeovimVersion.fromLua(List.of(0, 13, 0)).isSupported()   true
+ *   NeovimVersion.fromLua(List.of(X, Y, Z)).isSupported()    true
  * </pre>
+ *
+ * <p>X.Y.Z stands for {@link #MINIMUM} here and in the examples of other classes' comments (a
+ * message such as {@code Neovim for Eclipse needs X.Y.Z or newer.}): it moves with every Neovim
+ * release, and a number written into a comment would go stale.
  *
  * <p>{@link #MINIMUM} is the release in {@code neovim-downloads.properties} ({@code version=}), the
  * data file behind <i>Get Neovim</i>: the one place the version is written. So the Neovim the
@@ -114,7 +117,7 @@ public record NeovimVersion(int major, int minor, int patch) implements Comparab
 
     /**
      * Why this version is refused, for the "Neovim not started" notice. Example:
-     * {@code Neovim 0.12.4 is too old: Neovim for Eclipse needs 0.12.6 or newer.}
+     * {@code Neovim 0.12.4 is too old: Neovim for Eclipse needs X.Y.Z or newer.}
      */
     public String tooOldMessage() {
         return "Neovim " + this + " is too old: Neovim for Eclipse needs " + MINIMUM + " or newer.";

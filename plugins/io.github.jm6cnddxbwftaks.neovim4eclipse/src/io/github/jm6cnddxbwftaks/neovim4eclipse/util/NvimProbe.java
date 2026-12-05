@@ -13,11 +13,11 @@ import java.util.Optional;
  * ({@link NeovimOption}):
  *
  * <pre>
- *   Found: dedicated Neovim 0.12.6, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim
- *   No dedicated Neovim yet. "Get Neovim 0.12.6" installs it into /home/you/.local/share/neovim4eclipse-plugin/neovim
- *   The dedicated Neovim's files differ from Neovim 0.12.6's release (an older one, or damaged): "Get Neovim" replaces it (/home/you/.../neovim/la/bin/nvim)
+ *   Found: dedicated Neovim X.Y.Z, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim
+ *   No dedicated Neovim yet. "Get Neovim X.Y.Z" installs it into /home/you/.local/share/neovim4eclipse-plugin/neovim
+ *   The dedicated Neovim's files differ from Neovim X.Y.Z's release (an older one, or damaged): "Get Neovim" replaces it (/home/you/.../neovim/la/bin/nvim)
  *   Found: Neovim 0.13.0, /usr/bin/nvim, from -Dneovim4eclipse.nvim. Not the dedicated Neovim: not checked by the plug-in, and unsupported. Remove the option to use the dedicated one.
- *   Found: Neovim 0.9.5 (too old: Neovim for Eclipse needs 0.12.6 or newer), /usr/bin/nvim, from -Dneovim4eclipse.nvim
+ *   Found: Neovim 0.9.5 (too old: Neovim for Eclipse needs X.Y.Z or newer), /usr/bin/nvim, from -Dneovim4eclipse.nvim
  *   Not a working Neovim (no answer to --version): /usr/local/bin/nvim, from -Dneovim4eclipse.nvim
  *   /opt/nvim (from -Dneovim4eclipse.nvim) is a folder: name the Neovim program inside it, such as /opt/nvim/bin/nvim
  *   No Neovim program at /opt/nvim/bin/nvim (from -Dneovim4eclipse.nvim). Remove the option to use the dedicated Neovim.
@@ -133,7 +133,7 @@ public final class NvimProbe {
 
     /**
      * The line about a dedicated Neovim that fails the check. Example:
-     * {@code The dedicated Neovim's files differ from Neovim 0.12.6's release (an older one, or damaged): Get Neovim replaces it (/home/you/.../neovim/la/bin/nvim)}
+     * {@code The dedicated Neovim's files differ from Neovim X.Y.Z's release (an older one, or damaged): Get Neovim replaces it (/home/you/.../neovim/la/bin/nvim)}
      */
     public static String unverifiedLine(PluginNeovim.Unverified install, NeovimVersion offered) {
         return "The dedicated Neovim's files differ from Neovim " + offered + "'s release (an older one, or "

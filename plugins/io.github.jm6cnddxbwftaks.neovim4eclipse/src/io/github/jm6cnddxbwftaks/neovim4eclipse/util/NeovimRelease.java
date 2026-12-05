@@ -32,7 +32,8 @@ import java.util.regex.Pattern;
  * The plug-in installs only an archive whose SHA-256 equals the one in the file, whether it downloads
  * the archive or the user picks one ({@link NeovimInstaller}). The hash was compared with GitHub's
  * published digest when the file was written, so a changed or damaged archive, or a man-in-the-middle,
- * is refused instead of run. Example: {@code NeovimRelease.bundled().forPlatform(la)} gives
+ * is refused instead of run. Example, from the data file of Neovim 0.12.6:
+ * {@code NeovimRelease.bundled().forPlatform(la)} gave
  * {@code nvim-linux-arm64.tar.gz}, 11367117 bytes, {@code 8f1f64a0…ee04c815}, from
  * {@code https://github.com/neovim/neovim/releases/download/v0.12.6/nvim-linux-arm64.tar.gz}.
  *

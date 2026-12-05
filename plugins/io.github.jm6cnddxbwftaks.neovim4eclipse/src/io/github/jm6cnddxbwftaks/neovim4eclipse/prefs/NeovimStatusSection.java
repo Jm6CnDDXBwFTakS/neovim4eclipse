@@ -34,9 +34,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimProbe;
 /**
  * The Neovim group of the preference page: which Neovim this Eclipse runs, and nothing to edit. A
  * note says what it found, for example
- * {@code Found: dedicated Neovim 0.12.6, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim},
+ * {@code Found: dedicated Neovim X.Y.Z, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim},
  * or the program named by the startup option {@code -Dneovim4eclipse.nvim} ({@link NeovimOption});
- * then the <em>Get Neovim 0.12.6...</em> button ({@link GetNeovim}), and the help: how to run
+ * then the <em>Get Neovim X.Y.Z...</em> button ({@link GetNeovim}), and the help: how to run
  * another Neovim, with a link to the README section on it.
  *
  * <p>Until 0.2.1 this was the "Neovim program" field, with Browse. The program is now a startup
@@ -49,7 +49,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimProbe;
  * Example:
  *
  * <pre>
- *   Found: dedicated Neovim 0.12.6, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim
+ *   Found: dedicated Neovim X.Y.Z, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim
  *   Reinstall...
  * </pre>
  *
@@ -269,7 +269,7 @@ final class NeovimStatusSection {
     /**
      * The note as {@link Label} text: {@code &} doubled, as a Label takes a single one as a mnemonic
      * marker (a folder may be called {@code R&D}). Everything else shows as it is, {@code <a>} too.
-     * Example: {@code Found: Neovim 0.12.6, /R&&D/bin/nvim, from -Dneovim4eclipse.nvim. ...}.
+     * Example: {@code Found: Neovim X.Y.Z, /R&&D/bin/nvim, from -Dneovim4eclipse.nvim. ...}.
      */
     private static String labelText(NvimProbe.Note shown) {
         return LabelText.literal(shown.text());

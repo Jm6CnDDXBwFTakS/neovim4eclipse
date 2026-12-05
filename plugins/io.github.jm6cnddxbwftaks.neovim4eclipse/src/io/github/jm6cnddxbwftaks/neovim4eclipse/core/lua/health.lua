@@ -14,7 +14,7 @@
 -- live, since `init.lua` or a later `:set` may have turned one back on (a warning then): modelines,
 -- each reader of `NvimExecutable.READERS_OFF` (its "already loaded" variable still set), and the
 -- `term://` reader (no `BufReadCmd` left in the group `nvim.terminal`). Example line: `- OK Neovim
--- 0.12.6 (Neovim for Eclipse needs 0.12.6 or newer)`.
+-- X.Y.Z (Neovim for Eclipse needs X.Y.Z or newer)`.
 --
 -- Sent as LuaScripts.HEALTH_CHECK (core/LuaModules runs this file as a chunk of its own).
 

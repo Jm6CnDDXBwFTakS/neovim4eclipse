@@ -18,7 +18,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage.Point;
  * so the unit tests can read them. Example of the confirmation ({@code [..]} is a field with Copy):
  *
  * <pre>
- *   Install the dedicated Neovim 0.12.6 for Linux arm64?
+ *   Install the dedicated Neovim X.Y.Z for Linux arm64?
  *
  *   Folder      Dedicated to the plug-in; no other Neovim is changed.
  *               [/home/you/.local/share/neovim4eclipse-plugin/neovim/la]
@@ -58,7 +58,7 @@ public final class GetNeovimText {
     }
 
     /**
-     * {@code Get Neovim 0.12.6...}, the label of the Get Neovim buttons (the preference page, the
+     * {@code Get Neovim X.Y.Z...}, the label of the Get Neovim buttons (the preference page, the
      * "Neovim not started" notice). The ellipsis says a dialog follows before anything is done, as
      * for any command that asks first. The menu entry is {@code plugin.xml}'s fixed
      * {@code Get Neovim...}: a menu label cannot follow the release.

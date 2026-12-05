@@ -41,7 +41,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage;
  * with a <em>Copy</em> button; its links, on one line. Example:
  *
  * <pre>
- *   (i)  Neovim 0.12.6 is installed.
+ *   (i)  Neovim X.Y.Z is installed.
  *
  *        Program   [/home/you/.local/share/.../bin/nvim] (Copy)
  *        SHA-256   The archive matched the one pinned in the plug-in.

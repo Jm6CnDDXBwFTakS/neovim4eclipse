@@ -73,7 +73,7 @@ import java.util.function.Predicate;
  * the installed Neovim stays as it was.
  *
  * <p>Example: {@code install(archive, release, la, folder, SwapGate.FREE, InstalledVersions::of, progress)}
- * leaves {@code folder/la/bin/nvim} answering {@code NVIM v0.12.6} and returns
+ * leaves {@code folder/la/bin/nvim} answering {@code NVIM vX.Y.Z} and returns
  * {@code INSTALLED}.
  */
 public final class NeovimInstaller {

@@ -208,7 +208,7 @@ final class NeovimConnection implements AutoCloseable {
      * {@code vim.version()} at all (before 0.8) fails the request and is refused the same way.
      *
      * @throws UnsupportedNeovimException with a message such as
-     *         {@code Neovim 0.12.4 is too old: Neovim for Eclipse needs 0.12.6 or newer.}
+     *         {@code Neovim 0.12.4 is too old: Neovim for Eclipse needs X.Y.Z or newer.}
      */
     private void checkVersion() throws Exception {
         NeovimVersion version;
