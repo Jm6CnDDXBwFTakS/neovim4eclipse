@@ -132,8 +132,12 @@ final class NeovimStatusSection {
     /** The command line in the help: {@code -vmargs -Dneovim4eclipse.nvim=/path/to/nvim}, a Windows path on Windows. */
     static final String HELP_COMMAND = NeovimOption.commandLine(NeovimOption.exampleProgram());
 
-    /** The help's one link, under the command: the README's {@link #OWN_NEOVIM_URL}. */
-    static final String HELP = "<a>Using a Neovim of your own</a>";
+    /**
+     * The help's one link, under the command: the README's {@link #OWN_NEOVIM_URL}. Its href is that
+     * URL, so the system's <i>Copy Link</i> (macOS's context menu on a link) copies the address; a
+     * bare {@code <a>} gave it the link's words. A click opens the constant, not the href handed back.
+     */
+    static final String HELP = "<a href=\"" + OWN_NEOVIM_URL + "\">Using a Neovim of your own</a>";
 
     /** The help's last row: when to name another program, and what it costs. */
     static final String HELP_TAIL = "Use it only where the dedicated Neovim cannot run (a system with no official "

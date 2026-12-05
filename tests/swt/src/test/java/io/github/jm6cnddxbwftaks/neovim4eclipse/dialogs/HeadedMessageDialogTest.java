@@ -103,16 +103,33 @@ class HeadedMessageDialogTest {
         }
     }
 
+    /**
+     * Each href is the link's own URL, so the system's Copy Link (macOS's context menu) copies the
+     * address; it once copied the link's place in the list ("1").
+     */
     @Test
     void theLinksShareALineAndEachGoesToTheOpener() {
         open();
         Link links = find(Link.class).get(0);
-        assertEquals("<a href=\"0\">Release page</a>" + HeadedMessageDialog.LINK_SEPARATOR
-                + "<a href=\"1\">VirusTotal</a>", links.getText());
+        assertEquals("<a href=\"" + PAGE + "\">Release page</a>" + HeadedMessageDialog.LINK_SEPARATOR
+                + "<a href=\"" + REPORT + "\">VirusTotal</a>", links.getText());
         Event click = new Event();
-        click.text = "1";
+        click.text = REPORT.toString();
         links.notifyListeners(SWT.Selection, click);
         assertEquals(List.of(REPORT), opened, "the second link's URL, not the system browser");
+    }
+
+    /** A click opens only one of the dialog's own URLs: an href it does not list opens nothing. */
+    @Test
+    void anHrefOfNoLinkOfTheDialogOpensNothing() {
+        open();
+        Link links = find(Link.class).get(0);
+        for (String href : List.of("1", "https://example.org/", "file:///tmp/x", "")) {
+            Event click = new Event();
+            click.text = href;
+            links.notifyListeners(SWT.Selection, click);
+        }
+        assertEquals(List.of(), opened);
     }
 
     @Test
@@ -126,7 +143,7 @@ class HeadedMessageDialogTest {
         for (String text : List.of("A && B", "Q&&A", "Tom && Jerry", "C && D")) {
             label(text);
         }
-        assertEquals("<a href=\"0\">R&&D</a>", find(Link.class).get(0).getText());
+        assertEquals("<a href=\"" + PAGE + "\">R&&D</a>", find(Link.class).get(0).getText());
         assertEquals("Tom && Jerry", HeadedMessageDialog.literal("Tom & Jerry"));
     }
 

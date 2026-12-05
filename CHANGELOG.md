@@ -31,6 +31,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- *Copy Link* on a link in Get Neovim and on the preference page (macOS's context menu on a link)
+  copies the link's address. It copied the link's place in the list (`1`), or for the page's *Using
+  a Neovim of your own* the link's words.
 - The preference page's list of entries the plug-in no longer uses in its Neovim folder names the
   folder once and each entry by name under it. A full path a line did not fit the page and wrapped;
   on Windows it broke at the indent, leaving an empty line and the path at the left edge.

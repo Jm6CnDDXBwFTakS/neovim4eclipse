@@ -197,22 +197,34 @@ public class HeadedMessageDialog extends MessageDialog {
         return row;
     }
 
-    /** The links on one line, apart by {@link #LINK_SEPARATOR}; each opens its URL with {@link #openLinksWith the opener}. */
+    /**
+     * The links on one line, apart by {@link #LINK_SEPARATOR}; each opens its URL with
+     * {@link #openLinksWith the opener}.
+     *
+     * <p>Each link's {@code href} is its URL, as written ({@code <a href="https://www.virustotal.com/...">}):
+     * the system's own <i>Copy Link</i> (macOS's context menu on a link) copies the {@code href}, so
+     * it must be the address. An href of the link's place in the list ({@code "1"}) put "1" on the
+     * clipboard. A click opens only a URL of this dialog's own links, the one whose text equals the
+     * href clicked: an href is text the widget hands back, and a URL found nowhere in the list (none
+     * can be, today) opens nothing. Every URL is {@code https} ({@code HeadedMessage.Link}, through
+     * {@code HttpsLinks}), and a URI holds no {@code "}, so none ends the attribute early.
+     */
     private void links(Composite cell, List<HeadedMessage.Link> links) {
         Link widget = new Link(cell, SWT.NONE);
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < links.size(); i++) {
-            text.append(i == 0 ? "" : LINK_SEPARATOR).append("<a href=\"").append(i).append("\">")
+            text.append(i == 0 ? "" : LINK_SEPARATOR).append("<a href=\"").append(links.get(i).url()).append("\">")
                     .append(literal(links.get(i).label())).append("</a>");
         }
         widget.setText(text.toString());
         // A Link has one tooltip, not one per link: it lists where each goes.
         widget.setToolTipText(links.stream().map(l -> l.url().toString()).collect(Collectors.joining("\n")));
         GridDataFactory.fillDefaults().grab(true, false).applyTo(widget);
-        widget.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-            int index = Integer.parseInt(e.text); // the href of the link clicked
-            linkOpener.accept(links.get(index).url());
-        }));
+        widget.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> links.stream()
+                .map(HeadedMessage.Link::url)
+                .filter(url -> url.toString().equals(e.text)) // the href of the link clicked
+                .findFirst()
+                .ifPresent(linkOpener)));
     }
 
     /** The width of the widest heading in {@code bold}, in pixels. */

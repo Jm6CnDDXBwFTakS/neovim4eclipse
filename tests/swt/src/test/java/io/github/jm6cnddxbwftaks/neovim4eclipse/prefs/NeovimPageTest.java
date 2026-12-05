@@ -148,6 +148,9 @@ class NeovimPageTest {
         Label tail = find(group, Label.class, l -> l.getText().equals(NeovimStatusSection.HELP_TAIL));
         assertTrue(lead != null && command != null && help != null && tail != null, "the help's four rows");
         assertTrue(command.getText().startsWith("-vmargs -Dneovim4eclipse.nvim="), command.getText());
+        // The href is the address, so the system's Copy Link copies it (a bare <a> gave the link's words).
+        assertTrue(help.getText().startsWith("<a href=\"" + NeovimStatusSection.OWN_NEOVIM_URL + "\">"),
+                help.getText());
         Composite row = command.getParent();
         Button copy = find(row, Button.class, b -> b.getText().equals(CopyField.COPY));
         assertNotNull(copy, "a Copy button beside the command");
