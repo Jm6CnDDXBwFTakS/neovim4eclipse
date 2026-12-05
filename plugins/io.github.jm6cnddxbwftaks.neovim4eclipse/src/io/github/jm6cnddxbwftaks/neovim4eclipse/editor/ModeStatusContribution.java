@@ -151,7 +151,7 @@ public final class ModeStatusContribution extends ContributionItem {
 
     /** A status bar preference changed: reads them again and redraws. */
     public void refreshNow() {
-        Display.getDefault().asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             readPreferences();
             apply();
         });
@@ -181,7 +181,7 @@ public final class ModeStatusContribution extends ContributionItem {
 
     /** Applies the state on the UI thread; callers are on any thread. */
     private void refresh() {
-        Display.getDefault().asyncExec(this::apply);
+        SwtUiExecutor.INSTANCE.asyncExec(this::apply);
     }
 
     /**
@@ -207,7 +207,7 @@ public final class ModeStatusContribution extends ContributionItem {
         ModeLabels.Label label = eclipse ? ModeLabels.ECLIPSE : ModeLabels.of(mode);
         String register = eclipse ? "" : recording;
         labels.show(StatusItem.MODE, ModeLabels.text(label, register), ModeLabels.tooltip(label, register),
-                Display.getDefault().getSystemColor(foregroundColorId(label, register)));
+                Display.getCurrent().getSystemColor(foregroundColorId(label, register))); // UI thread: its display
     }
 
     /**

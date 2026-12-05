@@ -105,7 +105,7 @@ public final class CursorStyleController {
             restoreOriginalCaret();
             disposeStandIn();
         };
-        if (display.getThread() == Thread.currentThread()) {
+        if (LiveDisplay.isUiThread(display)) { // not getThread(), which throws once the display is disposed
             restore.run();
         } else {
             display.asyncExec(restore);
@@ -345,9 +345,7 @@ public final class CursorStyleController {
         } catch (Exception e) {
             return null;
         }
-        if (display == null || display.isDisposed()) {
-            display = Display.getDefault();
-        }
+        // No other display stands in for a disposed one: the widget went with it.
         return display == null || display.isDisposed() ? null : display;
     }
 
@@ -359,7 +357,7 @@ public final class CursorStyleController {
         if (display == null) {
             return;
         }
-        if (display.getThread() == Thread.currentThread()) {
+        if (LiveDisplay.isUiThread(display)) { // not getThread(), which throws once the display is disposed
             if (!disposed && !isWidgetDisposed()) {
                 r.run();
             }

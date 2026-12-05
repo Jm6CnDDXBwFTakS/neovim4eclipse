@@ -27,17 +27,26 @@ public final class SwtUiExecutor implements UiExecutor {
     private SwtUiExecutor() {
     }
 
-    /** The UI's display, or {@code null} once it is gone (or before a workbench exists). */
-    private static Display display() {
+    /**
+     * The UI's display, or {@code null} once it is gone (or before a workbench exists): the one
+     * lookup for every class of the plug-in that needs the display itself, not only to hand it work
+     * (which {@link #INSTANCE} does). Never {@code Display.getDefault()}, which makes a display
+     * when there is none ({@link LiveDisplay}); {@code DisplayLookupTest} keeps it out of the
+     * plug-in. Example: {@code CommandAnswers} keeps the display to look again later with
+     * {@code timerExec}.
+     */
+    public static Display display() {
         return LiveDisplay.find(SwtUiExecutor::workbenchDisplay);
     }
 
     /**
-     * The workbench's display, disposed or not, or {@code null} when there is no workbench.
-     * Not {@code PlatformUI.isWorkbenchRunning()}: that turns {@code false} as the workbench starts
-     * closing, while editors still close and their last work still goes to the UI thread.
+     * The workbench's display, disposed or not, or {@code null} when there is no workbench: what
+     * {@link LiveDisplay#find} takes, and what a class tested without a workbench is handed
+     * ({@code ClipboardBridge}). Not {@code PlatformUI.isWorkbenchRunning()}: that turns
+     * {@code false} as the workbench starts closing, while editors still close and their last work
+     * still goes to the UI thread.
      */
-    private static Display workbenchDisplay() {
+    public static Display workbenchDisplay() {
         try {
             return PlatformUI.getWorkbench().getDisplay();
         } catch (IllegalStateException noWorkbench) {
@@ -87,6 +96,22 @@ public final class SwtUiExecutor implements UiExecutor {
         if (display != null) {
             whileNotDisposed(() -> display.syncExec(work));
         }
+    }
+
+    /**
+     * Queues {@code work} on {@code display}, a result of {@link #display()}, and says whether it was
+     * queued: {@code false} when Eclipse disposed the display since the lookup (exiting, on another
+     * thread). For a caller that must answer either way: {@code :w} from Neovim waits for the save, so
+     * a save that was never queued answers "Eclipse is shutting down" at once instead of after the
+     * save's time limit.
+     */
+    static boolean post(Display display, Runnable work) {
+        boolean[] queued = { false };
+        whileNotDisposed(() -> {
+            display.asyncExec(work);
+            queued[0] = true;
+        });
+        return queued[0];
     }
 
     /**

@@ -61,11 +61,7 @@ final class WelcomeNotice {
      * from any thread; the work runs later on the UI thread, after the attach has finished.
      */
     static void afterStart() {
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed()) {
-            return;
-        }
-        display.asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             if (checked) {
                 return;
             }

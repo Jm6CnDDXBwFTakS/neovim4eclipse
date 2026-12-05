@@ -20,7 +20,6 @@ import org.eclipse.jface.text.source.projection.ProjectionViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.commands.ICommandService;
@@ -1479,11 +1478,10 @@ public final class NeovimEditorController implements AutoCloseable {
     }
 
     private void onVisualSelection(VisualSelection sel) {
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed() || closed) {
+        if (closed) {
             return;
         }
-        display.asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             if (closed || styledText.isDisposed()) {
                 return;
             }

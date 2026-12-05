@@ -254,14 +254,10 @@ public final class HostCommands {
 
     /** Runs {@code r} on the UI thread: at once when already there, else posted. */
     static void runOnUi(Runnable r) {
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed()) {
-            return;
-        }
-        if (display.getThread() == Thread.currentThread()) {
+        if (SwtUiExecutor.INSTANCE.isUiThread()) {
             r.run();
         } else {
-            display.asyncExec(r);
+            SwtUiExecutor.INSTANCE.asyncExec(r); // dropped once Eclipse's display is gone
         }
     }
 }

@@ -34,7 +34,7 @@ class ClipboardBridgeTest {
      * the plug-in's 2 s ({@link ClipboardBridge#PASTE_TIMEOUT_MS}): on a slow machine the UI thread
      * may take longer than 2 s to get to the read, and the paste would then fail with nothing wrong.
      */
-    private final ClipboardBridge bridge = new ClipboardBridge(TIMEOUT_MS);
+    private final ClipboardBridge bridge = new ClipboardBridge(TIMEOUT_MS, ClipboardBridgeTest::testDisplay);
 
     @Test
     void copiedTextCanBePasted() {
@@ -55,7 +55,7 @@ class ClipboardBridgeTest {
 
     @Test
     void aPasteGivesUpWhenTheUiThreadIsBusy() throws Exception {
-        ClipboardBridge impatient = new ClipboardBridge(200);
+        ClipboardBridge impatient = new ClipboardBridge(200, ClipboardBridgeTest::testDisplay);
         try (ExpectedLog log = ExpectedLog.of(ClipboardBridge.class)) {
             CompletableFuture<Optional<String>> pasted = CompletableFuture.supplyAsync(() -> impatient.paste(Selection.CLIPBOARD));
 
@@ -66,6 +66,23 @@ class ClipboardBridgeTest {
             log.assertLogged(Level.WARNING, "The UI thread did not read the clipboard");
             runQueuedWork(); // the read the paste queued, so that it does not run in the next test
         }
+    }
+
+    /**
+     * Once Eclipse's display is gone (here: no workbench display at all, on a thread without a
+     * display of its own) a paste returns nothing and a copy does nothing, and neither makes a display
+     * on that thread, as {@code Display.getDefault()} did at exit.
+     */
+    @Test
+    void withoutADisplayNothingIsCopiedOrPastedAndNoDisplayIsMade() throws Exception {
+        ClipboardBridge orphan = new ClipboardBridge(TIMEOUT_MS, () -> null);
+        CompletableFuture<Optional<String>> pasted = CompletableFuture.supplyAsync(() -> {
+            orphan.copy(Selection.CLIPBOARD, "lost");
+            Optional<String> text = orphan.paste(Selection.CLIPBOARD);
+            return Display.findDisplay(Thread.currentThread()) == null ? text : Optional.of("a display was made");
+        });
+
+        assertEquals(Optional.empty(), pasted.get(TIMEOUT_MS, TimeUnit.MILLISECONDS));
     }
 
     @Test
@@ -84,6 +101,14 @@ class ClipboardBridgeTest {
         bridge.copy(Selection.PRIMARY, "star");
 
         waitUntil("the copy", () -> bridge.paste(Selection.CLIPBOARD).equals(Optional.of("star")));
+    }
+
+    /**
+     * The display the test runs on, standing in for the workbench's: the test thread is the UI
+     * thread, and its display exists already (so {@code getDefault()} only returns it).
+     */
+    private static Display testDisplay() {
+        return Display.getDefault();
     }
 
     /** Runs the event loop until {@code condition} holds (copies are queued to the event loop). */

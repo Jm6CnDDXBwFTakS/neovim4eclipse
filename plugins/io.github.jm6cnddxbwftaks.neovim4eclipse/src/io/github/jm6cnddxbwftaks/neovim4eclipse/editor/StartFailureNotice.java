@@ -10,7 +10,6 @@ import java.util.Optional;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.dialogs.MessageDialog;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.PlatformUI;
 
@@ -59,10 +58,7 @@ final class StartFailureNotice {
 
     /** Neovim started: a later failure will be reported again. */
     static void clear() {
-        Display display = Display.getDefault();
-        if (display != null && !display.isDisposed()) {
-            display.asyncExec(REPORT::started);
-        }
+        SwtUiExecutor.INSTANCE.asyncExec(REPORT::started);
     }
 
     /**
@@ -72,18 +68,11 @@ final class StartFailureNotice {
      * @param error      why the start failed
      */
     static void report(String configured, Throwable error) {
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed()) {
-            return;
-        }
-        display.asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             if (REPORT.shouldReport(configured)) {
                 Job job = Job.create("Finding out why Neovim did not start", monitor -> {
                     Notice notice = gather(configured, error);
-                    Display ui = Display.getDefault();
-                    if (ui != null && !ui.isDisposed()) {
-                        ui.asyncExec(() -> show(notice));
-                    }
+                    SwtUiExecutor.INSTANCE.asyncExec(() -> show(notice));
                     return Status.OK_STATUS;
                 });
                 job.setSystem(true); // a moment's work before a dialog: nothing to show in Progress

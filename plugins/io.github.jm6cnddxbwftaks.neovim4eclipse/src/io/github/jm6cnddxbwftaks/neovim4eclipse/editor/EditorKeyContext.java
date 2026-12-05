@@ -14,7 +14,6 @@ import java.util.logging.Logger;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.events.FocusEvent;
 import org.eclipse.swt.events.FocusListener;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.contexts.IContextService;
 
@@ -189,7 +188,7 @@ final class EditorKeyContext {
                     LOG.fine("Neovim key context activated (Vim Ctrl keys now go to Neovim)");
                     // Report what the workbench runs for Ctrl-V, once the activation has settled.
                     int activation = ++activations;
-                    Display.getDefault().asyncExec(() -> checkCtrlV(activation));
+                    SwtUiExecutor.INSTANCE.asyncExec(() -> checkCtrlV(activation));
                 }
             } else if (contexts.isActive()) {
                 contexts.deactivate(service);
@@ -220,14 +219,10 @@ final class EditorKeyContext {
 
     /** {@link #update(String)} from any thread: runs at once on the UI thread, else posted to it. */
     void updateFromAnyThread(String nvimMode) {
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed()) {
-            return;
-        }
-        if (display.getThread() == Thread.currentThread()) {
+        if (SwtUiExecutor.INSTANCE.isUiThread()) {
             update(nvimMode);
         } else {
-            display.asyncExec(() -> update(nvimMode));
+            SwtUiExecutor.INSTANCE.asyncExec(() -> update(nvimMode)); // dropped once Eclipse's display is gone
         }
     }
 
@@ -236,11 +231,7 @@ final class EditorKeyContext {
      * still owns the keys, activated again with the current choice of letters. Any thread.
      */
     void refresh() {
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed()) {
-            return;
-        }
-        display.asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             IContextService service = contextService();
             if (service != null) {
                 contexts.deactivate(service);

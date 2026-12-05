@@ -9,6 +9,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -35,24 +36,43 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort;
  * <p><b>Two clipboards on Linux.</b> X11 and Wayland also have the <em>primary selection</em>
  * (the text last selected, pasted with the middle mouse button). SWT reaches it as
  * {@link DND#SELECTION_CLIPBOARD}, on GTK only; elsewhere {@code "*} uses the one clipboard, as in Vim.
+ *
+ * <p><b>Which display.</b> The UI's display is found through {@link LiveDisplay#find}, which never
+ * makes one, from the workbench's display handed in: {@code SwtUiExecutor::workbenchDisplay} in the
+ * plug-in, the test's own display in {@code tests/swt} (no workbench there). Once Eclipse has
+ * disposed its display, a copy does nothing and a paste returns nothing.
  */
 public final class ClipboardBridge implements ClipboardPort {
 
     /** How long a paste waits for the UI thread to read the clipboard. */
     static final long PASTE_TIMEOUT_MS = 2000;
 
-    public static final ClipboardBridge INSTANCE = new ClipboardBridge(PASTE_TIMEOUT_MS);
-
     private static final Logger LOG = Logger.getLogger(ClipboardBridge.class.getName());
 
     private final long pasteTimeoutMs;
+    private final Supplier<Display> workbenchDisplay;
 
     /**
-     * @param pasteTimeoutMs see {@link #PASTE_TIMEOUT_MS}; a test passes its own: a short one to see
-     *                       the paste give up, its wait limit otherwise
+     * @param workbenchDisplay the workbench's display, disposed or not, or {@code null} when there is
+     *                         none: {@code SwtUiExecutor::workbenchDisplay}
      */
-    ClipboardBridge(long pasteTimeoutMs) {
+    public ClipboardBridge(Supplier<Display> workbenchDisplay) {
+        this(PASTE_TIMEOUT_MS, workbenchDisplay);
+    }
+
+    /**
+     * @param pasteTimeoutMs   see {@link #PASTE_TIMEOUT_MS}; a test passes its own: a short one to
+     *                         see the paste give up, its wait limit otherwise
+     * @param workbenchDisplay see {@link #ClipboardBridge(Supplier)}; a test passes its own display
+     */
+    ClipboardBridge(long pasteTimeoutMs, Supplier<Display> workbenchDisplay) {
         this.pasteTimeoutMs = pasteTimeoutMs;
+        this.workbenchDisplay = workbenchDisplay;
+    }
+
+    /** The UI's display, or {@code null} once it is gone; never a new one. */
+    private Display display() {
+        return LiveDisplay.find(workbenchDisplay);
     }
 
     /** Safe from any thread: the SWT work is queued to the UI thread. */
@@ -61,8 +81,8 @@ public final class ClipboardBridge implements ClipboardPort {
         if (text == null) {
             return;
         }
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed()) {
+        Display display = display();
+        if (display == null) {
             return;
         }
         try {
@@ -79,11 +99,11 @@ public final class ClipboardBridge implements ClipboardPort {
     /** Safe from any thread; blocks at most {@link #PASTE_TIMEOUT_MS} ms (no wait on the UI thread itself). */
     @Override
     public Optional<String> paste(Selection selection) {
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed()) {
+        Display display = display();
+        if (display == null) {
             return Optional.empty();
         }
-        if (display.getThread() == Thread.currentThread()) {
+        if (LiveDisplay.isUiThread(display)) {
             return Optional.ofNullable(read(display, selection));
         }
         CompletableFuture<String> text = new CompletableFuture<>();

@@ -32,7 +32,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 ### Fixed
 
 - On macOS, quitting Eclipse no longer logs an error ("Invalid thread access") in the Error Log: the
-  plug-in's clean-up at exit no longer tries to reach Eclipse's window system after it is gone.
+  plug-in's clean-up at exit, and anything Neovim reports while Eclipse closes, no longer tries to
+  reach Eclipse's window system after it is gone.
 
 ## [0.3.7] - 2026-12-04
 

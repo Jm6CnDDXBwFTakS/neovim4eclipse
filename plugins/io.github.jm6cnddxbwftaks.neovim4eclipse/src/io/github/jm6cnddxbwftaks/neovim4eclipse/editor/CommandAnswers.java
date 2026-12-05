@@ -47,12 +47,12 @@ final class CommandAnswers {
      * @param limitMs how long Neovim waits
      */
     static void answerWhenDone(NeovimSession session, int id, int limitMs) {
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed()) {
+        Display display = SwtUiExecutor.display();
+        if (display == null) {
             return;
         }
         long end = System.nanoTime() + limitMs * 1_000_000L;
-        display.asyncExec(() -> look(display, session, id, end));
+        SwtUiExecutor.post(display, () -> look(display, session, id, end)); // dropped if Eclipse exits meanwhile
     }
 
     private static void look(Display display, NeovimSession session, int id, long end) {

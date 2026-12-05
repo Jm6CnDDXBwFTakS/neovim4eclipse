@@ -6,7 +6,6 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import java.lang.ref.WeakReference;
 
 import org.eclipse.jface.dialogs.MessageDialog;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
@@ -35,11 +34,10 @@ final class StartupErrorNotice {
     /** Neovim started for an editor: warn if its configuration reported errors. Safe from any thread. */
     static void afterStart(NeovimSession session) {
         String errors = session.startupErrors();
-        Display display = Display.getDefault();
-        if (errors.isEmpty() || display == null || display.isDisposed()) {
+        if (errors.isEmpty()) {
             return;
         }
-        display.asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             if (warned.get() == session) {
                 return;
             }

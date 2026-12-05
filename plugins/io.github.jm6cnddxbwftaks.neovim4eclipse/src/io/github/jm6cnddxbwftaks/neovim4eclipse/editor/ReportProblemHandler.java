@@ -59,7 +59,7 @@ public final class ReportProblemHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) {
         Shell shell = HandlerUtil.getActiveShell(event);
-        Display display = shell != null ? shell.getDisplay() : Display.getDefault();
+        Display display = shell != null ? shell.getDisplay() : Display.getCurrent(); // a handler runs on the UI thread
         Activator plugin = Activator.getDefault();
         NeovimSession session = plugin == null ? null : plugin.currentSession();
         NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();

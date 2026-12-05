@@ -33,6 +33,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimPageOpener;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.ProjectFolderExit;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.ProjectFolders;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.QuickfixLists;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.SwtUiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.PreferenceConstants;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.ContributionVisibility;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
@@ -225,8 +226,8 @@ public class Activator extends AbstractUIPlugin {
             // (PluginNeovim.verified) notices a change only through four modification times,
             // which editing a runtime file in place does not touch. EarlyStartup's check still decides whether Get Neovim opens at once.
             PluginNeovim.forget();
-            session = NeovimSession.start(getNvimExecutable(), List.of(), ClipboardBridge.INSTANCE,
-                    getBundle().getVersion().toString());
+            session = NeovimSession.start(getNvimExecutable(), List.of(),
+                    new ClipboardBridge(SwtUiExecutor::workbenchDisplay), getBundle().getVersion().toString());
             session.setStatusItems(getStatusItems());
             // :messages, :checkhealth and :help open a page editor (docs/ARCHITECTURE.md, decision 10).
             session.addViewContentListener(NeovimPageOpener::show);

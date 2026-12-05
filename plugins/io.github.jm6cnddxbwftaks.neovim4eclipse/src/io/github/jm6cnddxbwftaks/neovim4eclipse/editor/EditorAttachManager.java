@@ -175,7 +175,7 @@ public final class EditorAttachManager {
             }
             // After the event: the editor may still be setting itself up for the new input (a dirty
             // editor's text is put into the new document right after).
-            Display.getDefault().asyncExec(() -> onInputChanged(text));
+            SwtUiExecutor.INSTANCE.asyncExec(() -> onInputChanged(text));
         }
     };
     private volatile boolean autoAttach = true;
@@ -251,7 +251,7 @@ public final class EditorAttachManager {
                 }
                 if (isAttachedTo(closed)) {
                     // Re-checked later: by then the next editor may already be attached, and stays so.
-                    Display.getDefault().asyncExec(() -> {
+                    SwtUiExecutor.INSTANCE.asyncExec(() -> {
                         if (isAttachedTo(closed)) {
                             detachQuietly();
                         }
@@ -422,7 +422,7 @@ public final class EditorAttachManager {
         if (!(partRef instanceof IEditorReference eref)) {
             return;
         }
-        Display.getDefault().asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             try {
                 IEditorPart editor = eref.getEditor(false);
                 watchPageChanges(editor);
@@ -703,10 +703,7 @@ public final class EditorAttachManager {
      * that document's editor, or sends Neovim back if no editor can show it.
      */
     private void onNeovimEnteredBuffer(int bufnr) {
-        Display display = Display.getDefault();
-        if (display != null && !display.isDisposed()) {
-            display.asyncExec(() -> followNeovimInto(bufnr));
-        }
+        SwtUiExecutor.INSTANCE.asyncExec(() -> followNeovimInto(bufnr));
     }
 
     private void followNeovimInto(int bufnr) {
@@ -732,7 +729,7 @@ public final class EditorAttachManager {
                     // gf in the page onto the code's own file: back to the code, whose activation
                     // gives it the focus again (takeFocusFromPage).
                     IEditorPart code = attachedPart;
-                    Display.getDefault().asyncExec(() -> {
+                    SwtUiExecutor.INSTANCE.asyncExec(() -> {
                         if (code.getSite().getPage().findEditor(code.getEditorInput()) != null) { // still open
                             code.getSite().getPage().activate(code);
                             code.setFocus();
@@ -792,10 +789,7 @@ public final class EditorAttachManager {
             // In no open project: opened by its location. A workspace file the lookup refused (not
             // accessible) is not opened by location either: Neovim goes back, as before.
             Path outside = target == null ? ProjectFileEditors.outsidePath(file) : null;
-            Display display = Display.getDefault();
-            if (display != null && !display.isDisposed()) {
-                display.asyncExec(() -> followNeovimIntoFile(bufnr, file, target, outside));
-            }
+            SwtUiExecutor.INSTANCE.asyncExec(() -> followNeovimIntoFile(bufnr, file, target, outside));
         });
         lookup.setSystem(true); // no progress shown: it takes milliseconds, unless a build runs
         lookup.schedule();
@@ -880,11 +874,7 @@ public final class EditorAttachManager {
      * thread; the document is read on the UI thread.
      */
     private void onNeovimReloadedDocument(DocumentBuffer buffer) {
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed()) {
-            return;
-        }
-        display.asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             NeovimSession session;
             Optional<EditorBuffers.Showing<IDocument, IEditorPart>> showing;
             synchronized (this) {
@@ -957,11 +947,10 @@ public final class EditorAttachManager {
         synchronized (this) {
             session = followedSession;
         }
-        Display display = Display.getDefault();
-        if (session == null || display == null || display.isDisposed()) {
+        if (session == null) {
             return;
         }
-        display.asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             Optional<EditorBuffers.Showing<IDocument, IEditorPart>> showing;
             synchronized (this) {
                 // A notice from a Neovim since restarted is ignored: the restarted one makes the
@@ -1003,18 +992,17 @@ public final class EditorAttachManager {
      * @return the written message, or the error that fails the write
      */
     private DocumentWrite.Result saveForNeovim(DocumentBuffer buffer, DocumentWrite.Request request) {
-        Display display = Display.getDefault();
-        if (display == null || display.isDisposed()) {
-            return DocumentWrite.Result.failed("Eclipse is shutting down; " + buffer.name() + " was not saved");
-        }
+        Display display = SwtUiExecutor.display();
         CompletableFuture<DocumentWrite.Result> result = new CompletableFuture<>();
-        display.asyncExec(() -> {
+        if (display == null || !SwtUiExecutor.post(display, () -> {
             try {
                 result.complete(saveOnUi(buffer, request));
             } catch (RuntimeException e) {
                 result.completeExceptionally(e);
             }
-        });
+        })) {
+            return DocumentWrite.Result.failed("Eclipse is shutting down; " + buffer.name() + " was not saved");
+        }
         try {
             return result.get(SAVE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
