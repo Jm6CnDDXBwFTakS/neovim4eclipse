@@ -769,6 +769,10 @@ Two bounded exceptions, each waiting on purpose:
 `BufferSynchronizer`, `UnattachedDocumentSync` and `CaretSync` hand work to the UI thread through `core/UiExecutor`, not
 `Display` directly: the editor passes `editor/SwtUiExecutor`, tests pass `UiExecutor.IMMEDIATE`
 or a fake that holds the work back (for example, to close the editor while a Neovim change waits).
+`SwtUiExecutor` finds the display without ever making one (`editor/LiveDisplay`): the workbench's
+(on the UI thread, that thread's own), and none once Eclipse has disposed it at exit, when work
+handed over is dropped. `Display.getDefault()` would make a new display there, on the thread that stops
+the plug-in, which macOS refuses.
 
 ## Dependency stack
 

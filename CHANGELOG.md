@@ -25,6 +25,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   package from eclipse.org may still be copied. A symbolic link that leads out of the Eclipse is
   copied as what it points to, so no copy writes through it.
 
+### Fixed
+
+- On macOS, quitting Eclipse no longer logs an error ("Invalid thread access") in the Error Log: the
+  plug-in's clean-up at exit no longer tries to reach Eclipse's window system after it is gone.
+
 ## [0.3.7] - 2026-12-04
 
 ### Changed
