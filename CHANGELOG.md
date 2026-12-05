@@ -31,6 +31,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- If the note on an old "Neovim program" preference fails to open, Get Neovim's offer still opens
+  at that start; the failure is a warning in the Error Log.
 - On macOS, quitting Eclipse no longer logs an error ("Invalid thread access") in the Error Log: the
   plug-in's clean-up at exit, and anything Neovim reports while Eclipse closes, no longer tries to
   reach Eclipse's window system after it is gone.

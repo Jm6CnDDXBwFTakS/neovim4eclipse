@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -34,6 +35,12 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * down with the note open does not show it again at every start. What comes next at the start
  * (Get Neovim's offer) waits until the note is closed ({@code then}): queued at once, it would open
  * inside the note's own event loop, one dialog over the other.
+ *
+ * <p>What comes next runs in every case, also when the note fails to open: a note that throws is
+ * logged as a warning and the start goes on. Example: without that, a dialog that failed on some
+ * display would have skipped Get Neovim's offer at that start, and reached the Error Log only as an
+ * unhandled event-loop error. The value is still removed (before the note opens), so a failed note
+ * is not tried again.
  */
 public final class OldNeovimProgramNotice {
 
@@ -55,23 +62,42 @@ public final class OldNeovimProgramNotice {
         Optional<HeadedMessage> message = OldNeovimProgram.message(stored, NeovimOption.value(),
                 PlatformUtil.isWindows());
         if (!OldNeovimProgram.isStored(stored) || !PlatformUI.isWorkbenchRunning()
-                || !SwtUiExecutor.post(SwtUiExecutor.display(), () -> notice(store, message, then))) {
+                || !SwtUiExecutor.post(SwtUiExecutor.display(),
+                        () -> notice(store, message, then, OldNeovimProgramNotice::open))) {
             then.run(); // nothing to show, or no UI to show it on: go on without it
         }
     }
 
-    /** {@link #showOnce}'s work on the UI thread. */
-    private static void notice(IPreferenceStore store, Optional<HeadedMessage> message, Runnable then) {
-        remove(store); // also when no note shows: Eclipse already runs with the option
-        if (message.isEmpty()) {
-            CompletableFuture.runAsync(then);
-            return;
+    /**
+     * {@link #showOnce}'s work on the UI thread: removes the value, shows the note through
+     * {@code show} (which returns once it is closed), then runs {@code then}, exactly once, off the
+     * UI thread, as EarlyStartup runs it; also when {@code show} throws, which is logged.
+     *
+     * @param show opens the note and waits for it: {@code open}, or a test's own
+     */
+    static void notice(IPreferenceStore store, Optional<HeadedMessage> message, Runnable then,
+            Consumer<HeadedMessage> show) {
+        try {
+            remove(store); // also when no note shows: Eclipse already runs with the option
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Could not remove the old Neovim program preference", e);
         }
+        try {
+            message.ifPresent(show);
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Could not show the note on the old Neovim program preference;"
+                    + " Eclipse's start goes on without it", e);
+        } finally {
+            CompletableFuture.runAsync(then);
+        }
+    }
+
+    /** Opens the note over the workbench window and returns once it is closed. UI thread. */
+    private static void open(HeadedMessage message) {
         Shell shell = PlatformUI.getWorkbench().getActiveWorkbenchWindow() == null ? null
                 : PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell();
-        new HeadedMessageDialog(shell, OldNeovimProgram.TITLE, MessageDialog.INFORMATION, message.get(), 0,
+        new HeadedMessageDialog(shell, OldNeovimProgram.TITLE, MessageDialog.INFORMATION, message, 0,
                 OldNeovimProgram.BUTTONS.toArray(String[]::new)).open();
-        CompletableFuture.runAsync(then); // off the UI thread, as EarlyStartup runs it
     }
 
     /** Removes the stored value, and saves at once, not at Eclipse's exit, so a crash does not bring it back. */

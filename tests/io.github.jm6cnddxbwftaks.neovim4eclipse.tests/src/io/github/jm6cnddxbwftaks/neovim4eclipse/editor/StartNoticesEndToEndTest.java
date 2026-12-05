@@ -17,8 +17,11 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Level;
 
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.preference.IPreferenceStore;
@@ -34,6 +37,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.EarlyStartup;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.PreferenceConstants;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimOption;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.OldNeovimProgram;
@@ -131,6 +136,33 @@ class StartNoticesEndToEndTest extends EndToEndTestBase {
         waitUntil("the start's next step, with the option set", TIMEOUT_MS, thenRan::get);
         assertEquals(List.of(), seen, "the option set: no note");
         assertEquals("", store().getString(PreferenceConstants.REMOVED_NVIM_PROGRAM), "the stored value removed");
+    }
+
+    /**
+     * A note that fails to open does not stop the start: what comes next (Get Neovim's offer) runs
+     * once, the failure is a warning in the log, and the value is gone, so the next start does not
+     * try again. The note's opening is replaced by one that throws, as a dialog might on a broken
+     * display.
+     */
+    @Test
+    void aNoteThatFailsToOpenStillLetsTheStartGoOn() {
+        store().setValue(PreferenceConstants.REMOVED_NVIM_PROGRAM, "/usr/local/bin/nvim");
+        AtomicInteger thenRuns = new AtomicInteger();
+        AtomicBoolean onUiThread = new AtomicBoolean();
+        try (ExpectedLog log = ExpectedLog.of(OldNeovimProgramNotice.class)) {
+            OldNeovimProgramNotice.notice(store(), Optional.of(new HeadedMessage("intro", List.of(), "")), () -> {
+                onUiThread.compareAndSet(false, Display.getCurrent() != null);
+                thenRuns.incrementAndGet();
+            }, message -> {
+                        throw new IllegalStateException("no display for the note");
+                    });
+
+            waitUntil("the start's next step", TIMEOUT_MS, () -> thenRuns.get() > 0);
+            log.assertLogged(Level.WARNING, "Could not show the note on the old Neovim program preference");
+        }
+        assertEquals(1, thenRuns.get(), "the next step ran once");
+        assertFalse(onUiThread.get(), "the next step runs off the UI thread, as EarlyStartup runs it");
+        assertEquals("", store().getString(PreferenceConstants.REMOVED_NVIM_PROGRAM), "the value is gone");
     }
 
     /**
