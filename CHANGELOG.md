@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-05
+
 ### Changed
 
 - For contributors: `ManualChecks.java launch mp-setup` starts the manual check `mp-setup` on a
