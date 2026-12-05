@@ -26,6 +26,7 @@ import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.osgi.framework.FrameworkUtil;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.dialogs.HeadedMessageDialog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.dialogs.ProblemReportDialog;
@@ -36,6 +37,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimOption;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimPlatform;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimRelease;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimVersion;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable.Kind;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable.Resolved;
@@ -174,9 +176,12 @@ class ChecksGalleryTest {
         // Values the option refuses: the start notice and the page's note for each.
         Path folder = Files.createDirectories(temp.resolve("a folder"));
         Path missing = temp.resolve("missing").resolve("bin").resolve(WINDOWS ? "nvim.exe" : "nvim");
-        refused("folder", folder.toString(), Kind.FOLDER, "a folder: name the program inside it");
-        refused("bare-name", "nvim", Kind.NOT_ABSOLUTE, "not an absolute path");
-        refused("missing", missing.toString(), Kind.MISSING, "no program at that path, with it to copy");
+        refused("folder", folder.toString(), Kind.FOLDER, "it is a folder, not a program",
+                "a folder: name the Neovim program inside it");
+        refused("bare-name", "nvim", Kind.NOT_ABSOLUTE, "the path is not absolute",
+                "the option must name the absolute path of a Neovim program");
+        refused("missing", missing.toString(), Kind.MISSING, "the file is missing",
+                "no Neovim program at that path; remove the option to use the dedicated Neovim");
 
         // Leftovers in the plug-in's folder, listed under the note. Given, not found: most machines have
         // none, so every platform shows the same two, under an error (missing program) to show the colors.
@@ -186,8 +191,11 @@ class ChecksGalleryTest {
         String leftovers = NvimProbe.unusedLines(List.of("current", extracted), neovim);
         group("leftovers", "Preference page, with leftovers in the Neovim folder", missing.toString(),
                 value -> NvimProbe.describe(value).withUnused(leftovers),
-                "The note in the error color; under it, in the normal color, \"Not used by the plug-in, you can "
-                        + "delete:\" and the two entries, one full path a line.");
+                "The note in the error color; under it, in the normal color, one sentence that names the "
+                        + "plug-in's Neovim folder once (\"In ..., these are not used by the plug-in, and you can "
+                        + "delete them:\"), then the two entries' names, current and " + extracted + ", each on a "
+                        + "line of its own, indented alike. A long folder path may wrap inside the sentence; "
+                        + "the names do not.");
 
         // The note about the removed preference (editor/OldNeovimProgramNotice), with old values as
         // this platform spells them: a Unix path on a Windows picture would show a value no Windows
@@ -208,12 +216,16 @@ class ChecksGalleryTest {
                         + "eclipse.ini line is not.");
 
         // Neovim → Report a Problem… (editor/ReportProblemHandler), with facts of no real machine: the
-        // pictures are shared, so they show a made-up home folder and versions, not this one's.
-        ProblemReportDialog report = new ProblemReportDialog(null, new ProblemReport("0.2.16.v20261112",
+        // pictures are shared, so they show a made-up home folder, Eclipse, Java and system, not this
+        // one's. The plug-in's and Neovim's versions are this build's, which a later release would
+        // otherwise show as stale.
+        String neovimVersion = NeovimVersion.MINIMUM.toString();
+        ProblemReportDialog report = new ProblemReportDialog(null, new ProblemReport(
+                FrameworkUtil.getBundle(ProblemReport.class).getVersion().toString(),
                 "4.41.0.I20260905-1800 (Eclipse IDE for Java Developers)", "21.0.5 (Eclipse Adoptium)",
                 "Linux 6.12 aarch64, SWT gtk",
-                "Found: dedicated Neovim 0.12.6, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim",
-                "0.12.6", false, false, Map.of("vim.g.neovim4eclipse_folds", "0"), List.of("statusMode = false"),
+                "Found: dedicated Neovim " + neovimVersion + ", checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim",
+                neovimVersion, false, false, Map.of("vim.g.neovim4eclipse_folds", "0"), List.of("statusMode = false"),
                 "a .java file in the Java Editor, Neovim mode on",
                 List.of("14:03:12 WARNING TextRepairs: Neovim's copy of a .java file in the Java Editor differed from"
                         + " Eclipse's, and Eclipse's lines were written into Neovim's: Neovim's line 12 (of 40) differed"
@@ -234,16 +246,25 @@ class ChecksGalleryTest {
                 StandardCharsets.UTF_8);
     }
 
-    /** The "Neovim not started" notice and the preference page's note for a value the option refuses. */
-    private void refused(String name, String value, Kind kind, String reason) throws IOException {
-        // As editor/StartFailureNotice shows it, with the dedicated Neovim installed (so no Get Neovim button).
+    /**
+     * The "Neovim not started" notice and the preference page's note for a value the option refuses.
+     * The notice and the page say it in their own words ({@code StartFailureReport}'s Reason, the
+     * note of {@code NvimProbe}), so each picture has its caption. The two show different states on
+     * purpose: the notice is given the dedicated Neovim as installed, to show it without the
+     * Get Neovim button; the page probes the tests' plug-in folder, which holds none, so it shows it.
+     */
+    private void refused(String name, String value, Kind kind, String noticeReason, String pageNote)
+            throws IOException {
         dialog("refused", "Neovim not started: " + name, StartFailureReport.TITLE, MessageDialog.ERROR,
                 StartFailureReport.message(new Resolved(value, kind), new IOException("Cannot run program"),
                         List.of(), Optional.empty(), true, path -> null),
                 List.of("Open Preferences", "Close"),
-                "Program row with the value to copy; Reason: " + reason + "; Fix: remove -Dneovim4eclipse.nvim.");
+                "Program row with the value to copy; Reason: " + noticeReason + "; Fix: remove "
+                        + "-Dneovim4eclipse.nvim to use the dedicated Neovim, \"which is installed\" (given so "
+                        + "here: no Get Neovim button).");
         group("refused", "Preference page: " + name, value, ChecksGalleryTest::withoutLeftovers,
-                "Note in the error color: " + reason + ".");
+                "Note in the error color: " + pageNote + ". The Get Neovim button under it: the tests' "
+                        + "plug-in folder holds no dedicated Neovim, unlike the notice's.");
     }
 
     /** Opens a dialog as the plug-in does, pictures it, and closes it. */
