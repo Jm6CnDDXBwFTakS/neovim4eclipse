@@ -1323,8 +1323,9 @@ When Neovim would not start with it, the note is in the theme's error color.
   a damaged copy, or one where a file was changed or added fails the check: nothing of it runs,
   not even `nvim --version`, and the preference page and the "Neovim not started" notice say that
   *Get Neovim* replaces it. Anything else in the plug-in's Neovim folder, such as an archive
-  extracted there by hand before 0.2.1, is not used; the page and the notice list each such
-  entry's full path, and you can delete it.
+  extracted there by hand before 0.2.1, is not used, and you can delete it: the page names the
+  folder once and lists each such entry by name under it, and the notice lists each entry's full
+  path with a *Copy* button.
 - **A Neovim of your own**, named when Eclipse starts with `-Dneovim4eclipse.nvim`
   ([A Neovim of your own](#a-neovim-of-your-own)): that program, run as it is. It is **not checked and not
   supported**.

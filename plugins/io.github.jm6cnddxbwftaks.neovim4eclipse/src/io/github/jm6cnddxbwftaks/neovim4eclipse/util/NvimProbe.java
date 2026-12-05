@@ -40,13 +40,25 @@ import java.util.Optional;
  *
  * <p>If the plug-in's folder holds anything it no longer uses ({@link PluginNeovim#unusedEntries}),
  * such as an archive extracted there by hand before 0.2.1, the note carries lines that say so
- * ({@link Note#unused}, shown under it in the normal color), one full path a line, so each stands apart and can be copied whole ({@link #unusedLines}):
+ * ({@link Note#unused}, shown under it in the normal color): the folder once, then each entry's name
+ * on a line of its own ({@link #unusedLines}; the sentence is one line, wrapped here as the page wraps
+ * it):
  *
  * <pre>
- *   Not used by the plug-in, you can delete:
- *     /home/you/.local/share/neovim4eclipse-plugin/neovim/current
- *     /home/you/.local/share/neovim4eclipse-plugin/neovim/nvim-linux-arm64_0.12.6
+ *   In /home/you/.local/share/neovim4eclipse-plugin/neovim, these are not used by the plug-in,
+ *   and you can delete them:
+ *     current
+ *     nvim-linux-arm64_0.12.6
  * </pre>
+ *
+ * <p>Why not each entry's full path, a line each: the folder's path is long (on Windows
+ * {@code C:\Users\you\AppData\Local\neovim4eclipse-plugin\neovim\...}), so a full path did not fit the
+ * page's width and wrapped, and Windows broke the line at the indent first: an empty line, then the
+ * path at the left edge, broken again inside its name. A name alone fits, and the one long path is
+ * in a sentence, where a break reads as one. In the middle of the sentence, the path never ends a
+ * line, so no punctuation after it can read as part of it (below). The "Neovim not started" notice
+ * keeps full paths, one row each with its own <i>Copy</i> (a read-only field, which scrolls instead
+ * of wrapping: {@code StartFailureReport}).
  *
  * <p>The version comes first and the path last: the version is what you look for, and a long path
  * then cannot push it out of view. No full stop follows a path that ends a line, which would read
@@ -61,7 +73,7 @@ import java.util.Optional;
  */
 public final class NvimProbe {
 
-    /** The first of the {@link #unusedLines}. */
+    /** The "Neovim not started" notice's text beside the first unused entry ({@code StartFailureReport}). */
     public static final String UNUSED_HEADING = "Not used by the plug-in, you can delete:";
 
     private NvimProbe() {
@@ -142,8 +154,9 @@ public final class NvimProbe {
 
     /**
      * The lines about entries of the plug-in's Neovim folder that it does not use, or {@code null} if
-     * there are none: a heading line, then each entry's full path on a line of its own, indented.
-     * Example: {@code "Not used by the plug-in, you can delete:\n  /home/you/.../neovim/current"}.
+     * there are none: a sentence that names the folder once, then each entry's name on a line of its
+     * own, indented. Example:
+     * {@code "In /home/you/.../neovim, these are not used by the plug-in, and you can delete them:\n  current"}.
      *
      * @param unused the entries' names ({@link PluginNeovim#unusedEntries})
      * @param folder the plug-in's Neovim folder
@@ -152,9 +165,10 @@ public final class NvimProbe {
         if (unused.isEmpty()) {
             return null;
         }
-        StringBuilder lines = new StringBuilder(UNUSED_HEADING);
+        StringBuilder lines = new StringBuilder(
+                "In " + folder + ", these are not used by the plug-in, and you can delete them:");
         for (String name : unused) {
-            lines.append("\n  ").append(folder.resolve(name));
+            lines.append("\n  ").append(name);
         }
         return lines.toString();
     }

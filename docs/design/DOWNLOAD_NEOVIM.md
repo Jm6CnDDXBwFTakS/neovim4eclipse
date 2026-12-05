@@ -183,8 +183,11 @@ copies it over.
   if it passes the check of section 7. A hand install means extracting the archive and renaming its
   folder to the code.
 - **Old layouts and anything else in `neovim/`** (`nvim-linux-arm64_0.12.6/`, `current/`) are not
-  searched, never moved or deleted. The preference note and the notice list their full paths, one a
-  line ("Not used by the plug-in, you can delete:"; `PluginNeovim.unusedEntries`).
+  searched, never moved or deleted (`PluginNeovim.unusedEntries`). The preference note names the
+  folder once and each entry by name on a line of its own ("In …/neovim, these are not used by the
+  plug-in, and you can delete them:"): a full path a line did not fit the page's width, and Windows
+  broke it at the indent (`util/NvimProbe`). The notice lists each full path on a row of its own,
+  with *Copy* ("Not used by the plug-in, you can delete:").
 - **Without the option, the dedicated Neovim only** (section 7): `neovim/<code>/bin/nvim`, checked,
   and nothing else. No `PATH`, no usual install folders, no folder search.
 - **The real processor decides the code**, so an Eclipse running under emulation (x64 on an arm64

@@ -31,6 +31,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- The preference page's list of entries the plug-in no longer uses in its Neovim folder names the
+  folder once and each entry by name under it. A full path a line did not fit the page and wrapped;
+  on Windows it broke at the indent, leaving an empty line and the path at the left edge.
 - If the note on an old "Neovim program" preference fails to open, Get Neovim's offer still opens
   at that start; the failure is a warning in the Error Log.
 - On macOS, quitting Eclipse no longer logs an error ("Invalid thread access") in the Error Log: the

@@ -122,11 +122,16 @@ class NvimProbeTest {
         assertTrue(with.problem(), "the note keeps its color; the lines are shown apart");
     }
 
+    /**
+     * The folder once, in a sentence, then each entry's name a line: a full path a line did not fit the
+     * page's width, and Windows broke it at the indent (an empty line, then the path at the left edge).
+     */
     @Test
-    void unusedEntriesAreListedOneFullPathALine() {
+    void unusedEntriesAreListedByNameUnderTheirFolder() {
         assertNull(NvimProbe.unusedLines(List.of(), DEDICATED));
-        assertEquals("Not used by the plug-in, you can delete:\n  " + DEDICATED.resolve("current") + "\n  "
-                + DEDICATED.resolve("nvim-linux-arm64_0.12.6"),
+        assertEquals("In " + DEDICATED + ", these are not used by the plug-in, and you can delete them:\n"
+                + "  current\n"
+                + "  nvim-linux-arm64_0.12.6",
                 NvimProbe.unusedLines(List.of("current", "nvim-linux-arm64_0.12.6"), DEDICATED));
     }
 }
