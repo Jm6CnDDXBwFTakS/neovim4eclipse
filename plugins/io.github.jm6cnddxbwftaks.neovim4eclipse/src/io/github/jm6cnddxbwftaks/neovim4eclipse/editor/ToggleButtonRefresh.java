@@ -14,7 +14,6 @@ import org.eclipse.e4.ui.model.application.commands.MCommand;
 import org.eclipse.e4.ui.model.application.ui.menu.MHandledItem;
 import org.eclipse.e4.ui.workbench.Selector;
 import org.eclipse.e4.ui.workbench.UIEvents;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.commands.ICommandService;
 
@@ -58,11 +57,7 @@ final class ToggleButtonRefresh {
         if (!PlatformUI.isWorkbenchRunning()) {
             return; // tests without a workbench, or shutting down
         }
-        Display display = PlatformUI.getWorkbench().getDisplay();
-        if (display == null || display.isDisposed()) {
-            return;
-        }
-        display.asyncExec(ToggleButtonRefresh::refreshNow);
+        SwtUiExecutor.INSTANCE.asyncExec(ToggleButtonRefresh::refreshNow);
     }
 
     /** UI thread. */

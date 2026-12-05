@@ -20,7 +20,8 @@ import org.junit.jupiter.api.Test;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.RepositoryFiles;
 
 /**
- * Nothing in the plug-in makes an SWT display: no source of it calls {@code Display.getDefault()}.
+ * Nothing in the plug-in makes an SWT display: no source of it calls {@code Display.getDefault()};
+ * and the workbench's display is looked up in one place only, {@code editor/SwtUiExecutor}.
  *
  * <p><b>Why.</b> {@code Display.getDefault()} returns the default display and <em>creates</em> one
  * when there is none, which is the case once Eclipse has disposed its own at exit. A call then, on a
@@ -30,11 +31,19 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.RepositoryFiles;
  * {@code SwtUiExecutor.display()} for the display itself, a widget's own {@code getDisplay()}, or
  * {@code Display.getCurrent()} on the UI thread.
  *
- * <p><b>How.</b> One check over every Java source under {@code plugins/} (git's list,
+ * <p><b>Why one place for the workbench's display.</b> {@code PlatformUI.getWorkbench().getDisplay()}
+ * makes nothing, but it returns the display also once Eclipse has disposed it: a caller then has to
+ * check, and one that forgot threw at exit. {@code SwtUiExecutor} checks once ({@code LiveDisplay}),
+ * so the rule "work for a display that is gone is dropped" holds for every caller.
+ *
+ * <p><b>How.</b> Two checks over every Java source under {@code plugins/} (git's list,
  * {@link RepositoryFiles}), comments left out, so that the docs may still name the call they warn
  * about. Example: {@code // not Display.getDefault()} passes; {@code Display.getDefault().asyncExec(r)},
- * {@code Display::getDefault} and a static import of it fail, with file and line. Tests may call it:
- * a test owns its display.
+ * {@code Display::getDefault} and a static import of it fail, with file and line. Likewise
+ * {@code shell.getDisplay()} passes, while {@code PlatformUI.getWorkbench().getDisplay()} or
+ * {@code SwtUiExecutor.workbenchDisplay()} outside {@code SwtUiExecutor} fails. The checks read
+ * names, not types: a widget named {@code workbenchShell} would fail too (rename it), and a
+ * workbench named {@code wb} would pass. Tests may call any of these: a test owns its display.
  */
 class DisplayLookupTest {
 
@@ -45,21 +54,71 @@ class DisplayLookupTest {
     private static final Pattern CALL = Pattern.compile(
             "\\bDisplay\\s*(?:\\.|::)\\s*getDefault\\b|import\\s+static\\s+org\\.eclipse\\.swt\\.widgets\\.Display\\s*\\.\\s*(?:getDefault|\\*)");
 
+    /**
+     * The workbench's display asked of the workbench: {@code PlatformUI.getWorkbench().getDisplay()},
+     * {@code workbench.getDisplay()} (any name with "workbench" in it). A widget's own
+     * {@code getDisplay()} ({@code shell.getDisplay()}) is not this: a widget's display is never
+     * disposed while the widget lives. Also a method reference ({@code IWorkbench::getDisplay}), and
+     * a call of {@code SwtUiExecutor.workbenchDisplay()}, which hands out the same possibly disposed
+     * display (its method reference, passed to {@code LiveDisplay.find}, is fine).
+     */
+    private static final Pattern WORKBENCH_DISPLAY = Pattern.compile(
+            "(?i)\\b\\w*workbench\\w*\\s*(?:\\(\\s*\\))?\\s*(?:\\.|::)\\s*getDisplay\\b"
+                    + "|(?<!::)\\s*\\bworkbenchDisplay\\s*\\(");
+
+    /** The one source that may ask the workbench for its display. */
+    private static final String THE_LOOKUP = "/editor/SwtUiExecutor.java";
+
     @Test
     void noPlugInSourceCallsDisplayGetDefault() throws IOException {
         Path root = repoRoot();
         List<String> calls = new ArrayList<>();
-        int sources = 0;
-        for (String file : RepositoryFiles.list(root)) {
-            if (!file.startsWith("plugins/") || !file.endsWith(".java") || file.contains("/target/")) {
-                continue;
-            }
-            sources++;
-            calls.addAll(callsIn(file, withoutComments(Files.readString(root.resolve(file), StandardCharsets.UTF_8))));
+        for (String file : sources(root)) {
+            calls.addAll(callsIn(file, withoutComments(Files.readString(root.resolve(file), StandardCharsets.UTF_8)), CALL));
         }
-        assertTrue(sources > 0, "no plug-in source found under " + root);
         assertEquals(List.of(), calls, "Display.getDefault() makes a display when there is none:"
                 + " use SwtUiExecutor (editor/LiveDisplay says why)");
+    }
+
+    @Test
+    void onlySwtUiExecutorAsksTheWorkbenchForItsDisplay() throws IOException {
+        Path root = repoRoot();
+        List<String> calls = new ArrayList<>();
+        for (String file : sources(root)) {
+            if (!file.endsWith(THE_LOOKUP)) {
+                calls.addAll(callsIn(file, withoutComments(Files.readString(root.resolve(file), StandardCharsets.UTF_8)),
+                        WORKBENCH_DISPLAY));
+            }
+        }
+        assertEquals(List.of(), calls, "the workbench's display may be disposed: use SwtUiExecutor.INSTANCE"
+                + " or SwtUiExecutor.display(), which check");
+    }
+
+    @Test
+    void theWorkbenchLookupIsFoundAndAWidgetsIsNot() {
+        String source = """
+                Display d = PlatformUI.getWorkbench().getDisplay();
+                workbench.getDisplay().asyncExec(r);
+                IWorkbench wb = PlatformUI.getWorkbench(); wb.getDisplay();
+                shell.getDisplay().asyncExec(r);
+                widget.getDisplay();
+                windows.map(IWorkbench::getDisplay);
+                SwtUiExecutor.workbenchDisplay().asyncExec(r);
+                new ClipboardBridge(SwtUiExecutor::workbenchDisplay);
+                """;
+
+        assertEquals(List.of("F:1", "F:2", "F:6", "F:7"), lineNumbers(callsIn("F", source, WORKBENCH_DISPLAY)),
+                "a variable named otherwise (wb) is not caught: the pattern reads names, not types");
+    }
+
+    /** The plug-in's Java sources, relative to {@code root}. */
+    private static List<String> sources(Path root) throws IOException {
+        List<String> sources = RepositoryFiles.list(root).stream()
+                .filter(f -> f.startsWith("plugins/") && f.endsWith(".java") && !f.contains("/target/"))
+                .toList();
+        assertTrue(!sources.isEmpty(), "no plug-in source found under " + root);
+        assertTrue(sources.stream().anyMatch(f -> f.endsWith(THE_LOOKUP)), "the lookup moved: " + THE_LOOKUP);
+        return sources;
     }
 
     @Test
@@ -72,7 +131,7 @@ class DisplayLookupTest {
                 String s = "// not a comment"; Display.getDefault();
                 """;
 
-        assertEquals(List.of("F:4", "F:5"), lineNumbers(callsIn("F", withoutComments(source))),
+        assertEquals(List.of("F:4", "F:5"), lineNumbers(callsIn("F", withoutComments(source), CALL)),
                 "code after a block comment, and after a // inside a string, is read; comments are not");
     }
 
@@ -85,15 +144,15 @@ class DisplayLookupTest {
                 + "import static org.eclipse.swt.widgets.Display.*;\n"
                 + "String tags = " + q + "\n    /*tag*\n    " + q + "; Display.getDefault();\n";
 
-        assertEquals(List.of("F:1", "F:2", "F:4", "F:5", "F:8"), lineNumbers(callsIn("F", withoutComments(source))),
+        assertEquals(List.of("F:1", "F:2", "F:4", "F:5", "F:8"), lineNumbers(callsIn("F", withoutComments(source), CALL)),
                 "a method reference, a call over two lines, static imports, and code after a text block"
                         + " holding /* are found");
     }
 
-    /** {@code file:line: text} for each call in {@code code} (comments already left out). */
-    private static List<String> callsIn(String file, String code) {
+    /** {@code file:line: text} for each match of {@code pattern} in {@code code} (comments already left out). */
+    private static List<String> callsIn(String file, String code, Pattern pattern) {
         List<String> calls = new ArrayList<>();
-        Matcher m = CALL.matcher(code);
+        Matcher m = pattern.matcher(code);
         while (m.find()) {
             int line = 1 + (int) code.substring(0, m.start()).chars().filter(c -> c == '\n').count();
             int from = code.lastIndexOf('\n', m.start()) + 1;

@@ -776,9 +776,10 @@ the plug-in, which macOS refuses. So nothing in the plug-in calls `Display.getDe
 (`DisplayLookupTest` fails on one). Work for the UI thread goes through `SwtUiExecutor.INSTANCE`, the
 display itself (to keep for a `timerExec`, say) comes from `SwtUiExecutor.display()`, and
 `ClipboardBridge`, tested without a workbench, uses `LiveDisplay` with the workbench's display handed
-in. Other lookups that make nothing are fine too: `Display.getCurrent()` or a widget's
-`getDisplay()` on the UI thread, and a few older ones that read `PlatformUI.getWorkbench().getDisplay()`
-behind `PlatformUI.isWorkbenchRunning()`.
+in. On the UI thread `Display.getCurrent()` or a widget's `getDisplay()` is fine too: neither makes a
+display. Only `SwtUiExecutor` asks the workbench for its display
+(`PlatformUI.getWorkbench().getDisplay()`): that returns the display also once it is disposed, so each
+caller would have to check; `SwtUiExecutor` checks once. `DisplayLookupTest` checks both rules.
 
 ## Dependency stack
 

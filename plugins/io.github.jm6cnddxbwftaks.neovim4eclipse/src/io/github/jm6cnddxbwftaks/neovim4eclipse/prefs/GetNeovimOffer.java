@@ -8,10 +8,10 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.services.IEvaluationService;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.SwtUiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimPlatform;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimRelease;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PluginFolders;
@@ -85,11 +85,7 @@ final class GetNeovimOffer {
         if (!PlatformUI.isWorkbenchRunning()) {
             return;
         }
-        Display display = PlatformUI.getWorkbench().getDisplay();
-        if (display.isDisposed()) {
-            return;
-        }
-        display.asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             IEvaluationService service = PlatformUI.getWorkbench().getService(IEvaluationService.class);
             if (service != null) {
                 service.requestEvaluation(PROPERTY);

@@ -323,7 +323,7 @@ public final class EditorAttachManager {
             }
             listenersRegistered = true;
         }
-        workbench.getDisplay().asyncExec(() -> {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
             // The page editors' tabs Eclipse kept from the last session show nothing: closed first.
             NeovimPageEditor.closeLeftovers(workbench);
             for (IWorkbenchWindow window : workbench.getWorkbenchWindows()) {

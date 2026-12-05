@@ -12,7 +12,6 @@ import java.util.logging.Logger;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.preference.IPersistentPreferenceStore;
 import org.eclipse.jface.preference.IPreferenceStore;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.PlatformUI;
 
@@ -45,7 +44,8 @@ public final class OldNeovimProgramNotice {
 
     /**
      * Shows the note if a value is stored, on the UI thread, and removes the value; then runs
-     * {@code then}, after the note is closed, or at once (on this thread) when there is no value.
+     * {@code then}, after the note is closed, or at once (on this thread) when there is no value or no
+     * UI to show the note on (Eclipse closing).
      * Any thread. {@code then} never runs on the UI thread: Get Neovim's start offer may hash the
      * dedicated Neovim's files first (0.1 to 0.2 s), which EarlyStartup keeps off the UI thread.
      */
@@ -54,23 +54,24 @@ public final class OldNeovimProgramNotice {
         String stored = store.getString(PreferenceConstants.REMOVED_NVIM_PROGRAM);
         Optional<HeadedMessage> message = OldNeovimProgram.message(stored, NeovimOption.value(),
                 PlatformUtil.isWindows());
-        Display display = PlatformUI.isWorkbenchRunning() ? PlatformUI.getWorkbench().getDisplay() : null;
-        if (!OldNeovimProgram.isStored(stored) || display == null || display.isDisposed()) {
-            then.run();
+        if (!OldNeovimProgram.isStored(stored) || !PlatformUI.isWorkbenchRunning()
+                || !SwtUiExecutor.post(SwtUiExecutor.display(), () -> notice(store, message, then))) {
+            then.run(); // nothing to show, or no UI to show it on: go on without it
+        }
+    }
+
+    /** {@link #showOnce}'s work on the UI thread. */
+    private static void notice(IPreferenceStore store, Optional<HeadedMessage> message, Runnable then) {
+        remove(store); // also when no note shows: Eclipse already runs with the option
+        if (message.isEmpty()) {
+            CompletableFuture.runAsync(then);
             return;
         }
-        display.asyncExec(() -> {
-            remove(store); // also when no note shows: Eclipse already runs with the option
-            if (message.isEmpty()) {
-                CompletableFuture.runAsync(then);
-                return;
-            }
-            Shell shell = PlatformUI.getWorkbench().getActiveWorkbenchWindow() == null ? null
-                    : PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell();
-            new HeadedMessageDialog(shell, OldNeovimProgram.TITLE, MessageDialog.INFORMATION, message.get(), 0,
-                    OldNeovimProgram.BUTTONS.toArray(String[]::new)).open();
-            CompletableFuture.runAsync(then); // off the UI thread, as EarlyStartup runs it
-        });
+        Shell shell = PlatformUI.getWorkbench().getActiveWorkbenchWindow() == null ? null
+                : PlatformUI.getWorkbench().getActiveWorkbenchWindow().getShell();
+        new HeadedMessageDialog(shell, OldNeovimProgram.TITLE, MessageDialog.INFORMATION, message.get(), 0,
+                OldNeovimProgram.BUTTONS.toArray(String[]::new)).open();
+        CompletableFuture.runAsync(then); // off the UI thread, as EarlyStartup runs it
     }
 
     /** Removes the stored value, and saves at once, not at Eclipse's exit, so a crash does not bring it back. */

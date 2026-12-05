@@ -18,7 +18,6 @@ import org.eclipse.core.runtime.SubMonitor;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.FileDialog;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.PlatformUI;
@@ -26,6 +25,7 @@ import org.eclipse.ui.handlers.IHandlerService;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.dialogs.HeadedMessageDialog;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.SwtUiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GetNeovimText;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage;
@@ -228,9 +228,8 @@ public final class GetNeovim {
     }
 
     private static void asyncExec(Runnable r) {
-        Display display = PlatformUI.isWorkbenchRunning() ? PlatformUI.getWorkbench().getDisplay() : null;
-        if (display != null && !display.isDisposed()) {
-            display.asyncExec(r);
+        if (PlatformUI.isWorkbenchRunning()) {
+            SwtUiExecutor.INSTANCE.asyncExec(r); // dropped once Eclipse's display is gone
         }
     }
 

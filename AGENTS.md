@@ -127,8 +127,9 @@ Follow [docs/UPGRADING.md](docs/UPGRADING.md). In short:
   after a restart) starts the editing Neovim synchronously (`util/BusyStart`), so that keys
   typed meanwhile reach it in order.
 - Never `Display.getDefault()` in the plug-in: it makes a display when Eclipse's is gone (at exit,
-  macOS then logs "Invalid thread access"). Use `SwtUiExecutor` (`INSTANCE` for work, `display()`
-  for the display); `DisplayLookupTest` checks.
+  macOS then logs "Invalid thread access"). Nor `getWorkbench().getDisplay()` outside
+  `SwtUiExecutor`: it returns a disposed display at exit. Use `SwtUiExecutor` (`INSTANCE` for work,
+  `display()` for the display); `DisplayLookupTest` checks.
 - Compare file paths only through the one rule: `util/FilePaths` in Java, `neovim4eclipse.paths`
   (`LuaScripts.PATHS`) in Lua, `t.same_file` in Lua specs; find a path's workspace file only with
   `NewFiles.workspaceFileAt`. A new case goes into `tests/unit/src/test/resources/path-cases.tsv`,

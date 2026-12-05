@@ -528,8 +528,8 @@ public final class QuickfixLists implements IResourceChangeListener {
      * (the workbench is closing), so that every file is read from its markers.
      */
     private static Map<String, List<Entry>> onUiThread(Supplier<Map<String, List<Entry>>> read) {
-        Display display = PlatformUI.isWorkbenchRunning() ? PlatformUI.getWorkbench().getDisplay() : null;
-        if (display == null || display.isDisposed()) {
+        Display display = PlatformUI.isWorkbenchRunning() ? SwtUiExecutor.display() : null;
+        if (display == null) {
             return Map.of();
         }
         AtomicReference<Map<String, List<Entry>>> result = new AtomicReference<>(Map.of());

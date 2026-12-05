@@ -10,7 +10,6 @@ import org.eclipse.e4.ui.workbench.modeling.EModelService;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IEditorReference;
 import org.eclipse.ui.IWorkbenchPage;
@@ -48,8 +47,7 @@ public final class NeovimPageOpener {
         if (!PlatformUI.isWorkbenchRunning()) {
             return;
         }
-        Display display = PlatformUI.getWorkbench().getDisplay();
-        display.asyncExec(() -> showOnUi(content));
+        SwtUiExecutor.INSTANCE.asyncExec(() -> showOnUi(content)); // dropped once Eclipse's display is gone
     }
 
     private static void showOnUi(ViewContent content) {
