@@ -1098,6 +1098,9 @@ public final class ManualChecksTool {
                     + ", make the copy anew from your Eclipse and install the build again?")) {
                 fail("stopped: the checks' Eclipse " + problem.get() + " (--yes makes it anew)");
             }
+            if (yes) { // the question said why; --yes asks none, so say it here
+                System.out.println("The checks' Eclipse " + problem.get() + ". Making it anew from your Eclipse.");
+            }
             try {
                 deleteContents(root.resolve("eclipse")); // links and copies only: your Eclipse keeps its files
             } catch (UncheckedIOException e) {
