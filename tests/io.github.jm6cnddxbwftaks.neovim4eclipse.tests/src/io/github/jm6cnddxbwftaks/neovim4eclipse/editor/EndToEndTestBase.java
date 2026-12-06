@@ -36,9 +36,14 @@ import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Shell;
+import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorReference;
+import org.eclipse.ui.IFileEditorInput;
+import org.eclipse.ui.IURIEditorInput;
 import org.eclipse.ui.INewWizard;
 import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.handlers.IHandlerService;
 import org.eclipse.ui.ide.IDE;
@@ -66,8 +71,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
  * The setup shared by the end-to-end tests: a real editor and a real Neovim. Before each test it
  * opens {@code test.txt} ("alpha\nbeta\ngamma\n") in Eclipse's text editor, in a fresh project,
  * waits for the plug-in to attach and for Neovim to be in normal mode; afterwards it closes the
- * editor and deletes the project. Tests are skipped when no {@code nvim} can be found
- * ({@code -Dnvim.path=...} selects one).
+ * editor and any other editor in the project's folder, waits for Neovim to close their buffers,
+ * wipes the buffers Neovim keeps for them and deletes the project. Tests are skipped when no
+ * {@code nvim} can be found ({@code -Dnvim.path=...} selects one).
  *
  * <p>Keys are delivered with {@code notifyListeners(SWT.KeyDown)} ({@link UiTestSupport#type}),
  * which runs the editor's own key handling, the plug-in's {@code KeyInterceptor} included, but not
@@ -286,7 +292,7 @@ abstract class EndToEndTestBase {
         if (editor != null && editor.getSite().getPage() != null) {
             editor.getSite().getPage().closeEditor(editor, false);
         }
-        forgetClosedFilesBuffers();
+        String leftLoaded = forgetClosedFilesBuffers();
         if (project != null && project.exists()) {
             project.delete(true, true, null);
         }
@@ -304,6 +310,10 @@ abstract class EndToEndTestBase {
         }
         if (!repaired.isEmpty()) {
             fail("Eclipse's text and Neovim's drifted apart, and a push repaired it (TextRepairs): " + repaired);
+        }
+        if (leftLoaded != null) {
+            fail("Neovim kept these buffers of the project's files loaded after their editors closed"
+                    + " (wiped in the cleanup): " + leftLoaded);
         }
         if (splits != null) {
             splits.assertNothingAtOrAbove(Level.WARNING);
@@ -374,25 +384,58 @@ abstract class EndToEndTestBase {
      * One Neovim serves every test, and test.txt, made again for the next test, would get this test's
      * buffer back, with its cursor on the line this test left it on. Also wiped: the buffers of the
      * test project's files that no editor took over (a {@code gf} onto a file Eclipse would not open).
+     *
+     * <p>Only once every editor in the project's folder is closed, in Eclipse and in Neovim: the
+     * editors a test left open there are closed here ({@link #closeProjectEditors}), and the wipe
+     * waits until Neovim has unloaded their buffers ({@link #PROJECT_BUFFERS_OPEN}). Both pick by
+     * where the file is, by the paths rule. A buffer whose close came after the wipe would be kept,
+     * and the next test's file of that name would get it back, with the cursor where this test left
+     * it. Example: a test leaves other.txt on line 3 and its close reaches Neovim late; the next
+     * test's {@code :e other.txt} then opens on line 3, not line 1. Decided from Neovim's buffers at
+     * the check, not from a guess at when the closes are done.
+     *
+     * @return {@code null}, or the buffers still loaded when the wait gave up (wiped all the same, so
+     *         the next test starts clean): {@link #closeEditor} fails the test with them once the
+     *         rest of the cleanup has run
      */
-    private void forgetClosedFilesBuffers() {
+    private String forgetClosedFilesBuffers() {
         // The running session: a test may have restarted Neovim (RestartNeovimEndToEndTest).
         NeovimSession running = Activator.getDefault().currentSession();
         if (running == null) {
-            return;
+            return null;
         }
         // Esc first: a test that failed after the first key of a mapping (Z of ZZ) leaves Neovim
         // waiting for the rest, as long as 'timeoutlen' (waitForTheRestOfAMapping), and until then it
         // holds back the request below. Esc is input, which Neovim reads at once, and ends the wait.
         running.inputAsync("<Esc>");
-        UiTestSupport.settle(running, TIMEOUT_MS); // the closes are queued in the session: let them happen first
         String folder = project == null || project.getLocation() == null ? "" : project.getLocation().toOSString();
+        UiTestSupport.settle(running, TIMEOUT_MS); // the closes are queued in the session: let them happen first
+        String folderLua = "'" + folder.replace("\\", "\\\\").replace("'", "\\'") + "'";
+        String stuck = null;
+        if (!folder.isEmpty()) {
+            String open = PROJECT_BUFFERS_OPEN.replace("FOLDER", folderLua);
+            Object[] last = { "" };
+            // Each round closes the project's editors again before it asks: a jump the test left
+            // queued (gf, Ctrl-], a picker's pick) opens its editor later, from the event loop that
+            // the settle runs, and that editor's buffer would never unload. So every round checks
+            // "no project editor left, no project document loaded" at one moment.
+            if (!UiTestSupport.waitUntilOrGiveUp(TIMEOUT_MS, () -> {
+                closeProjectEditors(folder);
+                UiTestSupport.settle(running, TIMEOUT_MS);
+                last[0] = SessionProbe.lua(running, open);
+                return "".equals(last[0]);
+            })) {
+                stuck = String.valueOf(last[0]);
+            }
+        }
         SessionProbe.lua(running, """
                 local paths = package.loaded['neovim4eclipse.paths'] -- the one rule (LuaScripts.PATHS)
                 local folder = FOLDER
+                local stuck = STUCK -- the wait gave up: the project's loaded documents go too
                 for _, b in ipairs(vim.api.nvim_list_bufs()) do
                   local name = vim.api.nvim_buf_get_name(b)
-                  local closed = not vim.api.nvim_buf_is_loaded(b) and vim.b[b].neovim4eclipse_file
+                  local closed = vim.b[b].neovim4eclipse_file and (not vim.api.nvim_buf_is_loaded(b)
+                      or stuck and folder ~= '' and name ~= '' and paths.inside(name, folder))
                   -- Compared by the paths rule, not as strings: on Windows Neovim's name and the
                   -- project's location differ in case or by an 8.3 short name (C:/Users/RUNNER~1),
                   -- and a string compare missed every stray there, so they piled up from test to
@@ -403,7 +446,72 @@ abstract class EndToEndTestBase {
                     pcall(vim.api.nvim_buf_delete, b, { force = true })
                   end
                 end
-                return 0""".replace("FOLDER", "'" + folder.replace("\\", "\\\\").replace("'", "\\'") + "'"));
+                return 0""".replace("FOLDER", folderLua).replace("STUCK", stuck == null ? "false" : "true"));
+        return stuck;
+    }
+
+    /**
+     * Lua that answers the document buffers of the test project's files still loaded (number and
+     * file name, joined by commas), or {@code ""}: a document's buffer (with
+     * {@code b:neovim4eclipse_file}) stays loaded while an editor shows it and is unloaded when its
+     * last editor closes (docs/design/BUFFER_NUMBERS.md, 2.1). {@code FOLDER} is the project's
+     * folder, as a Lua string; compared by the paths rule.
+     */
+    private static final String PROJECT_BUFFERS_OPEN = """
+            local paths = package.loaded['neovim4eclipse.paths'] -- the one rule (LuaScripts.PATHS)
+            local folder = FOLDER
+            local open = {}
+            for _, b in ipairs(vim.api.nvim_list_bufs()) do
+              local name = vim.api.nvim_buf_get_name(b)
+              if vim.api.nvim_buf_is_loaded(b) and vim.b[b].neovim4eclipse_file and name ~= ''
+                  and paths.inside(name, folder) then
+                table.insert(open, b .. ' ' .. vim.fn.fnamemodify(name, ':t'))
+              end
+            end
+            return table.concat(open, ', ')""";
+
+    /**
+     * Closes, without saving, every editor still open on a file in the project's {@code folder}, in
+     * every workbench window: a test that opened more files than its own may leave their editors.
+     * Picked by where the file is, by the paths rule ({@link FilePaths#inside}), as
+     * {@link #PROJECT_BUFFERS_OPEN} picks their buffers: a workspace file's editor, and one opened by
+     * location ({@code :e new.txt} before its first write, a {@code FileStoreEditorInput}), which the
+     * project's delete would not close. Nothing for an empty {@code folder}.
+     */
+    private static void closeProjectEditors(String folder) {
+        if (folder.isEmpty()) {
+            return;
+        }
+        for (IWorkbenchWindow window : PlatformUI.getWorkbench().getWorkbenchWindows()) {
+            for (IWorkbenchPage page : window.getPages()) {
+                List<IEditorReference> left = new ArrayList<>();
+                for (IEditorReference reference : page.getEditorReferences()) {
+                    try {
+                        Path file = fileOf(reference.getEditorInput());
+                        if (file != null && FilePaths.inside(file.toString(), folder, FilePaths.Platform.current())) {
+                            left.add(reference);
+                        }
+                    } catch (PartInitException e) {
+                        // An editor that could not be restored has no input to ask: not the project's.
+                    }
+                }
+                if (!left.isEmpty()) {
+                    page.closeEditors(left.toArray(IEditorReference[]::new), false);
+                }
+            }
+        }
+    }
+
+    /** The file an editor's input is on: a workspace file's location, or a {@code file:} URI's path; else {@code null}. */
+    private static Path fileOf(IEditorInput input) {
+        if (input instanceof IFileEditorInput fileInput && fileInput.getFile().getLocation() != null) {
+            return fileInput.getFile().getLocation().toFile().toPath();
+        }
+        if (input instanceof IURIEditorInput uriInput && uriInput.getURI() != null
+                && "file".equals(uriInput.getURI().getScheme())) {
+            return Path.of(uriInput.getURI());
+        }
+        return null;
     }
 
     /**
