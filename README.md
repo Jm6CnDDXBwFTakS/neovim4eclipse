@@ -389,9 +389,9 @@ gets in your way:
      Neovim's own popup menu for `Ctrl-N` and for Tab on the `:` line
      ([Completion](docs/USER_GUIDE.md#completion-ctrl-n-ctrl-p)), and the labels of jump plug-ins
      (flash, leap, hop, mini.jump2d; see [Jump labels](docs/USER_GUIDE.md#jump-labels)).
-   - **Best effort:** plug-ins that bring an IDE of their own (pickers, file managers, git
-     interfaces, completion menus) may work, and some are tested at pinned versions, but they are
-     not supported: Eclipse already does their job. What to expect from them:
+   - **Best effort:** plug-ins that bring an IDE of their own (pickers, file managers, file
+     trees, git interfaces, completion menus) may work, and some are tested at pinned versions,
+     but they are not supported: Eclipse already does their job. What to expect from them:
      - A window that takes the keyboard, such as a picker's prompt, is drawn with Neovim's cursor
        and gets every `Ctrl` letter; clicking away moves Neovim out of it, and its plug-in decides
        whether it closes.
@@ -401,7 +401,9 @@ gets in your way:
      - Not shown: split windows plug-ins open on anything but a file (file trees,
        vim-fugitive's status window and `:Gdiffsplit`), and a plug-in's buffer that is no file in
        the editor's own window: `:Oil` leaves the editor on its file, while oil.nvim's float
-       (`:Oil --float`) is drawn.
+       (`:Oil --float`) is drawn. A file tree set up in a float mode of its own is drawn, and
+       tested with git off: nvim-tree's `view = { float = { enable = true } }`, neo-tree's
+       `window = { position = 'float' }` ([Floating windows](docs/USER_GUIDE.md#floating-windows)).
      - Open only at a key: the menus of completion plug-ins (nvim-cmp, blink.cmp) and windows
        that follow typing in insert mode. Eclipse types the insert, so Neovim has no typing to
        follow until `Esc`, or until the plug-in's own `Ctrl-N`: from that key on Neovim types the

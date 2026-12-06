@@ -860,8 +860,8 @@ It draws them all, one that takes the keyboard (a picker's prompt) with Neovim's
   typing (signature help, a completion plug-in's documentation or menu) does not open, or lags.
   Nothing hides it: the plug-in has no typing to follow. Eclipse's
   own content assist and parameter hints do that job.
-- **Not drawn:** a window a plug-in opens as a split on anything but a file (a file tree), which
-  is closed (on a file it becomes an Eclipse editor, on the side Neovim put it)
+- **Not drawn:** a window a plug-in opens as a split on anything but a file (a file tree's default
+  window), which is closed (on a file it becomes an Eclipse editor, on the side Neovim put it)
   ([README](../README.md#known-limitations), "Neovim plug-ins that draw"), and a hidden floating
   window; one that has the keyboard, hidden as it opens or later by its plug-in, is closed, with
   a message. Nor one that is there only to dim the text below it, every cell blank and
@@ -894,6 +894,20 @@ It draws them all, one that takes the keyboard (a picker's prompt) with Neovim's
   that followed it, or Enter) shows at once. `:Oil` without `--float` shows nothing: it opens the
   listing in the editor's own window, and the editor goes back to its file, as for any buffer that
   is no file.
+- **A file tree** shows in a float mode of its own, not in its default split on the side (closed,
+  as above). Set it up so in your `init.lua`: nvim-tree.lua with
+  `require('nvim-tree').setup({ view = { float = { enable = true } } })`, neo-tree.nvim with
+  `require('neo-tree').setup({ window = { position = 'float' } })`. Both are tested at pinned
+  versions with git off: nvim-tree's `git = { enable = false }`, and for neo-tree both
+  `enable_git_status = false` and `filesystem = { filtered_items = { hide_gitignored = false } }`
+  (on by default, hiding the files git ignores runs git even with its git status off). Its float
+  takes the keyboard like any window that does; Enter on a file opens that file's editor, and the
+  tree's float closes; `q` closes it. `:NvimTreeOpen` opens the editor's project folder; open
+  neo-tree with `:Neotree dir=.` (or map a key to it): the editor's folder is its window's own,
+  and a bare `:Neotree` opens the tab's, the folder Neovim started in. Like any plug-in that brings an IDE of its own, file trees
+  are best effort ([README](../README.md#known-limitations)): another tree with a float mode may
+  work the same way. The tree covers the text under it instead of pushing it aside, and Eclipse's
+  own Project Explorer stays the tree that shows beside the editor.
 - **A row off, sometimes.** A window anchored to a text position is placed by Neovim's rows. Where
   Eclipse's rows differ (a code mining above a line, a long line Eclipse wraps at another
   character), it can sit one row from where Neovim meant it.

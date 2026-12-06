@@ -423,6 +423,20 @@ public final class PinnedPlugins {
             vim.fn.termopen = refuse
             """;
 
+    /**
+     * {@link #REFUSE_PROGRAMS}, and also Vim's {@code system()} and {@code systemlist()}
+     * ({@code vim.fn.system}, {@code vim.fn.systemlist}) and libuv's {@code vim.uv.spawn} (the same
+     * table as {@code vim.loop}, which plenary's {@code Job} goes through): for a plug-in that
+     * starts its programs those ways, such as neo-tree ({@link #loadNeoTree}). Only Lua callers are
+     * caught: Vim script's own {@code system()} is not. Example: with neo-tree's git status on, its
+     * first listing would note {@code { "git", ... }} and fail the test.
+     */
+    public static final String REFUSE_ALL_PROGRAMS = REFUSE_PROGRAMS + """
+            vim.fn.system = refuse
+            vim.fn.systemlist = refuse
+            vim.uv.spawn = function(path, opts) refuse({ path, opts and opts.args }) end
+            """;
+
     /** Lua that answers the commands {@link #REFUSE_PROGRAMS} refused so far: "" for none. */
     public static final String PROGRAMS_REFUSED = "return table.concat(_G.n4e_refused or {}, ', ')";
 
@@ -621,6 +635,71 @@ public final class PinnedPlugins {
                 vim.keymap.set('n', '<Leader>2', function() harpoon:list():select(2) end)
                 vim.keymap.set('n', '<Leader>v', function() harpoon:list():select(2, { vsplit = true }) end)
                 """;
+    }
+
+    /**
+     * Lua that loads nvim-tree.lua from {@code folder}, after {@link #REFUSE_ALL_PROGRAMS}, as a
+     * plug-in manager would (on the {@code 'runtimepath'}, its {@code plugin/nvim-tree.lua}
+     * sourced), and calls its {@code setup()} in its own float mode ({@code view.float.enable}),
+     * which the docs recommend in Eclipse: its default split on the left, being no file, is closed
+     * there. Also off: git status (git is a program) and icons (they need a Nerd
+     * Font). {@link #openNvimTree} opens it. Its autocommands and commands are the whole
+     * Neovim's: a test that shares its Neovim restarts it afterwards.
+     */
+    public static String loadNvimTree(Path folder) {
+        return onRuntimePath(folder) + "\n" + REFUSE_ALL_PROGRAMS + "vim.cmd.source(vim.fn.fnameescape("
+                + longString(folder.resolve("plugin/nvim-tree.lua")) + "))\n" + """
+                require('nvim-tree').setup({
+                  view = { float = { enable = true } },
+                  git = { enable = false },
+                  renderer = { icons = { show = { file = false, folder = false, folder_arrow = false, git = false } } },
+                })
+                """;
+    }
+
+    /**
+     * Lua that opens nvim-tree ({@link #loadNvimTree}) on {@code folder}, as {@code :NvimTreeOpen}
+     * would: {@code require('nvim-tree.api').tree.open({ path = folder })}.
+     */
+    public static String openNvimTree(Path folder) {
+        return "require('nvim-tree.api').tree.open({ path = " + longString(folder) + " })";
+    }
+
+    /**
+     * Lua that loads neo-tree.nvim and its libraries nui and plenary from their folders, after
+     * {@link #REFUSE_ALL_PROGRAMS} (neo-tree starts programs through {@code vim.fn.system} and
+     * {@code vim.uv.spawn} too), as a plug-in manager would (each on the {@code 'runtimepath'},
+     * neo-tree's {@code plugin/neo-tree.lua} sourced), and calls its {@code setup()} in its own
+     * float mode ({@code window.position = 'float'}), which the docs recommend in Eclipse: its
+     * default split on the left, being no file, is closed there. Also off: git status, hiding the
+     * files git ignores ({@code filesystem.filtered_items.hide_gitignored}, on by default, which
+     * runs {@code git rev-parse} and {@code git ls-files} even with git status off), and its Nerd
+     * Font icons (plain characters instead). {@link #openNeoTree} opens
+     * it. Its autocommands and commands are the whole Neovim's: a test that shares its Neovim
+     * restarts it afterwards.
+     */
+    public static String loadNeoTree(Path nui, Path plenary, Path neoTree) {
+        return onRuntimePath(nui) + "\n" + onRuntimePath(plenary) + "\n" + onRuntimePath(neoTree) + "\n"
+                + REFUSE_ALL_PROGRAMS + "vim.cmd.source(vim.fn.fnameescape("
+                + longString(neoTree.resolve("plugin/neo-tree.lua")) + "))\n" + """
+                require('neo-tree').setup({
+                  window = { position = 'float' },
+                  enable_git_status = false,
+                  filesystem = { filtered_items = { hide_gitignored = false } },
+                  default_component_configs = {
+                    icon = { folder_closed = '+', folder_open = '-', folder_empty = '.', default = ' ' },
+                  },
+                })
+                """;
+    }
+
+    /**
+     * Lua that opens neo-tree ({@link #loadNeoTree}) on {@code folder}, where its setup put it (no
+     * position given), as {@code :Neotree dir=<folder>} would:
+     * {@code require('neo-tree.command').execute({ dir = folder })}.
+     */
+    public static String openNeoTree(Path folder) {
+        return "require('neo-tree.command').execute({ dir = " + longString(folder) + " })";
     }
 
     /**

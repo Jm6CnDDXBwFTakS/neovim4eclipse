@@ -12,6 +12,14 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Added
+
+- File trees in their own float mode are documented and tested, with git off: nvim-tree.lua
+  (`view = { float = { enable = true } }`) and neo-tree.nvim (`window = { position = 'float' }`)
+  are drawn over the editor with the keyboard, and Enter on a file opens its editor (USER_GUIDE,
+  "Floating windows"). Their default split on the side is still closed, as any split that holds
+  no file.
+
 ## [0.3.8] - 2026-12-05
 
 ### Changed
