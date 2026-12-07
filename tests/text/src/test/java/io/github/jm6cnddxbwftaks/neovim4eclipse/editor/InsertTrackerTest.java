@@ -65,7 +65,7 @@ class InsertTrackerTest {
     void textTypedOnTheEmptyLineAfterTheFinalNewlineIsANewLineForNeovim() throws Exception {
         edit(17, 0, "z"); // "alpha\nbeta\ngamma\nz"
         InsertReplay.SyncPoint sync = tracker.consumeSyncPoint(18);
-        assertEquals(new InsertReplay.Plan(List.of("\r", "z"), 3, 5), sync.typed(), "after the end of gamma");
+        assertEquals(new InsertReplay.Plan(List.of(InsertReplay.ENTER, "z"), 3, 5), sync.typed(), "after the end of gamma");
         assertEquals(List.of(4, 1), List.of(sync.caretLine1Based(), sync.caretCol0Based()), "after the z");
     }
 
@@ -77,7 +77,7 @@ class InsertTrackerTest {
     void aLineTypedOnTheEmptyLineAfterTheFinalNewlineIsOneLineForNeovim() throws Exception {
         edit(17, 0, "z\n"); // "alpha\nbeta\ngamma\nz\n"
         InsertReplay.SyncPoint sync = tracker.consumeSyncPoint(document.getLength());
-        assertEquals(List.of("\r", "z"), sync.typed().textChunks());
+        assertEquals(List.of(InsertReplay.ENTER, "z"), sync.typed().textChunks());
         assertEquals(List.of(4, 1), List.of(sync.caretLine1Based(), sync.caretCol0Based()), "on Neovim's last line, z");
     }
 
@@ -106,7 +106,7 @@ class InsertTrackerTest {
     void aSyncPointOnTheEmptyLineAfterTheFinalNewlineTypesANewLine() throws Exception {
         edit(17, 0, "zz");
         InsertReplay.SyncPoint sync = tracker.consumeSyncPoint(19);
-        assertEquals(List.of("\r", "zz"), sync.typed().textChunks());
+        assertEquals(List.of(InsertReplay.ENTER, "zz"), sync.typed().textChunks());
         assertEquals(3, sync.typed().baseLine1Based());
         assertEquals(4, sync.caretLine1Based());
         assertEquals(2, sync.caretCol0Based());

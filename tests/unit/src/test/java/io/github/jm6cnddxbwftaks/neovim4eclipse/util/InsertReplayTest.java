@@ -16,6 +16,9 @@ import org.junit.jupiter.api.Test;
 
 class InsertReplayTest {
 
+    /** A re-typed line break: Enter, then 0 Ctrl-D, which deletes Neovim's own indent of the line. */
+    private static final String ENTER = InsertReplay.ENTER;
+
     // ---- tracksChange: which document changes are typing to re-type at Esc ----
 
     @Test
@@ -96,13 +99,21 @@ class InsertReplayTest {
     /** nvim_feedkeys takes raw text: no key notation, so text that looks like a key stays text. */
     @Test
     void specialCharactersStayAsTheyAre() {
-        assertEquals(List.of("a<b\rc\td"), InsertReplay.toTextChunks("a<b\nc\td"));
+        assertEquals(List.of("a<b" + ENTER + "c\td"), InsertReplay.toTextChunks("a<b\nc\td"));
         assertEquals(List.of("<Esc>"), InsertReplay.toTextChunks("<Esc>"));
     }
 
     @Test
     void allLineBreakStylesBecomeOneEnter() {
-        assertEquals(List.of("a\rb\rc\rd"), InsertReplay.toTextChunks("a\r\nb\nc\rd"));
+        assertEquals(List.of("a" + ENTER + "b" + ENTER + "c" + ENTER + "d"), InsertReplay.toTextChunks("a\r\nb\nc\rd"));
+    }
+
+    /** Enter and its 0 Ctrl-D stay in one chunk, so no chunk starts with a lone 0 or Ctrl-D. */
+    @Test
+    void aLineBreakIsNeverSplitBetweenChunks() {
+        String text = "x".repeat(InsertReplay.CHUNK_CHARS - 1) + "\n" + "y";
+        List<String> chunks = InsertReplay.toTextChunks(text);
+        assertEquals(List.of("x".repeat(InsertReplay.CHUNK_CHARS - 1) + ENTER, "y"), chunks);
     }
 
     /** Typed, they would be insert-mode commands: \u0017 is Ctrl-W. */
@@ -160,7 +171,7 @@ class InsertReplayTest {
     @Test
     void aMultiLineInsertionIsTypedWithEnter() {
         Plan plan = InsertReplay.syncPoint("ab", "a1\n2b", 1, 4).typed();
-        assertEquals(new Plan(List.of("1\r2"), 1, 1), plan);
+        assertEquals(new Plan(List.of("1" + ENTER + "2"), 1, 1), plan);
     }
 
     @Test
@@ -241,7 +252,7 @@ class InsertReplayTest {
     @Test
     void aPlanTypedOnANewLineStartsWithEnterAndKeepsItsMoveBack() {
         InsertReplay.Plan plan = new InsertReplay.Plan(List.of("ab"), 4, 0, "b").typedOnANewLineAfter(3, 5);
-        assertEquals(new InsertReplay.Plan(List.of("\r", "ab"), 3, 5, "b"), plan);
+        assertEquals(new InsertReplay.Plan(List.of(ENTER, "ab"), 3, 5, "b"), plan);
     }
 
     /**
@@ -250,14 +261,14 @@ class InsertReplayTest {
      */
     @Test
     void aPlanTypedOnANewLineLeavesOutTheLineBreakItEndsWith() {
-        assertEquals(List.of("\r", "z"),
-                new InsertReplay.Plan(List.of("z\r"), 4, 0).typedOnANewLineAfter(3, 5).textChunks());
-        assertEquals(List.of("\r"),
-                new InsertReplay.Plan(List.of("\r"), 4, 0).typedOnANewLineAfter(3, 5).textChunks());
-        assertEquals(List.of("\r", "ab", "c"),
-                new InsertReplay.Plan(List.of("ab", "c\r"), 4, 0).typedOnANewLineAfter(3, 5).textChunks());
-        assertEquals(List.of("\r", "a\rb"),
-                new InsertReplay.Plan(List.of("a\rb"), 4, 0).typedOnANewLineAfter(3, 5).textChunks(),
+        assertEquals(List.of(ENTER, "z"),
+                new InsertReplay.Plan(List.of("z" + ENTER), 4, 0).typedOnANewLineAfter(3, 5).textChunks());
+        assertEquals(List.of(ENTER),
+                new InsertReplay.Plan(List.of(ENTER), 4, 0).typedOnANewLineAfter(3, 5).textChunks());
+        assertEquals(List.of(ENTER, "ab", "c"),
+                new InsertReplay.Plan(List.of("ab", "c" + ENTER), 4, 0).typedOnANewLineAfter(3, 5).textChunks());
+        assertEquals(List.of(ENTER, "a" + ENTER + "b"),
+                new InsertReplay.Plan(List.of("a" + ENTER + "b"), 4, 0).typedOnANewLineAfter(3, 5).textChunks(),
                 "a line break inside the text stays");
     }
 }

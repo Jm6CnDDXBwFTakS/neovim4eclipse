@@ -1338,6 +1338,29 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
+     * A counted insert with a line break: each copy has the indent Eclipse typed, not Neovim's
+     * {@code 'autoindent'} on top of it ({@code InsertReplay.ENTER}). Under {@code "    foo"},
+     * Eclipse's Enter indented 4 and then 2: Neovim's own indent (4, from the line above) is
+     * deleted on each new line, and {@code .} repeats the same.
+     */
+    @Test
+    void aCountedInsertWithALineBreakKeepsEclipsesIndentInEachCopy() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("    foo", "end"));
+            keys(s, "g", "g", "3", "A");
+            finishEclipseInsert(s, "    foo\nend\n", "    foo\n    bar\nend\n", 7, 15, List.of("    foo", "    bar", "end"));
+            assertEquals(List.of("    foo", "    bar", "    bar", "    bar", "end"), s.getBufferLines());
+
+            s.setBufferLines(List.of("    foo", "end"));
+            keys(s, "g", "g", "2", "A");
+            finishEclipseInsert(s, "    foo\nend\n", "    foo\n  baz\nend\n", 7, 13, List.of("    foo", "  baz", "end"));
+            assertEquals(List.of("    foo", "  baz", "  baz", "end"), s.getBufferLines(), "Eclipse's 2, not Neovim's 4");
+            keys(s, "G", ".");
+            assertEquals(List.of("    foo", "  baz", "  baz", "end", "  baz", "  baz"), s.getBufferLines(), "the dot too");
+        }
+    }
+
+    /**
      * Typing that is not one plain insertion (here {@code c} deleted, {@code X} typed) is not
      * re-typed: the push writes Eclipse's text, and Neovim's insert holds nothing to copy.
      */

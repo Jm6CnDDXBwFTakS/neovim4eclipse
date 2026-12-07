@@ -46,9 +46,9 @@ t.test('after insert-mode Ctrl-O (niI) nothing is typed', function()
   t.eq({ 'keep' }, lines())
 end)
 
--- A pasted line that looks like a command, with its line
--- break, is re-typed at Esc (InsertReplay turns the break into \r, the Enter key) and stays text, and
--- dot repeats it as text. A ":lua" line stands in for ":!echo hi": it is just as much a
+-- A pasted line that looks like a command, with its line break, is re-typed at Esc (InsertReplay
+-- turns the break into Enter, then 0 Ctrl-D: \r0\4, InsertReplay.ENTER; the Enter is the part
+-- tested here) and stays text, and dot repeats it as text. A ":lua" line stands in for ":!echo hi": it is just as much a
 -- command, and its effect can be checked (vim.g.n4e_ran stays unset).
 t.test('a pasted command line and its line break stay text, and dot repeats them as text', function()
   t.setup()

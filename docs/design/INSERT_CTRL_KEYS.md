@@ -156,8 +156,13 @@ This is why the start-up script does not run `imapclear` and `iabclear`: the use
 and abbreviations stay, and so do Neovim's own defaults (`Ctrl-W` and `Ctrl-U` start a new undo
 step).
 
-`InsertReplay` chunks raw text, not key notation: feedkeys does not read `<lt>`; a line break is
-`\r`, a tab stays a tab.
+`InsertReplay` chunks raw text, not key notation: feedkeys does not read `<lt>`; a tab stays a tab.
+A line break is Enter (`\r`) and then `0 Ctrl-D` (`:help i_0_CTRL-D`, `InsertReplay.ENTER`), which
+deletes the indent Neovim gave the new line; the indent Eclipse typed follows as text. Neovim records
+these keys for a count and `.`, and each copy types them again with Neovim's own indent options: with
+Enter alone, Neovim's `'autoindent'` and Eclipse's indent added up, and each copy was indented
+further. Example: `3A`, Enter (Eclipse indents 4) and `bar` after `    foo` gave `bar` at 4, 8 and 12
+columns; now at 4 each time (`NeovimSessionIntegrationTest.aCountedInsertWithALineBreakKeeps…`).
 
 Checked in `NeovimSessionIntegrationTest`: with `inoremap jk <Esc>` and `iabbrev teh the`, the
 re-typed ` teh jk` stays as typed, `.` repeats it so, and `teh ` typed in Neovim itself still

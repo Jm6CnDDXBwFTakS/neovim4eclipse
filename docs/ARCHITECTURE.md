@@ -1451,7 +1451,9 @@ controller for the sync point:
    a Neovim-driven insert.
 2. `util/InsertReplay.syncPoint` checks that the window's text now is its text before plus one plain
    insertion at that offset, and splits the inserted text into small chunks of raw text (any line break
-   as `\r`, Enter); the plan's lines are then moved down to the window's place in the document. If
+   as Enter and then `0 Ctrl-D`, `InsertReplay.ENTER`, which deletes Neovim's own indent of the new
+   line, so that a count's copies and `.` get the indent Eclipse typed, not Neovim's on top of it);
+   the plan's lines are then moved down to the window's place in the document. If
    Eclipse's caret is inside the typed text's last line (after Eclipse closed a bracket), the plan also
    holds the text from the caret to the end, to move back over (`InsertReplay.backOver`).
 3. `NeovimSession.leaveInsertModeAsync(sync)` first stops Eclipse's typing, on the UI thread

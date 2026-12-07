@@ -37,6 +37,22 @@ public final class InsertReplay {
     static final int CHUNK_CHARS = 80;
 
     /**
+     * How a typed line break is re-typed: Enter, then {@code 0 Ctrl-D} ({@code :help i_0_CTRL-D}),
+     * which deletes all the indent Neovim gave the new line. The indent Eclipse typed follows as
+     * part of the text. Raw characters for {@code nvim_feedkeys}: {@code \r} is Enter,
+     * {@code \\u0004} is {@code Ctrl-D}.
+     *
+     * <p><b>Why:</b> Neovim records the re-typed keys for a count and {@code .}, and each copy
+     * types them again with Neovim's own indent options. An Enter alone kept Neovim's
+     * {@code 'autoindent'} (or {@code 'cindent'}, {@code 'indentexpr'}), and Eclipse's indent, typed
+     * after it, came on top: each copy was indented further. Example: {@code 3A}, Enter (Eclipse
+     * indents 4) and {@code bar} after {@code "    foo"} gave copies at 8 and then 12 columns.
+     * With {@code 0 Ctrl-D} every copy has exactly the indent Eclipse typed: three lines
+     * {@code "    bar"}. The first insert's lines are the document's in any case (the push).
+     */
+    public static final String ENTER = "\r0\u0004";
+
+    /**
      * What to re-type.
      *
      * @param textChunks     the typed text as raw characters for {@code nvim_feedkeys}, in pieces
@@ -65,8 +81,8 @@ public final class InsertReplay {
 
         /**
          * The same text, typed as a new line after the end of line {@code line1Based} (at byte
-         * column {@code byteCol0Based}, that line's end): an Enter first, then the text, as Vim's
-         * {@code A}, Enter and the text. The final cursor stays.
+         * column {@code byteCol0Based}, that line's end): an {@link InsertReplay#ENTER} first, then
+         * the text, as Vim's {@code A}, Enter and the text.
          *
          * <p>Why: for text typed on the empty line Eclipse shows after a file's final newline,
          * which Neovim does not have ({@code sync/FinalNewlines.neovimLineCount}). Neovim has no
@@ -83,11 +99,11 @@ public final class InsertReplay {
          */
         public Plan typedOnANewLineAfter(int line1Based, int byteCol0Based) {
             List<String> chunks = new ArrayList<>(textChunks.size() + 1);
-            chunks.add("\r"); // Enter, as toTextChunks writes a line break
+            chunks.add(ENTER); // as toTextChunks writes a line break
             chunks.addAll(textChunks);
             String last = chunks.get(chunks.size() - 1);
-            if (chunks.size() > 1 && last.endsWith("\r")) {
-                String rest = last.substring(0, last.length() - 1);
+            if (chunks.size() > 1 && last.endsWith(ENTER)) {
+                String rest = last.substring(0, last.length() - ENTER.length());
                 if (rest.isEmpty()) {
                     chunks.remove(chunks.size() - 1);
                 } else {
@@ -239,10 +255,11 @@ public final class InsertReplay {
     /**
      * Converts typed text to what {@code nvim_feedkeys} types, in chunks: the characters themselves,
      * since feedkeys takes raw text, not key notation ({@code <Esc>} in the text stays five
-     * characters). Line breaks of any style become one {@code \r}, the Enter key, which in insert mode
-     * starts a new line as typing it does (with Neovim's auto-indent, which the document push then
-     * corrects to Eclipse's). Tabs stay; other control characters are dropped, since typed they would
-     * be insert-mode commands ({@code \u0017} is {@code Ctrl-W}).
+     * characters). Line breaks of any style become one {@link #ENTER}, the Enter key and then
+     * {@code 0 Ctrl-D}, which deletes Neovim's own indent of the new line, so that the indent Eclipse
+     * typed is the line's (and a count's copies' and {@code .}'s). Tabs stay; other control
+     * characters are dropped, since typed they would be insert-mode commands ({@code \u0017} is
+     * {@code Ctrl-W}). An {@link #ENTER} is never split between two chunks.
      */
     static List<String> toTextChunks(String text) {
         String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
@@ -254,7 +271,7 @@ public final class InsertReplay {
             int cp = normalized.codePointAt(i);
             i += Character.charCount(cp);
             if (cp == '\n') {
-                chunk.append('\r');
+                chunk.append(ENTER);
             } else if (cp == '\t') {
                 chunk.append('\t');
             } else if (cp < 0x20 || cp == 0x7F) {

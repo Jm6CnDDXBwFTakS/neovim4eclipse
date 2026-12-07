@@ -20,6 +20,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   the middle of an insert. A bracket Eclipse closes is handed over as mini.pairs types it, to match
   mini.pairs as closely as is reasonable: `3i`, `hi(`, Esc gives `hi(hi(hi()))` (USER_GUIDE,
   "Repeating inserted text with `.`").
+- A line break typed in Eclipse keeps Eclipse's indent when `.` or a count repeats the insert. It
+  was indented again by Neovim's `'autoindent'` each time: `3A`, Enter, `bar` after an indented line
+  gave each copy more indent than the last.
 
 ## [0.3.9] - 2026-12-07
 
