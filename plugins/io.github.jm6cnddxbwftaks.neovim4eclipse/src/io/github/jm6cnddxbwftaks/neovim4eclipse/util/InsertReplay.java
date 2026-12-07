@@ -7,18 +7,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Works out what must be replayed into Neovim when an Eclipse-driven insert ends, so that Neovim's
- * own repeat ({@code .}, {@code ".p}) knows the text that was typed.
+ * Works out what must be re-typed into Neovim when Eclipse hands an insert it typed to Neovim, at
+ * Esc or at a {@code Ctrl} key Neovim handles (a <em>sync point</em>), so that Neovim's own insert
+ * knows the text that was typed: {@code .} and {@code ".p} repeat it, and a count repeats it
+ * ({@code 3ihi<Esc>} gives {@code hihihi}).
  *
  * <p><b>Why:</b> in insert mode Eclipse types (so content assist and IME keep working) and Neovim
  * only learns the result afterward. Neovim's redo buffer would then hold just {@code A} with no
- * text, and {@code .} would repeat an empty insert. At Esc, if the typing amounts to one plain
- * insertion at the place of the first change, that text is typed into Neovim's insert mode (which is
- * still in the state it was in when the insert began) before the {@code <Esc>}.
+ * text, and {@code .} would repeat an empty insert. So if the typing amounts to one plain insertion
+ * at the place of the first change, that text is typed into Neovim's insert mode (which is still in
+ * the state it was in when the insert began) before the key.
  *
  * <p>Anything that is not such an insertion (text deleted before the insertion point, edits in two
- * places, very large pastes) yields {@code null}, and the caller falls back to simply pushing the
- * document, which keeps the text correct but leaves {@code .} without the typed text.
+ * places, very large pastes) yields no {@link Plan}, and the caller only pushes the document, which
+ * keeps the text correct but leaves {@code .} and the count without the typed text.
  *
  * <p>Pure Java so it is unit tested without Eclipse or Neovim.
  */
@@ -35,18 +37,22 @@ public final class InsertReplay {
     static final int CHUNK_CHARS = 80;
 
     /**
-     * What to replay.
+     * What to re-type.
      *
-     * @param textChunks       the typed text as raw characters for {@code nvim_feedkeys}, in pieces
-     *                         to send one by one
-     * @param baseLine1Based   where the insertion started in Neovim's buffer: 1-based line
-     * @param baseCol0Based    ... and 0-based UTF-8 byte column
-     * @param finalLine1Based  where Neovim's cursor goes once the text is typed: at Esc, where Vim
-     *                         leaves it (one character left of the caret); at a sync point, the caret
-     * @param finalCol0Based   ... 0-based UTF-8 byte column
+     * @param textChunks     the typed text as raw characters for {@code nvim_feedkeys}, in pieces
+     *                       to send one by one
+     * @param baseLine1Based where the insertion started in Neovim's buffer: 1-based line
+     * @param baseCol0Based  ... and 0-based UTF-8 byte column
+     * @param backOver       the typed text after the caret, on the caret's line, which Neovim's
+     *                       cursor moves back over, inside the insert, once the text is re-typed;
+     *                       {@code ""} for none ({@link InsertReplay#backOver} says when and why)
      */
-    public record Plan(List<String> textChunks, int baseLine1Based, int baseCol0Based,
-            int finalLine1Based, int finalCol0Based) {
+    public record Plan(List<String> textChunks, int baseLine1Based, int baseCol0Based, String backOver) {
+
+        /** A plan whose cursor stays at the end of the re-typed text. */
+        public Plan(List<String> textChunks, int baseLine1Based, int baseCol0Based) {
+            this(textChunks, baseLine1Based, baseCol0Based, "");
+        }
 
         /**
          * The same plan, its lines moved down by {@code lines}: for a plan made from a window of the
@@ -54,17 +60,7 @@ public final class InsertReplay {
          * stay, since such a window starts at a line start.
          */
         public Plan withLineOffset(int lines) {
-            return new Plan(textChunks, baseLine1Based + lines, baseCol0Based, finalLine1Based + lines, finalCol0Based);
-        }
-
-        /**
-         * The same plan, with Neovim's cursor ending at {@code line1Based} and {@code byteCol0Based}
-         * once the text is typed. Example: Esc with the caret on the empty line Eclipse shows after
-         * a final newline, which Neovim does not have: the cursor ends at the end of Neovim's last
-         * line instead ({@code editor/InsertTracker}).
-         */
-        public Plan endingAt(int line1Based, int byteCol0Based) {
-            return new Plan(textChunks, baseLine1Based, baseCol0Based, line1Based, byteCol0Based);
+            return new Plan(textChunks, baseLine1Based + lines, baseCol0Based, backOver);
         }
 
         /**
@@ -82,7 +78,8 @@ public final class InsertReplay {
          * the text was typed after, which Neovim keeps as {@code 'eol'}, not as a line. Example:
          * {@code z} and Enter typed there make {@code "alpha\nbeta\nz\n"}, Neovim's lines
          * {@code alpha}, {@code beta}, {@code z}; Enter, {@code z} and Enter would add an empty
-         * fourth line, which {@code .} would then repeat too.
+         * fourth line, which {@code .} would then repeat too. {@link #backOver} stays: it is text
+         * after the caret on the caret's line, which comes after any line break the text has.
          */
         public Plan typedOnANewLineAfter(int line1Based, int byteCol0Based) {
             List<String> chunks = new ArrayList<>(textChunks.size() + 1);
@@ -97,18 +94,20 @@ public final class InsertReplay {
                     chunks.set(chunks.size() - 1, rest);
                 }
             }
-            return new Plan(List.copyOf(chunks), line1Based, byteCol0Based, finalLine1Based, finalCol0Based);
+            return new Plan(List.copyOf(chunks), line1Based, byteCol0Based, backOver);
         }
     }
 
     /**
-     * What a <em>sync point</em> hands to Neovim: a {@code Ctrl} key Neovim handles in the middle of
-     * an insert Eclipse types (docs/design/INSERT_CTRL_KEYS.md, section 2). Unlike Esc, the insert goes
-     * on, so Neovim's cursor goes to the caret itself, not one character left of it.
+     * What a <em>sync point</em> hands to Neovim: Esc, or a {@code Ctrl} key Neovim handles in the
+     * middle of an insert Eclipse types (docs/design/INSERT_CTRL_KEYS.md, section 2). The typed text
+     * is re-typed, Neovim's cursor goes to the caret, and then the key is Neovim's to handle.
      *
      * <p>Example: Eclipse typed {@code foo bar} and the user presses {@code Ctrl+W}. {@code typed}
      * re-types {@code foo bar} into Neovim's still-open insert, the cursor goes after {@code bar},
-     * and then Neovim's own {@code <C-w>} deletes {@code bar} exactly as Vim does.
+     * and then Neovim's own {@code <C-w>} deletes {@code bar} exactly as Vim does. With Esc after
+     * {@code 3ihi}, Neovim's own Esc then inserts the two more {@code hi} the count asks for, and
+     * puts its cursor one character left, as Vim does.
      *
      * @param typed           what to re-type, or {@code null} when nothing was typed since the insert
      *                        began (or since the last sync point), or it is not one plain insertion:
@@ -132,7 +131,8 @@ public final class InsertReplay {
 
     /**
      * Whether a document change right now is the user typing in a plain Eclipse-driven insert, the
-     * only kind whose text is replayed into Neovim at Esc ({@link #plan}). Excluded, and why:
+     * only kind whose text is re-typed into Neovim at a sync point ({@link #syncPoint}). Excluded,
+     * and why:
      * <ul>
      *   <li>the editor is closed, or in Eclipse mode ({@code editorActive} false): no Vim insert;</li>
      *   <li>the change is Neovim's own, being applied to the document ({@code applyingNeovimChange}):
@@ -151,18 +151,8 @@ public final class InsertReplay {
     }
 
     /**
-     * @param before        document text when the first change of the insert happened (equals Neovim's buffer)
-     * @param after         document text now, at Esc
-     * @param baseOffset    offset of that first change in {@code before}
-     * @param caretAfter    caret offset in {@code after}
-     * @return the plan, or {@code null} if the edit is not a replayable plain insertion
-     */
-    public static Plan plan(String before, String after, int baseOffset, int caretAfter) {
-        return planTo(before, after, baseOffset, cursorAfterEsc(after, caretAfter));
-    }
-
-    /**
-     * The sync point for a {@code Ctrl} key Neovim handles while Eclipse types (see {@link SyncPoint}).
+     * The sync point for Esc or a {@code Ctrl} key Neovim handles while Eclipse types (see
+     * {@link SyncPoint}).
      *
      * @param before     document text when the first change since the insert began (or since the last
      *                   sync point) happened; {@code null} if nothing changed since
@@ -171,13 +161,13 @@ public final class InsertReplay {
      * @param caretAfter caret offset in {@code after}
      */
     public static SyncPoint syncPoint(String before, String after, int baseOffset, int caretAfter) {
-        Plan typed = before == null ? null : planTo(before, after, baseOffset, caretAfter);
+        Plan typed = before == null ? null : plan(before, after, baseOffset, caretAfter);
         int[] caret = lineAndByteCol(after, caretAfter);
         return new SyncPoint(typed, caret[0], caret[1]);
     }
 
-    /** @param finalOffset where Neovim's cursor goes once the text is typed, an offset in {@code after} */
-    private static Plan planTo(String before, String after, int baseOffset, int finalOffset) {
+    /** What to re-type, or {@code null} if the edit is not one plain insertion that can be typed. */
+    private static Plan plan(String before, String after, int baseOffset, int caretAfter) {
         String typed = insertedText(before, after, baseOffset);
         if (typed == null || typed.length() > MAX_REPLAY_CHARS) {
             return null;
@@ -187,8 +177,44 @@ public final class InsertReplay {
             return null;
         }
         int[] base = lineAndByteCol(before, baseOffset);
-        int[] last = lineAndByteCol(after, finalOffset);
-        return new Plan(chunks, base[0], base[1], last[0], last[1]);
+        return new Plan(chunks, base[0], base[1], backOver(after, baseOffset, baseOffset + typed.length(), caretAfter));
+    }
+
+    /**
+     * The typed text after the caret that Neovim's cursor moves back over, inside the insert, once
+     * the text is re-typed (with {@code <C-g>U<Left>}, {@code :help i_CTRL-G_U}); {@code ""} when the
+     * caret is not inside the typed text's last line.
+     *
+     * <p><b>Why, and why this way:</b> to match mini.pairs (mini.nvim's {@code mini.pairs}) as
+     * closely as is reasonable. Eclipse closes a bracket as mini.pairs does: typing {@code (} gives
+     * {@code ()}, the caret between them. mini.pairs moves Neovim's cursor back over the {@code )}
+     * with {@code <C-g>U<Left>}, a move that stays inside the insert: so Neovim's insert holds
+     * {@code hi()} and the move, a count repeats both, and {@code .} repeats them again. Re-typing
+     * Eclipse's text and then the same move gives Neovim the same insert. Example: {@code 3i}, then
+     * {@code hi(} typed in Eclipse (which adds the {@code )}), then Esc: {@code hi(hi(hi()))}, the
+     * cursor on the last {@code (}, as with mini.pairs in a terminal Neovim.
+     *
+     * <p>Where it stops matching: a caret on another line than the typed text's end (Java's
+     * <code>{</code>, Enter, and the <code>}</code> Eclipse put on the line after) gets no move:
+     * Neovim's cursor is put on the caret, and a count's copies go there. mini.pairs leaves the
+     * insert there ({@code <C-o>O}), which drops the count. Arrow keys that moved the caret back
+     * inside the typed text's last line become this move too: Neovim never sees Eclipse's arrows,
+     * while Vim's own {@code <Left>} would start a new insert and drop the count. A caret moved out
+     * of the typed text on its own line (Home, End, a click) gets no move either: the copies go at
+     * the caret, where Vim would drop the count. Example: {@code 3i}, {@code hi}, Home, Esc puts
+     * {@code hihi} at the start of the line.
+     *
+     * @param after     document text now
+     * @param typedFrom offset in {@code after} where the typed text starts
+     * @param typedTo   offset in {@code after} where it ends
+     * @param caret     caret offset in {@code after}
+     */
+    static String backOver(String after, int typedFrom, int typedTo, int caret) {
+        if (caret < typedFrom || caret >= typedTo) {
+            return "";
+        }
+        String over = after.substring(caret, typedTo);
+        return over.indexOf('\n') >= 0 || over.indexOf('\r') >= 0 ? "" : over;
     }
 
     /**
@@ -246,20 +272,6 @@ public final class InsertReplay {
             chunks.add(chunk.toString());
         }
         return chunks;
-    }
-
-    /** Offset where Vim's cursor ends up after {@code <Esc>}: one character left, unless at line start. */
-    static int cursorAfterEsc(String text, int caret) {
-        int c = Math.max(0, Math.min(caret, text.length()));
-        if (c == 0 || text.charAt(c - 1) == '\n' || text.charAt(c - 1) == '\r') {
-            return c; // at the start of a line: Vim does not move
-        }
-        int target = c - 1;
-        if (target > 0 && Character.isLowSurrogate(text.charAt(target))
-                && Character.isHighSurrogate(text.charAt(target - 1))) {
-            target--;
-        }
-        return target;
     }
 
     /**

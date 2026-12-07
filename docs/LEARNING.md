@@ -1064,8 +1064,9 @@ real input method is a manual check (docs/MANUAL_CHECKS.md, `ime-compose`).
 
 `i` goes to Neovim like any key; its `ModeChanged` notification switches the plug-in to "typing".
 From then on `KeyInterceptor` lets Eclipse insert characters itself, so content assist and auto
-indent work. On `Esc`, the typed text is replayed into Neovim and the document is pushed, so `.`
-can repeat it (see "Dot-repeat" in ARCHITECTURE.md).
+indent work. On `Esc`, the typed text is re-typed into Neovim and the document is pushed, and then
+Neovim gets the `Esc` itself, so `.` can repeat the text and a count (`3A;`) makes its copies (see
+"Dot-repeat" in ARCHITECTURE.md).
 
 ### 3.4 Ports and fakes: testing without Eclipse or Neovim
 

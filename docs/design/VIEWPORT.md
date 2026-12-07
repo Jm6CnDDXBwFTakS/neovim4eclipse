@@ -244,11 +244,14 @@ global-local, and an empty local value falls back to the global one.
   - `show` (Esc): a cursor outside the view is dragged in, one inside it stays (not moved for
     `'scrolloff'`).
 - **Insert mode** (D6): Eclipse scrolls alone, and its scrolls are not sent while it types
-  (Neovim's lines are behind). At Esc its top line goes to Neovim after the push and before `<Esc>`
-  (`session.setTopLine`, on the input thread), and `SET_TOPLINE`'s `show` runs as the last step,
-  once the cursor is final (after the replay's `setCursor` or the `<Esc>`; earlier, that cursor
-  would be put back off screen). Neovim's top lines and cursor reports are ignored while Esc is
-  handled (`KeyInput.isLeavingInsertMode`): the replay of the typed text runs in Neovim's old view,
+  (Neovim's lines are behind). At Esc its view goes to Neovim in one step, `SET_TOPLINE` on the
+  input thread (`session.leaveInsertTopLine`), last, once Neovim has handled the `<Esc>` (earlier,
+  it would drag the insert's cursor, and Neovim's Esc would put a count's copies where it was
+  dragged; before the `setCursor`, that would put the cursor back off screen). Its mode is `show`
+  when the editor no longer showed its caret (`ViewportFollower.caretInView`: the wheel scrolled it
+  away), and `keep` when it did: then a count's copies that run below the view keep Neovim's cursor
+  on the last one, and Neovim scrolls down to it, as Vim does (`3o` on the last visible line). Neovim's top lines and cursor reports are ignored while Esc is
+  handled (`KeyInput.isLeavingInsertMode`): the re-typing of the typed text runs in Neovim's old view,
   and its reports would scroll the editor back, or make Eclipse reveal the old caret, first. That
   span starts when Esc is routed on the UI thread, where Eclipse stops typing, not when the input
   thread starts the leave (`KeyInput.handOver`): on a loaded machine, Neovim's answer to

@@ -27,7 +27,7 @@ class KeyRouterTest {
         boolean neovimDriven;
         boolean eclipseTypingReady = true;
         final List<String> sent = new ArrayList<>();
-        final List<InsertReplay.Plan> leftInsert = new ArrayList<>();
+        final List<InsertReplay.SyncPoint> leftInsert = new ArrayList<>();
         /** Each sync point, as {@code key} after {@code sync}. */
         final List<String> synced = new ArrayList<>();
         final List<InsertReplay.SyncPoint> syncPoints = new ArrayList<>();
@@ -62,9 +62,9 @@ class KeyRouterTest {
         }
 
         @Override
-        public void leaveInsertModeAsync(InsertReplay.Plan replay) {
+        public void leaveInsertModeAsync(InsertReplay.SyncPoint sync) {
             eclipseTypingReady = false; // as the session does: keys until the mode change go to Neovim
-            leftInsert.add(replay);
+            leftInsert.add(sync);
         }
 
         @Override
@@ -177,18 +177,18 @@ class KeyRouterTest {
     }
 
     @Test
-    void escInInsertModeLeavesWithTheReplayPlan() {
+    void escInInsertModeLeavesWithTheSyncPoint() {
         neovim.typing = true;
-        InsertReplay.Plan plan = new InsertReplay.Plan(List.of("abc"), 1, 0, 1, 3);
-        router.setInsertReplaySupplier(() -> plan);
+        InsertReplay.SyncPoint sync = new InsertReplay.SyncPoint(null, 1, 3);
+        router.setSyncPointSupplier(() -> sync);
         assertEquals(List.of(true), type("<Esc>"));
         assertEquals(1, neovim.leftInsert.size());
-        assertSame(plan, neovim.leftInsert.get(0));
+        assertSame(sync, neovim.leftInsert.get(0));
         assertEquals(List.of(), neovim.sent);
     }
 
     @Test
-    void escWithoutAReplaySupplierLeavesWithNoPlan() {
+    void escWithoutASyncPointSupplierLeavesWithNone() {
         neovim.typing = true;
         type("<Esc>");
         assertEquals(1, neovim.leftInsert.size());
@@ -477,10 +477,10 @@ class KeyRouterTest {
     @Test
     void ctrlCEndsTheInsertAsEscDoes() {
         eclipseTypes("c");
-        InsertReplay.Plan plan = new InsertReplay.Plan(List.of("abc"), 1, 0, 1, 3);
-        router.setInsertReplaySupplier(() -> plan);
+        InsertReplay.SyncPoint sync = new InsertReplay.SyncPoint(null, 1, 3);
+        router.setSyncPointSupplier(() -> sync);
         assertEquals(List.of(true), type("<C-c>"));
-        assertEquals(List.of(plan), neovim.leftInsert);
+        assertEquals(List.of(sync), neovim.leftInsert);
         assertEquals(List.of(), neovim.synced);
     }
 

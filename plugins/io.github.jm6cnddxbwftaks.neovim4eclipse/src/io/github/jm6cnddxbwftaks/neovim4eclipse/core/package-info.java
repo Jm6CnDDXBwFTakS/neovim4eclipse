@@ -18,10 +18,11 @@
  *         <li>{@code NeovimConnection}: the {@code nvim --embed} process and the RPC connection
  *             ({@code core/rpc}), and closing them: {@code :qa!}, then waiting for the process
  *             (the channel is told first, so the expected end of Neovim's output is no error);</li>
- *         <li>{@code KeyInput}: what happens when a key is sent (pending commands, insert replay,
- *             macros, host {@code :} commands). It does not know the session: it is given
- *             {@code StateSync}, {@code StatusTracker} and its own small {@code KeyInput.Neovim}
- *             interface, so the session depends on it and not the other way round;</li>
+ *         <li>{@code KeyInput}: what happens when a key is sent (pending commands, the re-typing
+ *             at Esc and other sync points, macros, host {@code :} commands). It does not know the
+ *             session: it is given {@code StateSync}, {@code StatusTracker} and its own small
+ *             {@code KeyInput.Neovim} interface, so the session depends on it and not the other
+ *             way round;</li>
  *         <li>{@code DocumentBuffers}: one Neovim buffer per Eclipse document, the editors'
  *             windows, and which buffer and window are attached (the Neovim side;
  *             {@code EditorBuffers}, below, is the Eclipse side); {@code EditorWindows} keeps which

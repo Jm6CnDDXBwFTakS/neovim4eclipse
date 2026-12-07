@@ -329,7 +329,6 @@ public final class NeovimEditorController implements AutoCloseable {
                 lines -> session.scrollLinesAsync(buffer, lines),
                 () -> neovimHandlesMouse() && !styledText.getWordWrap(), // wrapped, nothing scrolls sideways
                 cells -> session.scrollColumnsAsync(buffer, cells));
-        keyInterceptor.setInsertReplaySupplier(this::consumeInsertReplayPlan);
         keyInterceptor.setSyncPointSupplier(this::consumeSyncPoint);
         keyInterceptor.setCompletion(this::runCompletion);
         keyInterceptor.setEclipseBinding(this::runEclipseBinding);
@@ -370,18 +369,22 @@ public final class NeovimEditorController implements AutoCloseable {
         });
         // Eclipse scrolled alone while it typed (D6): its view is kept, and Neovim's window,
         // which has the lines and the final cursor now, is scrolled to it; a cursor the view
-        // left behind is dragged in, as Neovim's own wheel would have dragged it. Read on the
-        // UI thread, which never waits for the session's threads (no deadlock).
+        // left behind is dragged in, as Neovim's own wheel would have dragged it, but only if the
+        // editor no longer showed its caret: else a count's copies below the view keep Neovim's
+        // cursor on the last, and Neovim scrolls to it. Read on the UI thread, which never waits
+        // for the session's threads (no deadlock).
         session.setLeaveInsertView(() -> {
             int[] view = { 0, ViewportSize.NO_LEFTCOL };
+            boolean[] caretShown = { true };
             SwtUiExecutor.INSTANCE.syncExec(() -> {
                 if (!closed && !styledText.isDisposed()) {
                     view[0] = viewport.eclipseTopLine();
                     view[1] = viewport.eclipseLeftCol(); // Eclipse kept its caret in view sideways too
+                    caretShown[0] = viewport.caretInView();
                 }
             });
             try {
-                session.showTopLine(buffer, view[0], view[1]);
+                session.leaveInsertTopLine(buffer, view[0], view[1], caretShown[0]);
             } catch (Exception e) {
                 LOG.log(Level.FINE, "the editor's view at Esc", e);
             }
@@ -584,7 +587,7 @@ public final class NeovimEditorController implements AutoCloseable {
      * same UI queue). Only for this editor's buffer and in Neovim mode, and not while Eclipse types
      * or Esc is handled: Neovim's lines are behind until the push at Esc, so its view is of another
      * text (decision D6: Eclipse scrolls alone in insert mode, and its view is kept at Esc; the
-     * replay of the typed text would otherwise scroll the editor back first). Session thread.
+     * re-typing of the typed text would otherwise scroll the editor back first). Session thread.
      */
     private void onNeovimTopLine(ViewportPort.TopLine top) {
         // Dropped while the attach places Neovim's cursor at the caret, as the cursor reports are:
@@ -1297,15 +1300,10 @@ public final class NeovimEditorController implements AutoCloseable {
         modeStatus.setRecording(register);
     }
 
-    /** Whether a document change right now is typing to replay at Esc; see {@link InsertReplay#tracksChange}. */
+    /** Whether a document change right now is typing to re-type at Esc; see {@link InsertReplay#tracksChange}. */
     private boolean isTrackableInsertChange() {
         return InsertReplay.tracksChange(!closed && neovimModeActive, synchronizer.isApplyingRemote(),
                 session.getMode(), session.isNeovimDrivenInsert());
-    }
-
-    /** Called by the key listener at Esc, on the UI thread. */
-    private InsertReplay.Plan consumeInsertReplayPlan() {
-        return styledText.isDisposed() ? null : insertTracker.consumePlan(offsets.caretModelOffset());
     }
 
     /**
@@ -1359,7 +1357,10 @@ public final class NeovimEditorController implements AutoCloseable {
         });
     }
 
-    /** Called by the key listener at a sync point (a Ctrl key Neovim handles while Eclipse types), on the UI thread. */
+    /**
+     * Called by the key listener at a sync point (Esc, or a Ctrl key Neovim handles while Eclipse
+     * types), on the UI thread.
+     */
     private InsertReplay.SyncPoint consumeSyncPoint() {
         return styledText.isDisposed() ? null : insertTracker.consumeSyncPoint(offsets.caretModelOffset());
     }

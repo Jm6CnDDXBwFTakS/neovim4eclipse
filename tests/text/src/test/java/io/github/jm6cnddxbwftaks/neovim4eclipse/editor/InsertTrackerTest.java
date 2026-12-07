@@ -17,7 +17,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
 
 /**
  * {@link InsertTracker} keeps only a window of the lines an insert touched. Each case checks that the
- * plan equals the one made from the whole document before and after ({@link InsertReplay#plan}),
+ * plan equals the one made from the whole document before and after ({@link InsertReplay#syncPoint}),
  * which is what the tracker did before it kept a window.
  */
 class InsertTrackerTest {
@@ -40,8 +40,8 @@ class InsertTrackerTest {
     /** The tracker's plan, checked against the whole-document plan. */
     private InsertReplay.Plan planAt(int caret) {
         InsertReplay.Plan expected = wholeBefore == null ? null
-                : InsertReplay.plan(wholeBefore, document.get(), firstOffset, caret);
-        InsertReplay.Plan plan = tracker.consumePlan(caret);
+                : InsertReplay.syncPoint(wholeBefore, document.get(), firstOffset, caret).typed();
+        InsertReplay.Plan plan = tracker.consumeSyncPoint(caret).typed();
         assertEquals(expected, plan);
         return plan;
     }
@@ -58,48 +58,47 @@ class InsertTrackerTest {
 
     /**
      * Text typed on the empty line Eclipse shows after the final newline: Neovim has no such line,
-     * so the replay types it as a new line after the end of {@code gamma}, the last line Neovim has
-     * (an Enter first). The final cursor is on the {@code z}, as the plain plan has it.
+     * so it is re-typed as a new line after the end of {@code gamma}, the last line Neovim has (an
+     * Enter first).
      */
     @Test
     void textTypedOnTheEmptyLineAfterTheFinalNewlineIsANewLineForNeovim() throws Exception {
         edit(17, 0, "z"); // "alpha\nbeta\ngamma\nz"
-        InsertReplay.Plan plain = InsertReplay.plan(wholeBefore, document.get(), firstOffset, 18);
-        InsertReplay.Plan plan = tracker.consumePlan(18);
-        assertEquals(List.of("\r", "z"), plan.textChunks());
-        assertEquals(3, plan.baseLine1Based());
-        assertEquals(5, plan.baseCol0Based(), "the end of gamma");
-        assertEquals(plain.finalLine1Based(), plan.finalLine1Based());
-        assertEquals(plain.finalCol0Based(), plan.finalCol0Based());
-        assertEquals(4, plan.finalLine1Based(), "on the z");
+        InsertReplay.SyncPoint sync = tracker.consumeSyncPoint(18);
+        assertEquals(new InsertReplay.Plan(List.of("\r", "z"), 3, 5), sync.typed(), "after the end of gamma");
+        assertEquals(List.of(4, 1), List.of(sync.caretLine1Based(), sync.caretCol0Based()), "after the z");
     }
 
     /**
      * {@code z} and Enter on the empty line after the final newline: Neovim gets one line {@code z},
-     * and the cursor ends at its end, as the caret is on the empty line Eclipse shows after it.
+     * and the cursor goes to its end, as the caret is on the empty line Eclipse shows after it.
      */
     @Test
     void aLineTypedOnTheEmptyLineAfterTheFinalNewlineIsOneLineForNeovim() throws Exception {
         edit(17, 0, "z\n"); // "alpha\nbeta\ngamma\nz\n"
-        InsertReplay.Plan plan = tracker.consumePlan(document.getLength());
-        assertEquals(List.of("\r", "z"), plan.textChunks());
-        assertEquals(4, plan.finalLine1Based(), "on Neovim's last line, z");
-        assertEquals(1, plan.finalCol0Based());
+        InsertReplay.SyncPoint sync = tracker.consumeSyncPoint(document.getLength());
+        assertEquals(List.of("\r", "z"), sync.typed().textChunks());
+        assertEquals(List.of(4, 1), List.of(sync.caretLine1Based(), sync.caretCol0Based()), "on Neovim's last line, z");
     }
 
     /**
      * Esc with the caret moved down to the empty line after the final newline, after typing on line
-     * 1: the cursor ends at the end of {@code gamma}, the last line Neovim has, not on a line 4 it
+     * 1: the cursor goes to the end of {@code gamma}, the last line Neovim has, not to a line 4 it
      * does not have.
      */
     @Test
     void escOnTheEmptyLineAfterTheFinalNewlineEndsOnNeovimsLastLine() throws Exception {
         edit(0, 0, "x"); // "xalpha\nbeta\ngamma\n"
-        InsertReplay.Plan plan = tracker.consumePlan(document.getLength());
-        assertEquals(List.of("x"), plan.textChunks());
-        assertEquals(1, plan.baseLine1Based());
-        assertEquals(3, plan.finalLine1Based());
-        assertEquals(5, plan.finalCol0Based(), "the end of gamma");
+        InsertReplay.SyncPoint sync = tracker.consumeSyncPoint(document.getLength());
+        assertEquals(new InsertReplay.Plan(List.of("x"), 1, 0), sync.typed());
+        assertEquals(List.of(3, 5), List.of(sync.caretLine1Based(), sync.caretCol0Based()), "the end of gamma");
+    }
+
+    /** {@code (} typed, Eclipse added {@code )}: the move back over it is kept in the window too. */
+    @Test
+    void theTypedTextAfterTheCaretIsMovedBackOver() throws Exception {
+        edit(10, 0, "()"); // "beta()"
+        assertEquals(")", planAt(11).backOver());
     }
 
     /** The same at a sync point ({@code Ctrl+W} after the text): typed as a new line too. */
@@ -189,7 +188,7 @@ class InsertTrackerTest {
         assertEquals(2, sync.caretLine1Based());
         assertEquals(8, sync.caretCol0Based());
         assertEquals(document.getNumberOfLines(), sync.documentLines());
-        assertNull(tracker.consumePlan(14), "started over: nothing typed since");
+        assertNull(tracker.consumeSyncPoint(14).typed(), "started over: nothing typed since");
     }
 
     @Test

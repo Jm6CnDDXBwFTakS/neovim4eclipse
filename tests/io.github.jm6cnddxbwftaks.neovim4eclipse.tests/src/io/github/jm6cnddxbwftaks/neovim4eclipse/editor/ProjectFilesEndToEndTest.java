@@ -490,7 +490,7 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
 
     /**
      * A script's {@code :edit!} while Eclipse types in insert mode: the text Eclipse typed is in the
-     * document only until Esc replays it into Neovim, so the reload must neither drop it from the
+     * document only until Esc re-types it into Neovim, so the reload must neither drop it from the
      * document nor have it inserted twice.
      */
     @Test

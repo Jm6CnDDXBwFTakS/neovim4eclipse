@@ -31,9 +31,10 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimModes;
  *   <li><b>Pending commands</b> ({@code f}, {@code r}, {@code gg}, ...): Neovim is blocked, so
  *       nothing else is asked (see {@link #input}).</li>
  *   <li><b>Insert mode</b>: Eclipse types; entering insert decides whether Neovim must see the keys
- *       instead ({@link #isNeovimDrivenInsert}); leaving it replays the typed text into Neovim so
- *       {@code .} can repeat it ({@link #leaveInsertMode}); a {@code Ctrl} key Neovim handles in the
- *       middle of it does the same without leaving ({@link #syncInsertThenInput}).</li>
+ *       instead ({@link #isNeovimDrivenInsert}); Esc and a {@code Ctrl} key Neovim handles in the
+ *       middle of it are <em>sync points</em>: the typed text is re-typed into Neovim's insert, and
+ *       then Neovim handles the key itself, so {@code .} and a count repeat the text
+ *       ({@link #leaveInsertMode}, {@link #syncInsertThenInput}).</li>
  *   <li><b>Macro playback</b> ({@code @a}): buffer events are held back and the final text is
  *       pulled once ({@link #syncBufferAfterMacro}).</li>
  *   <li><b>The mouse</b> in normal and visual mode goes the same way as a key ({@link #mouse}).</li>
@@ -80,6 +81,15 @@ final class KeyInput {
          * @return {@code true} if typed, {@code false} if Neovim was not in an insert
          */
         boolean typeText(String text) throws Exception;
+
+        /**
+         * Moves the cursor left over {@code text} inside the open insert, with {@code <C-g>U<Left>}
+         * ({@link LuaScripts#BACK_OVER}): the typed text after Eclipse's caret, so that a count and
+         * {@code .} repeat the move with the text, as mini.pairs' own move is repeated.
+         *
+         * @return {@code true} if moved, {@code false} if Neovim was not in Insert mode
+         */
+        boolean backOver(String text) throws Exception;
 
         /**
          * Returns once Neovim has consumed all pending input. Any cheap request does that, because
@@ -192,10 +202,10 @@ final class KeyInput {
     /**
      * Set while {@link #leaveInsertMode} runs, until Neovim's state is read at its end, and while
      * {@link #syncInsertThenInput} hands the typed text over, until its key is sent. What Neovim
-     * reports until then is of text it does not have yet (the replay types into the old lines) or of
+     * reports until then is of text it does not have yet (the re-typing types into the old lines) or of
      * a cursor about to be dragged into the editor's view, so the editor ignores those cursors and
      * top lines ({@code NeovimSession.isLeavingInsertMode}). Example: the caret on line 1, the wheel
-     * scrolled the editor to line 101 in insert mode; the replay's cursor report on line 1 would
+     * scrolled the editor to line 101 in insert mode; the re-typing's cursor report on line 1 would
      * make Eclipse reveal line 1 before the editor's view is sent.
      */
     private volatile boolean leavingInsert;
@@ -211,10 +221,14 @@ final class KeyInput {
      */
     private final AtomicInteger handOversQueued = new AtomicInteger();
     /**
-     * Runs at Esc once Neovim's cursor is final (after the push, the replay's cursor or the
-     * {@code <Esc>}): the editor's view goes to Neovim ({@code NeovimSession.showTopLine}). After
-     * the cursor, because the view step may drag the cursor, and a later {@code setCursor} would
-     * move it back off the screen. {@code null} for none.
+     * Sends the editor's view to Neovim ({@code NeovimSession.leaveInsertTopLine}), which drags a
+     * cursor outside the view into it when the editor no longer showed its caret (the wheel scrolled
+     * it away while Eclipse typed). At Esc it runs once the {@code <Esc>} is handled, so only a
+     * Normal-mode cursor is dragged: the insert's cursor must stay on the caret
+     * for Neovim's Esc, whose count copies the insert there ({@link #leaveInsertMode}). At a
+     * {@code Ctrl} key's sync point it runs before the key, once Neovim's cursor is on the caret.
+     * After the cursor in both, because a later {@code setCursor} would move the cursor back off
+     * the screen. {@code null} for none.
      */
     private volatile Runnable leaveInsertView;
     /** Set by a lone {@code @}: the next key names the macro register and starts the playback. */
@@ -643,29 +657,65 @@ final class KeyInput {
     }
 
     /**
-     * Leaves insert mode after Eclipse handled the typing.
+     * Leaves an insert Eclipse typed: Esc is a sync point ({@link #syncInsertThenInput}), its key
+     * {@code <Esc>}, and Neovim does all of Esc itself.
+     * <ol>
+     *   <li>Steps 1 to 3 of a sync point ({@link #handOverTypedText}): the typed text is re-typed
+     *       into Neovim's insert, the document is pushed (Eclipse's text is authoritative:
+     *       auto-indent, a closing bracket), and Neovim's cursor goes to the caret.</li>
+     *   <li>{@code <Esc>} is sent, with buffer events on, also when the hand-over failed. Neovim
+     *       then does what Vim's Esc does: it repeats the insert for a count ({@code 3ihi} gives
+     *       {@code hihihi}, {@code 2o} two lines with Neovim's own indent), runs
+     *       {@code InsertLeave}, and puts its cursor one character left. The count's copies reach
+     *       the document as buffer events, as any change of Neovim's does. Without a count the
+     *       insert's text is already in the document, and Esc changes nothing.</li>
+     *   <li>The editor's view goes to Neovim ({@link #leaveInsertView}), last, so that it drags
+     *       only a Normal-mode cursor.</li>
+     * </ol>
+     * Example: {@code 3i}, {@code hi} typed in Eclipse, Esc: Neovim gets {@code hi}, its cursor after
+     * it, then {@code <Esc>}, and the document gets {@code hihi} more, the caret on the last {@code i}.
      *
-     * <p>With a {@code replay} plan, the typed text is first re-typed into Neovim's insert mode
-     * (Neovim's buffer still has the text from before the insert), so that Neovim records it for
-     * {@code .} and {@code ".}, and then {@code <Esc>} is sent. Eclipse's document is authoritative
-     * (it may differ from what Neovim produced: auto-indent, bracket completion), so it is pushed
-     * afterward and the cursor is put where Vim leaves it after Esc.
+     * <p>Without a plan (nothing typed, or not one plain insertion) only the document is pushed and
+     * the cursor put on the caret: the text is right, but {@code .} and a count know no typed text
+     * ({@code 3o} still opens its two more lines, empty, as Vim's {@code 3o<Esc>} does).
      *
-     * <p>Without a plan, or if the replay fails, the document is pushed first and then {@code <Esc>}
-     * is sent: the text is right, but {@code .} does not know what was typed.
-     *
-     * @param replay what to re-type, or {@code null}
+     * @param sync what to hand over, or {@code null} for nothing but the document
      */
-    void leaveInsertMode(InsertReplay.Plan replay) throws Exception {
+    void leaveInsertMode(InsertReplay.SyncPoint sync) throws Exception {
         leavingInsert = true;
         handOverStarted();
         try {
-            leaveInsertModeNow(replay);
+            try {
+                if (!handOverTypedText(sync, false)) {
+                    LOG.warning("Neovim was no longer in insert mode, so the typed text was not re-typed "
+                            + "(it would have run as commands); dot-repeat and a count will not include it");
+                }
+            } finally {
+                // Sent even where Neovim had left the insert behind Eclipse's back (a timer's
+                // stopinsert, handOverTypedText then typed nothing): in Normal mode <Esc> only ends a
+                // pending command, and the editor's insert ends with the mode Neovim reports. And
+                // sent when the hand-over failed (a request timed out): Neovim would otherwise stay
+                // in insert mode with Eclipse's typing paused, until the next Esc.
+                nvim.type("<Esc>");
+            }
+            nvim.awaitKeysConsumed(); // the count's copies have been dispatched, the cursor has moved
+            // The view last, after the Esc: SET_TOPLINE's `show` drags a cursor outside the editor's
+            // view into it, and before the Esc that would be the insert's cursor, so Neovim's Esc
+            // (a count's copies, '^, InsertLeave) would act where it was dragged. Example: 3ihi on
+            // line 1, the wheel scrolled the editor to line 101, Esc: the copies belong on line 1.
+            // After the Esc it moves a Normal-mode cursor only, as the editor's view asks (D6).
+            Runnable view = leaveInsertView;
+            if (view != null) {
+                view.run();
+            }
         } finally {
             leavingInsert = false;
+            neovimDrivenInsert = false;
+            neovimOwnsInsert = false;
+            handBackPending = false;
         }
         // After the flag: the editor ignores Neovim's cursor and top line while Esc is handled
-        // (the replay's and the <Esc>'s reports would scroll the editor to the old caret), and
+        // (the re-typing's and the <Esc>'s reports would scroll the editor to the old caret), and
         // takes the final ones from here.
         state.syncModeAndCursor();
     }
@@ -710,67 +760,15 @@ final class KeyInput {
         handOversQueued.updateAndGet(n -> Math.max(0, n - 1));
     }
 
-    private void leaveInsertModeNow(InsertReplay.Plan replay) throws Exception {
-        Runnable push = leaveInsertPush.get();
-        boolean replayed = replay != null && replayTypedText(replay);
-        if (replayed) {
-            try {
-                if (push != null) {
-                    push.run();
-                }
-                nvim.setCursor(replay.finalLine1Based(), replay.finalCol0Based());
-            } finally {
-                state.setSuppressBufferEvents(false);
-            }
-        } else {
-            if (push != null) {
-                push.run(); // its echo is dropped by the push itself (LuaScripts.SET_LINES_MARKED)
-            }
-            nvim.type("<Esc>");
-        }
-        Runnable view = leaveInsertView;
-        if (view != null) {
-            nvim.awaitKeysConsumed(); // the <Esc> has moved the cursor
-            view.run();
-        }
-        neovimDrivenInsert = false;
-        neovimOwnsInsert = false;
-        handBackPending = false;
-    }
-
-    /**
-     * Types the plan's text at its base position in Neovim's insert mode, then {@code <Esc>}.
-     * Leaves buffer events suppressed on success (the caller resumes them after pushing the
-     * document; applying them would insert the text twice) and resumes them on failure.
-     *
-     * @return {@code true} if the text was typed and insert mode was left
-     */
-    private boolean replayTypedText(InsertReplay.Plan plan) {
-        state.setSuppressBufferEvents(true);
-        try {
-            if (!typeAtBase(plan)) {
-                LOG.warning("Neovim was no longer in insert mode, so the typed text was not replayed "
-                        + "(it would have run as commands); dot-repeat will not include it");
-                state.setSuppressBufferEvents(false);
-                return false;
-            }
-            nvim.type("<Esc>");
-            nvim.awaitKeysConsumed();
-            return true;
-        } catch (Exception e) {
-            LOG.log(Level.WARNING, "replaying typed text into Neovim failed; dot-repeat will not include it", e);
-            state.setSuppressBufferEvents(false);
-            return false;
-        }
-    }
-
     /**
      * Types the plan's text at its base position into Neovim's open insert, with no mapping or
      * abbreviation applied ({@link Neovim#typeText}), so the user's own insert mappings can stay
      * (docs/design/INSERT_CTRL_KEYS.md, section 3). Example: with {@code inoremap jk <Esc>}, Eclipse's
      * typed {@code jk} is re-typed as two letters and does not end the insert half way.
      * {@link Neovim#awaitKeysConsumed()} follows every chunk, so the text is processed before the
-     * next step.
+     * next step. Then, if the caret is inside the typed text's last line, the cursor moves back to
+     * it inside the insert ({@link Neovim#backOver}), as mini.pairs moves it back over the bracket
+     * it closed: the count and {@code .} repeat the move with the text.
      *
      * @return {@code false} if Neovim was not in an insert (any more), so the rest was not typed:
      *         the text must not become Normal-mode commands ({@link LuaScripts#TYPE_TEXT})
@@ -783,16 +781,22 @@ final class KeyInput {
             }
             nvim.awaitKeysConsumed();
         }
+        if (!plan.backOver().isEmpty()) {
+            if (!nvim.backOver(plan.backOver())) {
+                return false;
+            }
+            nvim.awaitKeysConsumed();
+        }
         return true;
     }
 
     /**
      * A <em>sync point</em>: a {@code Ctrl} key Neovim handles in the middle of an insert Eclipse
-     * types (docs/design/INSERT_CTRL_KEYS.md, section 2). Example: Eclipse typed {@code foo bar}, the
-     * user presses {@code Ctrl+W}.
+     * types (docs/design/INSERT_CTRL_KEYS.md, section 2); Esc is one too ({@link #leaveInsertMode}).
+     * Example: Eclipse typed {@code foo bar}, the user presses {@code Ctrl+W}.
      * <ol>
-     *   <li>The typed text is re-typed into Neovim's still-open insert ({@code foo bar}), as at Esc
-     *       but without the {@code <Esc>}, so the insert Neovim records goes on.</li>
+     *   <li>The typed text is re-typed into Neovim's still-open insert ({@code foo bar}), so the
+     *       insert Neovim records goes on.</li>
      *   <li>The document is pushed: Eclipse's text is authoritative (auto-indent, a closing bracket
      *       Eclipse added, or typing the re-typing cannot express).</li>
      *   <li>Neovim's cursor goes to the caret, and Neovim's window to the editor's view (Eclipse
@@ -845,7 +849,7 @@ final class KeyInput {
         leavingInsert = true;
         handOverStarted();
         try {
-            inInsert = handOverTypedText(sync);
+            inInsert = handOverTypedText(sync, true);
         } finally {
             leavingInsert = false;
         }
@@ -853,6 +857,8 @@ final class KeyInput {
             // Neovim left the insert behind Eclipse's back (a timer's stopinsert): the key is not sent
             // either, since in Normal mode Ctrl-W or Ctrl-R is another command. The editor hears the
             // real mode and ends its insert; the document is already pushed.
+            LOG.warning("Neovim was no longer in insert mode, so the typed text was not re-typed "
+                    + "(it would have run as commands) and the key was not sent");
             state.publishState();
             return;
         }
@@ -956,12 +962,16 @@ final class KeyInput {
     }
 
     /**
-     * Steps 1 to 3 of {@link #syncInsertThenInput}.
+     * Steps 1 to 3 of {@link #syncInsertThenInput}, and of {@link #leaveInsertMode}: the one place
+     * typed text is re-typed into Neovim.
+     *
+     * @param viewBeforeKey whether the editor's view goes to Neovim here ({@link #leaveInsertView}):
+     *                      at a {@code Ctrl} key, not at Esc, which sends it after its key
      *
      * @return {@code false} if Neovim was found outside an insert, so the typed text was not
-     *         re-typed and the key must not be sent
+     *         re-typed (the caller logs it) and a {@code Ctrl} key must not be sent
      */
-    private boolean handOverTypedText(InsertReplay.SyncPoint sync) throws Exception {
+    private boolean handOverTypedText(InsertReplay.SyncPoint sync, boolean viewBeforeKey) throws Exception {
         Runnable push = leaveInsertPush.get();
         boolean inInsert = true;
         state.setSuppressBufferEvents(true);
@@ -970,10 +980,6 @@ final class KeyInput {
             if (typed != null) {
                 try {
                     inInsert = typeAtBase(typed);
-                    if (!inInsert) {
-                        LOG.warning("Neovim was no longer in insert mode, so the typed text was not "
-                                + "re-typed (it would have run as commands) and the key was not sent");
-                    }
                 } catch (Exception e) {
                     // The push below still makes the text right; only . misses the typed text.
                     LOG.log(Level.WARNING, "re-typing the typed text into Neovim failed; dot-repeat will not include it", e);
@@ -988,7 +994,7 @@ final class KeyInput {
         } finally {
             state.setSuppressBufferEvents(false);
         }
-        Runnable view = leaveInsertView;
+        Runnable view = viewBeforeKey ? leaveInsertView : null;
         if (view != null) {
             nvim.awaitKeysConsumed();
             view.run();

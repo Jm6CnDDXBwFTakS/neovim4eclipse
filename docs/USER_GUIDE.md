@@ -1131,12 +1131,26 @@ Restart Neovim...*, a new executable, or Eclipse), as in a terminal.
 
 `A`, type some text, `Esc`, then `j` and `.` repeats the typed text on the next line (likewise `cw`, `o`,
 `i`, ... followed by text, and `".p`). Eclipse does the typing; when you press Esc the plugin re-types that
-text into Neovim's insert mode so Neovim records it for `.`, then makes Eclipse's text authoritative again.
+text into Neovim's insert mode so Neovim records it for `.`, makes Eclipse's text authoritative again,
+and then hands the Esc to Neovim, which ends the insert as in a terminal.
+
+Counts work too, since Neovim's own Esc makes the copies: `3A;` then Esc gives `;;;`, `3ihi` gives
+`hihihi`, and `2o` opens two lines, the second with Neovim's own `'autoindent'`. One `u` undoes it,
+and `.` repeats it with the count.
+
+A bracket Eclipse closes for you is re-typed as mini.pairs would type it: `3i`, `hi(` (Eclipse adds
+the `)`), Esc gives `hi(hi(hi()))`, as with mini.pairs in a terminal Neovim. This is done specifically
+to match mini.pairs as closely as is reasonable. Where it stops matching: when the caret is on
+another line than the end of what you typed (Java's `{` and Enter, with Eclipse's `}` on the line
+after), a count's copies go at the caret, where mini.pairs would drop the count; when Home, End or
+a click moved the caret out of the text on its line, the copies go at the caret too, where Vim would
+drop the count; and arrow keys that moved the caret back inside the text on its last line count as
+such a move, where Vim's own arrow keys would start a new insert.
 
 This applies when the insert was a plain insertion at one spot. It is **not** recorded (the text stays
-correct, but `.` repeats only the command without the text) when you delete text before the insertion
-point, edit in two places in one insert, or paste more than 1000 characters. Counts (`3Afoo`) and Replace
-mode (`R`) are also not repeated by Neovim in this mode. Your insert-mode mappings and abbreviations
+correct, but `.` repeats only the command without the text, and a count copies none of it) when you
+delete text before the insertion point, edit in two places in one insert, or paste more than 1000
+characters. Replace mode (`R`) is also not repeated by Neovim in this mode. Your insert-mode mappings and abbreviations
 are kept: the re-typing applies none of them (a `jk` mapped to `Esc` cannot end it half way), and they
 work wherever Neovim reads the keys itself, as in a block-visual `I` or for the `Ctrl` keys ticked for
 insert mode. While Eclipse types, they do not apply: Eclipse inserts what you type.

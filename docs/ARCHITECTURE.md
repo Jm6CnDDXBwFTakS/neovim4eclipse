@@ -529,9 +529,11 @@ controller's UI queue scrolls the editor (`ITextViewer.setTopIndex`, in document
 caption where Neovim's top line is hidden) and then places the caret, which is then on screen and
 causes no reveal of its own. The other way round is `LuaScripts.SET_TOPLINE` (`winrestview`, which
 keeps the cursor visible): on attach; and at Esc, after Eclipse scrolled alone while it typed, in
-mode `show` (a cursor outside the view is dragged in), as a last step once Neovim's cursor is final
-(`KeyInput`'s leave-insert view hook). While Esc is handled, Neovim's cursors and top lines are
-ignored: the replay of the typed text runs in Neovim's old view, and its cursor would make Eclipse
+mode `show` (a cursor outside the view is dragged in), as a last step once Neovim has handled the
+`<Esc>` (`KeyInput`'s leave-insert view hook), so that only a Normal-mode cursor is dragged; and only
+if the editor no longer showed its caret (`ViewportFollower.caretInView`), else in mode `keep`, so that
+a count's copies below the view keep Neovim's cursor on the last and Neovim scrolls to it. While Esc is handled, Neovim's cursors and
+top lines are ignored: the re-typing of the typed text runs in Neovim's old view, and its cursor would make Eclipse
 reveal the old caret. When the editor scrolls by itself in normal or
 visual mode (scroll bar, a reveal), the follower sees a top line other than the one last agreed at
 the next paint and sends it with `scrollToAsync` (newest only); the same script then drags the
@@ -1376,8 +1378,8 @@ keys* and to keep the editor in step with playback.
 - **Recording state:** `STATE_SNAPSHOT` returns `reg_recording()`; `NeovimSession` fires a recording
   listener on change and the controller shows `rec @a` after the mode in the status bar (`ModeLabels.text`).
 - **Insert while recording:** `isNeovimDrivenInsert()` is also set when `isRecording()`, so every key goes to
-  Neovim and the recording is complete. (When *not* recording, Eclipse types and the text is replayed at Esc
-  for `.`; replayed keys would also be recorded, but only exact keystrokes make a faithful macro.)
+  Neovim and the recording is complete. (When *not* recording, Eclipse types and the text is re-typed at Esc
+  for `.`; re-typed keys would also be recorded, but only exact keystrokes make a faithful macro.)
 - **`:` commands:** `commandAsync` types `:<cmd><CR>` instead of calling `nvim_command`, which Neovim
   would neither record nor remember for `@:`.
 - **Playback (`@x`):** `@` is a pending-character command (see "Pending commands"). The next key starts the
@@ -1436,7 +1438,10 @@ and are inserted there.
 ## Dot-repeat of text typed in insert mode
 
 Eclipse types in insert mode, so Neovim's redo buffer would only hold the entry command (`A`) and `.` would
-repeat an empty insert. At Esc `KeyInterceptor` asks the controller for a replay plan:
+repeat an empty insert, and a count (`3A;`) would have nothing to copy. So Esc is a *sync point*, the
+route a `Ctrl` key in the middle of the insert takes too (next section, and
+docs/design/INSERT_CTRL_KEYS.md, section 2), with `<Esc>` as its key. At Esc `KeyRouter` asks the
+controller for the sync point:
 
 1. `InsertTracker` (an `IDocumentListener`) keeps the text of the lines the insert touches, from before its
    *first* change, and that change's offset. At that moment the text equals Neovim's buffer. It keeps only
@@ -1444,29 +1449,52 @@ repeat an empty insert. At Esc `KeyInterceptor` asks the controller for a replay
    document is never copied whole on the UI thread. Which changes start it is decided by
    `util/InsertReplay.tracksChange`: typing in insert mode only, not Neovim's own changes, replace mode or
    a Neovim-driven insert.
-2. `util/InsertReplay.plan` checks that the window's text now is its text before plus one plain insertion
-   at that offset, and splits the inserted text into small chunks of raw text (any line break as `\r`,
-   Enter); the plan's lines are then moved down to the window's place in the document.
-3. `NeovimSession.leaveInsertModeAsync(plan)` first stops Eclipse's typing, on the UI thread
-   (`StateSync.pauseEclipseTyping`, as at a sync point): the mode is insert until Neovim reports Normal,
-   and a key typed meanwhile (the `:` of a fast `<Esc>:w`) must go to Neovim behind the Esc, not into the
-   document. From that moment, not only once the input thread starts, the editor ignores Neovim's cursor
-   reports and top lines (`KeyInput.handOver`, `isLeavingInsertMode`): until then they are of
-   Neovim's old text and view. Then, on the input thread, it moves Neovim's cursor to the insertion point,
-   types the text with `nvim_feedkeys(text, 'n')` (raw text, no mapping or abbreviation applied; each chunk
-   followed by a cheap request, which Neovim only answers after consuming the keys), sends `<Esc>`, then pushes
-   the lines changed since the insert began (`util/ChangedLines`, `BufferSynchronizer.pushChangedLinesToNeovim`,
-   not the whole document) of Eclipse's document (authoritative: it may
-   differ in auto-indent or bracket completion) and puts the cursor where Vim leaves it after Esc.
-4. While re-typing, Neovim's own buffer events are suppressed (`suppressBufferEvents`) because the document
-   already contains the text.
+2. `util/InsertReplay.syncPoint` checks that the window's text now is its text before plus one plain
+   insertion at that offset, and splits the inserted text into small chunks of raw text (any line break
+   as `\r`, Enter); the plan's lines are then moved down to the window's place in the document. If
+   Eclipse's caret is inside the typed text's last line (after Eclipse closed a bracket), the plan also
+   holds the text from the caret to the end, to move back over (`InsertReplay.backOver`).
+3. `NeovimSession.leaveInsertModeAsync(sync)` first stops Eclipse's typing, on the UI thread
+   (`StateSync.pauseEclipseTyping`): the mode is insert until Neovim reports Normal, and a key typed
+   meanwhile (the `:` of a fast `<Esc>:w`) must go to Neovim behind the Esc, not into the document. From
+   that moment, not only once the input thread starts, the editor ignores Neovim's cursor reports and
+   top lines (`KeyInput.handOver`, `isLeavingInsertMode`): until then they are of Neovim's old text and
+   view. Then, on the input thread, `KeyInput.leaveInsertMode` moves Neovim's cursor to the insertion
+   point, types the text with `nvim_feedkeys(text, 'n')` (raw text, no mapping or abbreviation applied;
+   each chunk followed by a cheap request, which Neovim only answers after consuming the keys), moves
+   back over the text after the caret with `<C-g>U<Left>` (`LuaScripts.BACK_OVER`), pushes the lines
+   changed since the insert began (`util/ChangedLines`, `BufferSynchronizer.pushChangedLinesToNeovim`,
+   not the whole document) of Eclipse's document (authoritative: it may differ in auto-indent or bracket
+   completion), and puts Neovim's cursor on the caret.
+4. While re-typing and pushing, Neovim's own buffer events are suppressed (`suppressBufferEvents`) because
+   the document already contains the text. Then they are on again, and `<Esc>` is sent: Neovim does all
+   of Esc itself, as in a terminal. A count's copies (`3ihi` gives `hihihi`, `2o` two lines with
+   Neovim's own indent) reach the document as buffer events; Neovim's cursor goes one character left.
+   Only then is the editor's view sent: it may drag the cursor into the view (only if the editor no
+   longer showed its caret, D6), and before the Esc it would have dragged the insert's cursor, so the
+   copies would have gone there. The editor takes
+   Neovim's final cursor once the Esc is handled. `<Esc>` is sent even when a step before it failed,
+   or Neovim would stay in insert mode with Eclipse's typing paused.
 5. Each chunk goes through `LuaScripts.TYPE_TEXT`, which types it only while Neovim is in Insert or Replace
    mode, checked in the same request. The text is whatever Eclipse typed (a paste from a web page, say),
    and in Normal mode it would be commands: a pasted `:!cmd` and a line break would run. If a timer or
-   autocommand of the user's config ended the insert meanwhile (`stopinsert`), nothing more is typed and
-   the old path runs (push, then Esc; `.` misses the text). At a sync point the key is not sent either.
+   autocommand of the user's config ended the insert meanwhile (`stopinsert`), nothing more is typed:
+   the push still makes the text right, and `.` misses it. At a `Ctrl` key's sync point the key is not
+   sent either.
 
-Any non-replayable edit yields no plan and the old path (push, then Esc) runs. The user's insert-mode
+The move back over the text after the caret is done with `<C-g>U<Left>` (`:help i_CTRL-G_U`)
+specifically to match mini.pairs as closely as is reasonable: mini.pairs closes a bracket with the same
+move, which stays inside the insert, so a count and `.` repeat it. Example: `3i`, `hi(` typed in Eclipse
+(which adds the `)`), Esc: `hi(hi(hi()))`, the cursor on the last `(`, as with mini.pairs in a terminal
+Neovim. It stops matching where the caret is on another line than the typed text's end (Java's `{`,
+Enter, Eclipse's `}` on the line after): there is no move, and a count's copies go at the caret, where
+mini.pairs leaves the insert (`<C-o>O`) and drops the count. Eclipse's arrow keys inside the typed text's
+last line become the same move, where Vim's own arrow keys would start a new insert; a caret moved out
+of the typed text on its own line (Home, End, a click) gets no move, and the copies go there. Details:
+docs/design/INSERT_CTRL_KEYS.md, section 2, "The closing bracket".
+
+Any edit that is not one plain insertion yields nothing to re-type: the push makes the document right,
+and `.` and a count know no typed text (`3o` still opens two more empty lines, as Vim's `3o<Esc>`). The user's insert-mode
 mappings and abbreviations stay: with `nvim_feedkeys`' `n` flag, a mapping such as `jk` to Esc cannot end
 the re-typing early, nor an abbreviation change it, so they need not be cleared at startup (and the
 text need not go through `nvim_input` in key notation, `<` as `<lt>`).
@@ -1487,7 +1515,7 @@ through `KeyInterceptor` (`KeyRouter.route` and the insert filter).
 3. Then the key: Neovim's own `<C-w>` deletes the word, and its change reaches the document as a buffer
    event. While Neovim is still in insert mode, a full sync follows, after which Eclipse types again:
    the handshake of an insert's start. `InsertTracker` starts over, so at Esc only the text typed since
-   is replayed, and `.` repeats the whole insert.
+   is re-typed, and `.` repeats the whole insert.
 4. A key after which Neovim waits for another (`Ctrl-R`, `Ctrl-V`, `Ctrl-K`) leaves Neovim answering
    no request: Neovim drives the insert, as after a block-visual `I`, until it has that key and is
    in plain insert mode again. Then the handshake of step 3 hands typing back to Eclipse
@@ -1699,10 +1727,9 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   (`FinalNewlines.neovimLineCount`). A caret Eclipse puts there (a click below the text, `Ctrl+End`)
   becomes Neovim's cursor at the end of its last line (`editor/DocumentPositions.offsetToCursor`, used
   wherever an Eclipse position becomes Neovim's cursor), since Neovim refuses a cursor on a line it
-  does not have; and text typed there is replayed at Esc as Enter and the text after that line's end,
+  does not have; and text typed there is re-typed at Esc as Enter and the text after that line's end,
   less a line break the text ends with, which takes the final newline's place
-  (`InsertReplay.Plan.typedOnANewLineAfter`), and a cursor after Esc counted there ends at that end
-  (`InsertTracker`). `offsetToCursor` is the only offset-to-position conversion the editor can call.
+  (`InsertReplay.Plan.typedOnANewLineAfter`, `InsertTracker`). `offsetToCursor` is the only offset-to-position conversion the editor can call.
   Behind them, `NeovimSession.setCursor` has a safety net for a position computed some other way:
   when Neovim refuses a line past its last one, the cursor goes to the end of the last line (only a
   refusal costs the extra calls).
@@ -1839,7 +1866,7 @@ reason is gone.
 | Which Neovim runs: the dedicated one if its files match the pinned tree hash, or one named program | `util/NvimExecutable`, `util/PluginNeovim.verified`, `util/InstallTree` | `NvimExecutableTest`, `PluginNeovimTest`, `InstallTreeTest`; CI's `releng/UpdateNeovimDownloads.java install` |
 | Per-key state snapshot | `core/StateSnapshot` | `StateSnapshotTest` |
 | A block's lines as document characters | `util/BlockSelection` | `BlockSelectionTest`, `NeovimSessionIntegrationTest` (needs nvim) |
-| Key-input pipeline: pending keys, insert replay, macro playback, host `:` on Enter | `core/KeyInput` (Neovim seen through `KeyInput.Neovim`; state through `StateSync`) | `KeyInputTest` (scripted fake Neovim: request order, suppressed events), `NeovimSessionIntegrationTest` (needs nvim) |
+| Key-input pipeline: pending keys, re-typing at Esc and sync points, macro playback, host `:` on Enter | `core/KeyInput` (Neovim seen through `KeyInput.Neovim`; state through `StateSync`) | `KeyInputTest` (scripted fake Neovim: request order, suppressed events), `NeovimSessionIntegrationTest` (needs nvim) |
 | Re-sync and who types the insert, after each key | `util/ModeTransition` | `ModeTransitionTest` |
 | One buffer per document | `core/DocumentBuffers` | `NeovimBufferIntegrationTest` (needs nvim) |
 | A window per editor: which token holds which window, the travel swap | `core/EditorWindows`, `core/EditorWindow`; Neovim side `core/DocumentBuffers`, `LuaScripts.WINDOWS` | `EditorWindowsTest`, `windows_spec.lua`, `NeovimWindowsIntegrationTest` (needs nvim) |

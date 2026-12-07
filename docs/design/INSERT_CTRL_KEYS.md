@@ -65,11 +65,12 @@ binds to the key (`IBindingService.getPerfectMatch`, `IHandlerService.executeCom
 
 ## 2. The sync point
 
-A claimed `Ctrl` key in an insert Eclipse types:
+A claimed `Ctrl` key in an insert Eclipse types, and `Esc` (below):
 
 1. **Re-type** the text Eclipse typed since the insert began (or since the last sync point) into
-   Neovim's still-open insert, as `Esc` does, but without the `Esc` (section 3: no user mapping or
-   abbreviation fires on text that was already typed).
+   Neovim's still-open insert (section 3: no user mapping or abbreviation fires on text that was
+   already typed). Then, if Eclipse's caret is inside that text's last line, move Neovim's cursor
+   back over the rest inside the insert (below, "The closing bracket").
 2. **Push the changed lines** to Neovim (section 4).
 3. **Put Neovim's cursor** at Eclipse's caret.
 4. **Send the key.** Neovim does the work: `Ctrl-W` deletes the word exactly as Vim does, `.` later
@@ -92,6 +93,56 @@ before the handshake's sync, so the caret lands on Neovim's cursor before Eclips
 Tests: `KeyRouterTest`, `KeyInputTest`, `InsertReplayTest` (unit), and the UI tests
 `EditorEndToEndTest.ctrlWWhileEclipseTypes…` (`.` repeats the whole insert), `ctrlUWhileEclipseTypes…`
 (only this insert's text) and `ctrlRWhileEclipseTypes…` (Neovim drives until it has the register).
+
+### Esc is a sync point
+
+`Esc` takes the same route, with `<Esc>` as its key (`KeyInput.leaveInsertMode`, which calls the
+same `handOverTypedText` for steps 1 to 3). So Neovim does all of `Esc` itself, as in a terminal:
+it repeats the insert for a count, runs `InsertLeave`, and puts its cursor one character left. A
+count's copies come back as buffer events, as any change of Neovim's does. Example: `3i`, `hi`
+typed in Eclipse, `Esc`: Neovim gets `hi` and then `<Esc>`, and the document gets `hihihi`, the
+caret on the last `i`. `3A;` gives `;;;`; `2o` and `2O` open the copy's line with Neovim's own
+`'autoindent'`. One `u` undoes it all, and `.` repeats it with the count.
+
+The push comes before `<Esc>`: Eclipse's text (its auto-indent, its closing bracket) is the
+insert's; only the copies are Neovim's. Text that is not one plain insertion is not re-typed: the
+push makes the document right, and the count has no typed text to copy (`3o` still opens two more
+empty lines, as Vim's `3o<Esc>` does).
+
+The editor's view goes to Neovim last, once Neovim has handled the `<Esc>` (docs/design/VIEWPORT.md,
+D6): its `show` drags a cursor outside the view into it, and before the `<Esc>` that would be the
+insert's cursor, where Neovim's Esc would then put the copies. `<Esc>` is sent even when a step
+before it failed, or Neovim would stay in insert mode with Eclipse's typing paused.
+
+Tests: `NeovimSessionIntegrationTest.aCountedInsertIsRepeatedByNeovimsEsc`, `aCountedAppend…`,
+`countedOpenLines…`, `aCountedInsertWithNothingReTyped…`; UI
+`EditorEndToEndTest.aCountedInsertTypedByEclipseIsRepeatedAtEsc`.
+
+### The closing bracket: matching mini.pairs
+
+Eclipse closes a bracket as you type its opening one: `(` gives `()`, the caret between them. The
+re-typed text is then `hi()`, with the caret before the `)`. Neovim's cursor is moved back over the
+`)` with `<C-g>U<Left>` (`:help i_CTRL-G_U`, `LuaScripts.BACK_OVER`), a move that stays inside the
+insert. This is done this way specifically to match mini.pairs as closely as is reasonable:
+mini.pairs closes a bracket in Neovim with the same move, so Neovim's insert holds the same keys,
+and a count and `.` repeat the same text. Example: `3i`, `hi(` typed in Eclipse (which adds the
+`)`), `Esc`: `hi(hi(hi()))`, the cursor on the last `(`, as mini.pairs gives in a terminal Neovim.
+A plain `<Left>` would start a new insert, and the count would copy only what came after it.
+`MiniIntegrationTest.aCountedInsertWithEclipsesClosingBracketMatchesMiniPairs` compares the two
+with the pinned mini.nvim, so a release of it that changes its own result fails there.
+
+The move is counted in characters as Neovim counts them (`strchars`, a combining accent with its
+letter), and only within the typed text's last line. Where it stops matching mini.pairs:
+
+- **The caret on another line** than the typed text's end (Java's `{`, Enter, and the `}` Eclipse
+  put on the line after): no move. Neovim's cursor is put on the caret, and a count's copies go
+  there. mini.pairs leaves the insert there (`<C-o>O`), which drops the count.
+- **Arrow keys** that moved Eclipse's caret back inside the typed text, on its last line, become
+  the same move. Vim's own arrow keys start a new insert, so a count would copy only what came
+  after them; Neovim never sees Eclipse's arrow keys.
+- **The caret moved out of the typed text on its own line** (Home, End, a click): no move, and a
+  count's copies go at the caret, where Vim would drop the count. Example: `3i`, `hi`, Home, `Esc`
+  puts `hihi` at the start of the line.
 
 ## 3. Re-typing without the user's insert mappings
 
@@ -187,7 +238,7 @@ back, `anInsertFromBlockwiseVisual…`, `anInsertWhileRecording…`).
 - **`Ctrl-O`**: Neovim goes to `niI`, runs one normal command, and comes back to insert; the
   insert-start sync hands typing back to Eclipse.
 - **`Ctrl-C`**: offered, off by default (copy). When ticked, `KeyRouter` takes it for `Esc`: the
-  typed text is replayed, so `.` repeats it.
+  same sync point, so `.` repeats the typed text.
 - **`Ctrl-N` / `Ctrl-P`**: Neovim's own completion, with its list drawn at the word
   (docs/ARCHITECTURE.md, "Completion: Neovim completes and draws its popup menu"). On by default on every system.
   - The key is a sync point (`KeyRouter.completeInNeovim`), after which Neovim types the insert

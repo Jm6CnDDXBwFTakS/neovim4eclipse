@@ -103,7 +103,7 @@ class EditorEndToEndTest extends EndToEndTestBase {
         type(widget, "gg");
         type(widget, 'A');
         // Wait until Eclipse may type (the buffer sync for entering insert mode has landed), so that
-        // this test covers Eclipse's typing plus the replay into Neovim at Esc.
+        // this test covers Eclipse's typing plus the re-typing into Neovim at Esc.
         waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
         type(widget, '!'); // typed by Eclipse, not Neovim
         assertFalse(session.isNeovimDrivenInsert());
@@ -112,6 +112,31 @@ class EditorEndToEndTest extends EndToEndTestBase {
         waitUntil("normal mode", TIMEOUT_MS, () -> !session.isTypingMode());
         type(widget, "j.");
         expectText("alpha!\nbeta!\ngamma\n");
+    }
+
+    /**
+     * {@code 3A;}: Eclipse types the {@code ;}, and Neovim's own Esc adds the two more copies the
+     * count asks for (docs/design/INSERT_CTRL_KEYS.md, section 2). They reach the editor as Neovim's
+     * changes, and {@code .} repeats the insert with its count. Each is one undo step, with the real
+     * push ({@code LuaScripts.SET_LINES_MARKED}) inside the insert.
+     */
+    @Test
+    void aCountedInsertTypedByEclipseIsRepeatedAtEsc() {
+        type(widget, "gg3");
+        type(widget, 'A');
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, ';'); // typed by Eclipse, not Neovim
+        assertFalse(session.isNeovimDrivenInsert());
+        expectText("alpha;\nbeta\ngamma\n");
+        escape(widget);
+        expectText("alpha;;;\nbeta\ngamma\n");
+        waitUntil("normal mode", TIMEOUT_MS, () -> !session.isTypingMode());
+        type(widget, "j.");
+        expectText("alpha;;;\nbeta;;;\ngamma\n");
+        type(widget, "u");
+        expectText("alpha;;;\nbeta\ngamma\n");
+        type(widget, "u");
+        expectText("alpha\nbeta\ngamma\n");
     }
 
     /**
@@ -1883,9 +1908,9 @@ class EditorEndToEndTest extends EndToEndTestBase {
     /**
      * {@code Down} from the last line in insert mode puts the caret on the empty line Eclipse shows
      * after the final newline, and Eclipse types there. Neovim has no such line, so at Esc the
-     * typed text is replayed as a new line after the end of the last line it has
+     * typed text is re-typed as a new line after the end of the last line it has
      * ({@code InsertReplay.Plan.typedOnANewLineAfter}): Neovim gets the same lines, and its cursor
-     * ends on the {@code z}, where Vim leaves it. The replay failed before, and the cursor stayed on
+     * ends on the {@code z}, where Vim leaves it. The re-typing failed before, and the cursor stayed on
      * {@code gamma}.
      */
     @Test

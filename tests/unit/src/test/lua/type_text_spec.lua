@@ -63,6 +63,44 @@ t.test('a pasted command line and its line break stay text, and dot repeats them
   t.eq(nil, vim.g.n4e_ran, 'nothing ran')
 end)
 
+-- LuaScripts.BACK_OVER: after the re-typing, Neovim's cursor moves back over the typed text after
+-- Eclipse's caret (util/InsertReplay.backOver) with <C-g>U<Left>, specifically to match mini.pairs as
+-- closely as is reasonable: the move stays inside the insert, so a count and the dot repeat it.
+-- MiniIntegrationTest compares the whole result with the pinned mini.pairs' own.
+t.test('3i with hi() re-typed and a move back over the ) gives hi(hi(hi())), one undo step', function()
+  t.setup()
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'x' })
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  local result = t.during('3i', function() return { t.run('TYPE_TEXT', 'hi()'), t.run('BACK_OVER', ')') } end)
+  t.eq({ true, true }, result)
+  t.eq({ 'hi(hi(hi()))x' }, lines(), 'each copy inside the one before, as mini.pairs makes them')
+  t.eq({ 1, 8 }, vim.api.nvim_win_get_cursor(0), 'on the last (, one left of the insert cursor')
+  t.type('u')
+  t.eq({ 'x' }, lines())
+end)
+
+t.test('a character and its combining accent are one move, as one <Left> goes over both', function()
+  t.setup()
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { '' })
+  local decomposed = 'e\u{301}' -- é as e and U+0301
+  t.during('i', function()
+    t.run('TYPE_TEXT', 'a(' .. decomposed .. ')')
+    return t.run('BACK_OVER', decomposed .. ')')
+  end)
+  t.eq({ 'a(' .. decomposed .. ')' }, lines())
+  t.eq({ 1, 1 }, vim.api.nvim_win_get_cursor(0), 'Esc from before the é: on the (')
+end)
+
+t.test('outside insert mode the move is refused, so nothing is moved', function()
+  t.setup()
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'keep' })
+  vim.api.nvim_win_set_cursor(0, { 1, 3 })
+  t.eq(false, t.run('BACK_OVER', 'ep'))
+  t.type('')
+  t.eq({ 1, 3 }, vim.api.nvim_win_get_cursor(0))
+  t.eq({ 'keep' }, lines())
+end)
+
 -- LuaScripts.INSERT_KEY_MAPPED: asked right before a completion key goes to Neovim; a mapped one
 -- (a completion plug-in's Ctrl-N) leaves the rest of the insert to Neovim (KeyInput.mappedInInsert).
 t.test('a mapping that takes a completion key is told apart from none: global, buffer-local, Lua, empty, prefix', function()

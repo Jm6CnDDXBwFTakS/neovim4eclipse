@@ -155,6 +155,22 @@ class ViewportFollowerTest {
         assertEquals(1, scrolls, "already there: no second scroll");
     }
 
+    /**
+     * At Esc, Neovim's cursor is dragged into the editor's view only if the editor no longer showed
+     * its caret: the wheel scrolled it away while Eclipse typed (D6).
+     */
+    @Test
+    void theCaretIsInViewUntilTheEditorScrollsAwayFromIt() {
+        lines(200);
+        text.setCaretOffset(text.getOffsetAtLine(5));
+        assertTrue(follower.caretInView());
+        text.setTopIndex(60); // the wheel, while Eclipse types
+        assertFalse(follower.caretInView(), "above the view");
+        text.setTopIndex(0);
+        text.setCaretOffset(text.getOffsetAtLine(150));
+        assertFalse(follower.caretInView(), "below the view");
+    }
+
     @Test
     void theEditorsOwnScrollIsSentOnceAtThePaint() {
         lines(200);

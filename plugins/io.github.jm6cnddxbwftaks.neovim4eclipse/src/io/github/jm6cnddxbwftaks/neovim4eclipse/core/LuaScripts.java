@@ -1816,6 +1816,32 @@ final class LuaScripts {
             """;
 
     /**
+     * Moves Neovim's cursor left over argument 1, the typed text after Eclipse's caret, inside the
+     * insert, once {@link #TYPE_TEXT} has re-typed what Eclipse typed ({@code util/InsertReplay.backOver}).
+     * Returns {@code false}, and moves nothing, outside Insert mode, as {@link #TYPE_TEXT} does.
+     *
+     * <p><b>Why {@code <C-g>U<Left>}:</b> it is the move mini.pairs makes after the closing bracket it
+     * adds, and it is used here specifically to match mini.pairs as closely as is reasonable. A plain
+     * {@code <Left>} starts a new insert ({@code :help i_CTRL-G_U}): the count and {@code .} would
+     * then hold only the text typed after it. With {@code <C-g>U} first the move stays in the
+     * insert. Example: {@code 3i}, {@code hi()} re-typed, one move back over the {@code )}, then Esc:
+     * {@code hi(hi(hi()))}, as mini.pairs gives in a terminal Neovim.
+     *
+     * <p>Counted as Neovim counts characters: {@code strchars} with composing characters left out,
+     * so an {@code e} and its combining accent are one move, as one {@code <Left>} goes over both.
+     * Fed without mappings ({@code 'n'}), as the re-typed text is: an insert mapping of the user's on
+     * {@code <Left>} must not run. Same request as the mode check, so the mode cannot change between.
+     */
+    static final String BACK_OVER = """
+            if vim.api.nvim_get_mode().mode:sub(1, 1) ~= 'i' then
+              return false
+            end
+            local moves = vim.fn.strchars(select(1, ...), true)
+            vim.api.nvim_feedkeys(vim.keycode(string.rep('<C-g>U<Left>', moves)), 'n', true)
+            return true
+            """;
+
+    /**
      * Whether argument 1, a completion key in Neovim's notation ({@code <C-n>}, {@code <C-p>},
      * {@code <C-x><C-l>}), would be taken by an Insert-mode mapping in the current buffer.
      * {@code mapcheck} answers for every mapping that would: one of the key itself, one of its start

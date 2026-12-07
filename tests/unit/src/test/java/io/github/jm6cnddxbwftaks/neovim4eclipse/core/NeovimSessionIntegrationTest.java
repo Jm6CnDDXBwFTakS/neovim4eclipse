@@ -1085,15 +1085,17 @@ class NeovimSessionIntegrationTest {
     // ---- dot-repeat of text typed (by Eclipse) in insert mode ----
 
     /**
-     * Simulates Eclipse ending an insert in which it typed {@code typed} at the cursor of the current
-     * line, and waits until Neovim has finished leaving insert mode.
+     * Simulates Eclipse ending an insert with Esc, in which it turned {@code before} into
+     * {@code after} with the caret at {@code caret}: the sync point re-types the text, the push
+     * writes {@code documentAfter}, and then Neovim handles the Esc. Waits until Neovim has finished
+     * leaving insert mode. Also used by {@code MiniIntegrationTest}.
      *
-     * <p>Waiting for the buffer to match is not enough: after pushing the document, leaving insert
-     * mode still puts Neovim's cursor where Vim leaves it after Esc. On a loaded machine a key sent
+     * <p>Waiting for the buffer to match is not enough: after the push, Neovim's own Esc still makes
+     * a count's copies and moves its cursor where Vim leaves it. On a loaded machine a key sent
      * in between (the {@code j} before a {@code .}) was undone by that cursor move. So the wait is
      * for the input-handled notice, which comes after the whole queued work.
      */
-    private static void finishEclipseInsert(NeovimSession s, String before, String after, int base, int caret,
+    static void finishEclipseInsert(NeovimSession s, String before, String after, int base, int caret,
             List<String> documentAfter) throws Exception {
         s.setLeaveInsertPush(() -> {
             try {
@@ -1106,7 +1108,7 @@ class NeovimSessionIntegrationTest {
         Runnable listener = handled::countDown;
         s.addInputHandledListener(listener);
         try {
-            s.leaveInsertModeAsync(InsertReplay.plan(before, after, base, caret));
+            s.leaveInsertModeAsync(InsertReplay.syncPoint(before, after, base, caret));
             assertTrue(handled.await(WAIT_MS, TimeUnit.MILLISECONDS), "Neovim left insert mode");
         } finally {
             s.removeInputHandledListener(listener);
@@ -1174,7 +1176,7 @@ class NeovimSessionIntegrationTest {
                 s.removeInputHandledListener(listener);
             }
             assertEquals("n", s.getMode());
-            // Neovim's cursor was after "one" (no replay plan moved it), and Esc put it on the "e":
+            // Neovim's cursor was after "one" (no sync point moved it), and Esc put it on the "e":
             // x deleted that in Normal mode, rather than being typed into the text.
             assertEquals(List.of("on hello"), s.getBufferLines());
         }
@@ -1267,6 +1269,86 @@ class NeovimSessionIntegrationTest {
             finishEclipseInsert(s, "a\nb\n", "a<Esc>x\nb\n", 1, 7, List.of("a<Esc>x", "b"));
             keys(s, "j", ".");
             assertEquals(List.of("a<Esc>x", "b<Esc>x"), s.getBufferLines());
+        }
+    }
+
+    // ---- counted inserts: Neovim's own Esc makes the copies (INSERT_CTRL_KEYS.md, section 2) ----
+
+    /** Neovim's cursor, as "line,column", both 1-based (column in bytes). */
+    private static String cursor(NeovimSession s) throws Exception {
+        return String.valueOf(s.lua("return vim.fn.line('.') .. ',' .. vim.fn.col('.')"));
+    }
+
+    /**
+     * {@code 3ihi<Esc>}, {@code hi} typed by Eclipse: Neovim's Esc inserts the two more copies, puts
+     * its cursor on the last {@code i}, as Vim does, and {@code .} repeats it with the count. Each
+     * insert is one undo step.
+     */
+    @Test
+    void aCountedInsertIsRepeatedByNeovimsEsc() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("one", "two"));
+            keys(s, "g", "g", "3", "i");
+            assertTrue(s.isTypingMode());
+            finishEclipseInsert(s, "one\ntwo\n", "hione\ntwo\n", 0, 2, List.of("hione", "two"));
+            assertEquals(List.of("hihihione", "two"), s.getBufferLines());
+            assertEquals("n", s.getMode());
+            assertEquals("1,6", cursor(s), "on the last i");
+
+            keys(s, "j", "0", ".");
+            assertEquals(List.of("hihihione", "hihihitwo"), s.getBufferLines(), "dot keeps the count");
+            keys(s, "u");
+            assertEquals(List.of("hihihione", "two"), s.getBufferLines(), "the repeat undone in one step");
+            keys(s, "u");
+            assertEquals(List.of("one", "two"), s.getBufferLines(), "the counted insert undone in one step");
+        }
+    }
+
+    @Test
+    void aCountedAppendIsRepeated() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("a", "b"));
+            keys(s, "g", "g", "3", "A");
+            finishEclipseInsert(s, "a\nb\n", "a;\nb\n", 1, 2, List.of("a;", "b"));
+            assertEquals(List.of("a;;;", "b"), s.getBufferLines());
+            keys(s, "j", ".");
+            assertEquals(List.of("a;;;", "b;;;"), s.getBufferLines());
+        }
+    }
+
+    /**
+     * {@code 2o} and {@code 2O}: Neovim opens the copy's line itself, with its own
+     * {@code 'autoindent'} (on by default), as in a terminal.
+     */
+    @Test
+    void countedOpenLinesAreRepeatedWithNeovimsIndent() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("  one", "two"));
+            keys(s, "g", "g", "2", "o");
+            assertEquals(List.of("  one", "  ", "two"), s.getBufferLines(), "Neovim opened an indented line");
+            finishEclipseInsert(s, "  one\n  \ntwo\n", "  one\n  x\ntwo\n", 8, 9, List.of("  one", "  x", "two"));
+            assertEquals(List.of("  one", "  x", "  x", "two"), s.getBufferLines());
+
+            s.setBufferLines(List.of("one", "  two"));
+            keys(s, "g", "g", "j", "2", "O");
+            assertEquals(List.of("one", "  ", "  two"), s.getBufferLines());
+            finishEclipseInsert(s, "one\n  \n  two\n", "one\n  y\n  two\n", 6, 7, List.of("one", "  y", "  two"));
+            assertEquals(List.of("one", "  y", "  y", "  two"), s.getBufferLines());
+        }
+    }
+
+    /**
+     * Typing that is not one plain insertion (here {@code c} deleted, {@code X} typed) is not
+     * re-typed: the push writes Eclipse's text, and Neovim's insert holds nothing to copy.
+     */
+    @Test
+    void aCountedInsertWithNothingReTypedMakesNoCopies() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("abc"));
+            keys(s, "g", "g", "3", "A");
+            finishEclipseInsert(s, "abc\n", "abX\n", 3, 3, List.of("abX"));
+            assertEquals(List.of("abX"), s.getBufferLines());
+            assertEquals("n", s.getMode());
         }
     }
 

@@ -78,7 +78,13 @@ public final class KeyRouter {
 
         void inputAsync(String keys);
 
-        void leaveInsertModeAsync(InsertReplay.Plan replay);
+        /**
+         * Esc in an insert Eclipse types: a sync point whose key is {@code <Esc>}, which Neovim
+         * handles itself (a count's copies, its cursor one left).
+         *
+         * @param sync what to hand over, or {@code null} for nothing but the document
+         */
+        void leaveInsertModeAsync(InsertReplay.SyncPoint sync);
 
         /**
          * A sync point: hands Neovim the text Eclipse typed, then sends {@code key} into the same
@@ -143,24 +149,17 @@ public final class KeyRouter {
      * that mode and give the insert back. UI thread, but read from any ({@link #isCtrlXPending}).
      */
     private volatile boolean ctrlXPending;
-    /** Produces, at Esc, what to re-type into Neovim so that {@code .} can repeat the typed text. */
-    private volatile Supplier<InsertReplay.Plan> insertReplaySupplier;
     /** Whether a {@code Ctrl+letter} goes to Neovim; letters it rejects are left to Eclipse. */
     private volatile Predicate<Character> ctrlKeyFilter = letter -> true;
     /** Whether a {@code Ctrl+letter} goes to Neovim in an insert Eclipse types (a sync point). */
     private volatile Predicate<Character> insertCtrlKeyFilter = letter -> false;
-    /** Produces, at a sync point, what to hand to Neovim before the key. */
+    /** Produces, at a sync point (Esc too), what to hand to Neovim before the key. */
     private volatile Supplier<InsertReplay.SyncPoint> syncPointSupplier;
     /** Runs the command Eclipse binds to a {@code Ctrl} key (see {@link #routeBound}); {@code null} for none. */
     private volatile Consumer<String> eclipseBinding;
 
     public KeyRouter(Neovim neovim) {
         this.neovim = neovim;
-    }
-
-    /** Supplier of the replay plan for the insert that Esc is ending. */
-    public void setInsertReplaySupplier(Supplier<InsertReplay.Plan> supplier) {
-        this.insertReplaySupplier = supplier;
     }
 
     /**
@@ -184,7 +183,7 @@ public final class KeyRouter {
         this.completion = completion;
     }
 
-    /** Supplier of the sync point for a {@code Ctrl} key in an insert Eclipse types. */
+    /** Supplier of the sync point for Esc or a {@code Ctrl} key in an insert Eclipse types. */
     public void setSyncPointSupplier(Supplier<InsertReplay.SyncPoint> supplier) {
         this.syncPointSupplier = supplier;
     }
@@ -420,9 +419,12 @@ public final class KeyRouter {
         }
     }
 
-    /** Leaves an insert Eclipse types, the typed text replayed into Neovim for {@code .}. */
+    /**
+     * Leaves an insert Eclipse types: a sync point, the typed text handed to Neovim, whose own Esc
+     * then repeats it for a count and records it for {@code .}.
+     */
     private boolean leaveInsert() {
-        Supplier<InsertReplay.Plan> supplier = insertReplaySupplier;
+        Supplier<InsertReplay.SyncPoint> supplier = syncPointSupplier;
         neovim.leaveInsertModeAsync(supplier == null ? null : supplier.get());
         return true;
     }

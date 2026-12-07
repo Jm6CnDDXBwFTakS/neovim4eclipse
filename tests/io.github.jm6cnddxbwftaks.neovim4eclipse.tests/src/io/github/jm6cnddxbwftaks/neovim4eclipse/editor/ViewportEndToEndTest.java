@@ -269,6 +269,35 @@ class ViewportEndToEndTest extends EndToEndTestBase {
         assertEquals("x" + "line 1", document.get().substring(0, 7), "the typed text is there");
     }
 
+    /**
+     * {@code 3o}, {@code x}, Esc on the editor's last visible line: Neovim's Esc puts the copies
+     * below the view and its cursor on the last one, and Neovim scrolls down to it, as Vim does. The
+     * editor showed its caret, so the view at Esc does not drag the cursor back up into the old view
+     * ({@code ViewportFollower.caretInView}); the editor follows Neovim's scroll.
+     */
+    @Test
+    void aCountsCopiesBelowTheViewKeepTheCursorOnTheLast() {
+        longDocument();
+        session.inputAsync("g");
+        session.inputAsync("g");
+        session.inputAsync("L"); // the last line of the view ('scrolloff' 0)
+        settle();
+        int last = neovim(".");
+        assertEquals(neovim("w$"), last, "on the view's last line");
+        type(widget, "3");
+        type(widget, 'o');
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, 'x');
+        escape(widget);
+        waitUntil("normal mode", TIMEOUT_MS, () -> !session.isTypingMode());
+        settle();
+        waitUntil("the copies in the document", TIMEOUT_MS, () -> document.get().contains("line " + last + "\nx\nx\nx\nline "));
+        assertEquals(last + 3, neovim("."), "the cursor on the last copy");
+        waitUntil("the editor at Neovim's view", TIMEOUT_MS, this::topsAgree, this::tops);
+        assertTrue(editorTop() > 1, "scrolled down to the cursor" + tops());
+        assertEquals(last + 3, cursorLine(), "the caret on the last copy");
+    }
+
     @Test
     void escKeepsTheViewEclipseScrolledToInInsertMode() {
         longDocument();

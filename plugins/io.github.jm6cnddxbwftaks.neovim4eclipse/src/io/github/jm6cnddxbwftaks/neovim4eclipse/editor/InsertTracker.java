@@ -11,7 +11,6 @@ import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.IDocumentListener;
 import org.eclipse.jface.text.IRegion;
 
-import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.FinalNewlines;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
 
 /**
@@ -31,7 +30,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
  *
  * <pre>
  *   before:  line 4999 | line 5000      | line 5001     window = line 5000, firstLine = 4999 (0-based)
- *   after:   line 4999 | line 5000 foo  | line 5001     replay types "foo" at line 5000 (1-based)
+ *   after:   line 4999 | line 5000 foo  | line 5001     re-typed: "foo" at line 5000 (1-based)
  * </pre>
  *
  * <p>The window starts when the <em>first</em> eligible change of an insert is about to happen
@@ -60,7 +59,7 @@ final class InsertTracker implements IDocumentListener {
     private int pendingDelta;
     private boolean changePending;
     /**
-     * Where the replay types, when the insert began on the empty line Eclipse shows after a final
+     * Where the re-typing types, when the insert began on the empty line Eclipse shows after a final
      * newline: the end of Neovim's last line ({@code {line1Based, byteCol0Based}}), since Neovim has
      * no such line ({@link InsertReplay.Plan#typedOnANewLineAfter}); {@code null} otherwise. Decided
      * at the first change, while the document still has Neovim's lines.
@@ -125,27 +124,11 @@ final class InsertTracker implements IDocumentListener {
     }
 
     /**
-     * Builds the replay plan for the insert that is ending, and resets the tracker.
-     *
-     * @param caretOffset caret offset at Esc
-     * @return the plan, or {@code null} if nothing was typed or it is not a replayable insertion
-     */
-    InsertReplay.Plan consumePlan(int caretOffset) {
-        try {
-            if (before == null || !coverCaret(caretOffset)) {
-                return null;
-            }
-            InsertReplay.Plan plan = InsertReplay.plan(before, windowNow(), base, caretOffset - windowStart);
-            return plan == null ? null : onNeovimsLines(plan.withLineOffset(firstLine));
-        } finally {
-            reset();
-        }
-    }
-
-    /**
-     * Builds the sync point for a {@code Ctrl} key Neovim handles in the middle of the insert, and
-     * resets the tracker: the insert goes on, and the next change starts a new window from the text
-     * Neovim then has. So at Esc only the text typed after the last sync point is replayed.
+     * Builds the sync point for Esc, or for a {@code Ctrl} key Neovim handles in the middle of the
+     * insert, and resets the tracker. After a {@code Ctrl} key the insert goes on, and the next
+     * change starts a new window from the text Neovim then has: so at Esc only the text typed after
+     * the last sync point is re-typed. The caret on the empty line Eclipse shows after a final
+     * newline is on the end of Neovim's last line ({@link DocumentPositions#offsetToCursor}).
      *
      * @param caretOffset caret offset now
      */
@@ -165,20 +148,12 @@ final class InsertTracker implements IDocumentListener {
     }
 
     /**
-     * {@code plan} on lines Neovim has, once the document is pushed: typed there
-     * ({@link #newLineAfter}), and ending there. The plan counts lines in the document's own text,
-     * which includes the empty line Eclipse shows after a final newline; Neovim has no such line.
-     * Example: {@code x} typed on line 1, then the caret moved down to that empty line, then Esc:
-     * the cursor would end on line 4 of a three-line buffer, and ends at the end of line 3 instead,
-     * as {@link DocumentPositions#offsetToCursor} puts any position there.
+     * {@code plan} typed where Neovim has a place for it: text typed on the empty line Eclipse shows
+     * after a final newline, which Neovim does not have, is typed as a new line after Neovim's last
+     * ({@link #newLineAfter}).
      */
     private InsertReplay.Plan onNeovimsLines(InsertReplay.Plan plan) {
-        InsertReplay.Plan typed = newLineAfter == null ? plan : plan.typedOnANewLineAfter(newLineAfter[0], newLineAfter[1]);
-        if (typed.finalLine1Based() <= FinalNewlines.neovimLineCount(document)) {
-            return typed;
-        }
-        int[] end = DocumentPositions.offsetToCursor(document, document.getLength());
-        return typed.endingAt(end[0], end[1]);
+        return newLineAfter == null ? plan : plan.typedOnANewLineAfter(newLineAfter[0], newLineAfter[1]);
     }
 
     /**

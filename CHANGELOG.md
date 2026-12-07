@@ -12,6 +12,15 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Fixed
+
+- A counted insert typed in Eclipse is repeated: `3A;` then Esc gives `;;;`, `3ihi` gives `hihihi`,
+  `2o` and `2O` open their lines with Neovim's own indent, and `.` repeats it with the count. Neovim
+  now handles the Esc itself, after the typed text is handed over, as it does for a `Ctrl` key in
+  the middle of an insert. A bracket Eclipse closes is handed over as mini.pairs types it, to match
+  mini.pairs as closely as is reasonable: `3i`, `hi(`, Esc gives `hi(hi(hi()))` (USER_GUIDE,
+  "Repeating inserted text with `.`").
+
 ## [0.3.9] - 2026-12-07
 
 ### Added

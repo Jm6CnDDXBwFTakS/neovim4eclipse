@@ -80,6 +80,43 @@ class MiniIntegrationTest {
     }
 
     /**
+     * The move back over Eclipse's closing bracket ({@code util/InsertReplay.backOver}) is made to
+     * match mini.pairs as closely as is reasonable: {@code 3i}, then {@code hi(}, gives the same text,
+     * cursor and {@code .} repeat whether mini.pairs closes the bracket in Neovim or Eclipse closes it
+     * and the plug-in re-types {@code hi()} at Esc. A new mini.nvim pin that changes its own result
+     * fails here.
+     */
+    @Test
+    void aCountedInsertWithEclipsesClosingBracketMatchesMiniPairs() throws Exception {
+        List<String> miniPairs;
+        List<String> eclipse;
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("x", "y"));
+            keys(s, "g", "g", "3", "i", "h", "i", "(", "<Esc>");
+            waitFor(() -> "n".equals(s.getMode()), "Normal mode", () -> s.getMode());
+            miniPairs = result(s);
+        }
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("x", "y"));
+            keys(s, "g", "g", "3", "i");
+            NeovimSessionIntegrationTest.finishEclipseInsert(s, "x\ny\n", "hi()x\ny\n", 0, 3, List.of("hi()x", "y"));
+            eclipse = result(s);
+        }
+        assertEquals(List.of("hi(hi(hi()))x", "y", "1,9", "hi(hi(hi()))x", "hi(hi(hi()))y"), miniPairs,
+                "mini.pairs' own result, at the pinned release");
+        assertEquals(miniPairs, eclipse);
+    }
+
+    /** The lines, Neovim's cursor ("line,column", 1-based), and the lines after {@code j0.}. */
+    private static List<String> result(NeovimSession s) throws Exception {
+        List<String> lines = s.getBufferLines();
+        String cursor = String.valueOf(s.lua("return vim.fn.line('.') .. ',' .. vim.fn.col('.')"));
+        keys(s, "j", "0", ".");
+        List<String> repeated = s.getBufferLines();
+        return List.of(lines.get(0), lines.get(1), cursor, repeated.get(0), repeated.get(1));
+    }
+
+    /**
      * A session with the two modules set up, whose buffer changes are applied as the editor
      * applies them (each change's {@code afterApply} runs), or skipped without the plug-in.
      */

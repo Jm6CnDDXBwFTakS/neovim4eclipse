@@ -53,11 +53,6 @@ public final class KeyInterceptor implements VerifyKeyListener {
         this.router = new KeyRouter(session);
     }
 
-    /** Supplier of the replay plan for the insert that Esc is ending; called on the UI thread. */
-    public void setInsertReplaySupplier(Supplier<InsertReplay.Plan> supplier) {
-        router.setInsertReplaySupplier(supplier);
-    }
-
     /**
      * Chooses which {@code Ctrl+letter} keys reach Neovim through this listener. It matters for
      * letters the user gave to Eclipse that Eclipse has no binding for: the key then arrives here and
@@ -85,7 +80,7 @@ public final class KeyInterceptor implements VerifyKeyListener {
         router.setCompletion(completion);
     }
 
-    /** Supplier of the sync point for a {@code Ctrl} key in an insert Eclipse types; called on the UI thread. */
+    /** Supplier of the sync point for Esc or a {@code Ctrl} key in an insert Eclipse types; called on the UI thread. */
     public void setSyncPointSupplier(Supplier<InsertReplay.SyncPoint> supplier) {
         router.setSyncPointSupplier(supplier);
     }

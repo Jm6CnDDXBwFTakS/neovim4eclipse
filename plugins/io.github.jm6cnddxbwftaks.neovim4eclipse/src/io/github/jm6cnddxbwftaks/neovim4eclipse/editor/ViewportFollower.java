@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Font;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Listener;
@@ -275,6 +276,19 @@ final class ViewportFollower {
      */
     int eclipseTopLine() {
         return editor.topLine() + 1;
+    }
+
+    /**
+     * Whether the editor shows its caret: the caret's whole line height inside the text's client
+     * area, and its x inside the width. At Esc this decides whether Neovim's cursor may be dragged
+     * into the editor's view ({@code NeovimSession.leaveInsertTopLine}): only when it is not shown,
+     * after the wheel scrolled the editor away while Eclipse typed (D6). Example: the caret on line
+     * 10, the wheel scrolled to line 60: {@code false}. UI thread.
+     */
+    boolean caretInView() {
+        Point at = text.getLocationAtOffset(text.getCaretOffset());
+        Rectangle area = text.getClientArea();
+        return at.y >= 0 && at.y + text.getLineHeight() <= area.height && at.x >= 0 && at.x <= area.width;
     }
 
     /**

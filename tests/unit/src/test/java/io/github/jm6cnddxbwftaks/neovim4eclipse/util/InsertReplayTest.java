@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 
 class InsertReplayTest {
 
-    // ---- tracksChange: which document changes are typing to replay at Esc ----
+    // ---- tracksChange: which document changes are typing to re-type at Esc ----
 
     @Test
     void plainInsertModeTypingIsTracked() {
@@ -51,8 +51,6 @@ class InsertReplayTest {
     void aNeovimDrivenInsertIsNotTrackedBecauseNeovimAlreadyHasTheKeys() {
         assertFalse(InsertReplay.tracksChange(true, false, "i", true));
     }
-
-    // ---- plan ----
 
     // ---- insertedText ----
 
@@ -128,25 +126,6 @@ class InsertReplayTest {
         assertEquals(InsertReplay.CHUNK_CHARS, chunks.get(0).length());
     }
 
-    // ---- cursorAfterEsc ----
-
-    @Test
-    void escMovesTheCursorOneCharacterLeft() {
-        assertEquals(6, InsertReplay.cursorAfterEsc("one add", 7));
-    }
-
-    @Test
-    void escAtTheStartOfALineDoesNotMove() {
-        assertEquals(4, InsertReplay.cursorAfterEsc("abc\ndef", 4));
-        assertEquals(0, InsertReplay.cursorAfterEsc("abc", 0));
-    }
-
-    @Test
-    void escStepsOverAWholeSurrogatePair() {
-        String s = "a\uD83D\uDE00"; // caret after the emoji
-        assertEquals(1, InsertReplay.cursorAfterEsc(s, 3));
-    }
-
     // ---- lineAndByteCol ----
 
     @Test
@@ -169,41 +148,53 @@ class InsertReplayTest {
         assertEquals(List.of(1, 5), asList(InsertReplay.lineAndByteCol("é日x", 2)));
     }
 
-    // ---- plan ----
+    // ---- what a sync point re-types ----
 
     @Test
-    void theExampleFromTheRequest() {
-        // "Aadd something to end of line<Esc>" typed on line 1 of "one\ntwo\n"
-        Plan plan = InsertReplay.plan("one\ntwo\n", "one add\ntwo\n", 3, 7);
-        assertEquals(List.of(" add"), plan.textChunks());
-        assertEquals(1, plan.baseLine1Based());
-        assertEquals(3, plan.baseCol0Based());
-        assertEquals(1, plan.finalLine1Based());
-        assertEquals(6, plan.finalCol0Based());
+    void theTypedTextAndItsBase() {
+        // "A add<Esc>" typed on line 1 of "one\ntwo\n"
+        Plan plan = InsertReplay.syncPoint("one\ntwo\n", "one add\ntwo\n", 3, 7).typed();
+        assertEquals(new Plan(List.of(" add"), 1, 3), plan);
     }
 
     @Test
-    void planForAMultiLineInsertion() {
-        Plan plan = InsertReplay.plan("ab", "a1\n2b", 1, 4);
-        assertEquals(List.of("1\r2"), plan.textChunks());
-        assertEquals(1, plan.baseLine1Based());
-        assertEquals(1, plan.baseCol0Based());
-        assertEquals(2, plan.finalLine1Based());
-        assertEquals(0, plan.finalCol0Based(), "caret after '2' is column 1, Esc moves to column 0");
+    void aMultiLineInsertionIsTypedWithEnter() {
+        Plan plan = InsertReplay.syncPoint("ab", "a1\n2b", 1, 4).typed();
+        assertEquals(new Plan(List.of("1\r2"), 1, 1), plan);
     }
 
     @Test
-    void noPlanWhenNothingWasTypedOrItIsNotReplayable() {
-        assertNull(InsertReplay.plan("abc", "abc", 1, 1));
-        assertNull(InsertReplay.plan("abc", "ac", 1, 1));
-        assertNull(InsertReplay.plan("abc", "a" + "x".repeat(InsertReplay.MAX_REPLAY_CHARS + 1) + "bc", 1, 5));
-        assertNull(InsertReplay.plan("abc", "a\u0001bc", 1, 2), "only an unprintable character was inserted");
+    void nothingToReTypeWhenNothingWasTypedOrItIsNotOnePlainInsertion() {
+        assertNull(InsertReplay.syncPoint("abc", "abc", 1, 1).typed());
+        assertNull(InsertReplay.syncPoint("abc", "ac", 1, 1).typed());
+        assertNull(InsertReplay.syncPoint("abc", "a" + "x".repeat(InsertReplay.MAX_REPLAY_CHARS + 1) + "bc", 1, 5).typed());
+        assertNull(InsertReplay.syncPoint("abc", "a\u0001bc", 1, 2).typed(), "only an unprintable character was inserted");
+    }
+
+    // ---- backOver: the typed text after the caret (to match mini.pairs) ----
+
+    /** {@code hi(} typed, Eclipse added the {@code )}: Neovim moves back over it inside the insert. */
+    @Test
+    void theClosingBracketAfterTheCaretIsMovedBackOver() {
+        InsertReplay.SyncPoint sync = InsertReplay.syncPoint("", "hi()", 0, 3);
+        assertEquals(new Plan(List.of("hi()"), 1, 0, ")"), sync.typed());
+        assertEquals(List.of(1, 3), List.of(sync.caretLine1Based(), sync.caretCol0Based()));
     }
 
     @Test
-    void planDoesNotMutateItsInputsAndChunksAreImmutableEnough() {
-        Plan plan = InsertReplay.plan("a", "ab", 1, 2);
-        assertTrue(plan.textChunks().size() == 1);
+    void backOverIsTheTypedTextFromTheCaretToItsEnd() {
+        assertEquals("\")]", InsertReplay.backOver("x f(\"\")]", 2, 8, 5));
+        assertEquals("", InsertReplay.backOver("x abc y", 2, 5, 5), "caret at the typed text's end");
+        assertEquals("", InsertReplay.backOver("x abc y", 2, 5, 6), "caret after the typed text");
+        assertEquals("", InsertReplay.backOver("x abc y", 2, 5, 1), "caret before the typed text");
+    }
+
+    /** Java's <code>{</code> Enter: the <code>}</code> is on the line after the caret, so no move. */
+    @Test
+    void noMoveBackOverALineBreak() {
+        assertEquals("", InsertReplay.backOver("{\n\t\n}", 0, 5, 3));
+        assertEquals("", InsertReplay.backOver("{\r\n\t\r\n}", 0, 7, 4));
+        assertEquals("b", InsertReplay.backOver("a\nb", 0, 3, 2), "a line break before the caret is no matter");
     }
 
     // ---- sync points (a Ctrl key Neovim handles while Eclipse types) ----
@@ -216,8 +207,8 @@ class InsertReplayTest {
         InsertReplay.SyncPoint sync = InsertReplay.syncPoint(before, after, 2, 9);
         assertEquals(List.of("foo bar"), sync.typed().textChunks());
         assertEquals(List.of(1, 2), List.of(sync.typed().baseLine1Based(), sync.typed().baseCol0Based()));
-        assertEquals(List.of(1, 9), List.of(sync.caretLine1Based(), sync.caretCol0Based()), "not one left, as at Esc");
-        assertEquals(List.of(1, 9), List.of(sync.typed().finalLine1Based(), sync.typed().finalCol0Based()));
+        assertEquals(List.of(1, 9), List.of(sync.caretLine1Based(), sync.caretCol0Based()));
+        assertEquals("", sync.typed().backOver());
     }
 
     @Test
@@ -248,9 +239,9 @@ class InsertReplayTest {
 
     /** Text typed where Neovim has no line becomes Enter and the text after the end of a line it has. */
     @Test
-    void aPlanTypedOnANewLineStartsWithEnterAndKeepsItsFinalCursor() {
-        InsertReplay.Plan plan = new InsertReplay.Plan(List.of("ab"), 4, 0, 4, 1).typedOnANewLineAfter(3, 5);
-        assertEquals(new InsertReplay.Plan(List.of("\r", "ab"), 3, 5, 4, 1), plan);
+    void aPlanTypedOnANewLineStartsWithEnterAndKeepsItsMoveBack() {
+        InsertReplay.Plan plan = new InsertReplay.Plan(List.of("ab"), 4, 0, "b").typedOnANewLineAfter(3, 5);
+        assertEquals(new InsertReplay.Plan(List.of("\r", "ab"), 3, 5, "b"), plan);
     }
 
     /**
@@ -260,19 +251,13 @@ class InsertReplayTest {
     @Test
     void aPlanTypedOnANewLineLeavesOutTheLineBreakItEndsWith() {
         assertEquals(List.of("\r", "z"),
-                new InsertReplay.Plan(List.of("z\r"), 4, 0, 5, 0).typedOnANewLineAfter(3, 5).textChunks());
+                new InsertReplay.Plan(List.of("z\r"), 4, 0).typedOnANewLineAfter(3, 5).textChunks());
         assertEquals(List.of("\r"),
-                new InsertReplay.Plan(List.of("\r"), 4, 0, 5, 0).typedOnANewLineAfter(3, 5).textChunks());
+                new InsertReplay.Plan(List.of("\r"), 4, 0).typedOnANewLineAfter(3, 5).textChunks());
         assertEquals(List.of("\r", "ab", "c"),
-                new InsertReplay.Plan(List.of("ab", "c\r"), 4, 0, 5, 0).typedOnANewLineAfter(3, 5).textChunks());
+                new InsertReplay.Plan(List.of("ab", "c\r"), 4, 0).typedOnANewLineAfter(3, 5).textChunks());
         assertEquals(List.of("\r", "a\rb"),
-                new InsertReplay.Plan(List.of("a\rb"), 4, 0, 5, 1).typedOnANewLineAfter(3, 5).textChunks(),
+                new InsertReplay.Plan(List.of("a\rb"), 4, 0).typedOnANewLineAfter(3, 5).textChunks(),
                 "a line break inside the text stays");
-    }
-
-    @Test
-    void aPlanEndingElsewhereKeepsItsTextAndBase() {
-        assertEquals(new InsertReplay.Plan(List.of("ab"), 1, 0, 3, 5),
-                new InsertReplay.Plan(List.of("ab"), 1, 0, 4, 0).endingAt(3, 5));
     }
 }

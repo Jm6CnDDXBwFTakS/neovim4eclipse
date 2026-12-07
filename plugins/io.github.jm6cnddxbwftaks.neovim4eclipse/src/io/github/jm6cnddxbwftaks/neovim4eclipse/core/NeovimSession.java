@@ -815,7 +815,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /**
      * Whether Esc, or a sync point before its key, is queued or being handled now: the typed text
-     * replayed into Neovim, the document pushed, Neovim's cursor and the editor's top line sent
+     * re-typed into Neovim, the document pushed, Neovim's cursor and the editor's top line sent
      * ({@link #setLeaveInsertPush}, {@code KeyInput#syncInsertThenInput}). What Neovim reports
      * meanwhile is of text it does not have yet or of a window about to be scrolled to the editor's
      * view, so the editor ignores its cursors and top lines. From the moment the key is routed and
@@ -847,7 +847,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /**
      * Runs at Esc on the input thread once Neovim's cursor is final, before Neovim's state is read:
-     * the editor sends its view ({@link #showTopLine}). {@code null} for none.
+     * the editor sends its view ({@link #leaveInsertTopLine}). {@code null} for none.
      */
     public void setLeaveInsertView(Runnable view) {
         keyInput.setLeaveInsertView(view);
@@ -1429,7 +1429,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * buffer lacks the deleted character, and the document loses it too.
      *
      * <p>Not while Eclipse types in insert mode in this document: the document is then ahead of the
-     * buffer until Esc replays the typed text into Neovim, and the whole buffer would take that text
+     * buffer until Esc re-types the typed text into Neovim, and the whole buffer would take that text
      * out of the document again. No key reaches Neovim's buffer meanwhile, so a plain attach loses
      * nothing. Session thread.
      */
@@ -2047,9 +2047,15 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * {@link ViewportSize#NO_LEFTCOL}) goes along: Eclipse also scrolls sideways alone while it types, to keep
      * its caret in view. Runs once the cursor is final ({@link #setLeaveInsertView}). Input thread
      * only.
+     *
+     * <p>Only when the editor no longer showed its caret ({@code caretInView} false): else the view
+     * goes as {@code keep}, Neovim's cursor stays and Neovim scrolls to keep it visible, as Vim
+     * does. Example: {@code 3o}, {@code x}, Esc on the editor's last visible line: the copies go
+     * below the view, Neovim's cursor is on the last, and Neovim scrolls down to it; {@code show}
+     * would drag it back up into the old view, onto another line.
      */
-    public void showTopLine(DocumentBuffer buffer, int line1, int leftcol) throws Exception {
-        sendTopLine(buffer, line1, "show", leftcol);
+    public void leaveInsertTopLine(DocumentBuffer buffer, int line1, int leftcol, boolean caretInView) throws Exception {
+        sendTopLine(buffer, line1, caretInView ? "keep" : "show", leftcol);
     }
 
     /**
@@ -2376,14 +2382,16 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         submit("normal! " + keys, Level.WARNING, () -> commands.normal(keys));
     }
 
-    /** Leaves insert mode without replaying typed text (see {@link #leaveInsertModeAsync(InsertReplay.Plan)}). */
+    /** Leaves insert mode without re-typing typed text (see {@link #leaveInsertModeAsync(InsertReplay.SyncPoint)}). */
     public void leaveInsertModeAsync() {
         leaveInsertModeAsync(null);
     }
 
     /**
-     * Leaves insert mode after Eclipse handled the typing, re-typing the text into Neovim first when
-     * {@code replay} allows it, so that {@code .} repeats it. See {@link KeyInput#leaveInsertMode}.
+     * Leaves insert mode after Eclipse handled the typing: Esc as a sync point. The typed text is
+     * re-typed into Neovim first when {@code sync} allows it, then Neovim handles the
+     * {@code <Esc>} itself, so that {@code .} and a count repeat the text. See
+     * {@link KeyInput#leaveInsertMode}.
      *
      * <p>Eclipse stops typing now, on the UI thread, as at a sync point
      * ({@link #syncInsertThenInputAsync}): the mode stays insert until Neovim reports the change, and
@@ -2393,10 +2401,10 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * task, and reach Neovim in Normal mode. The mode change ends the Neovim-driven insert again
      * ({@code KeyInput#onModeChanged}).
      *
-     * @param replay what to re-type, or {@code null}
+     * @param sync what to hand over, or {@code null} for nothing but the document
      */
-    public void leaveInsertModeAsync(InsertReplay.Plan replay) {
-        handOver("leave insert mode", () -> keyInput.leaveInsertMode(replay));
+    public void leaveInsertModeAsync(InsertReplay.SyncPoint sync) {
+        handOver("leave insert mode", () -> keyInput.leaveInsertMode(sync));
     }
 
     /**
@@ -3164,6 +3172,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         @Override
         public boolean typeText(String text) throws Exception {
             return Boolean.TRUE.equals(await(api.execLua(LuaScripts.TYPE_TEXT, List.of(text))));
+        }
+
+        @Override
+        public boolean backOver(String text) throws Exception {
+            return Boolean.TRUE.equals(await(api.execLua(LuaScripts.BACK_OVER, List.of(text))));
         }
 
         @Override
