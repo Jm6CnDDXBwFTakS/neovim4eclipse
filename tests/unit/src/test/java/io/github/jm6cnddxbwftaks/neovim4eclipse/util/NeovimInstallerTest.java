@@ -12,7 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
@@ -20,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -314,6 +317,74 @@ class NeovimInstallerTest {
         NeovimInstaller.finishPending(folder);
         assertTrue(PluginNeovim.isInstall(folder.resolve("la"), false));
         assertTrue(Files.exists(folder.resolve("la.new")), "left for the next install to replace");
+    }
+
+    /**
+     * Windows refuses the rename of {@code la.unpacking} for a moment while a virus scanner reads
+     * the new files: the rename is tried again after a pause, and succeeds.
+     */
+    @Test
+    void aMoveRefusedForAMomentIsTriedAgain() throws IOException {
+        Path from = Files.createDirectories(tmp.resolve("la.unpacking"));
+        Path to = tmp.resolve("la.new");
+        AtomicInteger tries = new AtomicInteger();
+        List<Long> pauses = new ArrayList<>();
+        NeovimInstaller.moveFresh(from, to, (a, b) -> {
+            if (tries.incrementAndGet() <= 2) {
+                throw new AccessDeniedException(a.toString(), b.toString(), null);
+            }
+            Files.move(a, b);
+        }, pauses::add);
+        assertTrue(Files.isDirectory(to));
+        assertEquals(3, tries.get());
+        assertEquals(List.of(NeovimInstaller.FRESH_MOVE_PAUSE_MS, NeovimInstaller.FRESH_MOVE_PAUSE_MS), pauses);
+    }
+
+    /** A rename refused every time fails with the refusal, after its tries. */
+    @Test
+    void aMoveAlwaysRefusedFailsAfterItsTries() {
+        AtomicInteger tries = new AtomicInteger();
+        AtomicInteger pauses = new AtomicInteger();
+        assertThrows(AccessDeniedException.class, () -> NeovimInstaller.moveFresh(tmp.resolve("a"), tmp.resolve("b"),
+                (a, b) -> {
+                    tries.incrementAndGet();
+                    throw new AccessDeniedException(a.toString());
+                }, millis -> pauses.incrementAndGet()));
+        assertEquals(NeovimInstaller.FRESH_MOVE_TRIES, tries.get());
+        assertEquals(NeovimInstaller.FRESH_MOVE_TRIES - 1, pauses.get(), "no pause after the last try");
+    }
+
+    /** Only a refusal is tried again: a missing folder fails at once. */
+    @Test
+    void anotherFailureOfTheMoveIsNotTriedAgain() {
+        AtomicInteger tries = new AtomicInteger();
+        assertThrows(NoSuchFileException.class, () -> NeovimInstaller.moveFresh(tmp.resolve("a"), tmp.resolve("b"),
+                (a, b) -> {
+                    tries.incrementAndGet();
+                    Files.move(a, b);
+                }, millis -> {
+                    throw new AssertionError("no pause");
+                }));
+        assertEquals(1, tries.get());
+    }
+
+    /** Interrupted while it waits, the move stops and throws the refusal; the thread stays interrupted. */
+    @Test
+    void anInterruptStopsTheTries() {
+        AtomicInteger tries = new AtomicInteger();
+        try {
+            assertThrows(AccessDeniedException.class, () -> NeovimInstaller.moveFresh(tmp.resolve("a"), tmp.resolve("b"),
+                    (a, b) -> {
+                        tries.incrementAndGet();
+                        throw new AccessDeniedException(a.toString());
+                    }, millis -> {
+                        throw new InterruptedException();
+                    }));
+            assertEquals(1, tries.get());
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted(); // clears the flag for the next test
+        }
     }
 
     /**

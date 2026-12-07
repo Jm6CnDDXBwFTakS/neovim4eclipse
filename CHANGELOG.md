@@ -20,6 +20,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   "Floating windows"). Their default split on the side is still closed, as any split that holds
   no file.
 
+### Fixed
+
+- *Get Neovim* and *Install from File…* on Windows no longer fail now and then with "Cannot unpack
+  into" a `.unpacking` folder. Windows refuses to rename a folder while a virus scanner reads the
+  files just written in it; the rename is now tried again for a few seconds.
+
 ## [0.3.8] - 2026-12-05
 
 ### Changed

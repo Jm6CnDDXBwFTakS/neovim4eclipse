@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -57,7 +58,8 @@ import java.util.function.Predicate;
  *       build that cannot run here (on a musl system) fails now, with a clear message, instead of at
  *       the next start. Then {@code <code>.unpacking} is renamed {@code <code>.new}: a {@code .new}
  *       folder is always one that passed these checks, never an unpack that a killed Eclipse left
- *       halfway.</li>
+ *       halfway. Windows may refuse that rename for a moment, while a virus scanner reads the
+ *       files just written, so a refused rename is tried again for a while ({@link #moveFresh}).</li>
  *   <li><b>Swap</b>: {@code <code>} becomes {@code <code>.old}, {@code <code>.new} becomes
  *       {@code <code>}, then {@code .old} is deleted. Unless a Neovim runs from {@code <code>} right
  *       now, in this Eclipse or in any other process ({@link NeovimProcesses}: every Eclipse of the
@@ -223,7 +225,7 @@ public final class NeovimInstaller {
             }
             // Checked: it becomes the waiting Neovim, replacing one an earlier install left waiting.
             deleteTree(staging);
-            Files.move(unpacking, staging);
+            moveFresh(unpacking, staging, (from, to) -> Files.move(from, to), Thread::sleep);
             Path finalProgram = PluginNeovim.program(home, platform.windows());
             // A leftover of an earlier swap whose delete failed; here, before the gate, so the
             // gate (which keeps Neovim from starting) is held only for the two moves.
@@ -651,6 +653,58 @@ public final class NeovimInstaller {
             deleteTree(root);
         } catch (IOException e) {
             // left behind; the next install or swap deletes it
+        }
+    }
+
+    /**
+     * How often {@link #moveFresh} tries a move, at most: with its pauses, at least 5 seconds (a
+     * pause on Windows often lasts some 15 ms, so up to about 8).
+     */
+    static final int FRESH_MOVE_TRIES = 500;
+    /** The pause between two tries of {@link #moveFresh}, in milliseconds. */
+    static final long FRESH_MOVE_PAUSE_MS = 10;
+
+    /** A move of a folder, {@link Files#move} but for tests. */
+    @FunctionalInterface
+    interface Move {
+        void move(Path from, Path to) throws IOException;
+    }
+
+    /** A pause, {@link Thread#sleep} but for tests. */
+    @FunctionalInterface
+    interface Pause {
+        void pause(long millis) throws InterruptedException;
+    }
+
+    /**
+     * Moves a folder whose files were just written, trying again while Windows refuses it: up to
+     * {@link #FRESH_MOVE_TRIES} times, {@link #FRESH_MOVE_PAUSE_MS} apart.
+     *
+     * <p>Why: Windows refuses to rename a folder while a file in it is open, and a virus scanner
+     * (Microsoft Defender's real-time protection) opens each new file to read it, just after it was
+     * written. Example: {@code la.unpacking} to {@code la.new} after the unpack failed with
+     * {@link AccessDeniedException} in about 2 of 100 installs on Windows 11, and the same move
+     * succeeded a few milliseconds later; the process holding the file was not one Windows' Restart
+     * Manager lists, as a scanner's filter in the kernel is not. Only that refusal is tried again: any
+     * other failure (a missing folder, a full disk) is thrown at once, as is the last refusal.
+     * Interrupted, it stops waiting and throws the refusal.
+     */
+    static void moveFresh(Path from, Path to, Move move, Pause pause) throws IOException {
+        for (int tried = 1;; tried++) {
+            try {
+                move.move(from, to);
+                return;
+            } catch (AccessDeniedException e) {
+                if (tried >= FRESH_MOVE_TRIES) {
+                    throw e;
+                }
+                try {
+                    pause.pause(FRESH_MOVE_PAUSE_MS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
         }
     }
 
