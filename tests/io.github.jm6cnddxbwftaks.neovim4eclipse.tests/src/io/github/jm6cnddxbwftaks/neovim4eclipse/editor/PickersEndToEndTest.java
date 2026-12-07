@@ -147,11 +147,29 @@ class PickersEndToEndTest extends EndToEndTestBase {
         return pluginFloats().stream().filter(c -> c.grid() != null && c.grid().window() == win).findFirst().orElse(null);
     }
 
+    /**
+     * Lua that sets {@code entry} to the entry selected in the open picker, or {@code nil}. It asks
+     * the picker itself, found by its prompt buffer, not Telescope's {@code get_selected_entry()}:
+     * that reads a global which each selection sets and neither a picker's close nor a new picker
+     * clears, so it holds the previous picker's entry until the new picker selects one of its own.
+     * Example: after the {@code gO} picker's other.txt line 3, a wait for other.txt in
+     * {@code find_files} passed before {@code find_files} had listed anything, and Enter then opened
+     * that line 3.
+     */
+    private static final String SELECTED_ENTRY = """
+            local entry
+            for _, b in ipairs(vim.api.nvim_list_bufs()) do
+              if vim.api.nvim_buf_is_valid(b) and vim.bo[b].filetype == 'TelescopePrompt' then
+                local ok, picker = pcall(require('telescope.actions.state').get_current_picker, b)
+                if ok and picker then entry = picker:get_selection() end
+              end
+            end
+            """;
+
     /** The line number of the entry selected in the open picker, 0 when none. */
     private long selectedLine() {
-        Object line = SessionProbe.lua(session, """
-                local ok, entry = pcall(function() return require('telescope.actions.state').get_selected_entry() end)
-                return ok and entry and entry.lnum or 0""");
+        Object line = SessionProbe.lua(session, SELECTED_ENTRY + """
+                return entry and entry.lnum or 0""");
         return ((Number) line).longValue();
     }
 
@@ -397,6 +415,50 @@ class PickersEndToEndTest extends EndToEndTestBase {
         pickerActionOpensTheFile('t', false);
     }
 
+    /**
+     * Ctrl-V on a file that already has an editor, not the one in front: the split is a new editor
+     * on the picker's line, and the file's first editor stays where it was. Neovim enters the file's
+     * buffer, which that first editor shows, as Eclipse opens the split: the line goes to the
+     * split's editor, not the first.
+     */
+    @Test
+    void ctrlVOnAFileOpenBehindOpensASplitThereAndLeavesTheFirstEditor() throws Exception {
+        IFile other = otherFile();
+        IEditorPart first = org.eclipse.ui.ide.IDE.openEditor(page(), other, true);
+        try { // from here on: the first editor is closed whatever fails
+            StyledText firstText = (StyledText) first.getAdapter(Control.class);
+            neovimIn("other.txt");
+            int firstLine = firstText.getLineAtOffset(firstText.getCaretOffset()); // where it was
+            page().activate(editor);
+            neovimIn("test.txt"); // keys typed before the attach would be Eclipse's
+            mapPickerOf(other);
+            UiTestSupport.requireKeyboardFocus(widget, TIMEOUT_MS);
+            type(widget, "gO");
+            waitUntil("the picker drawn", TIMEOUT_MS, () -> pickerShows("other.txt"), () -> "; drawn:\n" + drawn());
+            ctrlKey(widget, 'v');
+            waitUntil("a new editor of other.txt on line 3", TIMEOUT_MS, () -> {
+                settle();
+                IEditorPart active = page().getActiveEditor();
+                return active != editor && active != first && "other.txt".equals(active.getTitle())
+                        && active.getAdapter(Control.class) instanceof StyledText opened
+                        && opened.getLineAtOffset(opened.getCaretOffset()) == 2 && pluginFloats().isEmpty();
+            }, () -> "; active " + page().getActiveEditor().getTitle() + (page().getActiveEditor() == first ? " (the first)" : "")
+                    + ", the first on line " + (firstText.getLineAtOffset(firstText.getCaretOffset()) + 1));
+            assertTrue(EditorSplits.isSplit(page().getActiveEditor()), "a split, not a tab of this stack");
+            assertEquals(firstLine, firstText.getLineAtOffset(firstText.getCaretOffset()), "the first editor stays where it was");
+        } finally {
+            closeOtherEditors();
+        }
+    }
+
+    /** Waits until Neovim's current buffer is {@code name}'s: its editor is attached. */
+    private void neovimIn(String name) {
+        waitUntil(name + " attached", TIMEOUT_MS, () -> {
+            settle();
+            return name.equals(SessionProbe.lua(session, "return vim.fn.expand('%:t')"));
+        }, () -> "; Neovim in " + SessionProbe.lua(session, "return vim.fn.expand('%:t')"));
+    }
+
     /** The test project's folder, as a Lua long string: the {@code cwd} of a file or grep picker. */
     private String projectFolder() {
         return PinnedPlugins.longString(project.getLocation().toFile().toPath());
@@ -472,9 +534,8 @@ class PickersEndToEndTest extends EndToEndTestBase {
 
     /** The name of the file of the entry selected in the open picker, {@code ""} when none. */
     private String selectedFile() {
-        return String.valueOf(SessionProbe.lua(session, """
-                local ok, e = pcall(function() return require('telescope.actions.state').get_selected_entry() end)
-                local file = ok and e and (e.filename or e.path or e.value)
+        return String.valueOf(SessionProbe.lua(session, SELECTED_ENTRY + """
+                local file = entry and (entry.filename or entry.path or entry.value)
                 return type(file) == 'string' and vim.fn.fnamemodify(file, ':t') or ''"""));
     }
 
