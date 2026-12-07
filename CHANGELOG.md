@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-07
+
 ### Added
 
 - File trees in their own float mode are documented and tested, with git off: nvim-tree.lua
