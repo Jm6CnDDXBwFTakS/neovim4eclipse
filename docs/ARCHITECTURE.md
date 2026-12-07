@@ -1456,7 +1456,7 @@ controller for the sync point:
    the plan's lines are then moved down to the window's place in the document. If
    Eclipse's caret is inside the typed text's last line (after Eclipse closed a bracket), the plan also
    holds the text from the caret to the end, to move back over (`InsertReplay.backOver`).
-3. `NeovimSession.leaveInsertModeAsync(sync)` first stops Eclipse's typing, on the UI thread
+3. `NeovimSession.leaveInsertModeAsync(sync, key)` first stops Eclipse's typing, on the UI thread
    (`StateSync.pauseEclipseTyping`): the mode is insert until Neovim reports Normal, and a key typed
    meanwhile (the `:` of a fast `<Esc>:w`) must go to Neovim behind the Esc, not into the document. From
    that moment, not only once the input thread starts, the editor ignores Neovim's cursor reports and
@@ -1526,9 +1526,15 @@ through `KeyInterceptor` (`KeyRouter.route` and the insert filter).
    insert while Neovim waits (a mapping to `<Esc>d`, mode `no`) has ended the insert: nothing is
    marked Neovim-driven then, or the next insert would start as Neovim's.
 
-Two keys are not sync points: `Ctrl-X` `Ctrl-O` runs Eclipse's Content Assist
-(`KeyRouter.Completion`, run by the controller), and `Ctrl-C` is `Esc`. `Ctrl-N`, `Ctrl-P` and
-`Ctrl-X` with another letter are sync points that start Neovim's completion (the next section).
+`Ctrl-X` `Ctrl-O` is not a sync point: it runs Eclipse's Content Assist (`KeyRouter.Completion`,
+run by the controller), and Eclipse goes on typing the insert. `Ctrl-C` ends the insert by the
+route `Esc` takes (the typed text handed over, then the key), with Neovim's own `<C-c>` as the
+key: as in a terminal, it drops a count's copies and runs no `InsertLeave` (`:help i_CTRL-C`),
+and a user's `inoremap <C-c> <Esc>` makes it `Esc`. The `<C-c>` waits for the user's autocommands the
+hand-over started, and the callbacks they queued (a request, then in a plain insert an
+`eclipse_safe_state` notice at the next `SafeState`), so that it does not interrupt one of them
+(docs/design/INSERT_CTRL_KEYS.md, section 6). `Ctrl-N`, `Ctrl-P` and `Ctrl-X` with another
+letter are sync points that start Neovim's completion (the next section).
 
 ### Completion: Neovim completes and draws its popup menu
 

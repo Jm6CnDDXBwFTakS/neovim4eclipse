@@ -117,7 +117,7 @@ public final class VimCtrlKeys {
     private static final String[] INSERT_MEANINGS = {
         "insert the last inserted text",  // a
         "unused in insert mode",          // b
-        "leave insert mode, like Esc",    // c
+        "leave insert mode, no count",    // c
         "unindent the line",              // d
         "insert the character below",     // e
         "unused in insert mode",          // f
@@ -164,9 +164,9 @@ public final class VimCtrlKeys {
      *
      * <p>The exceptions keep Eclipse's shortcuts, which people use in the middle of typing and
      * know from every other program: Ctrl+A select all (Vim: insert the last inserted text),
-     * Ctrl+C copy (Vim: leave insert mode, which Esc does), Ctrl+V paste (Vim: the next key
-     * literally, which Ctrl+Q does), and the letters Vim has no insert meaning for: Ctrl+S save,
-     * Ctrl+Z undo, Ctrl+F find, Ctrl+B and Ctrl+L.
+     * Ctrl+C copy (Vim: leave insert mode, which Esc does too, with a count's copies), Ctrl+V
+     * paste (Vim: the next key literally, which Ctrl+Q does), and the letters Vim has no insert
+     * meaning for: Ctrl+S save, Ctrl+Z undo, Ctrl+F find, Ctrl+B and Ctrl+L.
      */
     public static final String INSERT_BY_DEFAULT = "wurotdkqnpxyeghijm";
 

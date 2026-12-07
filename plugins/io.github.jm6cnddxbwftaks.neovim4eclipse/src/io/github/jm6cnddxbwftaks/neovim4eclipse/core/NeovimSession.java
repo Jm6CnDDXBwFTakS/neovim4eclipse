@@ -202,6 +202,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /** Sideways wheel cells not sent yet, added up ({@link #scrollColumnsAsync}); and the buffer they are for. */
     private final AtomicInteger pendingWheelColumns = new AtomicInteger();
     private volatile DocumentBuffer wheelColumnsBuffer;
+    /**
+     * The waits for Neovim's {@code SafeState} notice, by their number, and the last number given
+     * ({@link KeyInputNeovim#awaitWaitingForKey}). Completed on the reader thread as the notice
+     * arrives; the input thread waits for one, up to {@link Rpc#TIMEOUT_SEC}.
+     */
+    private final Map<Integer, CompletableFuture<Void>> safeStateWaits = new ConcurrentHashMap<>();
+    private final AtomicInteger safeStateTokens = new AtomicInteger();
     /** The editor's newest scroll, not sent yet: a scroll-bar drag sends many, Neovim needs the last. */
     private final LatestValue<Scroll> pendingScroll = new LatestValue<>();
     /** The editor's newest view for search highlighting, not sent yet: only the last counts. */
@@ -675,6 +682,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             answer.completeExceptionally(
                     new IllegalStateException(askToQuit ? "Neovim is closed" : "Neovim did not start"));
         }
+        // A wait for a SafeState notice is no answer, but the same holds: a closed Neovim sends none.
+        safeStateWaits.values()
+                .forEach(wait -> wait.completeExceptionally(new IllegalStateException("Neovim is closed")));
         if (askToQuit) {
             connection.requestQuit();
         }
@@ -2382,15 +2392,18 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         submit("normal! " + keys, Level.WARNING, () -> commands.normal(keys));
     }
 
-    /** Leaves insert mode without re-typing typed text (see {@link #leaveInsertModeAsync(InsertReplay.SyncPoint)}). */
+    /**
+     * Leaves insert mode with Esc, without re-typing typed text (see
+     * {@link #leaveInsertModeAsync(InsertReplay.SyncPoint, String)}).
+     */
     public void leaveInsertModeAsync() {
-        leaveInsertModeAsync(null);
+        leaveInsertModeAsync(null, "<Esc>");
     }
 
     /**
-     * Leaves insert mode after Eclipse handled the typing: Esc as a sync point. The typed text is
-     * re-typed into Neovim first when {@code sync} allows it, then Neovim handles the
-     * {@code <Esc>} itself, so that {@code .} and a count repeat the text. See
+     * Leaves insert mode after Eclipse handled the typing: Esc (or {@code Ctrl-C}) as a sync point.
+     * The typed text is re-typed into Neovim first when {@code sync} allows it, then Neovim handles
+     * {@code key} itself, so that {@code .} and a count repeat the text. See
      * {@link KeyInput#leaveInsertMode}.
      *
      * <p>Eclipse stops typing now, on the UI thread, as at a sync point
@@ -2402,9 +2415,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * ({@code KeyInput#onModeChanged}).
      *
      * @param sync what to hand over, or {@code null} for nothing but the document
+     * @param key  the key that ends the insert, {@code <Esc>} or {@code <C-c>}
      */
-    public void leaveInsertModeAsync(InsertReplay.SyncPoint sync) {
-        handOver("leave insert mode", () -> keyInput.leaveInsertMode(sync));
+    @Override
+    public void leaveInsertModeAsync(InsertReplay.SyncPoint sync, String key) {
+        handOver("leave insert mode", () -> keyInput.leaveInsertMode(sync, key));
     }
 
     /**
@@ -2836,6 +2851,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
 
         @Override
+        public void onSafeState(int token) {
+            CompletableFuture<Void> wait = safeStateWaits.remove(token);
+            if (wait != null) {
+                wait.complete(null);
+            }
+        }
+
+        @Override
         public void onWindowClosed(int winid) {
             if (!closed) {
                 // On the input thread, where the windows change: in order with the shows queued there.
@@ -3177,6 +3200,20 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         @Override
         public boolean backOver(String text) throws Exception {
             return Boolean.TRUE.equals(await(api.execLua(LuaScripts.BACK_OVER, List.of(text))));
+        }
+
+        @Override
+        public void awaitWaitingForKey() throws Exception {
+            int token = safeStateTokens.incrementAndGet();
+            CompletableFuture<Void> safe = new CompletableFuture<>();
+            safeStateWaits.put(token, safe); // before asking: the notice may come before the answer is read
+            try {
+                if (Boolean.TRUE.equals(await(api.execLua(LuaScripts.SAFE_STATE_NOTICE, List.of(token))))) {
+                    await(safe);
+                }
+            } finally {
+                safeStateWaits.remove(token);
+            }
         }
 
         @Override

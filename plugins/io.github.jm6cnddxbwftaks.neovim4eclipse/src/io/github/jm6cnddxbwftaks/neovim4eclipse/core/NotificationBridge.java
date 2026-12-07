@@ -112,6 +112,13 @@ final class NotificationBridge implements Incoming {
         void onWindowClosed(int winid);
 
         /**
+         * Neovim reached {@code SafeState} for wait {@code token}: it is about to wait for a key, the
+         * autocommands and queued callbacks it had to run when asked have ended
+         * ({@link LuaScripts#SAFE_STATE_NOTICE}).
+         */
+        void onSafeState(int token);
+
+        /**
          * The ids of ui2's windows ({@link LuaScripts#UI2}): the command line, messages, pager and
          * prompts Neovim draws itself. The editor draws them whatever else it draws of Neovim's
          * floats, and with the cursor in them. Sent at start, each time ui2 makes one again, and
@@ -338,6 +345,7 @@ final class NotificationBridge implements Incoming {
             case "eclipse_search" -> onSearch(args);
             case "eclipse_highlights" -> onHighlights(args);
             case "eclipse_window_closed" -> onWindowClosed(args);
+            case "eclipse_safe_state" -> onSafeState(args);
             case "eclipse_ui2_windows" -> onUi2Windows(args);
             case "eclipse_status_rows" -> sink.onStatusRows(
                     !args.isEmpty() && args.get(0) instanceof Number rows && rows.intValue() == 0 ? 0 : 1);
@@ -489,6 +497,12 @@ final class NotificationBridge implements Incoming {
         Integer rows = args.size() > 5 ? toInt(args.get(5)) : null;
         int commandRows = overlay ? 0 : rows == null || rows < 1 ? 1 : rows;
         sink.onUi2Windows(List.copyOf(wins), cmd > 0 ? cmd : -1, msg > 0 ? msg : -1, overlay, commandRows);
+    }
+
+    private void onSafeState(List<?> args) {
+        if (!args.isEmpty() && args.get(0) instanceof Number token) {
+            sink.onSafeState(token.intValue());
+        }
     }
 
     private void onWindowClosed(List<?> args) {

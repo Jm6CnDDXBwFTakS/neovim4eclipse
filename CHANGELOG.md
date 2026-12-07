@@ -12,6 +12,14 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Changed
+
+- `Ctrl+C`, when ticked to end an insert (the default on macOS), is now Neovim's own `Ctrl-C` after
+  the typed text is handed over, not an `Esc`: as in a terminal it runs no `InsertLeave`, a mapping
+  of `<C-c>` in your `init.lua` applies, and unlike `Esc` it makes no copies for a count. It goes
+  once Neovim has run the autocommands and callbacks that handing the typed text over started
+  (your `CursorMovedI` and `TextChangedI` handlers), so it does not interrupt them.
+
 ### Fixed
 
 - A counted insert typed in Eclipse is repeated: `3A;` then Esc gives `;;;`, `3ihi` gives `hihihi`,

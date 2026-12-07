@@ -251,8 +251,46 @@ back, `anInsertFromBlockwiseVisual…`, `anInsertWhileRecording…`).
 
 - **`Ctrl-O`**: Neovim goes to `niI`, runs one normal command, and comes back to insert; the
   insert-start sync hands typing back to Eclipse.
-- **`Ctrl-C`**: offered, off by default (copy). When ticked, `KeyRouter` takes it for `Esc`: the
-  same sync point, so `.` repeats the typed text.
+- **`Ctrl-C`**: offered, off by default (copy) except on macOS. When ticked, `KeyRouter` ends the
+  insert by the route `Esc` takes (the typed text handed over, so `.` repeats it), with Neovim's own `<C-c>` as
+  the key instead of `<Esc>`. So it is Vim's `Ctrl-C` (`:help i_CTRL-C`): a count's copies are
+  dropped (`3ihi`, Ctrl-C leaves one `hi`), `InsertLeave` does not run, and `.` still repeats with
+  the count. A user's `inoremap <C-c> <Esc>` applies, as in a terminal. Probed on Neovim 0.12:
+  `nvim_input('<C-c>')` leaves insert mode, fires `ModeChanged` (the editor's insert ends on it),
+  and prints nothing. As in Vim, it also interrupts what Neovim is running then, where that
+  code checks for an interrupt (a `system()` call). So `KeyInput` sends it only once Neovim is
+  about to wait for a key after the hand-over (`awaitIdleBeforeCtrlC`; no fixed wait): the
+  hand-over's cursor move starts `CursorMovedI` after Neovim answered the move, and a `<C-c>` sent
+  at once interrupted a user's busy handler there instead of ending the insert. Probed on Neovim
+  0.12.7, with a handler the move started:
+
+  | Handler | `<C-c>` at once | after a request's answer | after `SafeState` |
+  |---|---|---|---|
+  | Vimscript loop, `system()` | handler cut short ("Keyboard interrupt"), count's copies made | handler ends, one copy | same |
+  | `:sleep`, `vim.wait()` | handler cut short, or the key used up; insert stays open | the same: answered at once, mid-handler | handler ends, one copy |
+  | a timer or `vim.schedule` callback it queued, with `:sleep`, `vim.wait()` | callback cut short, or the key used up; insert stays open | the same: answered before the callback runs | callback ends, one copy |
+  | `vim.defer_fn` (50 ms) | runs after the insert ended | same | same: `SafeState` comes before the timer |
+  | `input()`, `confirm()` | the prompt is cancelled | same | not waited for (mode `c`, `r?`): cancelled at once |
+  | `getchar()` | the handler gets the key | same | after the wait runs out (5 s): `SafeState` waits for a key |
+
+  A request alone covers the first row: Neovim answers it after such a handler. `:sleep` and
+  `vim.wait()` handle queued work themselves, so Neovim answers in the middle of them; a queued
+  callback has not started when Neovim answers. So in a plain insert (`i`, `R`, `Rv`)
+  `LuaScripts.SAFE_STATE_NOTICE` always arranges one `eclipse_safe_state` notice at the next
+  `SafeState`, and the `<C-c>` waits for it, up to a request's time (5 s, after the 5 s the answer
+  may take), then goes all the same. When Neovim was idle the notice follows the answer within
+  about a millisecond (`i`, `3i`, `R`, `3R`, `gR`, with and without a UI), so it is arranged
+  whether or not `state()` shows a handler running: a queued callback shows none (the third
+  row). Not waited for: work set to run later (`vim.defer_fn`), which runs once the
+  insert has ended; and nothing when `'eventignore'` ignores `SafeState`, where the notice would
+  never come and every `<C-c>` would wait out the 5 s (Neovim's own rule decides: a test
+  autocommand is fired alone in its group, so `all,-SafeState` still waits). Nor is a handler's
+  prompt waited for: in `input()` or `confirm()` Neovim's mode is no longer the insert's (`i`,
+  `R`, `Rv`), and the `<C-c>` goes at once and cancels it, as in a terminal. Nor a completion
+  (`ic`, `Rc`): Neovim sends no `SafeState` while one is active. A `getchar()` cannot be
+  told from a `:sleep` (mode `i`, `x` in `state()`, `nvim_get_mode().blocking` false, with or
+  without a UI attached), so it gets the `<C-c>` only after the wait runs out. The text stays the
+  same in Eclipse and Neovim in every case: the editor follows the mode Neovim reports.
 - **`Ctrl-N` / `Ctrl-P`**: Neovim's own completion, with its list drawn at the word
   (docs/ARCHITECTURE.md, "Completion: Neovim completes and draws its popup menu"). On by default on every system.
   - The key is a sync point (`KeyRouter.completeInNeovim`), after which Neovim types the insert
@@ -278,7 +316,7 @@ back, `anInsertFromBlockwiseVisual…`, `anInsertWhileRecording…`).
   (`NeovimSession.completesInNeovim` is always true).
 - Tests: `KeyRouterTest`, `KeyInputTest`, `KeyContextRuleTest`, `PluginXmlConsistencyTest`,
   `NeovimCompletionIntegrationTest`, UI `CompletionMenuEndToEndTest` (the list, the keys, the
-  hand-back), `ctrlCEndsAnInsertAsEscDoes`, and `ctrlXCtrlOWhileEclipseTypesRunsContentAssist`
+  hand-back), `ctrlCEndsAnInsertAsVimsCtrlC`, and `ctrlXCtrlOWhileEclipseTypesRunsContentAssist`
   (the text editor has no proposals, so it checks that the command runs).
 
 ## 7. Measurements

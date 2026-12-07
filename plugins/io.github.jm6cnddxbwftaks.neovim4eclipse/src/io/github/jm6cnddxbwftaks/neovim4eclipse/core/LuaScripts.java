@@ -1842,6 +1842,76 @@ final class LuaScripts {
             """;
 
     /**
+     * Whether Neovim will send {@code eclipse_safe_state} with argument 1 (a number) at its next
+     * {@code SafeState}, as it is about to wait for a key again ({@code :help SafeState}).
+     * {@code KeyInput} asks it before a {@code <C-c>}, which interrupts what Neovim is running, and
+     * waits for the notice when the answer is {@code true}.
+     *
+     * <p><b>Why a request is not enough.</b> Neovim answers a request where it handles queued work:
+     * normally once it waits for a key, after the autocommands have run. But a {@code :sleep} or a
+     * {@code vim.wait()} in a handler handles queued work too, so the request is answered in the
+     * middle of that handler. Example: the hand-over's cursor move starts a user's
+     * {@code CursorMovedI} handler that runs {@code :sleep 500m}; the answer comes at once, the
+     * notice after the half second. The same holds for a timer callback or a {@code vim.schedule}
+     * callback already queued when the request came: {@code SafeState} comes only once they have
+     * run. When Neovim was idle the notice follows the answer within a millisecond (probed on
+     * Neovim 0.12.7, with and without a UI), so the wait is always arranged, not only when
+     * {@code state()} shows a handler running. Work set to run later ({@code vim.defer_fn}) is not
+     * waited for: it runs after the {@code <C-c>}, once the insert has ended.
+     *
+     * <p><b>Only where {@code SafeState} will come.</b> No notice is arranged unless the mode is a
+     * plain insert ({@code i}, {@code R}, {@code Rv}: the modes Eclipse types in,
+     * {@code util/VimModes.isTyping}, without a completion). A handler's {@code input()} shows
+     * {@code c}, its {@code confirm()} {@code r?}: such a handler waits for a key, {@code SafeState}
+     * would come only after one, and the {@code <C-c>} is the key that cancels the prompt, as in a
+     * terminal, so it goes at once. While a completion is active ({@code ic}, {@code Rc}, ...)
+     * Neovim sends no {@code SafeState} at all ({@code :help SafeState}), so there too the
+     * {@code <C-c>} goes at once. Nor is one arranged when {@code 'eventignore'} ignores
+     * {@code SafeState} ({@code SafeState}, {@code all}; {@code all,-SafeState} does not): the
+     * notice would never come, and every {@code <C-c>} would wait out the timeout. Neovim's own rule
+     * decides that: a test autocommand is fired, alone in its group, and the wait is arranged only if
+     * it ran, so case, {@code all} and the {@code -} prefix are read as Neovim reads them.
+     * ({@code 'eventignorewin'} cannot hold {@code SafeState}, which happens outside any window.) A
+     * {@code getchar()} looks like a {@code :sleep} by every sign Neovim gives (mode {@code i},
+     * {@code state()} {@code x}, {@code nvim_get_mode().blocking} false), so it gets the
+     * {@code <C-c>} only once the wait runs out.
+     *
+     * <p>The notice is sent to every channel ({@code 0}), so the script needs no channel number; a
+     * number no wait asked for is ignored. The one-shot autocommand is in a group of its own,
+     * cleared each time, so a wait that ran out (a {@code getchar()} handler holds {@code SafeState}
+     * off until a key) leaves none behind for the next. The test autocommand is in the same group
+     * and is cleared before the one-shot one is made, so the test fires only itself, never the
+     * user's {@code SafeState} autocommands or the plug-in's own. It is fired with
+     * {@code modeline = false}: {@code nvim_exec_autocmds} otherwise applies the buffer's modeline
+     * again after an autocommand ran, and with {@code 'modeline'} turned back on every
+     * {@code <C-c>} would reset the options it sets ({@code 'textwidth'}, {@code 'tabstop'}) that
+     * the user had changed since.
+     */
+    static final String SAFE_STATE_NOTICE = """
+            local mode = vim.api.nvim_get_mode().mode
+            if not (mode == 'i' or mode == 'R' or mode == 'Rv') then
+              return false
+            end
+            local group = vim.api.nvim_create_augroup('neovim4eclipse_safe_state', { clear = true })
+            local fires = false
+            vim.api.nvim_create_autocmd('SafeState', { group = group, callback = function() fires = true end })
+            vim.api.nvim_exec_autocmds('SafeState', { group = group, modeline = false })
+            group = vim.api.nvim_create_augroup('neovim4eclipse_safe_state', { clear = true })
+            if not fires then
+              return false
+            end
+            local token = select(1, ...)
+            vim.api.nvim_create_autocmd('SafeState', {
+              group = group,
+              once = true,
+              callback = function()
+                vim.rpcnotify(0, 'eclipse_safe_state', token)
+              end,
+            })
+            return true
+            """;
+
+    /**
      * Whether argument 1, a completion key in Neovim's notation ({@code <C-n>}, {@code <C-p>},
      * {@code <C-x><C-l>}), would be taken by an Insert-mode mapping in the current buffer.
      * {@code mapcheck} answers for every mapping that would: one of the key itself, one of its start

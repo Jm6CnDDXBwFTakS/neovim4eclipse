@@ -39,6 +39,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewText;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Runs against a real {@code nvim}. Skipped automatically when none is on the PATH
@@ -1097,6 +1099,12 @@ class NeovimSessionIntegrationTest {
      */
     static void finishEclipseInsert(NeovimSession s, String before, String after, int base, int caret,
             List<String> documentAfter) throws Exception {
+        finishEclipseInsert(s, before, after, base, caret, documentAfter, "<Esc>");
+    }
+
+    /** {@link #finishEclipseInsert(NeovimSession, String, String, int, int, List)}, ended by {@code key}: {@code <Esc>} or {@code <C-c>}. */
+    static void finishEclipseInsert(NeovimSession s, String before, String after, int base, int caret,
+            List<String> documentAfter, String key) throws Exception {
         s.setLeaveInsertPush(() -> {
             try {
                 s.setBufferLines(documentAfter); // what BufferSynchronizer.pushFullDocumentToNeovim does
@@ -1108,7 +1116,7 @@ class NeovimSessionIntegrationTest {
         Runnable listener = handled::countDown;
         s.addInputHandledListener(listener);
         try {
-            s.leaveInsertModeAsync(InsertReplay.syncPoint(before, after, base, caret));
+            s.leaveInsertModeAsync(InsertReplay.syncPoint(before, after, base, caret), key);
             assertTrue(handled.await(WAIT_MS, TimeUnit.MILLISECONDS), "Neovim left insert mode");
         } finally {
             s.removeInputHandledListener(listener);
@@ -1301,6 +1309,160 @@ class NeovimSessionIntegrationTest {
             assertEquals(List.of("hihihione", "two"), s.getBufferLines(), "the repeat undone in one step");
             keys(s, "u");
             assertEquals(List.of("one", "two"), s.getBufferLines(), "the counted insert undone in one step");
+        }
+    }
+
+    /**
+     * {@code 3ihi} ended with Ctrl-C: Neovim gets its own {@code <C-c>}, which drops the count and
+     * runs no {@code InsertLeave} ({@code :help i_CTRL-C}), so one {@code hi} stays, as in a
+     * terminal. {@code .} still repeats the insert with its count, as Vim's does.
+     */
+    @Test
+    void ctrlCEndsACountedInsertWithOneCopyAndNoInsertLeave() throws Exception {
+        try (NeovimSession s = start()) {
+            s.lua("vim.g.left = 0; vim.api.nvim_create_autocmd('InsertLeave', { callback = function() vim.g.left = vim.g.left + 1 end })");
+            s.setBufferLines(List.of("one", "two"));
+            keys(s, "g", "g", "3", "i");
+            finishEclipseInsert(s, "one\ntwo\n", "hione\ntwo\n", 0, 2, List.of("hione", "two"), "<C-c>");
+            assertEquals(List.of("hione", "two"), s.getBufferLines(), "Ctrl-C drops the count");
+            assertEquals("n", s.getMode());
+            assertEquals(0L, ((Number) s.lua("return vim.g.left")).longValue(), "Ctrl-C runs no InsertLeave");
+
+            keys(s, "j", "0", ".");
+            assertEquals(List.of("hione", "hihihitwo"), s.getBufferLines(), "dot keeps the count, as Vim's does");
+        }
+    }
+
+    /**
+     * A user's busy {@code CursorMovedI} handler, started by the hand-over's cursor move (here the
+     * caret on line 2, Neovim's insert cursor on line 1): the {@code <C-c>} waits for Neovim to
+     * answer a request, so the handler runs to its end and the {@code <C-c>} then ends the insert.
+     * Sent at once, it cut the handler short with "Keyboard interrupt" (probed on Neovim 0.12.7).
+     */
+    @Test
+    void ctrlCWaitsForABusyCursorMovedIHandlerInsteadOfInterruptingIt() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("one", "two"));
+            keys(s, "g", "g", "i");
+            s.lua("""
+                    vim.g.handler = 'none'
+                    vim.api.nvim_create_autocmd('CursorMovedI', { once = true, callback = function()
+                      local ok = pcall(vim.cmd, 'let g:i = 0 | while g:i < 500000 | let g:i += 1 | endwhile')
+                      vim.g.handler = ok and 'finished' or 'interrupted'
+                    end })""");
+            finishEclipseInsert(s, "one\ntwo\n", "one\ntwo\n", 0, 4, List.of("one", "two"), "<C-c>");
+            assertEquals("finished", s.lua("return vim.g.handler"), "the handler ran to its end");
+            assertEquals("n", s.getMode(), "Ctrl-C ended the insert");
+        }
+    }
+
+    /**
+     * As the test before, with a handler that runs {@code :sleep}: Neovim answers a request in the
+     * middle of it, so the {@code <C-c>} waits for the {@code SafeState} notice that comes as the
+     * handler ends. Sent after the round trip alone, it interrupted the sleep and the insert stayed
+     * open (probed on Neovim 0.12.7).
+     */
+    @Test
+    void ctrlCWaitsForAHandlerThatSleepsInsteadOfInterruptingIt() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("one", "two"));
+            keys(s, "g", "g", "i");
+            s.lua("""
+                    vim.g.handler = 'none'
+                    vim.api.nvim_create_autocmd('CursorMovedI', { once = true, callback = function()
+                      local ok = pcall(vim.cmd, 'sleep 300m')
+                      vim.g.handler = ok and 'finished' or 'interrupted'
+                    end })""");
+            finishEclipseInsert(s, "one\ntwo\n", "one\ntwo\n", 0, 4, List.of("one", "two"), "<C-c>");
+            assertEquals("finished", s.lua("return vim.g.handler"), "the handler ran to its end");
+            assertEquals("n", s.getMode(), "Ctrl-C ended the insert");
+        }
+    }
+
+    /**
+     * As the tests before, with the work queued by the handler instead of done in it: a timer
+     * callback that runs {@code :sleep}, and a {@code vim.schedule} callback that runs
+     * {@code vim.wait()}. Neither is running when Neovim answers the request (nothing in
+     * {@code state()}), but both run before the next {@code SafeState}, so the {@code <C-c>} waits
+     * for them. Sent once {@code state()} was empty, it interrupted the timer's sleep, and the
+     * scheduled callback's {@code vim.wait()} took it as its own; in both the insert stayed open
+     * (probed on Neovim 0.12.7).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "vim.fn.timer_start(0, function() local ok = pcall(vim.cmd, 'sleep 300m'); vim.g.handler = ok and 'finished' or 'interrupted' end)",
+            "vim.schedule(function() local ok = pcall(vim.wait, 300, function() return false end); vim.g.handler = ok and 'finished' or 'interrupted' end)" })
+    void ctrlCWaitsForWorkAHandlerQueued(String queue) throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("one", "two"));
+            keys(s, "g", "g", "i");
+            s.lua("""
+                    vim.g.handler = 'none'
+                    vim.api.nvim_create_autocmd('CursorMovedI', { once = true, callback = function()
+                      %s
+                    end })""".formatted(queue));
+            finishEclipseInsert(s, "one\ntwo\n", "one\ntwo\n", 0, 4, List.of("one", "two"), "<C-c>");
+            assertEquals("finished", s.lua("return vim.g.handler"), "the queued work ran to its end");
+            assertEquals("n", s.getMode(), "Ctrl-C ended the insert");
+        }
+    }
+
+    /**
+     * With {@code 'eventignore'} ignoring {@code SafeState}, the notice the {@code <C-c>} waits for
+     * would never come: no wait is arranged, so the {@code <C-c>} goes at once instead of after the
+     * timeout, which would log.
+     */
+    @Test
+    void ctrlCDoesNotWaitWhenSafeStateIsIgnored() throws Exception {
+        try (NeovimSession s = start(); ExpectedLog log = ExpectedLog.of(KeyInput.class)) {
+            s.lua("vim.o.eventignore = 'SafeState'");
+            s.setBufferLines(List.of("one", "two"));
+            keys(s, "g", "g", "i");
+            finishEclipseInsert(s, "one\ntwo\n", "one\ntwo\n", 0, 0, List.of("one", "two"), "<C-c>");
+            assertEquals("n", s.getMode(), "Ctrl-C ended the insert");
+            log.assertNotLoggedAtOrAbove(Level.WARNING, "did not come to wait for a key");
+        }
+    }
+
+    /**
+     * A handler that asks with {@code input()}: Neovim's mode is {@code c} then, not the insert's,
+     * so the {@code <C-c>} goes at once and cancels the prompt, as in a terminal. It does not wait
+     * for a {@code SafeState} that would come only after a key (the wait would run out and log).
+     */
+    @Test
+    void ctrlCCancelsAHandlersPromptAtOnce() throws Exception {
+        try (NeovimSession s = start(); ExpectedLog log = ExpectedLog.of(KeyInput.class)) {
+            s.setBufferLines(List.of("one", "two"));
+            keys(s, "g", "g", "i");
+            s.lua("""
+                    vim.g.handler = 'none'
+                    vim.api.nvim_create_autocmd('CursorMovedI', { once = true, callback = function()
+                      vim.g.handler = 'asking'
+                      pcall(vim.fn.input, 'name: ')
+                      vim.g.handler = 'answered'
+                    end })""");
+            finishEclipseInsert(s, "one\ntwo\n", "one\ntwo\n", 0, 4, List.of("one", "two"), "<C-c>");
+            assertEquals("answered", s.lua("return vim.g.handler"), "the Ctrl-C ended the prompt");
+            log.assertNotLoggedAtOrAbove(Level.WARNING, "did not come to wait for a key");
+        }
+    }
+
+    /**
+     * A user's {@code inoremap <C-c> <Esc>} holds: Ctrl-C then ends the insert as Esc does, with the
+     * count's copies and {@code InsertLeave}. With the test before it (no mapping: one copy, no
+     * {@code InsertLeave}), this shows the key sent is {@code <C-c>} and mappings apply to it.
+     */
+    @Test
+    void aUsersCtrlCMappingIsHonored() throws Exception {
+        try (NeovimSession s = start()) {
+            s.lua("vim.g.left = 0; vim.api.nvim_create_autocmd('InsertLeave', { callback = function() vim.g.left = vim.g.left + 1 end })");
+            s.lua("vim.keymap.set('i', '<C-c>', '<Esc>')");
+            s.setBufferLines(List.of("one", "two"));
+            keys(s, "g", "g", "3", "i");
+            finishEclipseInsert(s, "one\ntwo\n", "hione\ntwo\n", 0, 2, List.of("hione", "two"), "<C-c>");
+            assertEquals(List.of("hihihione", "two"), s.getBufferLines());
+            assertEquals("n", s.getMode());
+            assertEquals(1L, ((Number) s.lua("return vim.g.left")).longValue(), "the mapping's Esc runs InsertLeave");
         }
     }
 

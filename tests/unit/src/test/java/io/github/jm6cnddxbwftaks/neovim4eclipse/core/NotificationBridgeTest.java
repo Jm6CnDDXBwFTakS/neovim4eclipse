@@ -58,6 +58,7 @@ class NotificationBridgeTest {
             }
             @Override public void onBufferReload(int bufnr, boolean kept) { events.add("reload:" + bufnr + (kept ? " kept" : "")); }
             @Override public void onWindowClosed(int winid) { events.add("winclosed:" + winid); }
+            @Override public void onSafeState(int token) { events.add("safe:" + token); }
             @Override public void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay, int commandRows) {
                 events.add("ui2:" + wins + (overlay ? " overlay" : "") + (cmd != wins.stream().findFirst().orElse(-1) ? " cmd " + cmd : "")
                         + (commandRows != (overlay ? 0 : 1) ? " rows " + commandRows : ""));
@@ -365,6 +366,15 @@ class NotificationBridgeTest {
         notify("eclipse_window_closed", 1003);
         notify("eclipse_window_closed");
         assertEquals(List.of("winclosed:1003"), events);
+    }
+
+    /** LuaScripts.SAFE_STATE_NOTICE's number; a notice without one, or not a number, is left out. */
+    @Test
+    void aSafeStateNoticeCarriesItsWaitsNumber() {
+        notify("eclipse_safe_state", 7);
+        notify("eclipse_safe_state");
+        notify("eclipse_safe_state", "x");
+        assertEquals(List.of("safe:7"), events);
     }
 
     /** LuaScripts.UI2's window ids: cmd, msg, pager, dialog; one ui2 has not made (-1) or not a number is left out. */

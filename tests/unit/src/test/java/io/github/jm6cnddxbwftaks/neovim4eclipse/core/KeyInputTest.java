@@ -104,6 +104,17 @@ class KeyInputTest {
             calls.add("keysConsumed");
         }
 
+        /** Whether {@link #awaitWaitingForKey} fails, as a wait that ran out. */
+        boolean waitingForKeyFails;
+
+        @Override
+        public void awaitWaitingForKey() {
+            calls.add("waitingForKey");
+            if (waitingForKeyFails) {
+                throw new IllegalStateException("no SafeState");
+            }
+        }
+
         @Override
         public List<String> bufferLines(Duration timeout) throws Exception {
             calls.add("bufferLines after macro");
@@ -278,7 +289,7 @@ class KeyInputTest {
         nvim.after.put("<Esc>", new Mode("n", false));
         nvim.keyWithLineEvent = "abc"; // Neovim's echo of the re-typing: must not reach the editor
 
-        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3));
+        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3), "<Esc>");
 
         assertEquals(List.of("setCursor 1:0", "feed abc", "keysConsumed", "push document", "setCursor 1:3",
                 "type <Esc>", "keysConsumed", "snapshot"), nvim.calls,
@@ -293,7 +304,7 @@ class KeyInputTest {
         nvim.after.put("<Esc>", new Mode("n", false));
         nvim.keyWithLineEvent = "<Esc>";
 
-        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("hi"), 1, 0), 1, 2));
+        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("hi"), 1, 0), 1, 2), "<Esc>");
 
         assertTrue(heard.contains("buffer [event for <Esc>]"), "buffer events are on for the Esc: " + heard);
     }
@@ -307,10 +318,42 @@ class KeyInputTest {
     void escMovesBackOverTheTypedTextAfterTheCaretInsideTheInsert() throws Exception {
         nvim.mode = new Mode("i", false);
 
-        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("hi()"), 1, 0, ")"), 1, 3));
+        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("hi()"), 1, 0, ")"), 1, 3), "<Esc>");
 
         assertEquals(List.of("setCursor 1:0", "feed hi()", "keysConsumed", "back over )", "keysConsumed",
                 "push document", "setCursor 1:3", "type <Esc>", "keysConsumed", "snapshot"), nvim.calls);
+    }
+
+    /**
+     * Ctrl-C takes Esc's route (the text re-typed and pushed first) but sends Neovim its own
+     * {@code <C-c>}, which leaves insert mode without the count's copies ({@code :help i_CTRL-C}).
+     * Before it, a wait until Neovim waits for a key: the autocommands the cursor move started, and
+     * the callbacks they queued, have run, so the {@code <C-c>} does not interrupt one of them
+     * instead of ending the insert.
+     */
+    @Test
+    void ctrlCHandsTheTextOverWaitsForNeovimThenSendsItsOwnCtrlC() throws Exception {
+        nvim.mode = new Mode("i", false);
+
+        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("hi"), 1, 0), 1, 2), "<C-c>");
+
+        assertEquals(List.of("setCursor 1:0", "feed hi", "keysConsumed", "push document", "setCursor 1:2",
+                "waitingForKey", "type <C-c>", "keysConsumed", "snapshot"), nvim.calls);
+    }
+
+    /** A wait before {@code <C-c>} that runs out still sends the key, as after a failed hand-over. */
+    @Test
+    void ctrlCIsSentEvenWhenTheWaitBeforeItFails() throws Exception {
+        nvim.mode = new Mode("i", false);
+        nvim.waitingForKeyFails = true;
+
+        try (ExpectedLog log = ExpectedLog.of(KeyInput.class)) {
+            keys.leaveInsertMode(null, "<C-c>");
+            log.assertLogged(Level.WARNING, "Neovim did not come to wait for a key before Ctrl-C");
+        }
+
+        assertTrue(nvim.calls.contains("type <C-c>"), "the key is sent: " + nvim.calls);
+        assertFalse(keys.isLeavingInsertMode());
     }
 
     @Test
@@ -320,7 +363,7 @@ class KeyInputTest {
         nvim.whileTyping = () -> nvim.calls.add("leaving " + keys.isLeavingInsertMode());
         assertFalse(keys.isLeavingInsertMode());
 
-        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3));
+        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3), "<Esc>");
 
         assertTrue(nvim.calls.contains("push, leaving true"),
                 "Neovim's top lines from the re-typing are ignored until the push: " + nvim.calls);
@@ -342,7 +385,7 @@ class KeyInputTest {
         List<InputThread.Task> queued = new ArrayList<>();
 
         keys.handOver(queued::add, () -> keys.leaveInsertMode(
-                new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3)));
+                new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3), "<Esc>"));
 
         assertFalse(state.isEclipseTypingReady(), "Eclipse stopped typing");
         assertTrue(keys.isLeavingInsertMode(), "queued: Neovim's cursors and top lines are ignored already");
@@ -375,7 +418,7 @@ class KeyInputTest {
 
     @Test
     void aLeaveThatWasNotQueuedLeavesNoCountBehind() throws Exception {
-        keys.leaveInsertMode(null); // not through handOver
+        keys.leaveInsertMode(null, "<Esc>"); // not through handOver
         List<InputThread.Task> queued = new ArrayList<>();
 
         keys.handOver(queued::add, () -> { });
@@ -401,7 +444,7 @@ class KeyInputTest {
     void atEscTheViewStepRunsOnceNeovimHandledTheEsc() throws Exception {
         keys.setLeaveInsertView(() -> nvim.calls.add("view"));
 
-        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3));
+        keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3), "<Esc>");
 
         assertEquals(List.of("setCursor 1:0", "feed abc", "keysConsumed", "push document", "setCursor 1:3",
                 "type <Esc>", "keysConsumed", "view", "snapshot"), nvim.calls);
@@ -419,7 +462,7 @@ class KeyInputTest {
         };
 
         assertThrows(IllegalStateException.class,
-                () -> keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3)));
+                () -> keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3), "<Esc>"));
 
         assertEquals(List.of("setCursor 1:0", "feed abc", "keysConsumed", "type <Esc>"), nvim.calls);
         assertFalse(keys.isLeavingInsertMode());
@@ -428,7 +471,7 @@ class KeyInputTest {
     /** Nothing to re-type (nothing typed, or not one plain insertion): the document is pushed, the cursor put on the caret. */
     @Test
     void withoutAPlanTheDocumentIsPushedAndTheCursorPutOnTheCaretBeforeEsc() throws Exception {
-        keys.leaveInsertMode(new InsertReplay.SyncPoint(null, 2, 4));
+        keys.leaveInsertMode(new InsertReplay.SyncPoint(null, 2, 4), "<Esc>");
 
         assertEquals(List.of("push document", "setCursor 2:4", "type <Esc>", "keysConsumed", "snapshot"), nvim.calls);
     }
@@ -438,7 +481,7 @@ class KeyInputTest {
         try (ExpectedLog log = ExpectedLog.of(KeyInput.class)) {
             nvim.failingKey = "abc";
 
-            keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3));
+            keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3), "<Esc>");
 
             assertEquals(List.of("setCursor 1:0", "feed abc", "push document", "setCursor 1:3", "type <Esc>",
                     "keysConsumed", "snapshot"), nvim.calls);
@@ -460,7 +503,7 @@ class KeyInputTest {
             nvim.refusedText = ":!rm -rf x";
 
             keys.leaveInsertMode(new InsertReplay.SyncPoint(
-                    new InsertReplay.Plan(List.of(":!rm -rf x", "more"), 1, 0), 1, 3));
+                    new InsertReplay.Plan(List.of(":!rm -rf x", "more"), 1, 0), 1, 3), "<Esc>");
 
             assertEquals(List.of("setCursor 1:0", "feed :!rm -rf x refused", "push document", "setCursor 1:3",
                     "type <Esc>", "keysConsumed", "snapshot"), nvim.calls, "no later chunk is typed either");
@@ -476,7 +519,7 @@ class KeyInputTest {
         try (ExpectedLog log = ExpectedLog.of(KeyInput.class)) {
             nvim.refusedText = ")";
 
-            keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("hi()"), 1, 0, ")"), 1, 3));
+            keys.leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("hi()"), 1, 0, ")"), 1, 3), "<Esc>");
 
             assertEquals(List.of("setCursor 1:0", "feed hi()", "keysConsumed", "back over ) refused", "push document",
                     "setCursor 1:3", "type <Esc>", "keysConsumed", "snapshot"), nvim.calls);

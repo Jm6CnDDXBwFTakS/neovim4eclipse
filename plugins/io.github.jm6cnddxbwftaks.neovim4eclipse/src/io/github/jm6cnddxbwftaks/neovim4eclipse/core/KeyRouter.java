@@ -28,10 +28,10 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimCtrlKeys;
  *       first, then the key ({@link Neovim#syncInsertThenInputAsync}). {@code Ctrl-N},
  *       {@code Ctrl-P} and {@code Ctrl-X} with the key after it start Neovim's completion that
  *       way ({@link Neovim#completeInNeovimAsync}); Neovim then types until the completion ends.
- *       Three are Eclipse's work instead ({@link #insertCtrlKey}): {@code Ctrl-X Ctrl-O} runs
- *       its content assist, {@code Ctrl-C} ends the insert as {@code Esc} does, and with
- *       Neovim's completion list turned off {@code Ctrl-N} and {@code Ctrl-P} run its Word
- *       Completion.
+ *       Two are Eclipse's work instead ({@link #insertCtrlKey}): {@code Ctrl-X Ctrl-O} runs its
+ *       content assist, and with Neovim's completion list turned off {@code Ctrl-N} and
+ *       {@code Ctrl-P} run its Word Completion. {@code Ctrl-C} ends the insert by the route
+ *       {@code Esc} takes, with Neovim's own {@code <C-c>} as the last key.
  *       Exception: an insert driven by Neovim (from blockwise visual, while recording a macro, or
  *       started before Eclipse could take over) forwards every key.</li>
  *   <li>A {@code Ctrl+letter} the user gave to Eclipse (the Ctrl Keys preference page) is left to
@@ -79,12 +79,15 @@ public final class KeyRouter {
         void inputAsync(String keys);
 
         /**
-         * Esc in an insert Eclipse types: a sync point whose key is {@code <Esc>}, which Neovim
-         * handles itself (a count's copies, its cursor one left).
+         * Esc or {@code Ctrl-C} in an insert Eclipse types: a sync point whose key ends the insert,
+         * which Neovim handles itself. {@code <Esc>}: a count's copies, {@code InsertLeave}, its
+         * cursor one left. {@code <C-c>}: as Vim's {@code Ctrl-C}, no count and no
+         * {@code InsertLeave}, unless the user maps it.
          *
          * @param sync what to hand over, or {@code null} for nothing but the document
+         * @param key  {@code <Esc>} or {@code <C-c>}
          */
-        void leaveInsertModeAsync(InsertReplay.SyncPoint sync);
+        void leaveInsertModeAsync(InsertReplay.SyncPoint sync, String key);
 
         /**
          * A sync point: hands Neovim the text Eclipse typed, then sends {@code key} into the same
@@ -267,7 +270,7 @@ public final class KeyRouter {
 
         if (neovim.isTypingMode()) {
             if ("<Esc>".equals(nvimKey)) {
-                return leaveInsert();
+                return leaveInsert(nvimKey);
             }
             char letter = VimCtrlKeys.letterOf(nvimKey);
             if (afterCtrlX && letter != 0) {
@@ -300,9 +303,9 @@ public final class KeyRouter {
      * The {@code Ctrl} letter after {@code Ctrl-X} in an insert Eclipse types.
      * <ul>
      *   <li>{@code Ctrl-O}: Eclipse's content assist, in place of Vim's omni completion.</li>
-     *   <li>{@code Ctrl-C}: a key on its own, which ends the insert as {@code Esc} does
-     *       ({@link #insertCtrlKey}). Sent to Neovim after {@code <C-x>} it would be Vim's raw
-     *       {@code Ctrl-C}, which skips {@code InsertLeave} and abbreviations.</li>
+     *   <li>{@code Ctrl-C}: a key on its own, which ends the insert as it does without
+     *       {@code Ctrl-X} ({@link #insertCtrlKey}): the typed text is handed over first. Sent to
+     *       Neovim right after {@code <C-x>}, Neovim would lose that text.</li>
      *   <li>With Neovim's completion ({@link Neovim#completesInNeovim}), any other letter: Neovim
      *       gets {@code <C-x>} and the key in one sync point, and does what Vim does: {@code Ctrl-L}
      *       completes whole lines, {@code Ctrl-F} file names, {@code Ctrl-N} words of this file.</li>
@@ -316,7 +319,9 @@ public final class KeyRouter {
             return complete(Completion.CONTENT_ASSIST);
         }
         if (letter == 'c') {
-            return null; // Ctrl-C ends the insert as Esc does, also after a Ctrl-X pressed by mistake
+            // Ctrl-C ends the insert by Esc's route (its own <C-c>), also after a Ctrl-X pressed by
+            // mistake.
+            return null;
         }
         if (letter == 'v' || letter == 'q') {
             // Vim's command-line completion, which runs what a file's line says in backticks.
@@ -394,9 +399,10 @@ public final class KeyRouter {
      *       words of the open documents, the nearest before the caret first; pressed again, the
      *       next one. That one has no way back, so both keys do the same.</li>
      *   <li>{@code Ctrl-X}: waits for the next key ({@link #ctrlXPending}).</li>
-     *   <li>{@code Ctrl-C}: ends the insert as {@code Esc} does, typed text handed over for {@code .}.
-     *       (Vim's own {@code Ctrl-C} skips the {@code InsertLeave} autocommands and abbreviations;
-     *       here it is simply {@code Esc}.)</li>
+     *   <li>{@code Ctrl-C}: ends the insert by the route {@code Esc} takes, typed text handed over
+     *       for {@code .}, and then Neovim gets its own {@code <C-c>}: as Vim's {@code Ctrl-C}, it
+     *       drops a count and skips the {@code InsertLeave} autocommands, and a mapping of the
+     *       user's applies ({@code inoremap <C-c> <Esc>} makes it {@code Esc}).</li>
      * </ul>
      */
     private boolean insertCtrlKey(char letter, String nvimKey) {
@@ -409,7 +415,7 @@ public final class KeyRouter {
                 return true;
             }
             case 'c' -> {
-                return leaveInsert();
+                return leaveInsert(nvimKey);
             }
             default -> {
                 Supplier<InsertReplay.SyncPoint> supplier = syncPointSupplier;
@@ -420,12 +426,13 @@ public final class KeyRouter {
     }
 
     /**
-     * Leaves an insert Eclipse types: a sync point, the typed text handed to Neovim, whose own Esc
-     * then repeats it for a count and records it for {@code .}.
+     * Leaves an insert Eclipse types: a sync point, the typed text handed to Neovim, whose own
+     * {@code key} ({@code <Esc>} or {@code <C-c>}) then ends the insert as in a terminal: Esc
+     * repeats the text for a count; both record it for {@code .}.
      */
-    private boolean leaveInsert() {
+    private boolean leaveInsert(String key) {
         Supplier<InsertReplay.SyncPoint> supplier = syncPointSupplier;
-        neovim.leaveInsertModeAsync(supplier == null ? null : supplier.get());
+        neovim.leaveInsertModeAsync(supplier == null ? null : supplier.get(), key);
         return true;
     }
 

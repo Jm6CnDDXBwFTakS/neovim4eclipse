@@ -64,6 +64,8 @@ final class KeyInput {
     private static final long SLOW_KEY_WARNING_MS = 250;
     /** {@code CTRL-X CTRL-Z} as raw characters: stops a completion without changing the text. */
     private static final String END_COMPLETION = "\u0018\u001a";
+    /** Neovim's name of the key that ends an insert as Vim's {@code Ctrl-C} (case ignored: {@code <C-C>} too). */
+    private static final String CTRL_C = "<C-c>";
     /** Default upper bound for waiting on a macro to finish ({@code 1000@a} can run for a while). */
     static final Duration MACRO_TIMEOUT = Duration.ofSeconds(60);
 
@@ -97,6 +99,17 @@ final class KeyInput {
          * of band, even while keys are pending).
          */
         void awaitKeysConsumed() throws Exception;
+
+        /**
+         * Returns once Neovim is about to wait for a key: in a plain insert, at the next
+         * {@code SafeState} after a request's answer ({@code LuaScripts.SAFE_STATE_NOTICE}), so also
+         * after a handler that let Neovim answer in its middle (a {@code :sleep}, a
+         * {@code vim.wait()}) and after the timers and {@code vim.schedule} callbacks already queued;
+         * elsewhere (a prompt, a completion, {@code 'eventignore'} ignoring {@code SafeState}), as
+         * {@link #awaitKeysConsumed}. Throws when either takes longer than a request may
+         * ({@code Rpc.TIMEOUT_SEC} each, so at most twice that).
+         */
+        void awaitWaitingForKey() throws Exception;
 
         /**
          * The attached buffer's lines. Answered only once Neovim is idle, so after {@code @a} it
@@ -663,7 +676,8 @@ final class KeyInput {
      *   <li>Steps 1 to 3 of a sync point ({@link #handOverTypedText}): the typed text is re-typed
      *       into Neovim's insert, the document is pushed (Eclipse's text is authoritative:
      *       auto-indent, a closing bracket), and Neovim's cursor goes to the caret.</li>
-     *   <li>{@code <Esc>} is sent, with buffer events on, also when the hand-over failed. Neovim
+     *   <li>The key ({@code <Esc>}, or {@code <C-c>} below) is sent, with buffer events on, also
+     *       when the hand-over failed. For {@code <Esc>} Neovim
      *       then does what Vim's Esc does: it repeats the insert for a count ({@code 3ihi} gives
      *       {@code hihihi}, {@code 2o} two lines with Neovim's own indent), runs
      *       {@code InsertLeave}, and puts its cursor one character left. The count's copies reach
@@ -679,9 +693,21 @@ final class KeyInput {
      * the cursor put on the caret: the text is right, but {@code .} and a count know no typed text
      * ({@code 3o} still opens its two more lines, empty, as Vim's {@code 3o<Esc>} does).
      *
+     * <p>{@code Ctrl-C} takes the same route with {@code <C-c>} as its key: Neovim then ends the
+     * insert as Vim's {@code Ctrl-C} does, without a count's copies or {@code InsertLeave} (unless
+     * the user maps {@code <C-c>}). Example: {@code 3ihi} and {@code Ctrl-C} leave one {@code hi}.
+     * As in Vim, {@code <C-c>} also interrupts what Neovim is running then, where that code checks
+     * for an interrupt. So it waits for the work the hand-over started
+     * ({@link #awaitIdleBeforeCtrlC}): the cursor move and the push start {@code CursorMovedI} and
+     * {@code TextChangedI}, which run after Neovim answered {@code setCursor}, and the timers and
+     * {@code vim.schedule} callbacks their handlers queue; a {@code <C-c>} arriving while one of
+     * them is busy interrupted it instead of ending the insert. Work set to run later
+     * ({@code vim.defer_fn}) is not waited for: it runs once the insert has ended.
+     *
      * @param sync what to hand over, or {@code null} for nothing but the document
+     * @param key  the key that ends the insert: {@code <Esc>}, or {@code <C-c>}
      */
-    void leaveInsertMode(InsertReplay.SyncPoint sync) throws Exception {
+    void leaveInsertMode(InsertReplay.SyncPoint sync, String key) throws Exception {
         leavingInsert = true;
         handOverStarted();
         try {
@@ -693,10 +719,12 @@ final class KeyInput {
             } finally {
                 // Sent even where Neovim had left the insert behind Eclipse's back (a timer's
                 // stopinsert, handOverTypedText then typed nothing): in Normal mode <Esc> only ends a
-                // pending command, and the editor's insert ends with the mode Neovim reports. And
+                // pending command and <C-c> shows Neovim's hint on how to quit, and the editor's
+                // insert ends with the mode Neovim reports. And
                 // sent when the hand-over failed (a request timed out): Neovim would otherwise stay
                 // in insert mode with Eclipse's typing paused, until the next Esc.
-                nvim.type("<Esc>");
+                awaitIdleBeforeCtrlC(key);
+                nvim.type(key);
             }
             nvim.awaitKeysConsumed(); // the count's copies have been dispatched, the cursor has moved
             // The view last, after the Esc: SET_TOPLINE's `show` drags a cursor outside the editor's
@@ -718,6 +746,60 @@ final class KeyInput {
         // (the re-typing's and the <Esc>'s reports would scroll the editor to the old caret), and
         // takes the final ones from here.
         state.syncModeAndCursor();
+    }
+
+    /**
+     * Before a {@code <C-c>}, waits until Neovim is about to wait for a key
+     * ({@link Neovim#awaitWaitingForKey}): a request's round trip, and in a plain insert the
+     * {@code SafeState} notice after it (about a millisecond when Neovim was idle). Not a fixed
+     * time. Neovim takes
+     * {@code <C-c>} at once even while it is busy, as an interrupt. Probed on Neovim 0.12.7, with a
+     * user's {@code CursorMovedI} handler that the hand-over's cursor move started:
+     * <ul>
+     *   <li>a loop or {@code system()}: a {@code <C-c>} sent at once cut the handler short, and the
+     *       insert ended with the count's copies, as Esc ends it. Neovim answers a request only
+     *       after such a handler, so the round trip alone waits for it.</li>
+     *   <li>{@code :sleep} or {@code vim.wait()}: these handle queued work themselves, so Neovim
+     *       answered the request at once, in the middle of the handler, and a {@code <C-c>} sent
+     *       then interrupted the handler or was used up, and the insert stayed open. The
+     *       {@code SafeState} notice comes as the handler ends (half a second for
+     *       {@code :sleep 500m}).</li>
+     *   <li>a timer callback or a {@code vim.schedule} callback the handler queued, with a
+     *       {@code :sleep} or {@code vim.wait()}: not yet running when Neovim answered (nothing in
+     *       {@code state()}), so a wait arranged only for a running handler sent the
+     *       {@code <C-c>} at once, and it interrupted the callback; the insert stayed open. The
+     *       {@code SafeState} notice comes once the callback has run.</li>
+     *   <li>{@code input()} or {@code confirm()}: the handler waits for a key in another mode
+     *       ({@code c}, {@code r?}), so the {@code <C-c>} goes at once and cancels the prompt, as in
+     *       a terminal.</li>
+     *   <li>{@code getchar()}: the handler waits for a key in mode {@code i}, which looks like a
+     *       {@code :sleep} by every sign Neovim gives, and gets the {@code <C-c>} once the wait runs
+     *       out: {@code SafeState} comes only after a key.</li>
+     * </ul>
+     *
+     * <p>With {@code 'eventignore'} ignoring {@code SafeState} no notice would come, so none is
+     * waited for, and the {@code <C-c>} goes after the round trip alone.
+     *
+     * <p>{@code <Esc>} needs no wait: it does not interrupt. A failed wait (no answer or no notice,
+     * each within a request's time, {@link Rpc#TIMEOUT_SEC}) is logged, and the key is sent all the same,
+     * for the reason the caller sends it after a failed hand-over.
+     */
+    private void awaitIdleBeforeCtrlC(String key) {
+        if (!CTRL_C.equalsIgnoreCase(key)) {
+            return;
+        }
+        try {
+            nvim.awaitWaitingForKey();
+        } catch (InterruptedException e) {
+            // The input thread was interrupted (the session closes, and its shutdown interrupted
+            // the request before an answer): keep the interrupt; the caller's send then fails too.
+            // A wait for the notice that the shutdown failed first ends in the branch below, with
+            // one warning as the session closes.
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            LOG.log(Level.WARNING,
+                    "Neovim did not come to wait for a key before Ctrl-C; sending it all the same", e);
+        }
     }
 
     /** See {@link #leaveInsertView}. */

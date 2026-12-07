@@ -28,6 +28,8 @@ class KeyRouterTest {
         boolean eclipseTypingReady = true;
         final List<String> sent = new ArrayList<>();
         final List<InsertReplay.SyncPoint> leftInsert = new ArrayList<>();
+        /** The key each leave of insert mode sent, beside its sync point in {@link #leftInsert}. */
+        final List<String> leaveKeys = new ArrayList<>();
         /** Each sync point, as {@code key} after {@code sync}. */
         final List<String> synced = new ArrayList<>();
         final List<InsertReplay.SyncPoint> syncPoints = new ArrayList<>();
@@ -62,9 +64,10 @@ class KeyRouterTest {
         }
 
         @Override
-        public void leaveInsertModeAsync(InsertReplay.SyncPoint sync) {
+        public void leaveInsertModeAsync(InsertReplay.SyncPoint sync, String key) {
             eclipseTypingReady = false; // as the session does: keys until the mode change go to Neovim
             leftInsert.add(sync);
+            leaveKeys.add(key);
         }
 
         @Override
@@ -184,6 +187,7 @@ class KeyRouterTest {
         assertEquals(List.of(true), type("<Esc>"));
         assertEquals(1, neovim.leftInsert.size());
         assertSame(sync, neovim.leftInsert.get(0));
+        assertEquals(List.of("<Esc>"), neovim.leaveKeys);
         assertEquals(List.of(), neovim.sent);
     }
 
@@ -409,13 +413,17 @@ class KeyRouterTest {
         assertEquals(List.of(), neovim.sent);
     }
 
-    /** Ctrl-X pressed by mistake, then Ctrl-C: it ends the insert as Esc does, not Vim's raw Ctrl-C through Neovim. */
+    /**
+     * Ctrl-X pressed by mistake, then Ctrl-C: it ends the insert by the route Esc takes (Eclipse's
+     * text handed over first), and Neovim gets its own Ctrl-C, not a Ctrl-X then Ctrl-C.
+     */
     @Test
-    void ctrlXThenCtrlCEndsTheInsertAsEscDoes() {
+    void ctrlXThenCtrlCEndsTheInsertByEscsRouteWithItsOwnKey() {
         eclipseTypes("xc");
         neovim.completesInNeovim = true;
         type("<C-x>", "<C-c>");
         assertEquals(1, neovim.leftInsert.size());
+        assertEquals(List.of("<C-c>"), neovim.leaveKeys);
         assertEquals(List.of(), neovim.completed);
     }
 
@@ -474,13 +482,18 @@ class KeyRouterTest {
         assertEquals(List.of("<C-o>"), neovim.synced);
     }
 
+    /**
+     * Ctrl-C ends the insert by the route Esc takes, with the sync point, but Neovim gets its own
+     * {@code <C-c>}: so {@code 3ihi} then Ctrl-C leaves one {@code hi}, as in a terminal.
+     */
     @Test
-    void ctrlCEndsTheInsertAsEscDoes() {
+    void ctrlCEndsTheInsertByEscsRouteWithItsOwnKey() {
         eclipseTypes("c");
         InsertReplay.SyncPoint sync = new InsertReplay.SyncPoint(null, 1, 3);
         router.setSyncPointSupplier(() -> sync);
         assertEquals(List.of(true), type("<C-c>"));
         assertEquals(List.of(sync), neovim.leftInsert);
+        assertEquals(List.of("<C-c>"), neovim.leaveKeys);
         assertEquals(List.of(), neovim.synced);
     }
 
