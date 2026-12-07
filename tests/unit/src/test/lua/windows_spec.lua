@@ -585,16 +585,23 @@ end)
 -- Vim's own reading takes `a[1].txt` as a pattern, which matches a1.txt and not a[1].txt.
 t.test(':sb of a name with pattern characters is that file, as :bd x is', function()
   commands()
-  local _, one = t.document('a1.txt', { '1' })
+  local one_buf, one = t.document('a1.txt', { '1' })
   local dir = vim.fs.dirname(one)
   vim.cmd.cd(vim.fn.fnameescape(dir)) -- both in the current folder, as Tab would write them
   vim.cmd.edit(vim.fn.fnameescape(dir .. '/a[1].txt'))
   local bracket = vim.api.nvim_buf_get_name(0)
   t.run('DOCUMENT_BUFFER', tostring(vim.api.nvim_get_current_buf()))
   t.document('main.txt', { 'm' })
+  -- A part of a1.txt that Vim itself reads as that buffer, as :buffer matches it: `a1`, unless the
+  -- random temporary folder holds it too (Pa155z, case ignored on Windows). Then `a1` is part of every
+  -- buffer's whole name, and Vim's own :sb a1 finds more than one (E93); a longer part is unique.
+  local part = vim.iter({ 'a1', 'a1.', 'a1.t', 'a1.tx' }):find(function(p)
+    return vim.fn.bufnr(p) == one_buf
+  end)
+  t.ok(part ~= nil, 'no part of a1.txt names it alone in ' .. dir)
   t.forget()
   t.type(':sb a[1].txt<CR>')
-  t.type(':sb a1<CR>') -- a unique part, as :buffer matches it
+  t.type(':sb ' .. part .. '<CR>')
   expect_windows({
     { 'window', 'split', 'above', 'file', file_at(bracket) },
     { 'window', 'split', 'above', 'file', file_at(one) },
