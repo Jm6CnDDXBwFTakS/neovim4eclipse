@@ -887,9 +887,10 @@ The user presses *Get Neovim 0.12.7…* in the "Neovim not started" notice and c
    copies the file while hashing it (`MessageDigest`), and refuses anything but the pinned archive.
    The copy is what is unpacked: checking a file and then opening it again is a **time-of-check to
    time-of-use** gap, in which the file can change. `ArchiveExtractor`
-   unpacks it into `neovim/la.new/`, refusing any entry whose name would land outside that folder:
-   the **zip slip** check (`../../.bashrc` in an archive). It runs `bin/nvim --version`, then renames
-   `la.new` to `la`, unless a Neovim runs from `la` right now (Windows locks a running program); then
+   unpacks it into `neovim/la.unpacking/`, refusing any entry whose name would land outside that
+   folder: the **zip slip** check (`../../.bashrc` in an archive). It runs `bin/nvim --version` and
+   renames the checked folder `la.new` (tried again for a few seconds while Windows refuses it: a
+   virus scanner reading the new files holds them open), then renames `la.new` to `la`, unless a Neovim runs from `la` right now (Windows locks a running program); then
    `Activator.getOrCreateSession` swaps it in before the next Neovim starts. "Right now" is asked at
    the rename, through a `SwapGate` that `Activator.swapUnlessRunningFrom` answers while holding the
    lock a session start takes, so a Neovim started during the download counts and none starts

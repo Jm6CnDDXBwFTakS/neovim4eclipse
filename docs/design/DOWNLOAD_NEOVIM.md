@@ -102,13 +102,17 @@ A background `Job` (status bar and Progress view, cancellable, never on the UI t
    slip through. A file of the wrong size is only hashed, not copied. A mismatch names both hashes;
    if the hash belongs to another platform's entry, the message names the asset this Eclipse needs
    ("this is the archive for macOS arm64; this Eclipse needs nvim-linux-arm64.tar.gz").
-3. **Unpack** into `neovim/<code>.new/`: our own small tar reader (ustar and PAX names, execute bits,
+3. **Unpack** into `neovim/<code>.unpacking/`: our own small tar reader (ustar and PAX names, execute bits,
    a link refused rather than skipped, so a Neovim that starts shipping one fails loudly instead of
    installing incomplete; any entry outside the target refused, the "zip slip" check) or
    `java.util.zip` for the Windows `.zip`. The archive's one top folder is dropped.
 4. **Run** `bin/nvim --version` and require exactly the data file's version. A Linux build that
    cannot run here (musl) fails with a clear message. The unpacked folder must also pass the tree
-   check of section 7.
+   check of section 7. Only then is `<code>.unpacking` renamed `<code>.new`, so a `.new` folder is
+   always a checked one, never an unpack a killed Eclipse left halfway. Windows may refuse that
+   rename for a moment while a virus scanner reads the files just written (Microsoft Defender's
+   real-time protection opens each new file), so a refused rename is tried again every 10 ms for
+   about 5 s (`NeovimInstaller.moveFresh`); any other failure stops the install at once.
 5. **Swap.** If no Neovim runs from `neovim/<code>/`: `<code>` becomes `<code>.old`, `<code>.new`
    becomes `<code>`, `.old` is deleted. If one runs, the swap waits for *Restart Neovim* (Windows
    locks a running `nvim.exe`; on Linux and macOS the running Neovim would lose its runtime files);
