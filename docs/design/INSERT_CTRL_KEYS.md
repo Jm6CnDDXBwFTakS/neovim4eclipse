@@ -164,6 +164,15 @@ Enter alone, Neovim's `'autoindent'` and Eclipse's indent added up, and each cop
 further. Example: `3A`, Enter (Eclipse indents 4) and `bar` after `    foo` gave `bar` at 4, 8 and 12
 columns; now at 4 each time (`NeovimSessionIntegrationTest.aCountedInsertWithALineBreakKeeps…`).
 
+**Known limit:** `Ctrl-D` sets the indent of the whole line, so with `'noautoindent'` an Enter in
+the middle of a line also deletes the leading spaces of the text it moves down, in a count's copies
+and in `.`. Example: `foo  baz` (two spaces), the caret after `foo`, `2i`, Enter, `x`, `Esc` gives
+the lines `x` and `xbaz` where Vim gives `x` and `x  baz`. The first insert is right (the push).
+With `'autoindent'` (Neovim's default) Vim's own Enter deletes those spaces too, so the result is
+Vim's. Plain Enter for that line break would bring back the double indent with `'autoindent'`, and
+`Ctrl-U` instead of `0 Ctrl-D` joins the line with the one above when there is no indent to delete
+(`foo  baz` became `fooxx  baz`); both were tried.
+
 Checked in `NeovimSessionIntegrationTest`: with `inoremap jk <Esc>` and `iabbrev teh the`, the
 re-typed ` teh jk` stays as typed, `.` repeats it so, and `teh ` typed in Neovim itself still
 expands; a user's `inoremap <C-u> <C-u>U` applies to a sync point's key.
