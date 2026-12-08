@@ -662,8 +662,10 @@ public final class ManualChecksTool {
     /**
      * The folders and the one project the cards use, under {@code root}. Leaves what is there, and
      * adds only what is missing, so {@code launch} runs it every time: a root made before a card
-     * needed a new file gets that file. {@code float-prompt.lua} and {@code blink.lua} are written
-     * every time: they are the tool's own, so a change to them reaches a root made before.
+     * needed a new file gets that file. {@code float-prompt.lua}, {@code blink.lua} and
+     * {@code wide.txt} are written every time: they are the tool's own, so a change to them reaches
+     * a root made before, and a card that opens one finds it as the tool wrote it. One file is
+     * removed: {@code ideas.txt}, which the card sp-restart expects to make new.
      */
     static void setup(Path root) throws IOException {
         Path alpha = root.resolve("projects/n4e-alpha");
@@ -718,6 +720,22 @@ public final class ManualChecksTool {
                 vim.keymap.set('i', '<Esc>', close, { buffer = buf })
                 vim.cmd.startinsert()
                 """);
+        // A line wider than most editors, of wide and narrow letters mixed ("Wil1." 20 times, 100
+        // characters), for the cards sl-sideways (a box under the caret at column 90, with the
+        // system's own font: columns counted from one average width would drift along it) and
+        // sl-layout (the second editor beside notes.txt). Written every time, as float-prompt.lua:
+        // a card then opens it as it is, with nothing typed, so neither a tester's edit nor
+        // Eclipse's auto-save can leave a changed file for the next run, and no card creates a
+        // file of its own that another card (sp-splits' new ideas.txt) would find already there.
+        Files.writeString(alpha.resolve("wide.txt"), "Wil1.".repeat(20) + "\n"
+                + "The line above is 100 characters, wide and narrow letters mixed.\n"
+                + "(ManualChecks.java setup writes this file; edits are overwritten.)\n");
+        // The one file setup removes: the card sp-restart makes ideas.txt with `:split ideas.txt`
+        // and expects a new file (`[New]`, never saved), so one a tester saved on an earlier run
+        // would spoil the next. No card keeps anything in it, and the project is the tool's own.
+        // Its restart step relaunches, so this runs mid-card too: a file saved by then goes, and
+        // an unsaved one was never on disk.
+        Files.deleteIfExists(alpha.resolve("ideas.txt"));
         // Highlights in the window that come and go while you compose on the `:` line, with a
         // redraw each time (Neovim redraws no window by itself while its command line is open), so
         // that the text is redrawn meanwhile, as a timer that redraws would: the card ime-compose
@@ -805,7 +823,7 @@ public final class ManualChecksTool {
             return;
         }
         Path root = options.root();
-        setup(root); // every time: it only adds what is missing, such as a file a newer card needs
+        setup(root); // every time: it adds what is missing, such as a file a newer card needs (javadoc of setup)
 
         Path xdg = root.resolve("xdg");
         Path workspace = root.resolve(options.workspace());

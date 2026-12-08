@@ -200,6 +200,39 @@ class ManualChecksTest {
     }
 
     /**
+     * The cards sl-sideways and sl-layout open {@code wide.txt} as setup wrote it: its first line
+     * is 100 characters (sl-sideways puts the caret on column 90), and a second setup puts back
+     * what a tester or Eclipse's auto-save changed, so no card has to undo its own edits.
+     */
+    @Test
+    void setupRewritesWideTxtEveryTime(@TempDir Path root) throws IOException {
+        ManualChecksTool.setup(root);
+        Path wide = root.resolve("projects/n4e-alpha/wide.txt");
+        String first = Files.readAllLines(wide).get(0);
+        assertEquals(100, first.length(), first);
+        assertTrue(first.contains("W") && first.contains("i") && first.contains("1"), "wide and narrow letters mixed: " + first);
+        String written = Files.readString(wide);
+        Files.writeString(wide, "changed");
+        ManualChecksTool.setup(root);
+        assertEquals(written, Files.readString(wide), "a second setup writes it again");
+    }
+
+    /**
+     * The card sp-restart makes {@code ideas.txt} with {@code :split} and expects a new file; setup
+     * removes one a tester saved on an earlier run, and leaves the project's own files.
+     */
+    @Test
+    void setupRemovesALeftoverIdeasTxt(@TempDir Path root) throws IOException {
+        ManualChecksTool.setup(root);
+        Path ideas = root.resolve("projects/n4e-alpha/ideas.txt");
+        assertFalse(Files.exists(ideas), "setup makes no ideas.txt");
+        Files.writeString(ideas, "saved on an earlier run");
+        ManualChecksTool.setup(root);
+        assertFalse(Files.exists(ideas), "a leftover ideas.txt is removed");
+        assertTrue(Files.exists(root.resolve("projects/n4e-alpha/notes.txt")), "the other files stay");
+    }
+
+    /**
      * The card fl-prompt's float-prompt.lua, sourced in a headless Neovim, opens a focused floating
      * prompt buffer; Enter closes it and shows the text typed. Example: typing {@code abc} and
      * Enter shows {@code float prompt: abc}. The person checks only what no test sees (an app

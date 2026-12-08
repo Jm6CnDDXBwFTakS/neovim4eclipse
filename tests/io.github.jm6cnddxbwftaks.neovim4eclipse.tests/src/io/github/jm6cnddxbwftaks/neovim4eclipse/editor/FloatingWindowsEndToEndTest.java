@@ -481,7 +481,7 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
         });
     }
 
-    /** Opens the box the manual check sl-layout opens: one row under the cursor, with a border. */
+    /** Opens the box the manual check sl-sideways opens: one row under the cursor, with a border. */
     private static final String OPEN_UNDER_CURSOR = """
             local buf = vim.api.nvim_create_buf(false, true)
             vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'here' })

@@ -48,11 +48,12 @@ itself (see below).
   not touch its code. A POM, manifest or feature whose only change is the version number (each
   release branch starts by setting it) counts for no card. `--since <ref>` compares with another commit; `--all` lists every card.
 - **`setup`** creates the folders under `~/var/n4e-checks` (`--root <folder>` for another place): a
-  project `n4e-alpha` to import into Eclipse (with `notes.txt`, and `float-prompt.lua` for
-  `fl-prompt`), the workspaces `ws1` and `ws2`, and `xdg`, a plug-in folder of the checks' own. It
-  leaves what is there and adds only what is missing; `launch` runs it too (but not a `new` launch), so a folder made before
-  a card needed a new file gets it. `float-prompt.lua` and `blink.lua` are the tool's own and are
-  written every time.
+  project `n4e-alpha` to import into Eclipse (with `notes.txt`, `float-prompt.lua` for
+  `fl-prompt`, and `wide.txt` for `sl-sideways` and `sl-layout`), the workspaces `ws1` and `ws2`,
+  and `xdg`, a plug-in folder of the checks' own. It leaves what is there and adds only what is
+  missing; `launch` runs it too (but not a `new` launch), so a folder made before a card needed a
+  new file gets it. `float-prompt.lua`, `blink.lua` and `wide.txt` are the tool's own and are
+  written every time, and `ideas.txt` is removed every time, since `sp-restart` makes it new.
 - **`launch <card>`** starts *the checks' Eclipse* with the plug-in just built (see below), in
   the state the card's **Launch** line names:
   - `fresh`: `XDG_DATA_HOME` pointing to an *empty* `xdg` folder, so the plug-in sees no dedicated
@@ -322,7 +323,8 @@ mouse, and Eclipse's restore of the stacks at the next start, need a person and 
 
 1. Open `n4e-alpha`'s `notes.txt`, type `:vsplit` and Enter, then `:split ideas.txt` and Enter.
    ⇒ Three editors on screen: a second `notes.txt` on the left with `ideas.txt` (a new file, `[New]`)
-   above it, the first `notes.txt` on the right; Neovim's cursor is in `ideas.txt`.
+   above it, the first `notes.txt` on the right; Neovim's cursor is in `ideas.txt`. (Do not save
+   it: each launch removes `ideas.txt`, so that it is new on every run, step 3's too.)
 2. Drag the `ideas.txt` tab onto the tabs of the right-hand stack, then back onto the tabs of the
    lower left stack.
    ⇒ Each drop moves the tab there, as between Eclipse's own stacks; `ideas.txt` ends up where it was.
@@ -559,7 +561,7 @@ region*.
 
 - **On:** linux, macos, windows
 - **Launch:** normal
-- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, editor/WindowPane.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, editor/GridCanvas.java, util/CellMetrics.java, editor/ViewportFollower.java, editor/TextColumns.java, util/ColumnStarts.java, editor/NeovimWheel.java, util/WheelScroll.java
+- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, core/lua/statusline.lua, core/lua/ui2.lua, core/lua/windows/floats.lua, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, editor/GridCanvas.java, util/CellMetrics.java, editor/TextColumns.java, util/ColumnStarts.java
 
 What the rows show and where are tested: the line itself (`status_line_spec.lua`,
 `StatusLinesTest`), the row and its margin (`StatusLineRowTest`, `StatusRowsTest`), both editors
@@ -567,27 +569,48 @@ side by side, a message under the status line, `'cmdheight'` 0 with the `:` line
 output and one key taking it away (`StatusBarEndToEndTest`; a page editor's in
 `MessagesPageEndToEndTest`), where ui2's windows lie (`FloatPlacementTest`, `GridsTest`), and an
 open line abandoned when a view takes the keyboard (`LineOnFocusLossTest`,
-`FloatingWindowsEndToEndTest`), and a box under the cursor in an editor scrolled sideways
-(`FloatingWindowsEndToEndTest`, with the test font), and the sideways wheel through a float that
-takes no mouse (`FloatingWindowsEndToEndTest`, `NeovimWheelTest`, with synthetic events). How the
-rows look beside Eclipse's own editor frame, another application taking the keyboard, and a real
-touchpad's or mouse's sideways scroll (what each system reports is not measured everywhere) need a
-person.
+`FloatingWindowsEndToEndTest`). How the rows look beside Eclipse's own editor frame, and another
+application taking the keyboard, need a person. Columns in an editor scrolled sideways are card
+`sl-sideways`. `editor/NeovimEditorController.java`, which makes the rows, is not among its files:
+it changes in most releases, and the tests above cover what it does for the rows.
 
-1. Open `n4e-alpha`'s `notes.txt` and `ideas.txt` and drag one tab beside the other, so both show.
-   Click into `ideas.txt`, then into `notes.txt`.
+1. Open `n4e-alpha`'s `notes.txt`, type `:vsplit wide.txt` and Enter, so both show side by side.
+   Click the `wide.txt` tab, then the `notes.txt` tab.
    ⇒ Each editor shows a status line under its text, naming its own file, and under it an empty
-   row. `notes.txt`'s is in Neovim's `StatusLine` colors, `ideas.txt`'s in the dimmer
-   `StatusLineNC`; each reaches its editor's right edge, the ruler (`1,1  All`) at the end, and
-   nothing of Eclipse's frame (tabs, scroll bar, rulers) covers a row or is covered.
-   (An editor Neovim has not shown yet, such as one restored at start and never clicked into,
-   has no line until its first click: it has no Neovim window before that.)
+   row. `notes.txt`'s is in Neovim's `StatusLine` colors, `wide.txt`'s in the dimmer
+   `StatusLineNC`; each reaches its editor's right edge, the ruler at the end (`notes.txt`'s
+   with `All` after the caret's line and column), and nothing of Eclipse's frame (tabs, scroll
+   bar, rulers) covers a row or is covered. (An editor Neovim has not shown yet, such as one
+   restored at start and never clicked into, has no line until its first click: it has no Neovim
+   window before that.)
 2. In `notes.txt`: `:echo "abc` (no <kbd>Enter</kbd>), switch to another application, switch back
    to Eclipse.
-   ⇒ The line is still open, `:echo "abc`. <kbd>Esc</kbd> closes it.
-3. In `notes.txt`, on a line of 100 characters or more, put the caret on column 90 (with the
-   editor narrower than that, try more than one way: `90|`, `$` then `h`, the scroll bar then
-   `l`) and type
+   ⇒ The line is still open, `:echo "abc`. <kbd>Esc</kbd> closes it. A click into `wide.txt`,
+   then `:q`, closes that editor again.
+
+**Expect:** each step's result, after its ⇒.
+
+### `sl-sideways` A box under the caret and the sideways scroll, in an editor scrolled sideways
+
+- **On:** linux, macos, windows
+- **Launch:** normal
+- **Areas:** editor/ViewportFollower.java, editor/TextColumns.java, util/ColumnStarts.java, util/CellMetrics.java, editor/FloatingWindows.java, util/FloatPlacement.java, util/Grids.java, util/FloatWindow.java, editor/GridCanvas.java, editor/GridMouse.java, editor/NeovimWheel.java, util/WheelScroll.java, util/ViewportSize.java, core/lua/viewport.lua
+
+Tested: a box under the cursor in an editor scrolled sideways (`FloatingWindowsEndToEndTest`, with
+the test font), and the sideways wheel through a float that takes no mouse
+(`FloatingWindowsEndToEndTest`, `NeovimWheelTest`, with synthetic events). The system's own fonts,
+and a real touchpad's or mouse's sideways scroll (what each system reports is not measured
+everywhere), need a person. Kept apart from `sl-layout` so that a change to the sideways scroll or
+the wheel does not make the status rows due, nor the other way round. The columns and the floats'
+placement serve both cards, so their files are in both. `editor/NeovimEditorController.java`,
+which hands the wheel to Neovim, is not among them: it changes in most releases, and the tests
+above cover its part.
+
+1. Open `n4e-alpha`'s `wide.txt`: its first line is 100 characters, wide and narrow ones mixed,
+   where columns counted from one average width would drift (`ManualChecks.java setup` writes it
+   at every launch, so nothing typed here outlives the card). Put the caret on that line's column
+   90 (with the editor narrower than that, try more than one way: `90|`, `$` then `10h`, the
+   scroll bar then `l`) and type
    `:lua vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, {relative = 'cursor', row = 1, col = 0, width = 6, height = 1, border = 'single'})`
    <kbd>Enter</kbd>.
    ⇒ The little box's left edge is right under the caret's character, each way, not a few
@@ -596,7 +619,7 @@ person.
    columns now come from the text's own layout, `editor/TextColumns`). Close it with `:fclose!` (a
    plain `:fclose` closes one of ui2's own windows, which lie above it, and leaves the box; ui2
    opens its own again).
-4. On the same line, in Normal mode, scroll sideways a few notches each way with the touchpad,
+2. On the same line, in Normal mode, scroll sideways a few notches each way with the touchpad,
    a mouse's sideways wheel, or Shift+wheel, over the text. Then
    `:lua vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, {relative = 'cursor', row = 1, col = 0, width = 6, height = 1, border = 'single', focusable = false})`
    <kbd>Enter</kbd> and scroll sideways the same way with the pointer over the box.
