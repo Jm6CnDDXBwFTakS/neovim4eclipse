@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-08
+
 ### Changed
 
 - `Ctrl+C`, when ticked to end an insert (the default on macOS), is now Neovim's own `Ctrl-C` after
