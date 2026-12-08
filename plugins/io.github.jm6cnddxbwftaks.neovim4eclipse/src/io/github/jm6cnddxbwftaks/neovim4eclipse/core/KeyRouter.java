@@ -28,10 +28,11 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimCtrlKeys;
  *       first, then the key ({@link Neovim#syncInsertThenInputAsync}). {@code Ctrl-N},
  *       {@code Ctrl-P} and {@code Ctrl-X} with the key after it start Neovim's completion that
  *       way ({@link Neovim#completeInNeovimAsync}); Neovim then types until the completion ends.
- *       Two are Eclipse's work instead ({@link #insertCtrlKey}): {@code Ctrl-X Ctrl-O} runs its
- *       content assist, and with Neovim's completion list turned off {@code Ctrl-N} and
- *       {@code Ctrl-P} run its Word Completion. {@code Ctrl-C} ends the insert by the route
- *       {@code Esc} takes, with Neovim's own {@code <C-c>} as the last key.
+ *       One is Eclipse's work instead ({@link #afterCtrlX}): {@code Ctrl-X Ctrl-O} runs its
+ *       content assist. {@code Ctrl-C} ends the insert by the route {@code Esc} takes, with
+ *       Neovim's own {@code <C-c>} as the last key. (The branches where {@code Ctrl-N} and
+ *       {@code Ctrl-P} run Eclipse's Word Completion are for a session whose
+ *       {@link Neovim#completesInNeovim} is false; the plug-in's has been true since 0.3.0.)
  *       Exception: an insert driven by Neovim (from blockwise visual, while recording a macro, or
  *       started before Eclipse could take over) forwards every key.</li>
  *   <li>A {@code Ctrl+letter} the user gave to Eclipse (the Ctrl Keys preference page) is left to
@@ -128,12 +129,14 @@ public final class KeyRouter {
     /**
      * Eclipse's completions, which some of Vim's insert-mode keys run instead of Neovim's
      * (docs/design/INSERT_CTRL_KEYS.md, section 6): content assist always, Word Completion only
-     * with Neovim's completion list turned off.
+     * where {@link Neovim#completesInNeovim} is false, which the plug-in's session never is since
+     * 0.3.0.
      */
     public enum Completion {
         /**
          * <i>Word Completion</i> (Alt+/): the words of the open documents. For {@code Ctrl-N},
-         * {@code Ctrl-P} when Neovim's completion list is off ({@link Neovim#completesInNeovim}).
+         * {@code Ctrl-P} where {@link Neovim#completesInNeovim} is false (not the plug-in's session
+         * since 0.3.0, which always completes in Neovim).
          */
         WORD,
         /** <i>Content Assist</i> (Ctrl+Space). For {@code Ctrl-X Ctrl-O}, Vim's omni completion. */
@@ -309,7 +312,8 @@ public final class KeyRouter {
      *   <li>With Neovim's completion ({@link Neovim#completesInNeovim}), any other letter: Neovim
      *       gets {@code <C-x>} and the key in one sync point, and does what Vim does: {@code Ctrl-L}
      *       completes whole lines, {@code Ctrl-F} file names, {@code Ctrl-N} words of this file.</li>
-     *   <li>Without it, {@code Ctrl-N} and {@code Ctrl-P}: Eclipse's Word Completion.</li>
+     *   <li>Without it ({@code completesInNeovim} false, which the plug-in's session never is
+     *       since 0.3.0), {@code Ctrl-N} and {@code Ctrl-P}: Eclipse's Word Completion.</li>
      * </ul>
      *
      * @return whether the key was consumed, or {@code null} to route it as a key on its own
@@ -394,10 +398,11 @@ public final class KeyRouter {
      * whole insert. Four differ:
      * <ul>
      *   <li>{@code Ctrl-N}, {@code Ctrl-P}: Neovim's completion, a sync point after which Neovim
-     *       types until the completion ends ({@link #completeInNeovim}). With its list turned off
-     *       ({@link Neovim#completesInNeovim}), Eclipse's Word Completion instead, which offers the
-     *       words of the open documents, the nearest before the caret first; pressed again, the
-     *       next one. That one has no way back, so both keys do the same.</li>
+     *       types until the completion ends ({@link #completeInNeovim}). Where
+     *       {@link Neovim#completesInNeovim} is false (not the plug-in's session since 0.3.0),
+     *       Eclipse's Word Completion instead, which offers the words of the open documents, the
+     *       nearest before the caret first; pressed again, the next one. That one has no way back,
+     *       so both keys do the same.</li>
      *   <li>{@code Ctrl-X}: waits for the next key ({@link #ctrlXPending}).</li>
      *   <li>{@code Ctrl-C}: ends the insert by the route {@code Esc} takes, typed text handed over
      *       for {@code .}, and then Neovim gets its own {@code <C-c>}: as Vim's {@code Ctrl-C}, it
