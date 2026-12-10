@@ -73,7 +73,8 @@ public interface FoldsPort {
     /**
      * Hears that a push of Eclipse's lines changed the lines of the editor's buffer in Neovim (the
      * attached one; {@code SET_LINES_MARKED} answered {@code "changed"}, or a line was split as
-     * Eclipse splits it, {@code SPLIT_LINE_BREAKS}), with that buffer's number,
+     * Eclipse splits it, {@code SPLIT_LINE_BREAKS}), or that a reload replaced them (a plug-in's
+     * {@code :edit!}, or {@code :bunload} and a read), with that buffer's number,
      * on the session's thread, before the session runs anything queued after the push. A push that
      * changed nothing is not heard.
      *

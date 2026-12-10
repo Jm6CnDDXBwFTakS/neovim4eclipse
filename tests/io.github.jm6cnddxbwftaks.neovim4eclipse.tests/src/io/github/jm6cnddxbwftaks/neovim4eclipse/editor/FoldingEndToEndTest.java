@@ -362,6 +362,66 @@ class FoldingEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * A plug-in's {@code :edit!} (one that reloads files after a {@code git checkout}) keeps the text
+     * but deletes every manual fold in the window and moves the fold marks past the buffer's end:
+     * the method collapsed in Eclipse showed open in Neovim, and {@code zc} found no fold. The folds
+     * go again after the reload, with Eclipse's states. Run from a key, as a plug-in's mapping
+     * runs it: the key's report, read after the reload, opened the method in Eclipse too.
+     */
+    @Test
+    void aPluginsEditBangKeepsTheFoldsInNeovim() {
+        typeSlowly(foldWidget, "2Gzc");
+        waitUntil("m collapsed in Eclipse", TIMEOUT_MS, () -> foldOn(2).isCollapsed());
+        SessionProbe.lua(session, "vim.keymap.set('n', ',e', '<Cmd>edit!<CR>', { buffer = 0 }) return true");
+        typeSlowly(foldWidget, ",e");
+        // The re-attach after the reload sends the whole buffer, which the document takes on the UI
+        // thread: let it run before this thread waits on Neovim again.
+        settle();
+        waitUntil("the folds back in Neovim, m closed", TIMEOUT_MS, () -> Boolean.TRUE.equals(SessionProbe.lua(session,
+                "return vim.fn.foldclosed(2) == 2 and vim.fn.foldclosedend(2) == 5 and vim.fn.foldlevel(7) == 2")));
+        assertEquals(true, foldOn(2).isCollapsed(), "m still collapsed in Eclipse");
+        typeSlowly(foldWidget, "6Gzc");
+        waitUntil("n collapsed in Eclipse", TIMEOUT_MS, () -> foldOn(6).isCollapsed(),
+                () -> "; Neovim: " + (closedInNeovim(6) ? "closed" : "open"));
+    }
+
+    /**
+     * A plug-in that reloads every buffer (after a {@code git checkout}) reloads this one while
+     * another editor is in front: Neovim's folds in its window are gone and the fold marks moved
+     * past the buffer's end, and no send follows (it is not the editor's buffer). When this editor
+     * is in front again, its new fold mirror's first send carries Eclipse's states, so m is closed
+     * in Neovim again and stays collapsed in Eclipse.
+     */
+    @Test
+    void aFoldCollapsedInAnEditorReloadedBehindAnotherStaysCollapsed() {
+        typeSlowly(foldWidget, "2Gzc");
+        waitUntil("m collapsed in Eclipse", TIMEOUT_MS, () -> foldOn(2).isCollapsed());
+        Object bufnr = SessionProbe.lua(session, "return vim.api.nvim_get_current_buf()");
+        page().activate(editor);
+        waitUntil("Neovim in test.txt", TIMEOUT_MS, () -> {
+            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            return c != null && c.getEditor() == editor && !c.isClosed();
+        });
+        waitUntil("Neovim's window on test.txt", TIMEOUT_MS, () -> Boolean.TRUE.equals(
+                SessionProbe.lua(session, "return vim.api.nvim_get_current_buf() ~= " + bufnr)));
+        SessionProbe.lua(session, "vim.api.nvim_buf_call(" + bufnr + ", function() vim.cmd('edit!') end) return true");
+        settle();
+        assertEquals("-1 0", SessionProbe.lua(session, "local w = vim.fn.win_findbuf(" + bufnr + ")[1]"
+                + " return vim.api.nvim_win_call(w, function() return vim.fn.foldclosed(2) .. ' ' .. vim.fn.foldlevel(7) end)"),
+                "the reload took the folds in A.fold's window");
+        page().activate(foldEditor);
+        waitUntil("Neovim back in A.fold", TIMEOUT_MS, () -> {
+            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            return c != null && c.getEditor() == foldEditor && !c.isClosed();
+        });
+        waitUntil("m closed in Neovim again", TIMEOUT_MS, () -> closedInNeovim(2),
+                () -> "; Eclipse: " + (foldOn(2).isCollapsed() ? "collapsed" : "expanded"));
+        settle();
+        assertEquals(true, foldOn(2).isCollapsed(), "m still collapsed in Eclipse");
+        assertEquals(2, ((Number) SessionProbe.lua(session, "return vim.fn.foldlevel(7)")).intValue(), "n is there too");
+    }
+
     @Test
     void zfShowsAnErrorInNeovimsLineAndMakesNoFold() {
         typeSlowly(foldWidget, "Gzf");

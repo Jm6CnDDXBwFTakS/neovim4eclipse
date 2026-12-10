@@ -441,7 +441,17 @@ plug-in does. Lines are 1-based.
   after it names the list this send replaces and is dropped; while the send is held (a push at a
   sync point in insert mode, `Ctrl-W`), Neovim keeps the old list until `Esc`, so a report is
   dropped while a send after a push is held (`heldAfterPush`). A line split as Eclipse splits it
-  (`splitLineBreaks`, a `\r` inside a line) counts as a push. The costs: one send per changing
+  (`splitLineBreaks`, a `\r` inside a line) counts as a push, and so does a reload of the buffer
+  (`NeovimSession.reloaded`): a plug-in's `:edit!` keeps the text but deletes every manual fold in
+  the window and moves the fold marks past the buffer's end (probed: a method collapsed in Eclipse
+  showed open in Neovim, and `zc` found no fold); its `:bunload` and a later read kept the folds in
+  the probe, and sends them again anyway. The unload also drops the buffer's list number
+  (`folds.lua`, a `BufUnload` hook): a key that ran `:edit!` reads its report after the reload, with
+  no fold closed, and it named the list Eclipse has, so Eclipse opened its collapsed folds; now it
+  names none and is dropped, and a `set` into a buffer without a list keeps nothing. A buffer
+  reloaded while another editor is in front gets no send then; each attach makes a new
+  `FoldMirror`, whose first send keeps nothing (outside `zn`, where only the dropped number keeps
+  `set` from the moved marks), so its folds come back with Eclipse's states. The costs: one send per changing
   push (about 1-3 ms per 1,000 folds); until a report agrees again a send keeps nothing (3.2),
   so a `zc` typed as Eclipse reconciles right after the push may open again; a send already
   waiting when the push came (a reconcile's) is the one after the push, so a `zc` reported between
@@ -450,6 +460,9 @@ plug-in does. Lines are 1-based.
   inside a closed fold, which no report shows, are Eclipse's after such a send (as after any
   send that keeps nothing). A push that changes nothing sends nothing. Tests: `FoldMirrorTest.aSendAfterAPush*`,
   `NeovimFoldsIntegrationTest.aPushThatChangesTheBufferIsHeardAndAnEqualOneIsNot`,
+  `NeovimFoldsIntegrationTest.aReloadAfterAnUnloadIsHeardForTheEditorsBufferOnly`,
+  `FoldingEndToEndTest.aPluginsEditBangKeepsTheFoldsInNeovim`,
+  `FoldingEndToEndTest.aFoldCollapsedInAnEditorReloadedBehindAnotherStaysCollapsed`,
   `FoldingEndToEndTest.aFoldWhoseFirstOrLastLineEclipseReplacedStaysTheSameInNeovim`,
   `JavaEditorEndToEndTest.aMethodWhoseClosingLineEclipseReplacedKeepsItsFoldInNeovim`.
 - **Fold sends wait while Eclipse types.** Typing a new method in insert mode (`{`, Enter) makes
@@ -628,6 +641,8 @@ plug-in does. Lines are 1-based.
   - a reopen opens one level, the closed folds it shows are heard (with the list's number) before
     its callback runs, and a reopen into another list or for a buffer Neovim does not have changes
     nothing and still runs the callback;
+  - a push that changes the buffer is heard, an equal one is not; a reload after a plug-in's
+    `:bunload` is heard for the editor's buffer only, and the unload took the list number;
   - `j` steps over a closed fold; `/` into one opens it; `foldopen=all` makes `j` open it (X5);
   - edits above a fold move it; the folds survive a buffer switch;
   - a slowly typed `zE` is refused (`aSlowZEIsRefusedToo`), and a pending `z` shows in the status
@@ -661,7 +676,9 @@ plug-in does. Lines are 1-based.
   below the screen, which Eclipse ignores, opens again in Neovim), and folds Eclipse changes while
   `q:` is open reaching Neovim once it is closed (`zc` then followed), and `zc` typed in the same
   UI turn as a reconcile staying closed in both, and `zc` on a Generic Editor fold whose last line
-  was deleted (`dd`) collapsing it in Eclipse. There is no UI
+  was deleted (`dd`) collapsing it in Eclipse, and a plug-in's `:edit!` keeping the folds and their
+  states in Neovim (`aPluginsEditBangKeepsTheFoldsInNeovim`), also behind another editor
+  (`aFoldCollapsedInAnEditorReloadedBehindAnotherStaysCollapsed`). There is no UI
   test of the opt-out: the UI tests share one Neovim, started without it;
   `NeovimFoldsIntegrationTest` covers it.
 - **`-PuiHeavyJava`, `JavaEditorEndToEndTest`:** `zMAndZRFoldAndUnfoldEverything`,
@@ -722,9 +739,6 @@ and why", lists them all with the code and the test that holds each.
 
 ## 7. Not checked
 
-- **A reload after a plug-in's `:bunload`** (`NeovimSession.reloadDocumentAsync`, which runs
-  `RELOAD_DOCUMENT_BUFFER` into the attached buffer) sends no folds after it; whether the window's
-  folds survive the unload is not checked.
 - **Two folds that start on one line and whose ends moved by more than half the lines between
   them**: the closed one is taken to be the mark whose end is nearest the closed fold's, which is
   then the other one. Not seen in a probe.

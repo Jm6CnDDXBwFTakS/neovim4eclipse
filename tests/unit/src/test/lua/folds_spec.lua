@@ -243,6 +243,25 @@ t.test('matched by lines, a kept state is read from Neovim\'s fold, also after i
   t.eq({}, shown_closed())
 end)
 
+t.test('an unload drops the list: the report names none, and a set keeps nothing', function()
+  enabled()
+  local file = vim.fn.tempname()
+  local text = {}
+  for i = 1, 30 do
+    text[i] = 'line ' .. i
+  end
+  vim.fn.writefile(text, file)
+  vim.cmd('edit ' .. file)
+  set_folds({ { 1, 20, false }, { 3, 8, true } })
+  t.eq(lists_sent, snapshot_list())
+  vim.cmd('edit!') -- a plug-in's reload: Neovim's folds are gone, the marks moved
+  t.eq(-1, snapshot_list(), 'a report now names no list, and Eclipse drops it')
+  local _, answer = set_folds({ { 1, 20, false, 0 }, { 3, 8, true, 1 } })
+  t.eq({ '3-8' }, shown_closed(), 'Eclipse\'s states, none read from the moved marks')
+  t.eq('set', answer)
+  vim.cmd('bwipeout! ' .. file)
+end)
+
 t.test('during zn a kept state is not reported as differing: Eclipse shows every fold open', function()
   enabled()
   lines(30)

@@ -222,6 +222,25 @@ vim.on_key(function(_, typed)
   end
 end, vim.api.nvim_create_namespace('neovim4eclipse_fold_keys'))
 
+-- An unload drops the buffer's fold list number. Why: a plug-in's `:edit!` (or its `:bunload` and a
+-- read later) deletes every manual fold in the window and moves the fold marks past the buffer's
+-- end, but keeps `b:` variables. With the number kept, the report read after it (a key that ran
+-- `:edit!`) named the list Eclipse has, with no fold closed, and Eclipse opened its collapsed
+-- folds; and a later `set` read kept states from the moved marks. Without it, that report names no
+-- list (-1) and is dropped, and a `set` keeps nothing (`M.set`): every fold takes Eclipse's state.
+-- NeovimSession sends the folds again after a reload of the editor's buffer. A buffer reloaded
+-- while another editor is in front gets its folds when its editor is in front again, from a new
+-- fold mirror, whose first send keeps nothing (outside `zn`, where only the missing number keeps
+-- `M.set` from reading the moved marks).
+vim.api.nvim_create_autocmd('BufUnload', {
+  group = vim.api.nvim_create_augroup('neovim4eclipse_fold_lists', { clear = true }),
+  callback = function(ev)
+    if vim.b[ev.buf].neovim4eclipse_folds_list ~= nil then
+      vim.b[ev.buf].neovim4eclipse_folds_list = nil
+    end
+  end,
+})
+
 -- The guard reads Neovim's pending command through 'showcmd' (SETUP turns it on; the
 -- status bar needs it too). Off, it would see nothing, and a slow zE would delete the
 -- folds: so it is turned on again, with a word why, once.
@@ -443,9 +462,11 @@ function M.set(buf, folds, number, previous)
   end
   -- The marks name list `previous` only if Neovim set it; otherwise match by lines.
   local by_index = vim.b[buf].neovim4eclipse_folds_list == previous
+  local mirrored = #folds > 0 and vim.b[buf].neovim4eclipse_folds
   -- Read only when needed: it opens every closed fold, level by level (about 1 ms more per 1,000
-  -- open folds than a plain set, 3 ms per 1,000 closed ones).
-  if #folds > 0 and vim.b[buf].neovim4eclipse_folds and (any_keep or was_off) then
+  -- open folds than a plain set, 3 ms per 1,000 closed ones). Not after an unload, which took
+  -- Neovim's folds and the list number with them (the BufUnload hook above): nothing to keep.
+  if mirrored and vim.b[buf].neovim4eclipse_folds_list ~= nil and (any_keep or was_off) then
     kept, kept_by_index = states_kept(buf)
   end
   local differs = false
@@ -497,7 +518,7 @@ function M.set(buf, folds, number, previous)
   end
   vim.b[buf].neovim4eclipse_folds = true
   vim.b[buf].neovim4eclipse_folds_list = number
-  if kept and was_off then
+  if mirrored and was_off then -- zn stays (states_kept turned folding on to read)
     setlocal('foldenable', false)
   end
   vim.fn.winrestview(view)

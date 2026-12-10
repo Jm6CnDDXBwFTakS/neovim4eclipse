@@ -62,7 +62,12 @@ class NeovimFoldsIntegrationTest {
 
     /** A shown document buffer with 30 numbered lines and the class's folds sent. */
     private static DocumentBuffer documentWithFolds(NeovimSession s) throws Exception {
-        DocumentBuffer doc = new DocumentBuffer("");
+        return documentWithFolds(s, "");
+    }
+
+    /** As {@link #documentWithFolds(NeovimSession)}, in a buffer named {@code name} ("": none). */
+    private static DocumentBuffer documentWithFolds(NeovimSession s, String name) throws Exception {
+        DocumentBuffer doc = new DocumentBuffer(name);
         s.showBuffer(doc);
         List<String> lines = new ArrayList<>();
         for (int i = 1; i <= 30; i++) {
@@ -253,6 +258,44 @@ class NeovimFoldsIntegrationTest {
             assertEquals(List.of(doc.bufnr()), heard, "a part with the same lines");
             assertTrue(s.setBufferRegion(7, 22, List.of("again 8")));
             assertEquals(List.of(doc.bufnr(), doc.bufnr()), heard, "a part with line 8 changed");
+        }
+    }
+
+    /**
+     * A plug-in's {@code :bunload} of the editor's buffer and a read of it later: Neovim loads it
+     * empty, Eclipse loads its text again ({@link NeovimSession#reloadDocumentAsync}), and the reload
+     * is heard as a push, so the folds go again. The unload drops the buffer's fold list number
+     * (folds.lua's {@code BufUnload} hook), so a report read after it names no list. A reload of a
+     * buffer that is not the editor's is not heard: its folds go when its editor is attached again.
+     */
+    @Test
+    void aReloadAfterAnUnloadIsHeardForTheEditorsBufferOnly() throws Exception {
+        try (NeovimSession s = start()) {
+            // A name: Neovim reads an unnamed buffer without the plug-in's BufReadCmd, so no reload.
+            DocumentBuffer doc = documentWithFolds(s, System.getProperty("java.io.tmpdir") + "/neovim4eclipse-test/Folds.txt");
+            List<String> lines = new ArrayList<>();
+            for (int i = 1; i <= 30; i++) {
+                lines.add("line " + i);
+            }
+            s.setReloadHandler(d -> s.reloadDocumentAsync(d, lines)); // as EditorAttachManager does
+            List<Integer> heard = new CopyOnWriteArrayList<>();
+            s.addLinesPushedListener(heard::add);
+            assertEquals(LIST, ((Number) s.lua("return vim.b.neovim4eclipse_folds_list")).intValue());
+
+            // A plug-in's :enew and :bunload! of the editor's buffer (Neovim unloads no last buffer).
+            // The session takes the window back to the editor's buffer, which reads it:
+            // eclipse_reload, not kept (the unload's text is gone by the time Eclipse answers).
+            s.lua("vim.cmd('enew') vim.cmd('bunload! " + doc.bufnr() + "') return true");
+            waitFor(() -> heard.equals(List.of(doc.bufnr())), "the reload heard as a push");
+            assertEquals(null, s.lua("return vim.b[" + doc.bufnr() + "].neovim4eclipse_folds_list"),
+                    "the unload took the list number");
+            assertEquals("line 30", String.valueOf(s.lua("return vim.api.nvim_buf_get_lines(0, 29, 30, false)[1]")));
+
+            DocumentBuffer other = new DocumentBuffer("");
+            s.showBuffer(other);
+            s.reloadDocumentAsync(doc, lines); // into a buffer that is not the editor's now
+            NeovimBarrier.pass(s);
+            assertEquals(List.of(doc.bufnr()), heard, "not heard again");
         }
     }
 

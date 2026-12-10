@@ -429,7 +429,10 @@ final class FoldMirror implements AutoCloseable {
      * would read as open. Eclipse's are current: every report of Neovim's from before the push
      * reached the UI thread before this send (both hop there in the session's order), and one read
      * after the push names the list this send replaces, so it is dropped (while the send is held, by
-     * {@link #heldAfterPush}). The costs: until a report agrees again, a send keeps nothing, so a
+     * {@link #heldAfterPush}). A reload (a plug-in's {@code :edit!}) changes the buffer in Neovim a
+     * task before the session hears of it, so the report of the key that ran it comes first: the
+     * unload drops the buffer's list number (folds.lua), and that report names none and is
+     * dropped. The costs: until a report agrees again, a send keeps nothing, so a
      * {@code zc} typed while Eclipse reconciles right after the push may open again. A send already
      * waiting when the push came (a reconcile's) is this send: a {@code zc} reported between it
      * and the push is dropped with its list, and the fold stays open in both. And a {@code zc}

@@ -1422,7 +1422,21 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER, List.of(String.valueOf(buffer.bufnr), target)));
             await(api.bufAttach(handle, false));
             applyModified(buffer);
+            reloaded(buffer);
         });
+    }
+
+    /**
+     * A reload replaced the lines of {@code buffer} (a plug-in's {@code :edit!}, or its
+     * {@code :bunload} and a read later): if it is the editor's, its folds go again, as after a push
+     * ({@link FoldsPort#addLinesPushedListener}). Why: {@code :edit!} deletes every manual fold in
+     * the window and moves the fold marks past the buffer's end, while Eclipse keeps its folds (a
+     * method collapsed there showed open in Neovim, and {@code zc} found no fold). Session thread.
+     */
+    private void reloaded(DocumentBuffer buffer) {
+        if (buffers.isAttached(buffer.bufnr)) {
+            events.linesPushed(buffer.bufnr);
+        }
     }
 
     /**
@@ -1451,6 +1465,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             }
             boolean eclipseTypes = buffers.isAttached(buffer.bufnr) && isTypingMode() && !isNeovimDrivenInsert();
             await(api.bufAttach(handle, !eclipseTypes));
+            reloaded(buffer);
         });
     }
 
