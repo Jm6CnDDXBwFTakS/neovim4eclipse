@@ -2946,6 +2946,17 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
 
         @Override
+        public void onFoldsChanged() {
+            if (!closed && foldsEnabled) {
+                // On the input thread, as after a key: the snapshot brings the folds, then the cursor
+                // and selection that may have moved with them. While Neovim waits for the rest of a
+                // command, syncModeAndCursor reads nothing, and that command's key publishes instead.
+                long notice = state.foldsNoticed();
+                submit("folds changed", Level.FINE, () -> state.syncAfterFoldsNotice(notice));
+            }
+        }
+
+        @Override
         public void onWindowClosed(int winid) {
             if (!closed) {
                 // On the input thread, where the windows change: in order with the shows queued there.

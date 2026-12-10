@@ -176,7 +176,9 @@ class NeovimFoldsIntegrationTest {
     /**
      * A {@code zc} whose report Eclipse dropped (a reconcile sent a new list meanwhile): the new list
      * names the method open but keeps Neovim's state, so the method stays closed, and the state is
-     * heard at once, with the new list's number, without a key.
+     * heard at once, with the new list's number, without a key. Reports of the state Eclipse has may
+     * come besides (the redraw trigger's read after a fold change: {@code zc}'s, the reopen's), and
+     * change nothing.
      */
     @Test
     void aKeptStateThatDiffersFromEclipsesIsHeardWithoutAKey() throws Exception {
@@ -188,14 +190,14 @@ class NeovimFoldsIntegrationTest {
             heard.clear();
 
             s.setFoldsAsync(doc, LIST + 1, CLASS, new FoldRegions.Kept(LIST, Map.of(0, 0, 1, 1, 2, 2)), () -> { });
-            waitFor(() -> !heard.isEmpty(), "the kept state to be heard");
-            assertEquals(new FoldState(doc.bufnr(), LIST + 1, List.of(1)), heard.get(heard.size() - 1));
+            waitFor(() -> heard.contains(new FoldState(doc.bufnr(), LIST + 1, List.of(1))), "the kept state to be heard");
 
             heard.clear();
             s.setFoldsAsync(doc, LIST + 2, CLASS, new FoldRegions.Kept(LIST + 1, Map.of(0, 0, 2, 2)), () -> { }); // Eclipse expanded the method
             NeovimBarrier.pass(s);
             assertEquals(-1, ((Number) s.lua("return vim.fn.foldclosed(3)")).intValue(), "Eclipse's state");
-            assertEquals(List.of(), heard, "as Eclipse has it: nothing to hear");
+            assertTrue(heard.stream().allMatch(f -> f.list() != LIST + 2 || f.closed().isEmpty()),
+                    "as Eclipse has it: nothing else to hear; heard " + heard);
         }
     }
 

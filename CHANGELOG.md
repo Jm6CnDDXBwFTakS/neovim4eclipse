@@ -12,6 +12,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Changed
+
+- A fold a plug-in opens or closes by itself in Neovim (a timer, a language server's answer)
+  now opens or closes in Eclipse at once; before, Eclipse followed at your next key. A visual
+  selection that grew over a fold collapsed in Eclipse at that moment follows at once too.
+
 ### Fixed
 
 - Folding in the Generic Editor, where `.txt` files open since Eclipse 4.36: `zc` right after

@@ -1803,7 +1803,9 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   what order; `LuaScripts.FOLDS` makes them, with an extmark per fold to name it), after the
   document push, and again after every annotation change that did not come from Neovim. After each
   key the state snapshot lists the outermost closed folds, which the mirror collapses and expands in
-  Eclipse (with a no-echo flag), before the caret moves: the session reports folds before the cursor,
+  Eclipse (with a no-echo flag), before the caret moves (a fold changed with no key, by a plug-in's
+  timer, is read the same way after the redraw that shows it: the fold module's decoration
+  provider sends `eclipse_folds_changed`, and the session reads the snapshot): the session reports folds before the cursor,
   and both go through one UI queue. A cursor inside a closed fold puts the caret on the fold's
   caption line without unfolding (`StyledTextCaret` asks `FoldMirror.captionOffset`), and a visual
   selection's later end there to the start of the line after the fold (`FoldMirror.afterFoldOffset`),

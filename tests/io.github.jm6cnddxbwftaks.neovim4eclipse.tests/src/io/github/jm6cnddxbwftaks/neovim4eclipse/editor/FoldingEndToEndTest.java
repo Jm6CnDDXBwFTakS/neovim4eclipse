@@ -240,6 +240,43 @@ class FoldingEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * A fold closed in Neovim with no key, as a plug-in's timer closes one: the fold module's redraw
+     * trigger tells Eclipse, which collapses it without waiting for the next key
+     * (docs/design/FOLDING.md, 3.2).
+     */
+    @Test
+    void aFoldATimerClosesCollapsesInEclipseWithoutAKey() {
+        typeSlowly(foldWidget, "1G");
+        SessionProbe.lua(session, "vim.defer_fn(function() vim.cmd('6foldclose') end, 50) return true");
+        waitUntil("n collapsed in Eclipse, no key typed", TIMEOUT_MS, () -> foldOn(6).isCollapsed(),
+                () -> "; Neovim: " + (closedInNeovim(6) ? "closed" : "open"));
+    }
+
+    /**
+     * A fold collapsed with the ruler and {@code V} typed in the same moment: the keys reach Neovim
+     * before the fold, so Neovim's selection grows to the fold's end once the fold arrives, with no
+     * key after it. The redraw trigger brings that selection to Eclipse.
+     */
+    @Test
+    void aSelectionThatGrowsWhenAFoldArrivesReachesEclipseWithoutAKey() {
+        typeSlowly(foldWidget, "1G");
+        model().collapse(foldOn(2)); // as the ruler's minus does
+        session.inputAsync("Vj");
+        try {
+            waitUntil("lines 1-5 selected in Eclipse", TIMEOUT_MS, () -> {
+                ITextSelection selection = (ITextSelection) foldEditor.getSelectionProvider().getSelection();
+                return selection.getStartLine() == 0 && selection.getEndLine() == 4;
+            }, () -> {
+                ITextSelection selection = (ITextSelection) foldEditor.getSelectionProvider().getSelection();
+                return "; Eclipse selects lines " + (selection.getStartLine() + 1) + "-" + (selection.getEndLine() + 1)
+                        + ", Neovim " + SessionProbe.lua(session, "return vim.fn.line('v') .. '-' .. vim.fn.line('.')");
+            });
+        } finally {
+            UiTestSupport.escape(foldWidget);
+        }
+    }
+
     @Test
     void zoExpandsItAgain() {
         typeSlowly(foldWidget, "2Gzc");

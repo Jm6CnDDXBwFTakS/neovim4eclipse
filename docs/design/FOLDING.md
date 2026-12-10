@@ -259,13 +259,14 @@ plug-in does. Lines are 1-based.
 
 ### 3.2 Neovim to Eclipse: state
 
-- **One trigger, kept swappable.** Neovim has no event for "a fold opened or closed": no
-  autocommand, and no UI event without `ext_multigrid`. So the plug-in must look for itself, and
-  *when* it looks is hidden behind the fold module's `watch(fn)` and `poll(win)`. `poll` returns
+- **Two triggers, kept swappable.** Neovim has no event for "a fold opened or closed": no
+  autocommand, and no UI event without `ext_multigrid`. So the plug-in must look for itself, after
+  every key and after a redraw (below), and *when* it looks is hidden behind the fold module's
+  `watch(fn)` and `poll(win)`. `poll` returns
   the list of outermost closed ids (below) and calls every `watch` function only when the list
   differs from the last one for that window and buffer. Everything after it (the Java listener,
   the diff, the mirror) does not know what the trigger was. Should Neovim add an event (a
-  `FoldChanged` autocommand, say), only this trigger changes. The first watcher fires the
+  `FoldChanged` autocommand, say), only these triggers change. The first watcher fires the
   autocommand `User Neovim4EclipseFolds` (with `data = { buf = 3, closed = { 0, 2 } }`), so a
   user's config can react to fold changes too:
 
@@ -405,15 +406,31 @@ plug-in does. Lines are 1-based.
     screen (14 of 60 in the probe). Setting the annotation's private `visible` field by reflection
     depends on an internal class that may change in any release, and would open the gate for folds
     of one line too. Only collapses are read back: no editor is known to ignore an expand.
-- **Not seen with this trigger:** a fold opened or closed between keys (a plug-in's timer) shows at
-  the next key.
-- **A candidate trigger, redraw (X12; not built).** A fold change always redraws the window, and a
-  decoration provider (`nvim_set_decoration_provider`) has an `on_win` callback that runs for each
-  window Neovim redraws. Reading the closed folds there (or setting a "dirty" flag there and reading
-  in `on_end`) would also catch timer changes. Redraws can be more frequent than keys, so it is worth
-  using only if its cost per redraw is about the snapshot's (0.7 ms for 200 folds, X8) or less.
-  It is: 0.07 ms for 200 (X12), and it sees a timer's change. Either way it goes behind
-  `watch`/`poll`, and the snapshot element stays as the per-key path.
+- **A second trigger, redraw: fold changes without a key.** A plug-in's timer, a scheduled
+  callback or a language server's answer can open or close a fold while no key is typed; the
+  per-key snapshot would show it only at the next key, and a ruler collapse with `V` typed in the
+  same moment left Eclipse selecting lines 1-2 while Neovim's selection had grown to the fold's
+  end, 1-5 (probed on 2024-12 and 2026-12). A fold change always redraws the window, so the fold
+  module registers a decoration provider (`nvim_set_decoration_provider`): its `on_win`, which runs
+  for each window Neovim draws, only notes that the current window, showing a mirrored buffer, was
+  drawn (it may change nothing while Neovim draws), and its `on_end` schedules one `poll` of that
+  window for after the redraw (`poll_after_redraw`). When `poll` finds a list other than the last
+  one, Neovim sends `eclipse_folds_changed` with the buffer's number. The notice carries no state:
+  `NeovimSession` queues `StateSync.syncAfterFoldsNotice` on its input thread, which reads the state
+  as after a key (`STATE_SNAPSHOT`: the folds, then the cursor and selection that moved with them),
+  and reads nothing while Neovim waits for the rest of a command, whose key publishes instead.
+  A redraw that changed no fold, or a change a key's snapshot already reported, finds the same list
+  (`poll` keeps the last one per window and buffer) and sends nothing. A key's own change usually
+  reaches the trigger first (Neovim redraws as soon as it has handled the key, before the session's
+  snapshot request arrives), so the notice and then the key's snapshot both carry it. `StateSync`
+  counts the notices as they arrive and drops the read a notice asks for when a snapshot sent after
+  that notice arrived was answered: Neovim sent the notice before it ran that request, so the
+  snapshot holds the change. A notice still on its way when a request went out is read again: at
+  worst a second read, never a missed one; a burst of notices costs one read. Reading costs about
+  0.07 ms per redraw for 200 folds (X12); a file of 4,000 folds took about 3-4 ms, which with
+  `'cursorline'` (every key redraws the window) comes on top of each key. Only the current window is watched: it is the one the
+  snapshot reads. A fold a timer changes in another editor's window takes Eclipse's state when
+  that editor is next attached (its folds are sent again).
 - **`zn`, then a resend from Eclipse:** while `'foldenable'` is off, a resend (after a reconcile,
   say) does not take Eclipse's open/closed states. Eclipse shows every fold expanded while `zn` is
   in effect (it shows what Neovim asked), so its states would mark them all open, and `zi` would
@@ -595,7 +612,8 @@ plug-in does. Lines are 1-based.
 2. **`core`**:
    - `LuaScripts.FOLDS`: the opt-out and the module `package.loaded['neovim4eclipse.folds']`, with
      `set` (3.1, including the handle lines and the `zn` states), `closed`, `reopen`, `watch` and
-     `poll` (3.2), the `z` mapping and the `fold` refusal (3.5);
+     `poll` (3.2), the redraw trigger (`poll_after_redraw`, its decoration provider and the
+     notice `eclipse_folds_changed`, 3.2), the `z` mapping and the `fold` refusal (3.5);
    - `LuaScripts.SET_FOLDS`, which calls `set` with the list's number, the list before and each
      kept fold's index in it, and
      returns `"set"`, or `"kept"` when a kept state differs from Eclipse's; `LuaScripts.REOPEN_FOLDS`,
@@ -605,8 +623,9 @@ plug-in does. Lines are 1-based.
    - the port `core/FoldsPort` (`foldsEnabled`, `setFoldsAsync`, `reopenFoldsAsync`,
      `add/removeFoldStateListener`), as `DiagnosticsPort` is for problems, implemented by
      `NeovimSession`; the event `core/FoldState`, published through `SessionEvents` by `StateSync`
-     after a key, after a reopen, and after a send whose kept state differs from Eclipse's, which
-     read the state as a key does.
+     after a key, after a reopen, after a send whose kept state differs from Eclipse's, and after
+     the redraw trigger's notice (`NotificationBridge` to `NeovimSession.EventSink.onFoldsChanged`),
+     which read the state as a key does.
 
    Delete `plugins/.../target/classes` after changing a script (AGENTS.md, Pitfalls).
 3. **`editor/FoldMirror`** (SWT and JFace only, `tests/swt`):
@@ -655,6 +674,12 @@ plug-in does. Lines are 1-based.
   - `watch` calls back, and fires `User Neovim4EclipseFolds`, only when the closed list changes
     (two keys that change nothing: no call);
   - `zn`, a resend, then `zi`: the same folds closed as before (3.2);
+  - the redraw trigger (`poll_after_redraw`, called as its scheduled callback runs: headless Neovim
+    draws nothing): a fold closed without a key is told once, with the buffer and no state; a
+    change a key's snapshot reported is not told again; a buffer whose folds are not mirrored
+    tells nothing, nor does a first poll with nothing closed (3.2). `NotificationBridgeTest`: the
+    notice reaches the session as a bare request; `StateSyncTest`: a notice a later snapshot covers
+    is not read again, one that arrived while the snapshot was out is;
   - `REOPEN_FOLDS` opens only the listed folds, one level (after `zM` the methods in a reopened
     class stay closed; listed together with a fold inside it, still one level), leaves a listed
     fold alone that is open, inside a closed fold or unknown, does nothing during `zn`, for
@@ -677,8 +702,8 @@ plug-in does. Lines are 1-based.
   keys sent with `nvim_input` (only what needs the session or `nvim_input`'s main-loop behavior):
   - `zc`, `zo`, `za`, `zM`, `zR` change the snapshot's closed list;
   - folds for a buffer the window does not show are reported skipped, and Neovim keeps its list;
-  - a kept state that differs from Eclipse's is heard at once, with the new list's number, and one
-    that agrees is not;
+  - a kept state that differs from Eclipse's is heard at once, with the new list's number, and no
+    report contradicts Eclipse's state when one agrees;
   - a reopen opens one level, the closed folds it shows are heard (with the list's number) before
     its callback runs, and a reopen into another list or for a buffer Neovim does not have changes
     nothing and still runs the callback;
@@ -715,7 +740,9 @@ plug-in does. Lines are 1-based.
   `TestFoldingEditor` in the test fragment, for `*.fold` files, whose brace blocks are its folds.
   It covers `zc` (and `j` stepping over the fold), `zo`, a fold collapsed in Eclipse (through
   `org.eclipse.ui.edit.text.folding.collapse`) closing in Neovim, `zM` then `zo` showing the
-  methods as they were, `Ctrl-E` stepping the top line over a closed fold, `zf` showing the error
+  methods as they were, `Ctrl-E` stepping the top line over a closed fold, a fold a timer closed
+  collapsing in Eclipse with no key and a selection that grew when a fold arrived reaching Eclipse
+  with no key (the redraw trigger, 3.2), `zf` showing the error
   and making no fold, an editor that cannot fold turning Neovim's folding off, and `zM` in a long
   `.txt` file in the Generic Editor collapsing both folds in both, the one far below the screen
   through its paint gate (3.2), `V` onto a closed fold selecting its lines in Eclipse, the fold
@@ -810,6 +837,8 @@ Checked on Eclipse 2024-12 (`jface.text` 3.26.0, `jdt.ui` 3.33.200), the oldest 
   200 (X8) and 5.8 ms for 4,020; reading Neovim's states for the folds it keeps (3.2) adds up to
   12 ms for 4,020 all closed.
 - **The redraw trigger, X12** (3.2): cheap enough, and it sees a timer's fold change (section 2).
+  Built: a fold a `vim.defer_fn` timer closed collapsed in Eclipse with no key, and a selection
+  that grew when a fold arrived reached Eclipse (2024-12; `FoldingEndToEndTest`).
 - **The Generic Editor's language-server folds** (2026-12 only, LSP4E 0.20.1, which is not in the
   Eclipse SDK; a test language server folding between braces, no TM4E): folds that arrived 2 s
   after the file opened reached Neovim within 50 ms of Eclipse; a collapsed fold stayed collapsed

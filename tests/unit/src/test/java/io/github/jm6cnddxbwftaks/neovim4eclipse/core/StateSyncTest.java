@@ -137,6 +137,49 @@ class StateSyncTest {
 
     // ---- syncModeAndCursor / publishState ----
 
+    /**
+     * Fold notices: one that arrived before a snapshot was sent is covered by it, and its read is
+     * dropped; one that arrived while the snapshot was out is read again. Example: zc's redraw
+     * notice comes before the key's snapshot request; that snapshot already holds the closed fold.
+     */
+    @Test
+    void aFoldNoticeASnapshotAlreadyCoversIsNotReadAgain() {
+        long first = state.foldsNoticed();
+        long second = state.foldsNoticed(); // a burst: both before the key's snapshot
+        state.publishState();
+        nvim.snapshotFlags = null;
+
+        state.syncAfterFoldsNotice(first);
+        state.syncAfterFoldsNotice(second);
+
+        assertNull(nvim.snapshotFlags, "both notices came before the snapshot was sent");
+    }
+
+    @Test
+    void aFoldNoticeThatArrivedWhileASnapshotWasOutIsRead() {
+        long[] late = new long[1];
+        nvim.whileAnswering = () -> {
+            if (late[0] == 0) {
+                late[0] = state.foldsNoticed();
+            }
+        };
+        state.publishState();
+        nvim.snapshotFlags = null;
+
+        state.syncAfterFoldsNotice(late[0]);
+
+        assertEquals(List.of(true, false), nvim.snapshotFlags, "the notice may hold a change the snapshot missed");
+    }
+
+    @Test
+    void aFoldNoticeWithNoSnapshotSinceIsRead() {
+        long notice = state.foldsNoticed();
+
+        state.syncAfterFoldsNotice(notice);
+
+        assertEquals(List.of(true, false), nvim.snapshotFlags);
+    }
+
     @Test
     void inNormalModeModeCursorAndNoSelectionArePublished() {
         nvim.snapshot = snapshot(2, 3, ATTACHED);

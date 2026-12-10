@@ -242,6 +242,8 @@ the open and closed state the same both ways: a fold collapsed with the ruler's 
   next reconcile would replace any fold made by hand. To add one where
   Eclipse has none, the Java editor folds between `// region` and `// endregion` comments when
   *Window → Preferences → Java → Editor → Folding* says so (custom folding regions).
+- **A fold a plug-in opens or closes by itself** (a timer, a language server's answer) shows in
+  Eclipse at once, without waiting for your next key.
 - **`dd` on a closed fold, then `u`**, brings the lines back at once and the fold a moment later,
   open (Neovim does not keep manual folds through an undo; Eclipse makes the fold again).
 - **`V` or `v` onto a closed fold** selects all of its lines in Eclipse too, the fold staying

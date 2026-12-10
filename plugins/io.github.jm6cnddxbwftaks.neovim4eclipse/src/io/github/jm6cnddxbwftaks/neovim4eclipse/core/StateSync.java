@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -149,6 +150,19 @@ final class StateSync {
      * {@code vim.g.neovim4eclipse_folds} ({@code NeovimSession.foldsEnabled()}).
      */
     private volatile boolean foldsEnabled;
+    /**
+     * Fold notices: the fold module's {@code eclipse_folds_changed}, counted as they arrive (reader
+     * thread), and the count read just before the last snapshot request that was answered. A notice
+     * counted before a request was sent was sent by Neovim before it ran that request, so the
+     * snapshot holds its change, and the read the notice asks for is dropped
+     * ({@link #syncAfterFoldsNotice}). Why: a key's own fold change usually reaches the redraw
+     * trigger before the key's snapshot (Neovim redraws as soon as it has handled the key), so
+     * every {@code zc} would otherwise be read twice. A notice still on its way when a request was
+     * sent is read again: at worst a second read, never a missed one. The same counting settles a
+     * mode read ({@link #settleRead}).
+     */
+    private final AtomicLong foldNotices = new AtomicLong();
+    private volatile long foldNoticesRead;
 
     /**
      * Whether Neovim's current window and buffer are the attached ones; {@code DocumentBuffers.isAttached}
@@ -314,6 +328,22 @@ final class StateSync {
         publishState();
     }
 
+    /** Counts a fold notice as it arrives (reader thread); the number to pass to {@link #syncAfterFoldsNotice}. */
+    long foldsNoticed() {
+        return foldNotices.incrementAndGet();
+    }
+
+    /**
+     * The read fold notice {@code notice} asks for, unless a snapshot sent after it arrived was
+     * answered (see {@link #foldNotices}); a burst of notices then costs one read. Input thread.
+     */
+    void syncAfterFoldsNotice(long notice) {
+        if (foldNoticesRead >= notice) {
+            return;
+        }
+        syncModeAndCursor();
+    }
+
     /**
      * Publishes mode, cursor, visual selection, the current window's status line and the closed folds from one request
      * ({@link LuaScripts#STATE_SNAPSHOT}). Must only be called when Neovim is not blocked.
@@ -326,7 +356,9 @@ final class StateSync {
         try {
             boolean folds = foldsEnabled;
             long reportsBefore = modeReportsSoFar();
+            long noticesBefore = foldNotices.get();
             Object raw = nvim.stateSnapshot(true, folds);
+            foldNoticesRead = Math.max(foldNoticesRead, noticesBefore);
             // The mode in the answer, not one read before the request, unless a report came while it
             // was out. Example: Eclipse runs :w, the plug-in closes Neovim's command line with Esc and
             // publishes. The mode read before was "c"; Neovim's ModeChanged notice "n" can arrive

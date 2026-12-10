@@ -399,6 +399,62 @@ t.test('the snapshot lists the outermost closed folds by their index', function(
   t.eq({}, snapshot_folds())
 end)
 
+-- ---- the redraw trigger: fold changes without a key ----
+-- Headless Neovim draws nothing, so the decoration provider never runs here; the specs call its
+-- scheduled callback, poll_after_redraw, as it runs after a redraw. The UI test
+-- FoldingEndToEndTest covers the redraw itself.
+
+local function after_redraw()
+  return package.loaded['neovim4eclipse.folds'].poll_after_redraw()
+end
+
+t.test('a fold closed without a key is told to Eclipse once, with no state in the notice', function()
+  t.setup()
+  enabled()
+  local buf = lines(20)
+  set_folds({ { 3, 8, false }, { 10, 15, false } })
+  snapshot_folds() -- what Eclipse heard last: nothing closed
+  t.forget()
+  vim.cmd('10foldclose') -- as a plug-in's timer does it
+  t.eq(true, after_redraw())
+  t.eq({ { buf } }, t.sent('eclipse_folds_changed'))
+  t.eq(false, after_redraw(), 'the same list again: nothing more')
+  t.eq(1, #t.sent('eclipse_folds_changed'))
+  t.eq({ 1 }, snapshot_folds(), 'Eclipse reads the state itself')
+end)
+
+t.test('a change a key\'s snapshot already reported is not told again', function()
+  t.setup()
+  enabled()
+  lines(20)
+  set_folds({ { 3, 8, false } })
+  t.type('3Gzc')
+  t.eq({ 0 }, snapshot_folds())
+  t.forget()
+  t.eq(false, after_redraw())
+  t.eq({}, t.sent('eclipse_folds_changed'))
+end)
+
+t.test('a first poll with nothing closed tells nothing: the folds were just set', function()
+  t.setup()
+  enabled()
+  lines(20)
+  set_folds({ { 3, 8, false } })
+  t.forget()
+  t.eq(false, after_redraw(), 'as after attach, or in a new window on the buffer')
+  t.eq({}, t.sent('eclipse_folds_changed'))
+end)
+
+t.test('a buffer whose folds are not mirrored tells nothing', function()
+  t.setup()
+  enabled()
+  lines(20)
+  vim.cmd('3,8fold')
+  t.forget()
+  t.eq(false, after_redraw())
+  t.eq({}, t.sent('eclipse_folds_changed'))
+end)
+
 t.test('two folds starting on one line are told apart', function()
   enabled()
   lines(12)

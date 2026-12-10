@@ -32,9 +32,10 @@
 --   (`editor/FoldMirror`, "Folds Eclipse refuses"): Neovim follows Eclipse for that fold alone.
 -- - `watch(fn)` and `poll(win)`: the one place that decides when fold state is read. Neovim has no
 --   event for "a fold opened or closed" (no autocommand, and no UI event without `ext_multigrid`),
---   so for now LuaScripts.STATE_SNAPSHOT calls `poll` after every key; `poll` returns `closed(win)`
---   and calls every `watch` function when the list differs from the last one for that window and
---   buffer. Should Neovim add a fold event, only this trigger changes. The first watcher fires
+--   so two triggers call `poll`: LuaScripts.STATE_SNAPSHOT after every key, and a redraw of the
+--   current window (below, "Fold changes without a key"). `poll` returns `closed(win)` and calls
+--   every `watch` function when the list differs from the last one for that window and buffer.
+--   Should Neovim add a fold event, only these triggers change. The first watcher fires
 --   `User Neovim4EclipseFolds` (with `data = { buf = 3, closed = { 0, 2 } }`), so a user's config
 --   can react to fold changes, for example: `vim.api.nvim_create_autocmd('User', { pattern =
 --   'Neovim4EclipseFolds', callback = ... })`.
@@ -87,6 +88,23 @@
 -- typed command lines are caught, as for the other host commands: `vim.cmd.fold()` from Lua runs.
 -- (Neovim has no `:folddelete`: deleting is `zd` only, and `:foldd` is `:folddoopen`, which opens
 -- folds and stays Neovim's.)
+--
+-- Fold changes without a key. A plug-in's timer, a scheduled callback or a language server's
+-- answer can open or close a fold while no key is typed (`vim.defer_fn(function()
+-- vim.cmd('6foldclose') end, 50)`); the per-key snapshot would show it only at the next key. A
+-- fold change always redraws the window, so a decoration provider (`nvim_set_decoration_provider`)
+-- watches the redraws: its `on_win`, called for each window Neovim draws, only notes that the
+-- current window, showing a mirrored buffer, was drawn (it may change nothing: Neovim is drawing),
+-- and its `on_end` schedules one `poll` of that window for after the redraw. When `poll` finds a
+-- list other than the last one reported, Neovim notifies Eclipse (`eclipse_folds_changed`), which
+-- reads the state as after a key (LuaScripts.STATE_SNAPSHOT): the folds, then the cursor and the
+-- selection that may have moved with them. The notification carries no state: Eclipse acts on
+-- what its own read finds. A redraw that changed no fold, or a change a key's snapshot has
+-- already reported, finds the same list and sends nothing; a key's change this poll finds first
+-- is told, and the session drops the read when the key's snapshot came after the notice
+-- (`poll_after_redraw` below). Reading the states costs about
+-- 0.07 ms for 200 folds (docs/design/FOLDING.md, X12). Only the current window: it is the one
+-- the snapshot reads, and the editor that shows it is the one the user looks at.
 --
 -- The old folds are deleted with `:noautocmd normal! zE`: Eclipse can send folds while Neovim is in
 -- insert mode, and a plain `:normal` passes through normal mode, firing `ModeChanged`, which made
@@ -377,24 +395,77 @@ function M.watch(fn)
   watchers[#watchers + 1] = fn
 end
 
+-- Returns the ids, and whether they differ from the last list for this window and buffer (none
+-- yet counts as none closed: a first poll with nothing closed is no change).
 function M.poll(win)
   local ids = M.closed(win)
   local buf = vim.api.nvim_win_get_buf(win)
   local key = win .. ':' .. buf
   local joined = table.concat(ids, ',')
-  if (last[key] or '') ~= joined then
+  local changed = (last[key] or '') ~= joined
+  if changed then
     for _, fn in ipairs(watchers) do
       pcall(fn, ids, buf)
     end
   end
   last[key] = joined
-  return ids
+  return ids, changed
 end
 
 M.watch(function(ids, buf)
   vim.api.nvim_exec_autocmds('User', { pattern = 'Neovim4EclipseFolds', modeline = false,
     data = { buf = buf, closed = ids } })
 end)
+
+-- The redraw trigger ("Fold changes without a key" above). `drawn` is set in `on_win` and read in
+-- `on_end`; `scheduled` keeps to one poll however many redraws come before it runs.
+local drawn, scheduled = false, false
+
+-- Polls the current window and tells Eclipse when its closed folds changed; returns whether it
+-- told. Exposed as `M.poll_after_redraw` for the specs, which call it as the scheduled callback
+-- runs it. In pcall: an error here would otherwise show after every redraw; it tells nothing, and
+-- the next key's snapshot reads the folds as ever.
+--
+-- A key's own fold change usually comes here first: Neovim redraws as soon as the key is handled,
+-- and the scheduled poll runs before the session's snapshot request arrives. So Eclipse gets the
+-- notice and then the snapshot, which reads the same change; the session drops the read the notice
+-- asks for when a snapshot sent after the notice arrived was published (StateSync, "fold notices").
+function M.poll_after_redraw()
+  scheduled = false
+  local ok, told = pcall(function()
+    local win = vim.api.nvim_get_current_win()
+    local buf = vim.api.nvim_win_get_buf(win)
+    if not vim.b[buf].neovim4eclipse_folds then
+      return false
+    end
+    local _, changed = M.poll(win)
+    if not changed then
+      return false
+    end
+    local chan = vim.g.neovim4eclipse_channel
+    if chan then
+      vim.rpcnotify(chan, 'eclipse_folds_changed', buf)
+    end
+    return true
+  end)
+  return ok and told
+end
+
+vim.api.nvim_set_decoration_provider(vim.api.nvim_create_namespace('neovim4eclipse_folds_redraw'), {
+  on_win = function(_, win, buf)
+    if win == vim.api.nvim_get_current_win() and vim.b[buf].neovim4eclipse_folds then
+      drawn = true
+    end
+    return false -- no per-line callbacks
+  end,
+  on_end = function()
+    if drawn and not scheduled then
+      scheduled = true
+      vim.schedule(M.poll_after_redraw)
+    end
+    drawn = false
+  end,
+})
 
 -- zn in effect: the closed state of every existing fold, by 'first:last' and by index in the
 -- buffer's list (true closed). Outer folds first: each closed one found is opened one level

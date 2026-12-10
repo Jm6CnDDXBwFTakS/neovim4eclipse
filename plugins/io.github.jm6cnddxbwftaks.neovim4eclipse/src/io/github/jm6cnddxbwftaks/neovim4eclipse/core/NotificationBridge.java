@@ -119,6 +119,13 @@ final class NotificationBridge implements Incoming {
         void onSafeState(int token);
 
         /**
+         * The current window's closed folds changed without a key (a plug-in's timer, a scheduled
+         * callback): the fold module's redraw trigger ({@link LuaScripts#FOLDS}, "Fold changes
+         * without a key"). It carries no state; the session reads it as after a key.
+         */
+        void onFoldsChanged();
+
+        /**
          * The ids of ui2's windows ({@link LuaScripts#UI2}): the command line, messages, pager and
          * prompts Neovim draws itself. The editor draws them whatever else it draws of Neovim's
          * floats, and with the cursor in them. Sent at start, each time ui2 makes one again, and
@@ -346,6 +353,7 @@ final class NotificationBridge implements Incoming {
             case "eclipse_highlights" -> onHighlights(args);
             case "eclipse_window_closed" -> onWindowClosed(args);
             case "eclipse_safe_state" -> onSafeState(args);
+            case "eclipse_folds_changed" -> sink.onFoldsChanged();
             case "eclipse_ui2_windows" -> onUi2Windows(args);
             case "eclipse_status_rows" -> sink.onStatusRows(
                     !args.isEmpty() && args.get(0) instanceof Number rows && rows.intValue() == 0 ? 0 : 1);
