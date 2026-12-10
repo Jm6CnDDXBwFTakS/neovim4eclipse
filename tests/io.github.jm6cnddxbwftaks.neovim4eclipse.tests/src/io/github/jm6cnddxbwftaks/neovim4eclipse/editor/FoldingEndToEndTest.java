@@ -129,6 +129,23 @@ class FoldingEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A reconcile and {@code zc} in the same UI turn: the reconcile's list, sent after the keys,
+     * names the method open, and the report of the {@code zc} names the list before and is dropped.
+     * The method was not changed in Eclipse, so the list keeps Neovim's state: it stays closed in
+     * Neovim, and Eclipse, told at once, collapses it too.
+     */
+    @Test
+    void aZcTypedAsEclipseReconcilesStaysClosed() {
+        typeSlowly(foldWidget, "2G");
+        settle();
+        model().removeAnnotation(foldOn(6)); // the reconcile's change: its send waits for this UI turn
+        UiTestSupport.type(foldWidget, "zc"); // the keys go first
+        settle();
+        waitUntil("Eclipse to follow the zc", TIMEOUT_MS, () -> foldOn(2).isCollapsed());
+        assertEquals(true, closedInNeovim(2), "the zc stays");
+    }
+
+    /**
      * Folds Eclipse changes while the command-line window ({@code q:}) is open do not reach Neovim,
      * whose window shows that window's buffer then; Neovim keeps the list before. The first report
      * about it once {@code q:} is closed has the folds sent again, so Eclipse follows {@code zc}

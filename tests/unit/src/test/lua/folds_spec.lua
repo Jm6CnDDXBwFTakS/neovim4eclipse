@@ -23,14 +23,14 @@ end
 
 local lists_sent = 0
 
---- Runs SET_FOLDS for the current buffer with { first, last, collapsed } triples, numbered as
---- editor/FoldMirror numbers its lists (each list a new number), keeping Neovim's states with
---- `keep` (a resend). Returns the number, and what SET_FOLDS returned (true when it set them).
-local function set_folds(folds, keep)
+--- Runs SET_FOLDS for the current buffer with { first, last, collapsed, keep } folds (`keep`, which
+--- may be left out, keeps Neovim's state), numbered as editor/FoldMirror numbers its lists (each list
+--- a new number). Returns the number, and what SET_FOLDS returned ('set', 'kept' or nothing).
+local function set_folds(folds)
   lists_sent = lists_sent + 1
-  local args = { tostring(vim.api.nvim_get_current_buf()), tostring(lists_sent), keep and '1' or '0' }
+  local args = { tostring(vim.api.nvim_get_current_buf()), tostring(lists_sent) }
   for _, f in ipairs(folds) do
-    vim.list_extend(args, { tostring(f[1]), tostring(f[2]), f[3] and '1' or '0' })
+    vim.list_extend(args, { tostring(f[1]), tostring(f[2]), f[3] and '1' or '0', f[4] and '1' or '0' })
   end
   return lists_sent, t.run('SET_FOLDS', args)
 end
@@ -182,16 +182,30 @@ t.test('a global foldmethod=indent is replaced in the window only, and an empty 
   t.eq('indent', vim.go.foldmethod, 'the global value is the user\'s')
 end)
 
-t.test('a resend keeps Neovim\'s states for the folds whose range is unchanged', function()
+t.test('a fold sent with keep takes Neovim\'s state where Neovim has its lines', function()
   enabled()
   lines(30)
   set_folds({ { 1, 20, false }, { 3, 8, false }, { 10, 15, false } })
-  t.type('3Gzc') -- Eclipse dropped this report: the list was skipped meanwhile
-  set_folds({ { 1, 20, false }, { 3, 8, false }, { 22, 25, true } }, true)
+  t.type('3Gzc') -- Eclipse has not heard this yet: its report named the list before
+  local _, answer = set_folds({ { 1, 20, false, true }, { 3, 8, false, true }, { 22, 25, true, true } })
   t.eq({ '3-8', '22-25' }, shown_closed(), 'the method as Neovim had it; the new fold as Eclipse sent it')
+  t.eq('kept', answer, 'a kept state differs from Eclipse\'s: Eclipse is told')
   t.eq(true, vim.wo.foldenable, 'folding stays on')
-  set_folds({ { 1, 20, false }, { 3, 8, false }, { 22, 25, true } })
-  t.eq({ '22-25' }, shown_closed(), 'a plain send takes Eclipse\'s states')
+  _, answer = set_folds({ { 1, 20, false, true }, { 3, 8, true, true }, { 22, 25, true, true } })
+  t.eq('set', answer, 'kept, as Eclipse has it: nothing to tell')
+  set_folds({ { 1, 20, false, true }, { 3, 8, false }, { 22, 25, true, true } })
+  t.eq({ '22-25' }, shown_closed(), 'a fold without keep (Eclipse changed it) takes Eclipse\'s state')
+end)
+
+t.test('during zn a kept state is not reported as differing: Eclipse shows every fold open', function()
+  enabled()
+  lines(30)
+  set_folds({ { 1, 20, false }, { 3, 8, true } })
+  t.type('zn')
+  local _, answer = set_folds({ { 1, 20, false, true }, { 3, 8, false, true } })
+  t.eq('set', answer)
+  t.type('zi')
+  t.eq({ '3-8' }, shown_closed(), 'kept for zi')
 end)
 
 t.test('a buffer that is not current is left alone', function()
@@ -199,8 +213,8 @@ t.test('a buffer that is not current is left alone', function()
   local other = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_set_lines(other, 0, -1, false, { 'a', 'b', 'c' })
   lines(10)
-  t.eq(nil, t.run('SET_FOLDS', { tostring(other), '1', '0', '1', '3', '1' }), 'skipped: returns nothing')
-  t.eq(true, select(2, set_folds({ { 1, 3, false } })), 'set: returns true')
+  t.eq(nil, t.run('SET_FOLDS', { tostring(other), '1', '1', '3', '1', '0' }), 'skipped: returns nothing')
+  t.eq('set', select(2, set_folds({ { 1, 3, false } })), 'set: returns \'set\'')
   t.eq(nil, vim.b[other].neovim4eclipse_folds)
 end)
 

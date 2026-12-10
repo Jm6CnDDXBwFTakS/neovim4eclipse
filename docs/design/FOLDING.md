@@ -205,10 +205,12 @@ plug-in does. Lines are 1-based.
   many annotations at once. Sends are held while Eclipse types in insert mode (section 3.4).
 - **How:** `LuaScripts.SET_FOLDS`, queued through the session's `setFoldsAsync`. It must not block
   the UI thread, and it must keep its order among the keys already queued. It acts on the buffer
-  in the editor's window only (arguments: the buffer number, the list's number and the `keep`
-  flag; skipped, returning nothing, if the window shows another buffer, as with `q:` open, and then
-  sent again at the next report, section 3.2) and calls the fold module's `set` (section 4), with
-  `keep` for a resend; it returns `true` when it set the folds. It is only ever sent when
+  in the editor's window only (arguments: the buffer number, the list's number, then per fold its
+  lines, its state and whether Neovim keeps its own state for it, 3.2; skipped, returning nothing,
+  if the window shows another buffer, as with `q:` open, and then sent again at the next report,
+  3.2) and calls the fold module's `set` (section 4); it returns `"set"`, or `"kept"` when a state
+  Neovim kept differs from Eclipse's, and the session then publishes the state as after a key. It
+  is only ever sent when
   folding is on (section 3.6), so it does not check the opt-out itself. `set`:
   1. Sets window-local `foldmethod=manual`, `foldenable`, `foldminlines=0` (X6), then deletes the
      old folds with `:noautocmd normal! zE` (section 6: a plain `:normal` breaks insert mode).
@@ -220,8 +222,8 @@ plug-in does. Lines are 1-based.
      it covers, because `:foldclose` closes one level, the innermost open fold, on each line of its
      range (X11); closed inner folds do not matter (X13). Example: a collapsed class on lines 1–20
      whose lines 1–8 are an open method is closed on line 9. The handle lines are worked out in Lua,
-     not in `FoldRegions`: during `zn` a resend keeps Neovim's own states (3.2), which only Neovim
-     knows, and a handle line depends on which inner folds are open, so one place serves both
+     not in `FoldRegions`: a fold sent with `keep`, and every fold during `zn`, takes Neovim's own
+     state (3.2), which only Neovim knows, and a handle line depends on which inner folds are open, so one place serves both
      cases. When open inner folds cover every line of a collapsed one (rare: an outer fold made only
      of open inner ones), the first line is used, the innermost of them closes instead, and the next
      snapshot makes Eclipse agree. The alternative, moving the cursor to each fold and running `zc`
@@ -276,17 +278,32 @@ plug-in does. Lines are 1-based.
   another fold. The next key's report, about the new list, is applied. The number is read from
   Neovim at the check, so a send that Neovim skipped (another buffer in the window) cannot make a
   report look newer than it is.
-- **A list Neovim skipped is sent again, keeping Neovim's states.** `SET_FOLDS` skips a list when
-  the editor's window shows another buffer, and says so (it returns `true` only when it set the
-  folds; the session runs the mirror's `skipped` callback otherwise). Neovim then keeps the list
+- **A fold Eclipse has not changed keeps Neovim's state.** Every send marks each fold whose
+  annotations a report about the newest list showed the same on both sides, and that Eclipse has
+  not collapsed or expanded since (`FoldMirror.agreed`, by annotation identity, so a fold moved by
+  typing is the same fold); `set` keeps Neovim's state for those where a mark of the list before
+  covers the same lines, read as after `zn`. A fold Eclipse changed (the ruler, Collapse All), a
+  new fold, every fold of a mirror's first send (except during `zn`, below), and a fold the report
+  could not show agree take Eclipse's state: one inside a closed fold, whose state Neovim cannot
+  see, or a collapse Eclipse refused. A fold sent with Eclipse's state stays Eclipse's until the
+  next report, so a collapse then an expand in Eclipse, with no key between, ends expanded. When a kept state differs from Eclipse's, `SET_FOLDS`
+  returns `"kept"` and the session publishes the state, so Eclipse follows without a key. Why: a
+  `zc` typed as Eclipse reconciles lands before the reconcile's list, which names the fold open;
+  the `zc`'s report names the list before and is dropped, and with Eclipse's states the list would
+  open the fold again in Neovim, the `zc` lost on both sides (probed: reconcile and `zc` in one UI
+  turn). The cost: reading the states opens Neovim's closed folds level by level, about 1 ms per
+  1,000 open folds more than a plain send, and 3 ms per 1,000 with all closed (measured headless:
+  4,020 folds over 20,000 lines, 5.8 against 11.2 ms open, 6.1 against 17.8 ms after `zM`).
+- **A list Neovim skipped is sent again.** `SET_FOLDS` skips a list when
+  the editor's window shows another buffer, and says so (it returns `"set"` or `"kept"` only when it
+  set the folds; the session runs the mirror's `skipped` callback otherwise). Neovim then keeps the list
   before, and every report names that one: dropped, Eclipse would stop following `zc` and `zo`.
   So the first report about an older list, while the newest was skipped, has the mirror send
   again, once; a report about an older list after a send that was not skipped is only one read
   before the newest landed, and sends nothing. Reports come only from the attached editor's
-  window, so by then Neovim shows the buffer again. The resend keeps Neovim's open or closed state
-  for the folds whose range is unchanged (`set`'s `keep`, read as after `zn`), since those are the
-  user's, set while their reports were dropped; the session then publishes the state as after a
-  key. Example: `3dd` then `q:` in the Generic Editor, whose reconcile comes a moment later, while
+  window, so by then Neovim shows the buffer again. Like every send, the resend keeps Neovim's
+  state for the folds Eclipse has not changed (above): those are the user's, set while their
+  reports were dropped, while a fold Eclipse collapsed with `q:` open takes Eclipse's. Example: `3dd` then `q:` in the Generic Editor, whose reconcile comes a moment later, while
   `q:` is open; once `q:` is closed, `zc` on a method sends again from its report, the method
   stays closed in Neovim, and Eclipse collapses it. With Eclipse's states, the resend would have
   undone that `zc`. Probed: a fold change while `q:` was open left Eclipse deaf to `zc` until
@@ -484,16 +501,16 @@ plug-in does. Lines are 1-based.
    - `LuaScripts.FOLDS`: the opt-out and the module `package.loaded['neovim4eclipse.folds']`, with
      `set` (3.1, including the handle lines and the `zn` states), `closed`, `reopen`, `watch` and
      `poll` (3.2), the `z` mapping and the `fold` refusal (3.5);
-   - `LuaScripts.SET_FOLDS`, which calls `set` with the list's number and `keep`, and returns
-     `true` when it set the folds; `LuaScripts.REOPEN_FOLDS`,
+   - `LuaScripts.SET_FOLDS`, which calls `set` with the list's number and each fold's `keep`, and
+     returns `"set"`, or `"kept"` when a kept state differs from Eclipse's; `LuaScripts.REOPEN_FOLDS`,
      which calls `reopen`; the snapshot's second argument, elements 12 and 15,
      `StateSnapshot.FOLDS` and `FOLDS_LIST`;
    - the `refuse` hook in `LuaScripts.HOST_COMMANDS`;
    - the port `core/FoldsPort` (`foldsEnabled`, `setFoldsAsync`, `reopenFoldsAsync`,
      `add/removeFoldStateListener`), as `DiagnosticsPort` is for problems, implemented by
      `NeovimSession`; the event `core/FoldState`, published through `SessionEvents` by `StateSync`
-     after a key, and after a reopen or a resend that keeps Neovim's states, which read the state
-     as a key does.
+     after a key, after a reopen, and after a send whose kept state differs from Eclipse's, which
+     read the state as a key does.
 
    Delete `plugins/.../target/classes` after changing a script (AGENTS.md, Pitfalls).
 3. **`editor/FoldMirror`** (SWT and JFace only, `tests/swt`):
@@ -505,8 +522,10 @@ plug-in does. Lines are 1-based.
    - reads back each fold it collapsed and has Neovim reopen the ones Eclipse ignored, through a
      `Reopener` (3.2), keeping the indexes whose reopen is on its way (`reopening`) and those held
      while Eclipse types (`heldReopens`);
+   - marks the folds that keep Neovim's state, those Eclipse has not changed since the last report
+     it applied (`agreed`, 3.2);
    - sends a list Neovim skipped again, once, at the first report about an older list
-     (`skippedList`), keeping Neovim's states (`keepNeovimStates`, 3.2);
+     (`skippedList`, 3.2);
    - answers "caption offset of the closed fold at this document offset, or -1"
      (`captionOffset`) for the caret code.
 
@@ -524,8 +543,8 @@ plug-in does. Lines are 1-based.
 
 - **`tests/unit`**:
   - `FoldRegionsTest`: sorting (same start line: longer first), nesting, ranges under two lines,
-    duplicates, crossing regions (X14), the state diff, and "unknown" inner folds under a closed
-    one;
+    duplicates, crossing regions (X14), the state diff, "unknown" inner folds under a closed
+    one, and the folds a report shows the same on both sides (`agreedAfter`);
   - `StateSnapshotTest`: the fold element, and a short list giving no closed folds.
 - **Lua, `tests/unit/src/test/lua/folds_spec.lua`** (headless Neovim, no Java session):
   - `set` makes the right levels for nested folds and folds sharing a first line (X3), closes
@@ -542,8 +561,10 @@ plug-in does. Lines are 1-based.
     fold alone that is open, inside a closed fold or unknown, does nothing during `zn`, for
     another buffer or into a list the buffer no longer has, and leaves insert mode alone (3.2);
   - the snapshot's list number: the last list set, -1 with none or with folding turned off;
-  - `SET_FOLDS` returns `true` when it set the folds and nothing when it skipped them; with
-    `keep`, a method closed in Neovim stays closed while a new fold takes Eclipse's state;
+  - `SET_FOLDS` returns `"set"` when it set the folds and nothing when it skipped them; a method
+    closed in Neovim and sent with `keep` stays closed (`"kept"`), a new fold takes Eclipse's
+    state, and a fold sent without `keep` takes Eclipse's; during `zn` a kept state is not
+    reported as differing;
   - the snapshot's element: outermost closed ids only; empty with `zn`; the same ids back with `zi`;
     the right id when two folds start on one line;
   - `zf` and `zE` in a mirrored buffer show the error; `:fold` and `:3,5fo` are refused there and
@@ -552,6 +573,8 @@ plug-in does. Lines are 1-based.
   keys sent with `nvim_input` (only what needs the session or `nvim_input`'s main-loop behavior):
   - `zc`, `zo`, `za`, `zM`, `zR` change the snapshot's closed list;
   - folds for a buffer the window does not show are reported skipped, and Neovim keeps its list;
+  - a kept state that differs from Eclipse's is heard at once, with the new list's number, and one
+    that agrees is not;
   - a reopen opens one level, the closed folds it shows are heard (with the list's number) before
     its callback runs, and a reopen into another list or for a buffer Neovim does not have changes
     nothing and still runs the callback;
@@ -565,8 +588,12 @@ plug-in does. Lines are 1-based.
 - **`tests/swt`**: `FoldMirrorTest` on a `ProjectionViewer` as in `WidgetOffsetsTest`: the regions
   sent, a collapse from Eclipse's side sent again and Neovim's state not echoed, a collapse Eclipse
   ignores reopened in Neovim by its index alone; a report about an older list dropped, and a list
-  Neovim skipped sent again, once, keeping Neovim's states (not after a send that was not
-  skipped, nor for a skip of a list a newer one replaced); asked for once while on its way, and again once
+  Neovim skipped sent again, once (not after a send that was not skipped, nor for a skip of a list
+  a newer one replaced), a fold collapsed in Eclipse meanwhile taking Eclipse's state; the folds
+  that keep Neovim's state: none at a mirror's first send, those Eclipse has not changed since the
+  last report, not one Eclipse collapsed (nor collapsed and expanded again), not a new one, not
+  one inside a reported closed fold nor a refused collapse, and a state from Neovim agreed once
+  applied; asked for once while on its way, and again once
   over even with no report (a dropped reopen); an older list's reopen not freeing the new list's;
   at resume when Eclipse typed, not while it types again, and not at all when a whole send was
   held (3.2); folds inside a closed one keeping Eclipse's state, the caption lookup (the outermost collapsed fold gives the
@@ -579,7 +606,8 @@ plug-in does. Lines are 1-based.
   and making no fold, an editor that cannot fold turning Neovim's folding off, and `zM` in a long
   `.txt` file in the Generic Editor (3.2: both folds end the same in Neovim and Eclipse; the one far
   below the screen, which Eclipse ignores, opens again in Neovim), and folds Eclipse changes while
-  `q:` is open reaching Neovim once it is closed (`zc` then followed). There is no UI
+  `q:` is open reaching Neovim once it is closed (`zc` then followed), and `zc` typed in the same
+  UI turn as a reconcile staying closed in both. There is no UI
   test of the opt-out: the UI tests share one Neovim, started without it;
   `NeovimFoldsIntegrationTest` covers it.
 - **`-PuiHeavyJava`, `JavaEditorEndToEndTest`:** `zMAndZRFoldAndUnfoldEverything`,
@@ -647,8 +675,9 @@ and why", lists them all with the code and the test that holds each.
   `vim.defer_fn` timer.
 - **Custom folding regions** (section 1): which Eclipse version added them to the Java editor, and
   that they arrive as ordinary `ProjectionAnnotation`s (expected; a `-PuiHeavyJava` check).
-- **Speed** of a resend, which recreates every fold (X8: 0.4 ms for 200), for a large Java file
-  (hundreds of members), against the session's command timeout.
+- **Speed** of a resend in a real editor, against the session's command timeout. Measured headless
+  only: recreating every fold takes 0.4 ms for 200 (X8) and 5.8 ms for 4,020; reading Neovim's
+  states for the folds it keeps (3.2) adds up to 12 ms for 4,020 all closed.
 - **The Generic Editor's language-server folds** may arrive late or change often; whether the
   coalescing is enough.
 

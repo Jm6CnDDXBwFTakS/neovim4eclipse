@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -473,7 +474,7 @@ public final class NeovimEditorController implements AutoCloseable {
         if (foldMirror != null) {
             foldMirror.send();
         } else if (session.foldsEnabled()) {
-            session.setFoldsAsync(buffer, -1, List.of(), false, () -> { }); // no mirror: nothing reads the number
+            session.setFoldsAsync(buffer, -1, List.of(), Set.of(), () -> { }); // no mirror: nothing reads the number
         }
     }
 

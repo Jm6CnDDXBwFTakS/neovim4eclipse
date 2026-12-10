@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions;
@@ -36,14 +37,15 @@ public interface FoldsPort {
      * buffer Neovim shows: folds belong to Neovim's window, so they are sent again when Eclipse shows
      * the editor. {@code list} numbers this list: Neovim keeps it with the folds and the fold state
      * listeners hear it with each report ({@link FoldState#list()}), so that a report about an older
-     * list can be told apart. With {@code keepNeovimStates} the folds whose range is unchanged keep
-     * Neovim's open or closed state instead of {@code folds}' (a resend of a list Neovim skipped,
-     * editor/FoldMirror), and the state is then published as after a key. {@code skipped} runs, on
+     * list can be told apart. The folds at the indexes in {@code keepNeovimState} keep Neovim's open
+     * or closed state instead of {@code folds}' where Neovim has a fold over the same lines (the
+     * folds Eclipse has not changed since Neovim's last report, editor/FoldMirror); when a kept
+     * state differs from Eclipse's, the state is published as after a key. {@code skipped} runs, on
      * the session's thread (or at once, when nothing was queued), when the folds were not set: the
-     * buffer missing or not in the editor's window, or a failure. It does not run when folding is off (nothing reports folds then) or when the
-     * session closes first.
+     * buffer missing or not in the editor's window, or a failure. It does not run when folding is
+     * off (nothing reports folds then) or when the session closes first.
      */
-    void setFoldsAsync(DocumentBuffer buffer, long list, List<FoldRegions.Fold> folds, boolean keepNeovimStates,
+    void setFoldsAsync(DocumentBuffer buffer, long list, List<FoldRegions.Fold> folds, Set<Integer> keepNeovimState,
             Runnable skipped);
 
     /**

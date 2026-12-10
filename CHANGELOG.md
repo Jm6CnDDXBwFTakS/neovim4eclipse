@@ -19,6 +19,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   closed in Neovim but open in Eclipse. Eclipse collapses a fold there only once it has drawn it; a
   fold Eclipse leaves open now opens in Neovim too, and only that fold, so the folds inside a closed
   one keep their state.
+- `zc` or `zo` typed while Eclipse updated its folds (after an edit) could be undone in Neovim, and
+  after folds changed while `q:` was open Eclipse stopped following `zc` and `zo` until its next
+  change. Neovim now keeps its own state for every fold Eclipse has not collapsed or expanded
+  itself, and Eclipse follows it.
 
 ## [0.3.10] - 2026-12-08
 

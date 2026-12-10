@@ -13,10 +13,11 @@
 -- namespace `neovim4eclipse_folds` whose id is the fold's index in Eclipse's list plus one (extmark
 -- ids start at 1). The marks move with the text as the folds do, so a fold can be named to Eclipse
 -- after edits. Functions:
--- - `set(buf, folds, number, keep)`, used by LuaScripts.SET_FOLDS: replaces the current window's
---   folds. `folds` is a list of `{first, last, collapsed}` (1-based lines); `number` is the list's
---   number from Eclipse (`editor/FoldMirror`), kept in `b:neovim4eclipse_folds_list`; with `keep`
---   the folds whose range is unchanged keep Neovim's state instead of Eclipse's (a resend, below).
+-- - `set(buf, folds, number)`, used by LuaScripts.SET_FOLDS: replaces the current window's folds.
+--   `folds` is a list of `{first, last, collapsed, keep}` (1-based lines); `number` is the list's
+--   number from Eclipse (`editor/FoldMirror`), kept in `b:neovim4eclipse_folds_list`. A fold with
+--   `keep` takes Neovim's state when Neovim has a fold over the same lines (below). Returns true
+--   when such a kept state differs from Eclipse's, so that Eclipse is told.
 -- - `list(buf)`: that number, or -1; LuaScripts.STATE_SNAPSHOT returns it beside the closed folds,
 --   so Eclipse knows which list the indexes point into, and drops a report about an older one.
 -- - `closed(win)`: the indexes (0-based) of the window's outermost closed folds. A fold inside a
@@ -55,11 +56,15 @@
 -- unchanged; new folds take Eclipse's. `'nofoldenable'` is set again at the end, and `zi` restores
 -- the user's folds.
 --
--- A resend (`keep`). When Neovim skipped a list (its window showed `q:`), Eclipse sends it again
--- at the first report about the list before (`editor/FoldMirror`). Eclipse dropped the reports
--- meanwhile, so Neovim's states are the ones the user set: `set` keeps them as after `zn`, for the
--- folds whose range is unchanged. Example: `q:`, a reconcile, then `zc` on a method once `q:` is
--- closed; the `zc`'s report sends again, and the method stays closed.
+-- Kept states (`keep`). Eclipse sends a fold with `keep` when it has not collapsed or expanded it
+-- since a report of Neovim's showed it the same on both sides (`editor/FoldMirror`): any change of
+-- that fold's state since then is Neovim's, and Eclipse has not heard it yet. `set` reads Neovim's
+-- states as after `zn` and keeps them for those folds, where a mark of the list before covers the
+-- same lines (the marks move with the text as the folds do); a fold
+-- Eclipse changed, or a new one, takes Eclipse's state. Example: `zc` on a method while Eclipse
+-- reconciles; the reconcile's list carries the method open, the report of the `zc` names the list
+-- before and is dropped, yet the method stays closed, and `set` returns true so Eclipse collapses
+-- it too. The same holds for a list Neovim skipped (its window showed `q:`) and Eclipse sends again.
 --
 -- Folds by hand are refused in a mirrored buffer: Eclipse decides where folds are, and its next
 -- reconcile would replace them. `zf`, `zF`, `zd`, `zD` and `zE`, in normal and visual mode, show
@@ -383,13 +388,19 @@ local function handle_line(folds, i, closed)
   return line <= f[2] and line or f[1]
 end
 
-function M.set(buf, folds, number, keep)
+function M.set(buf, folds, number)
   local view = vim.fn.winsaveview()
   local kept = nil
   local was_off = not vim.wo.foldenable
-  if #folds > 0 and vim.b[buf].neovim4eclipse_folds and (keep or was_off) then
+  local any_keep = false
+  for _, f in ipairs(folds) do
+    any_keep = any_keep or f[4]
+  end
+  -- Read only when needed: it opens every closed fold, level by level (about 1 ms per 200 folds).
+  if #folds > 0 and vim.b[buf].neovim4eclipse_folds and (any_keep or was_off) then
     kept = states_kept(buf)
   end
+  local differs = false
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   if #folds == 0 then
     setlocal('foldenable', false)
@@ -398,7 +409,7 @@ function M.set(buf, folds, number, keep)
     end
     vim.b[buf].neovim4eclipse_folds = nil
     vim.b[buf].neovim4eclipse_folds_list = nil
-    return
+    return false
   end
   setlocal('foldmethod', 'manual')
   setlocal('foldenable', true)
@@ -409,8 +420,11 @@ function M.set(buf, folds, number, keep)
   for i, f in ipairs(folds) do
     local first, last = f[1], math.min(f[2], count)
     closed[i] = f[3]
-    if kept and kept[f[1] .. ':' .. f[2]] ~= nil then
-      closed[i] = kept[f[1] .. ':' .. f[2]]
+    local neovims = kept and kept[f[1] .. ':' .. f[2]]
+    if neovims ~= nil and (was_off or f[4]) then
+      closed[i] = neovims
+      -- With 'nofoldenable' Eclipse shows every fold open whatever Neovim keeps: nothing to tell.
+      differs = differs or (not was_off and neovims ~= f[3])
     end
     if first < last then
       vim.cmd(first .. ',' .. last .. 'fold')
@@ -434,6 +448,7 @@ function M.set(buf, folds, number, keep)
     setlocal('foldenable', false)
   end
   vim.fn.winrestview(view)
+  return differs
 end
 
 package.loaded['neovim4eclipse.folds'] = M

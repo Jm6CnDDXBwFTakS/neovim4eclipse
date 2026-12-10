@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
@@ -43,9 +44,9 @@ class FoldMirrorTest {
     private final List<List<Fold>> sends = new ArrayList<>();
     /** The skip callback of each list sent: running one is Neovim skipping that list. */
     private final List<Runnable> skips = new ArrayList<>();
-    /** Whether each list sent keeps Neovim's states (a resend). */
-    private final List<Boolean> keeps = new ArrayList<>();
-    /** Records each list sent (without its number), whether it keeps Neovim's states, and its skip. */
+    /** The indexes of the folds that keep Neovim's state, per list sent. */
+    private final List<Set<Integer>> keeps = new ArrayList<>();
+    /** Records each list sent (without its number), the folds that keep Neovim's state, and its skip. */
     private final FoldMirror.Sender send = (list, folds, keep, skipped) -> {
         sends.add(folds);
         keeps.add(keep);
@@ -222,6 +223,7 @@ class FoldMirrorTest {
         typing[0] = false;
         mirror.resume();
         assertEquals(List.of(List.of(new Fold(2, 8, false), new Fold(3, 4, false), new Fold(6, 7, false))), sends);
+        assertFalse(keeps.get(keeps.size() - 1).contains(2), "the refused fold takes Eclipse's state (open)");
         assertEquals(List.of(), reopened);
     }
 
@@ -254,6 +256,7 @@ class FoldMirrorTest {
      */
     @Test
     void aSkippedListIsSentAgainAtTheFirstReportAboutAnOlderOne() {
+        apply(List.of()); // both sides agree: every fold open
         long older = mirror.list();
         model.removeAnnotation(second); // a reconcile while q: is open
         sends.clear();
@@ -264,7 +267,7 @@ class FoldMirrorTest {
         keeps.clear();
         mirror.applyNeovimState(older, List.of(1)); // the first key after q: closed
         assertEquals(1, sends.size(), "sent again");
-        assertEquals(List.of(true), keeps, "keeping Neovim's states, which the dropped reports held");
+        assertEquals(List.of(Set.of(0, 1)), keeps, "keeping Neovim's states, which the dropped reports held");
         assertFalse(first.isCollapsed(), "the stale report itself is not applied");
         mirror.applyNeovimState(older, List.of(1)); // read before the resend landed
         assertEquals(1, sends.size(), "once");
@@ -287,25 +290,93 @@ class FoldMirrorTest {
         assertEquals(List.of(List.of()), sends);
     }
 
-    /** A resend held while Eclipse types keeps Neovim's states when it goes, at resume. */
+    /**
+     * Collapsed in Eclipse while {@code q:} is open: the skipped list is sent again with Eclipse's
+     * state for that fold, which Eclipse changed, and Neovim's for the others.
+     */
     @Test
-    void aHeldResendStillKeepsNeovimsStates() {
-        boolean[] typing = { false };
-        mirror.close();
-        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> typing[0], (list, indexes, done) -> done.run());
-        mirror.send();
+    void aFoldEclipseChangedWhileItsListWasSkippedTakesEclipsesStateAtTheResend() {
+        apply(List.of());
         long older = mirror.list();
-        mirror.send();
+        model.collapse(first);
         skips.get(skips.size() - 1).run();
         sends.clear();
         keeps.clear();
+        mirror.applyNeovimState(older, List.of());
+        assertEquals(List.of(Set.of(0, 2)), keeps);
+        assertTrue(last().get(1).collapsed());
+    }
 
-        typing[0] = true;
-        mirror.applyNeovimState(older, List.of(1));
-        assertEquals(List.of(), sends, "held");
-        typing[0] = false;
-        mirror.resume();
-        assertEquals(List.of(true), keeps);
+    // ---- which folds keep Neovim's state ----
+
+    /** A new mirror (an attach) sends Eclipse's states: nothing was agreed yet. */
+    @Test
+    void theFirstSendKeepsNoNeovimState() {
+        apply(List.of()); // the old mirror agreed with Neovim
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send);
+        mirror.send();
+        assertEquals(Set.of(), keeps.get(keeps.size() - 1));
+    }
+
+    /**
+     * A reconcile after a report: every fold Eclipse has not changed keeps Neovim's state, so a
+     * {@code zc} whose report the reconcile's list made stale is not undone.
+     */
+    @Test
+    void aFoldEclipseHasNotChangedSinceTheLastReportKeepsNeovimsState() {
+        apply(List.of());
+        model.removeAnnotation(second);
+        assertEquals(Set.of(0, 1), keeps.get(keeps.size() - 1));
+    }
+
+    /** A collapse in Eclipse (the ruler, Collapse All) is Eclipse's: that fold takes Eclipse's state. */
+    @Test
+    void aFoldEclipseCollapsedSinceTheLastReportTakesEclipsesState() {
+        apply(List.of());
+        model.collapse(first);
+        assertEquals(Set.of(0, 2), keeps.get(keeps.size() - 1));
+        assertTrue(last().get(1).collapsed());
+    }
+
+    /** A fold the reconcile added has no agreed state: Eclipse's. */
+    @Test
+    void aNewFoldTakesEclipsesState() {
+        apply(List.of());
+        model.addAnnotation(new ProjectionAnnotation(), lines(1, 9));
+        assertEquals(List.of(new Fold(1, 9, false), new Fold(2, 8, false), new Fold(3, 4, false), new Fold(6, 7, false)),
+                last());
+        assertEquals(Set.of(1, 2, 3), keeps.get(keeps.size() - 1));
+    }
+
+    /** Collapsed, then expanded again in Eclipse with no key between: Eclipse's state, both times. */
+    @Test
+    void aFoldEclipseCollapsedAndExpandedAgainTakesEclipsesState() {
+        apply(List.of());
+        model.collapse(first);
+        model.expand(first);
+        assertEquals(Set.of(0, 2), keeps.get(keeps.size() - 1));
+        assertFalse(last().get(1).collapsed());
+    }
+
+    /**
+     * {@code zM}: Neovim reports the outer fold closed and cannot see the inner ones. Eclipse's
+     * state for them is not agreed, so Expand All (here: expanding them) stays Eclipse's.
+     */
+    @Test
+    void foldsInsideAReportedClosedFoldAreNotAgreed() {
+        apply(List.of(0)); // Eclipse collapses the outer fold
+        model.expand(outer); // Eclipse expands everything; the inner folds were open already
+        assertEquals(Set.of(), keeps.get(keeps.size() - 1), "the outer changed, the inner ones unknown");
+    }
+
+    /** A report applied makes its states the agreed ones: a fold Neovim closed is kept closed. */
+    @Test
+    void aStateFromNeovimBecomesTheAgreedOne() {
+        apply(List.of(1)); // zc in Neovim: Eclipse collapses lines 3-4
+        assertTrue(first.isCollapsed());
+        model.removeAnnotation(second);
+        assertEquals(Set.of(0, 1), keeps.get(keeps.size() - 1));
     }
 
     /** A report read before the newest list landed is dropped, and nothing is sent: that list is on its way. */

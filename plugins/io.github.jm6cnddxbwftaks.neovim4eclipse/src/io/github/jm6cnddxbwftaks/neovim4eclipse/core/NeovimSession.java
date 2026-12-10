@@ -1798,12 +1798,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     @Override
-    public void setFoldsAsync(DocumentBuffer buffer, long list, List<FoldRegions.Fold> folds, boolean keepNeovimStates,
+    public void setFoldsAsync(DocumentBuffer buffer, long list, List<FoldRegions.Fold> folds, Set<Integer> keepNeovimState,
             Runnable skipped) {
         if (!foldsEnabled) {
             return;
         }
         List<FoldRegions.Fold> copy = List.copyOf(folds);
+        Set<Integer> keep = Set.copyOf(keepNeovimState);
         String what = copy.size() + " folds for " + buffer.name();
         // Held while Neovim waits for the rest of a command (whenAnswering). Example: the user has
         // typed z and thinks about the next key, and Eclipse's reconcile sends new folds: Neovim
@@ -1819,11 +1820,12 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
                 if (buffers.handleOf(buffer) == null || !buffer.loaded) {
                     return;
                 }
-                set = Boolean.TRUE.equals(await(api.execLua(LuaScripts.SET_FOLDS,
-                        List.of(FoldRegions.toLuaArgs(buffer.bufnr, list, keepNeovimStates, copy)))));
-                if (set && keepNeovimStates) {
-                    // Neovim's states, kept, may differ from Eclipse's (the reports were dropped
-                    // until now): tell the editor, as after a key, so it shows them.
+                Object answer = await(api.execLua(LuaScripts.SET_FOLDS,
+                        List.of(FoldRegions.toLuaArgs(buffer.bufnr, list, copy, keep))));
+                set = "set".equals(answer) || "kept".equals(answer);
+                if ("kept".equals(answer)) {
+                    // A state Neovim kept differs from Eclipse's (its report named the list before
+                    // and was dropped): tell the editor, as after a key, so it shows it.
                     state.syncModeAndCursor();
                 }
             } finally {

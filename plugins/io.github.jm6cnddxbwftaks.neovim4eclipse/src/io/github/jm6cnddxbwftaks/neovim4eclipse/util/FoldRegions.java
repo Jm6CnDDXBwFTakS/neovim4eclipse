@@ -30,7 +30,7 @@ import java.util.Set;
 public final class FoldRegions {
 
     /** How many of {@link #toLuaArgs}' arguments each fold takes. */
-    public static final int LUA_ARGS_PER_FOLD = 3;
+    public static final int LUA_ARGS_PER_FOLD = 4;
 
     private FoldRegions() {
     }
@@ -111,21 +111,23 @@ public final class FoldRegions {
 
     /**
      * {@code SET_FOLDS}' arguments: the buffer number, the list's number (which Neovim reports back
-     * with the folds' state, editor/FoldMirror), {@code "1"} if Neovim keeps its own states for the
-     * folds whose range is unchanged (a resend; else {@code "0"}), then three per fold: first line,
-     * last line, {@code "1"} if collapsed (else {@code "0"}). Example: buffer 3 with one collapsed
-     * fold over lines 2-5, sent as list 7, gives {@code ["3", "7", "0", "2", "5", "1"]}. An empty
-     * list gives the first three alone, which tells Neovim the editor cannot fold.
+     * with the folds' state, editor/FoldMirror), then four per fold: first line, last line,
+     * {@code "1"} if collapsed (else {@code "0"}), and {@code "1"} if Neovim keeps its own state for
+     * the fold when it has one over the same lines (else {@code "0"}; {@code keepNeovimState} holds
+     * those folds' indexes). Example: buffer 3 with a collapsed fold over lines 2-5 and a kept one
+     * over 7-9, sent as list 7, gives {@code ["3", "7", "2", "5", "1", "0", "7", "9", "0", "1"]}.
+     * An empty list gives the first two alone, which tells Neovim the editor cannot fold.
      */
-    public static List<String> toLuaArgs(int bufnr, long list, boolean keepNeovimStates, List<Fold> folds) {
-        List<String> args = new ArrayList<>(3 + LUA_ARGS_PER_FOLD * folds.size());
+    public static List<String> toLuaArgs(int bufnr, long list, List<Fold> folds, Set<Integer> keepNeovimState) {
+        List<String> args = new ArrayList<>(2 + LUA_ARGS_PER_FOLD * folds.size());
         args.add(String.valueOf(bufnr));
         args.add(String.valueOf(list));
-        args.add(keepNeovimStates ? "1" : "0");
-        for (Fold fold : folds) {
+        for (int i = 0; i < folds.size(); i++) {
+            Fold fold = folds.get(i);
             args.add(String.valueOf(fold.firstLine()));
             args.add(String.valueOf(fold.lastLine()));
             args.add(fold.collapsed() ? "1" : "0");
+            args.add(keepNeovimState.contains(i) ? "1" : "0");
         }
         return args;
     }
@@ -171,6 +173,28 @@ public final class FoldRegions {
             }
         }
         return new StateChange(List.copyOf(collapse), List.copyOf(expand));
+    }
+
+    /**
+     * The indexes of the folds a report shows the same on both sides: not inside a closed fold
+     * Neovim reported (Neovim cannot see those, see {@link #stateChange}), and collapsed in Eclipse
+     * exactly when closed in Neovim. Read after the report was applied, so a collapse Eclipse
+     * refused is left out. Example: sent {@code [1-20, 3-8, 10-15]}, Neovim reports {@code [0]}
+     * closed and Eclipse has collapsed index 0 alone: only {@code {0}}, since 3-8 and 10-15 are
+     * hidden in Neovim and their state there unknown. editor/FoldMirror keeps Neovim's state, at its
+     * next send, only for these.
+     */
+    public static Set<Integer> agreedAfter(List<Fold> sent, List<Boolean> collapsedInEclipse,
+            Set<Integer> closedInNeovim) {
+        Set<Integer> agreed = new java.util.TreeSet<>();
+        int count = Math.min(sent.size(), collapsedInEclipse.size());
+        for (int i = 0; i < count; i++) {
+            if (!insideReported(i, sent, closedInNeovim)
+                    && closedInNeovim.contains(i) == Boolean.TRUE.equals(collapsedInEclipse.get(i))) {
+                agreed.add(i);
+            }
+        }
+        return agreed;
     }
 
     private static boolean insideReported(int index, List<Fold> sent, Set<Integer> closedInNeovim) {

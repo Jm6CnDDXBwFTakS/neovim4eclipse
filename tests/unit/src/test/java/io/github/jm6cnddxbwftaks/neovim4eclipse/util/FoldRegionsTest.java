@@ -54,11 +54,21 @@ class FoldRegionsTest {
     }
 
     @Test
-    void luaArgsAreTheBufferThenThreePerFold() {
+    void luaArgsAreTheBufferThenFourPerFold() {
         List<Fold> folds = FoldRegions.forNeovim(List.of(collapsed(2, 5), open(7, 9)));
-        assertEquals(List.of("3", "7", "0", "2", "5", "1", "7", "9", "0"), FoldRegions.toLuaArgs(3, 7, false, folds));
-        assertEquals("1", FoldRegions.toLuaArgs(3, 7, true, folds).get(2), "a resend keeps Neovim's states");
-        assertEquals(List.of("4", "-1", "0"), FoldRegions.toLuaArgs(4, -1, false, List.of()));
+        assertEquals(List.of("3", "7", "2", "5", "1", "0", "7", "9", "0", "1"), FoldRegions.toLuaArgs(3, 7, folds, Set.of(1)));
+        assertEquals(List.of("4", "-1"), FoldRegions.toLuaArgs(4, -1, List.of(), Set.of()));
+    }
+
+    // ---- agreedAfter ----
+
+    @Test
+    void theFoldsAReportShowsTheSameOnBothSidesAreAgreed() {
+        List<Fold> sent = FoldRegions.forNeovim(List.of(open(1, 20), open(3, 8), open(10, 15), open(22, 25)));
+        assertEquals(Set.of(0, 3), FoldRegions.agreedAfter(sent, List.of(true, true, false, false), Set.of(0)),
+                "3-8 and 10-15 are hidden in Neovim: unknown");
+        assertEquals(Set.of(0, 1, 2), FoldRegions.agreedAfter(sent, List.of(false, false, false, false), Set.of(3)),
+                "22-25 closed in Neovim, open in Eclipse (a refused collapse)");
     }
 
     // ---- stateChange ----
