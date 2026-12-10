@@ -295,7 +295,8 @@ plug-in does. Lines are 1-based.
   Eclipse now ends on another line than Neovim's (a reconcile that counts its lines differently)
   keeps its state too, and so does one whose last line was deleted. When the buffer has
   another list than the one before (Neovim skipped that one), the indexes say nothing about its
-  marks, and a mark over the same lines is used instead. A fold Eclipse changed (the ruler,
+  marks, and a fold over the same lines is used instead (a closed one by Neovim's own lines,
+  `foldclosedend`, not its mark's, which a deleted last line leaves behind). A fold Eclipse changed (the ruler,
   Collapse All), a new fold, every fold of a mirror's first send (except during `zn`, below), and a fold the report
   could not show agree take Eclipse's state: one inside a closed fold, whose state Neovim cannot
   see, or a collapse Eclipse refused. A fold sent with Eclipse's state stays Eclipse's until the
@@ -609,11 +610,13 @@ plug-in does. Lines are 1-based.
     closed in Neovim and kept stays closed (`"kept"`), also when Eclipse now ends it a line
     earlier or its last line was deleted (read by index), a new fold takes Eclipse's
     state, and a fold not kept takes Eclipse's;
-    with another list in the buffer than the one before, a kept state is matched by lines; during
+    with another list in the buffer than the one before, a kept state is matched by lines, a closed
+    fold by Neovim's own lines (the right one after `dd` on its last line, with two folds sharing
+    its first line); during
     `zn` a kept state is not reported as differing;
   - the snapshot's element: outermost closed ids only; empty with `zn`; the same ids back with `zi`;
     the right id when two folds start on one line, also after the inner one's last line was
-    deleted; a fold whose last line was deleted is named when closed, and reopened;
+    deleted (their ends far apart: section 7); a fold whose last line was deleted is named when closed, and reopened;
   - `zf` and `zE` in a mirrored buffer show the error; `:fold` and `:3,5fo` are refused there and
     run elsewhere, and a refusal ends a `|` chain.
 - **`tests/unit -Pintegration`, `NeovimFoldsIntegrationTest`**: real Neovim through the session,
@@ -722,11 +725,6 @@ and why", lists them all with the code and the test that holds each.
 - **A reload after a plug-in's `:bunload`** (`NeovimSession.reloadDocumentAsync`, which runs
   `RELOAD_DOCUMENT_BUFFER` into the attached buffer) sends no folds after it; whether the window's
   folds survive the unload is not checked.
-- **A kept state matched by lines after a line deleted at a fold's end**: when the buffer has
-  another list than the one before (Neovim skipped it), or during `zn` for a fold Eclipse
-  changed, `set` matches a kept state by the mark's lines, and after `dd` on the fold's last
-  line the mark's end is a line past Eclipse's (3-8 against 3-7): the state is lost and the fold
-  takes Eclipse's. The usual path, by index, keeps it.
 - **Two folds that start on one line and whose ends moved by more than half the lines between
   them**: the closed one is taken to be the mark whose end is nearest the closed fold's, which is
   then the other one. Not seen in a probe.

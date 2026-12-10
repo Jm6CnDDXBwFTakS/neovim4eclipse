@@ -66,8 +66,8 @@
 -- fold Eclipse now ends on another line than Neovim's (a reconcile that counts its lines
 -- differently) keeps its state too, and so does one whose last line was deleted (the state is
 -- read from Neovim's fold on the mark's first line, `closed_marks`).
--- When the buffer has another list than `previous` (Neovim skipped that one), a mark over the same
--- lines is used instead; a fold
+-- When the buffer has another list than `previous` (Neovim skipped that one), a fold over the same
+-- lines is used instead (a closed one by Neovim's own lines, `states_kept`); a fold
 -- Eclipse changed, or a new one, takes Eclipse's state. Example: `zc` on a method while Eclipse
 -- reconciles; the reconcile's list carries the method open, the report of the `zc` names the list
 -- before and is dropped, yet the method stays closed, and `set` returns true so Eclipse collapses
@@ -377,29 +377,38 @@ M.watch(function(ids, buf)
     data = { buf = buf, closed = ids } })
 end)
 
--- zn in effect: the closed state of every existing fold, by the mark's 'first:last' and by index in
--- the buffer's list (true closed). Outer folds first: each closed one found is opened one level
+-- zn in effect: the closed state of every existing fold, by 'first:last' and by index in the
+-- buffer's list (true closed). Outer folds first: each closed one found is opened one level
 -- (`:{first}foldopen`: this fold; the ones inside stay as they are), which makes the closed folds
 -- inside it outermost for the next round. Each mark is taken once, so the rounds end.
+-- By lines, a closed fold is keyed by Neovim's own lines (`foldclosedend`), not the mark's: the
+-- mark's end does not follow `dd` on a fold's last line (`closed_marks`), and Eclipse sends the fold
+-- with the lines it has now, which are Neovim's. Example: fold 3-8, `8Gdd`, `zc`: Neovim's fold is
+-- 3-7, the mark still ends at 8, and Eclipse's next list has 3-7, which finds `3:7` closed. A mark's
+-- own lines say only "open": with folds 3-9 and 3-8 and the same `dd`, the inner mark still reads
+-- 3-8, which is now the outer fold's lines.
 local function states_kept(buf)
   setlocal('foldenable', true)
-  local closed = {}
+  local closed, by_lines = {}, {}
   local opened = true
   while opened do
     opened = false
     for _, m in ipairs(closed_marks(buf)) do
       if not closed[m[3]] then
         closed[m[3]] = true
+        by_lines[m[1] .. ':' .. vim.fn.foldclosedend(m[1])] = true
         vim.cmd(m[1] .. 'foldopen')
         opened = true
       end
     end
   end
-  local states, by_index = {}, {}
+  local states, by_index = by_lines, {}
   for _, m in ipairs(marks(buf)) do
     by_index[m[3]] = closed[m[3]] == true
     local key = m[1] .. ':' .. m[2]
-    states[key] = states[key] or by_index[m[3]]
+    if states[key] == nil then
+      states[key] = false -- open; a closed fold's mark lines, maybe stale, never say closed
+    end
   end
   return states, by_index
 end

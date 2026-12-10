@@ -230,6 +230,19 @@ t.test('when the buffer has another list than the one before, a kept state is ma
   t.eq({ '3-8' }, shown_closed(), 'by lines: 3-8 was closed; index 0 (1-20, open) is not read')
 end)
 
+t.test('matched by lines, a kept state is read from Neovim\'s fold, also after its last line was deleted', function()
+  enabled()
+  lines(30)
+  local had = set_folds({ { 1, 20, false }, { 3, 9, false }, { 3, 8, false } })
+  t.type('8Gdd') -- folds 1-19, 3-8 and 3-7; the inner mark still ends at 8
+  t.type('3Gzc') -- closes the inner one, 3-7
+  lists_sent = lists_sent + 1 -- list had + 1, which Neovim skipped: by lines
+  set_folds({ { 1, 19, false, 0 }, { 3, 8, false, 1 }, { 3, 7, false, 2 } }, had + 1)
+  t.eq({ '3-7' }, shown_closed(), 'the inner fold closed, the outer one (the inner mark\'s old lines) open')
+  vim.cmd('3foldopen')
+  t.eq({}, shown_closed())
+end)
+
 t.test('during zn a kept state is not reported as differing: Eclipse shows every fold open', function()
   enabled()
   lines(30)
