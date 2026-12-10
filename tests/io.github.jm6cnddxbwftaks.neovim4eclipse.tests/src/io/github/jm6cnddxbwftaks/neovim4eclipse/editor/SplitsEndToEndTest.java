@@ -33,8 +33,8 @@ import org.eclipse.e4.ui.workbench.modeling.EModelService;
 import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
-import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IEditorReference;
@@ -318,12 +318,15 @@ class SplitsEndToEndTest extends EndToEndTestBase {
         return EditorSplits.onScreen(target.getSite().getService(MPart.class));
     }
 
-    /** The editor's text widget on screen, in display pixels. */
+    /**
+     * The editor's part on screen, in display pixels: its control, rulers included. Not its text
+     * widget: where the text starts depends on the editor's rulers, so two editors one above the
+     * other started 9 px apart once the Generic Editor drew a folding column (Eclipse 2025-06 and
+     * newer) beside a Text Editor that has none.
+     */
     private static Rectangle onScreen(ITextEditor target) {
-        var text = widgetOf(target);
-        Point at = text.toDisplay(0, 0);
-        Rectangle size = text.getBounds();
-        return new Rectangle(at.x, at.y, size.width, size.height);
+        Control control = (Control) target.getSite().getService(MPart.class).getWidget();
+        return control.getDisplay().map(control.getParent(), null, control.getBounds());
     }
 
     /** Runs Eclipse's Toggle Split Editor, as Ctrl+_ ({@code oneAboveTheOther}) or Ctrl+{ does. */
