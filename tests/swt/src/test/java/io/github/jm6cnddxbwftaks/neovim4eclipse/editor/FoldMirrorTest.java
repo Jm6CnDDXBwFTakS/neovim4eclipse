@@ -718,11 +718,50 @@ class FoldMirrorTest {
     void theCaretGoesToTheCaptionOfAClosedFoldWithoutUnfoldingIt() {
         model.collapse(first);
         StyledTextCaret caret = new StyledTextCaret(viewer.getTextWidget(), new WidgetOffsets(viewer.getTextWidget(), viewer));
-        caret.setFoldCaption(mirror::captionOffset);
+        caret.setFoldCaption(mirror::captionOffset, mirror::captionEndOffset);
 
         assertTrue(caret.moveCaret(line(4) + 1)); // Neovim's cursor on line 4, inside the closed fold
         assertTrue(first.isCollapsed(), "still folded");
         assertEquals(line(3), caret.caretOffset());
+    }
+
+    /**
+     * {@code V} from the line above onto a closed fold: Neovim selects the whole fold, so Eclipse
+     * highlights the folded line to its end, not only up to its start. Backward, the earlier end
+     * keeps the caption's start. Neither unfolds.
+     */
+    @Test
+    void aSelectionsLaterEndInAClosedFoldTakesTheFoldedLineIn() {
+        model.collapse(first); // lines 3-4, caption line 3
+        StyledTextCaret caret = new StyledTextCaret(viewer.getTextWidget(), new WidgetOffsets(viewer.getTextWidget(), viewer));
+        caret.setFoldCaption(mirror::captionOffset, mirror::captionEndOffset);
+        int endOfLine3 = line(3) + 2; // "l3", before its line delimiter
+
+        assertTrue(caret.select(line(2), line(4) + 1)); // anchor on line 2, cursor inside the fold
+        assertTrue(first.isCollapsed(), "still folded");
+        assertEquals(line(2), caret.selectionStart());
+        assertEquals(endOfLine3 - line(2), caret.selectionLength(), "through the folded line's end");
+        assertEquals(endOfLine3, caret.caretOffset(), "the caret on the folded line");
+
+        assertTrue(caret.select(line(4) + 1, line(2))); // anchor inside the fold, cursor above it
+        assertTrue(first.isCollapsed(), "still folded");
+        assertEquals(endOfLine3 - line(2), caret.selectionLength());
+        assertEquals(line(2), caret.caretOffset());
+
+        assertTrue(caret.select(line(5), line(4) + 1)); // cursor inside the fold, anchor below: the earlier end
+        assertEquals(line(3), caret.caretOffset(), "the caption's start");
+        assertTrue(first.isCollapsed(), "still folded");
+    }
+
+    @Test
+    void theCaptionEndIsTheEndOfTheCaptionLine() {
+        ProjectionAnnotation method = new ProjectionAnnotation();
+        model.removeAllAnnotations();
+        model.addAnnotation(method, new CaptionPosition(line(2), line(7) - line(2), line(4) - line(2)));
+        mirror.send();
+        model.collapse(method);
+        assertEquals(line(4) + 2, mirror.captionEndOffset(line(3)), "the end of \"l4\", the signature line");
+        assertEquals(-1, mirror.captionEndOffset(line(8)), "not in a collapsed fold");
     }
 
     @Test

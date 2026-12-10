@@ -415,10 +415,17 @@ plug-in does. Lines are 1-based.
 - **Eclipse to Neovim:** a click on a closed method's signature line puts Neovim's cursor on that
   line, inside the closed fold. Neovim treats that as standing on the fold, so `j` goes past it and
   `zo` opens it with the cursor on the signature.
-- **Visual mode** over a closed fold: Neovim's selection includes the whole fold, and so does
-  Eclipse's once its ends are converted. An end of Neovim's visual selection inside a closed fold is
-  put at the caption line's start, as the caret is, so selecting into a fold does not reveal it.
-  (`VisualSelectionView` and `BlockOverlay` over closed folds: section 7.)
+- **Visual mode** over a closed fold: Neovim's selection includes the whole fold. Eclipse's shows
+  it as the folded line, but in document offsets it ends on the caption line, so the hidden lines
+  are not in it: an Eclipse command on the selection (Toggle Comment, Copy) acts on fewer lines than
+  a Vim operator, which Neovim runs on its own selection. An end of Neovim's visual selection inside a closed fold
+  stays on the caption line, so selecting into a fold does not reveal it: the earlier end at the
+  line's start, as the caret is, and the later end at the line's end
+  (`FoldMirror.captionEndOffset`), so that the folded line is highlighted. Example: `V` on line 12,
+  then `j` onto a closed method on lines 13-20: Neovim selects lines 12-20, Eclipse line 12 and the
+  folded line 13 to its end. With both ends at the caption's start, Eclipse showed line 12 alone.
+  A block (`Ctrl-V`) over a closed fold: `BlockOverlay` gets a range for every line of it and draws
+  only the shown ones, the caption line; the caret goes to the caption line, as above.
 
 ### 3.4 Edits and insert mode
 
@@ -585,7 +592,8 @@ plug-in does. Lines are 1-based.
    - sends a list Neovim skipped again, once, at the first report about an older list
      (`skippedList`, 3.2);
    - answers "caption offset of the closed fold at this document offset, or -1"
-     (`captionOffset`) for the caret code.
+     (`captionOffset`), and the caption line's end (`captionEndOffset`, for a selection's later
+     end), for the caret code.
 
    It has no session types: it gets a `Sender` that sends the folds with their list's number (and
    hears when Neovim skipped them) and a `Reopener` that reopens them, and the controller filters
@@ -665,7 +673,9 @@ plug-in does. Lines are 1-based.
   over even with no report (a dropped reopen); an older list's reopen not freeing the new list's;
   at resume when Eclipse typed, not while it types again, and not at all when a whole send was
   held (3.2); folds inside a closed one keeping Eclipse's state, the caption lookup (the outermost collapsed fold gives the
-  caption), projection turned off and on, and the caret going to the caption without unfolding.
+  caption; its end is the caption line's end), projection turned off and on, the caret going to the
+  caption without unfolding, and a selection whose later end is in a closed fold taking the folded
+  line in (3.3).
 - **UI test, `-Pui`, `FoldingEndToEndTest`**, with a test editor that folds without Java tooling:
   `TestFoldingEditor` in the test fragment, for `*.fold` files, whose brace blocks are its folds.
   It covers `zc` (and `j` stepping over the fold), `zo`, a fold collapsed in Eclipse (through

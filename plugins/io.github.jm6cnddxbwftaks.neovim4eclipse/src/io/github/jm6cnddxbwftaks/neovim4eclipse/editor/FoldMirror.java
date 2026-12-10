@@ -22,6 +22,7 @@ import java.util.logging.Logger;
 
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
+import org.eclipse.jface.text.IRegion;
 import org.eclipse.jface.text.Position;
 import org.eclipse.jface.text.source.Annotation;
 import org.eclipse.jface.text.source.IAnnotationModel;
@@ -631,6 +632,23 @@ final class FoldMirror implements AutoCloseable {
      * cursor on line 12 (inside the closed fold) puts the caret at the start of line 14.
      */
     int captionOffset(int modelOffset) {
+        return caption(modelOffset, false);
+    }
+
+    /**
+     * As {@link #captionOffset}, but the end of the caption line (before its line delimiter): where
+     * the later end of a visual selection that ends inside a closed fold goes, so that Eclipse
+     * highlights the folded line, as Neovim selects the whole fold. The start of the caption line
+     * would leave the fold out of what Eclipse shows.
+     *
+     * <p>Example: {@code V} on line 12, then {@code j} onto a closed method on lines 13-20. Neovim
+     * selects lines 12-20; Eclipse selects from line 12 to the end of line 13, the folded line.
+     */
+    int captionEndOffset(int modelOffset) {
+        return caption(modelOffset, true);
+    }
+
+    private int caption(int modelOffset, boolean end) {
         if (closed || !folding() || annotationsByIndex.isEmpty()) {
             return -1;
         }
@@ -646,11 +664,25 @@ final class FoldMirror implements AutoCloseable {
                 }
                 if (position.getLength() > bestLength) {
                     bestLength = position.getLength();
-                    best = captionStart(document, position);
+                    best = end ? captionEnd(document, position) : captionStart(document, position);
                 }
             }
         }
         return best;
+    }
+
+    /** The end of a collapsed position's caption line, before its delimiter; the caption's start if that cannot be read. */
+    private static int captionEnd(IDocument document, Position position) {
+        int start = captionStart(document, position);
+        if (document != null) {
+            try {
+                IRegion line = document.getLineInformationOfOffset(start);
+                return line.getOffset() + line.getLength();
+            } catch (BadLocationException e) {
+                // the start, then
+            }
+        }
+        return start;
     }
 
     /** The start of a collapsed position's caption line. */

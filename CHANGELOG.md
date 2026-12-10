@@ -33,6 +33,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - A plug-in's `:edit!` (one that reloads files after a `git checkout`) removed every fold in
   Neovim while Eclipse kept them; `zc` and `zo` then did nothing. The folds now go to Neovim again
   after the reload.
+- `V` onto a closed fold highlighted only the lines above it in Eclipse, while Neovim selected the
+  whole fold. Eclipse now highlights the folded line too.
 
 ## [0.3.10] - 2026-12-08
 
