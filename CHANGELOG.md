@@ -25,6 +25,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   itself, and Eclipse follows it.
 - A fold collapsed or expanded in Eclipse (a click on the ruler) could be undone at once by a fold
   report from Neovim that was already on its way.
+- After `dd` on a fold's last line, `zc` on that fold closed it in Neovim only: Eclipse stayed
+  expanded until its folds changed (seen in the Generic Editor, whose folds move with the text).
 
 ## [0.3.10] - 2026-12-08
 

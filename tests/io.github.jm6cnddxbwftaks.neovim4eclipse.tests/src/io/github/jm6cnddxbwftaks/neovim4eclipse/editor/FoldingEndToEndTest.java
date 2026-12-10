@@ -294,6 +294,33 @@ class FoldingEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * {@code dd} on a fold's last line shrinks the fold in both, and the Generic Editor's reconcile
+     * sends nothing new: its folds moved with the text. The fold's mark in Neovim still ends at the
+     * old last line, so a {@code zc} there was taken as no fold closed, and Eclipse stayed expanded.
+     * Neovim's fold on the mark's first line now decides.
+     */
+    @Test
+    void zcOnAFoldWhoseLastLineWasDeletedCollapsesItInEclipse() throws Exception {
+        IFile file = project.getFile("shrink.txt");
+        file.create(new ByteArrayInputStream("alpha\n  a1\n  a2\n  a3\nbeta\n  b1\nend\n".getBytes(StandardCharsets.UTF_8)),
+                true, null);
+        ITextEditor generic = (ITextEditor) IDE.openEditor(page(), file, "org.eclipse.ui.genericeditor.GenericEditor", true);
+        try {
+            waitForAttach(generic, "shrink.txt");
+            waitUntil("the fold in Neovim", TIMEOUT_MS,
+                    () -> Boolean.TRUE.equals(SessionProbe.lua(session, "return vim.fn.foldlevel(2) > 0")));
+            StyledText widget = widgetOf(generic);
+            typeSlowly(widget, "4Gdd");
+            waitUntil("the line gone in Eclipse", TIMEOUT_MS, () -> !documentOf(generic).get().contains("a3"));
+            typeSlowly(widget, "1Gzc");
+            waitUntil("the fold collapsed in Eclipse", TIMEOUT_MS, () -> foldOn(generic, 1).isCollapsed(),
+                    () -> "; Neovim: " + (closedInNeovim(1) ? "closed" : "open"));
+        } finally {
+            generic.getSite().getPage().closeEditor(generic, false);
+        }
+    }
+
     @Test
     void zfShowsAnErrorInNeovimsLineAndMakesNoFold() {
         typeSlowly(foldWidget, "Gzf");

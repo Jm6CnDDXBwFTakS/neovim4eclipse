@@ -232,7 +232,11 @@ plug-in does. Lines are 1-based.
   4. Puts one extmark per fold, in the namespace `neovim4eclipse_folds`, from the fold's first line
      to its last (`end_row`). Its id is the fold's index in the list Eclipse sent plus one (extmark
      ids start at 1), so Neovim can name a fold to Eclipse, and both stay valid while edits move
-     lines (X1), except a line deleted at a fold's end (section 7). The end is needed because two folds can start on one line (X3).
+     lines (X1). A mark names the fold that starts on its first line: the fold's state and end are
+     read from Neovim (`closed_marks`), because the mark's end does not follow every edit (`dd` on
+     a fold's last line shrinks the fold, while the mark keeps that line's old place). The end
+     tells apart two folds that start on one line (X3): the closed one is the mark whose end is
+     nearest the closed fold's.
   5. Keeps the cursor and view (`winsaveview`/`winrestview`).
   6. Sets `b:neovim4eclipse_folds` (the buffer is mirrored) and the buffer-local mappings of
      section 3.5.
@@ -266,7 +270,8 @@ plug-in does. Lines are 1-based.
   added at the end, as `StateSnapshot` requires; `StateSnapshot.FOLDS`) depends on its second
   argument, `"1"` or `"0"`, like the statusline flag. With `"1"` the element holds the indexes of
   the **outermost** closed folds: for each line `l` where `foldclosed(l) == l`, the mark that
-  starts on `l` and ends on `foldclosedend(l)`. It is empty when there are no marks or
+  starts on `l` (of several, the one whose end is nearest `foldclosedend(l)`). It is
+  empty when there are no marks or
   `'foldenable'` is off, so `zn` opens everything in Eclipse too. With folding off the argument is
   `"0"`, and the element is an empty list that nothing reads. The session turns it into a
   `core/FoldState` event (buffer, list number and closed indexes).
@@ -285,7 +290,7 @@ plug-in does. Lines are 1-based.
   typing is the same fold); `set` keeps Neovim's state for those, read as after `zn` from the fold
   each was in the list before, by its index (the fold's mark, which moves with the text): a fold
   Eclipse now ends on another line than Neovim's (a reconcile that counts its lines differently)
-  keeps its state too. Not yet a line deleted at a fold's end (section 7). When the buffer has
+  keeps its state too, and so does one whose last line was deleted. When the buffer has
   another list than the one before (Neovim skipped that one), the indexes say nothing about its
   marks, and a mark over the same lines is used instead. A fold Eclipse changed (the ruler,
   Collapse All), a new fold, every fold of a mirror's first send (except during `zn`, below), and a fold the report
@@ -575,11 +580,13 @@ plug-in does. Lines are 1-based.
   - the snapshot's list number: the last list set, -1 with none or with folding turned off;
   - `SET_FOLDS` returns `"set"` when it set the folds and nothing when it skipped them; a method
     closed in Neovim and kept stays closed (`"kept"`), also when Eclipse now ends it a line
-    earlier (read by index), a new fold takes Eclipse's state, and a fold not kept takes Eclipse's;
+    earlier or its last line was deleted (read by index), a new fold takes Eclipse's
+    state, and a fold not kept takes Eclipse's;
     with another list in the buffer than the one before, a kept state is matched by lines; during
     `zn` a kept state is not reported as differing;
   - the snapshot's element: outermost closed ids only; empty with `zn`; the same ids back with `zi`;
-    the right id when two folds start on one line;
+    the right id when two folds start on one line, also after the inner one's last line was
+    deleted; a fold whose last line was deleted is named when closed, and reopened;
   - `zf` and `zE` in a mirrored buffer show the error; `:fold` and `:3,5fo` are refused there and
     run elsewhere, and a refusal ends a `|` chain.
 - **`tests/unit -Pintegration`, `NeovimFoldsIntegrationTest`**: real Neovim through the session,
@@ -621,7 +628,8 @@ plug-in does. Lines are 1-based.
   `.txt` file in the Generic Editor (3.2: both folds end the same in Neovim and Eclipse; the one far
   below the screen, which Eclipse ignores, opens again in Neovim), and folds Eclipse changes while
   `q:` is open reaching Neovim once it is closed (`zc` then followed), and `zc` typed in the same
-  UI turn as a reconcile staying closed in both. There is no UI
+  UI turn as a reconcile staying closed in both, and `zc` on a Generic Editor fold whose last line
+  was deleted (`dd`) collapsing it in Eclipse. There is no UI
   test of the opt-out: the UI tests share one Neovim, started without it;
   `NeovimFoldsIntegrationTest` covers it.
 - **`-PuiHeavyJava`, `JavaEditorEndToEndTest`:** `zMAndZRFoldAndUnfoldEverything`,
@@ -681,12 +689,19 @@ and why", lists them all with the code and the test that holds each.
 
 ## 7. Not checked
 
-- **A line deleted at a fold's end** (`dd` on its last line): Neovim's fold shrinks, but its mark,
-  which ends at the start of the last line, keeps that line's old place and now ends a line
-  later. The fold's state is then read wrongly from the mark, as "open": a `zc` on it is not
-  reported until the next send, and a kept state is lost (probed headless: folds 1-20 and 3-8,
-  `8Gdd`, then `3foldclose`: `closed` gives nothing). An end at the start of the next line tracks
-  `dd`, `o` and `O` but not `J` on the last line; each design needs its own probe.
+- **A push from Eclipse that replaces a fold's first line** (`nvim_buf_set_lines` over that one
+  line, as `SET_LINES_MARKED` sends a change Eclipse made there): the mark moves to the next line,
+  and Neovim's fold shrinks at its end (probed headless: fold 3-8, line 3 replaced, Neovim 3-7,
+  mark 4-8). The fold is then not named until Eclipse sends its folds again. Typing on that line
+  in Neovim (insert mode, then `Esc`) did not do this in the Generic Editor or the Java editor.
+- **A kept state matched by lines after a line deleted at a fold's end**: when the buffer has
+  another list than the one before (Neovim skipped it), or during `zn` for a fold Eclipse
+  changed, `set` matches a kept state by the mark's lines, and after `dd` on the fold's last
+  line the mark's end is a line past Eclipse's (3-8 against 3-7): the state is lost and the fold
+  takes Eclipse's. The usual path, by index, keeps it.
+- **Two folds that start on one line and whose ends moved by more than half the lines between
+  them**: the closed one is taken to be the mark whose end is nearest the closed fold's, which is
+  then the other one. Not seen in a probe.
 - **The Eclipse side against the current target platform:** the projection API and JDT's caption
   positions (section 2 was checked on the versions at the top); and whether JDT makes a region
   recreated after an undo expanded (X7).

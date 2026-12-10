@@ -12,7 +12,7 @@
 -- `:{first},{last}fold`) in the window that shows the buffer, and each fold gets an extmark in the
 -- namespace `neovim4eclipse_folds` whose id is the fold's index in Eclipse's list plus one (extmark
 -- ids start at 1). The marks move with the text as the folds do, so a fold can be named to Eclipse
--- after edits. Functions:
+-- after edits: by its first line, which Neovim's fold shares (`closed_marks`). Functions:
 -- - `set(buf, folds, number, previous)`, used by LuaScripts.SET_FOLDS: replaces the current window's
 --   folds. `folds` is a list of `{first, last, collapsed, was}` (1-based lines); `number` is the
 --   list's number from Eclipse (`editor/FoldMirror`), kept in `b:neovim4eclipse_folds_list`. A fold
@@ -64,8 +64,8 @@
 -- states as after `zn` and keeps them for those folds, each from the mark of the fold it was in the
 -- list before (its id is that index plus one; the marks move with the text as the folds do), so a
 -- fold Eclipse now ends on another line than Neovim's (a reconcile that counts its lines
--- differently) keeps its state too. Not a line deleted at a fold's end: the mark keeps the old last
--- line while the fold shrinks, and the state read there is "open" (FOLDING.md, section 7).
+-- differently) keeps its state too, and so does one whose last line was deleted (the state is
+-- read from Neovim's fold on the mark's first line, `closed_marks`).
 -- When the buffer has another list than `previous` (Neovim skipped that one), a mark over the same
 -- lines is used instead; a fold
 -- Eclipse changed, or a new one, takes Eclipse's state. Example: `zc` on a method while Eclipse
@@ -272,9 +272,37 @@ local function marks(buf)
   return found
 end
 
--- Whether the fold over first..last is closed and not inside another closed fold.
-local function outermost_closed(first, last)
-  return vim.fn.foldclosed(first) == first and vim.fn.foldclosedend(first) == last
+-- The marks of buf whose fold is an outermost closed fold now, as `marks` gives them, in index
+-- order. A mark names the fold that starts on its line; whether that fold is closed, and where it
+-- ends, Neovim says when asked (`foldclosed`, `foldclosedend`), not the mark's end. Why: the mark's
+-- end does not follow every edit as Neovim's fold does. `dd` on a fold's last line shrinks the fold
+-- (3-8 becomes 3-7) while the mark, which ends at the start of the last line, keeps that line's old
+-- place and ends at 8; a check of both ends took that fold as open, and its `zc` never reached
+-- Eclipse. The first line follows the edits that keep the fold (probed: `dd`, `J`, `o`, `O` at
+-- either end, and Eclipse's line pushes, but not a push that replaces the fold's first line, which
+-- moves the mark to the next line). The end still tells apart folds that start on one line (a
+-- method and its Javadoc, X3): the closed one is the mark whose end is nearest the closed fold's
+-- end. Example: marks 2-10 and 2-4, `zc` on line 2 closes 2-4, so the mark 2-4 is the closed one.
+local function closed_marks(buf)
+  local by_line = {}
+  for _, m in ipairs(marks(buf)) do
+    by_line[m[1]] = by_line[m[1]] or {}
+    table.insert(by_line[m[1]], m)
+  end
+  local found = {}
+  for first, here in pairs(by_line) do
+    if vim.fn.foldclosed(first) == first then -- closed, and not inside a closed fold starting earlier
+      local last, best = vim.fn.foldclosedend(first), nil
+      for _, m in ipairs(here) do -- in index order: on a tie the outer fold, listed first
+        if not best or math.abs(m[2] - last) < math.abs(best[2] - last) then
+          best = m
+        end
+      end
+      found[#found + 1] = best
+    end
+  end
+  table.sort(found, function(a, b) return a[3] < b[3] end)
+  return found
 end
 
 function M.closed(win)
@@ -287,10 +315,8 @@ function M.closed(win)
     if not vim.wo.foldenable then
       return ids -- zn: Eclipse shows every fold open, as Neovim does
     end
-    for _, m in ipairs(marks(buf)) do
-      if outermost_closed(m[1], m[2]) then
-        ids[#ids + 1] = m[3]
-      end
+    for _, m in ipairs(closed_marks(buf)) do
+      ids[#ids + 1] = m[3]
     end
     return ids
   end)
@@ -312,8 +338,8 @@ function M.reopen(buf, number, ids)
   -- Which to open is decided before any opens: opening an outer fold makes a closed fold inside
   -- it outermost, and a listed one there would otherwise open too, two levels in one call.
   local open = {}
-  for _, m in ipairs(marks(buf)) do
-    if wanted[m[3]] and outermost_closed(m[1], m[2]) then
+  for _, m in ipairs(closed_marks(buf)) do
+    if wanted[m[3]] then
       open[#open + 1] = m[1]
     end
   end
@@ -350,30 +376,29 @@ M.watch(function(ids, buf)
     data = { buf = buf, closed = ids } })
 end)
 
--- zn in effect: the closed state of every existing fold, by 'first:last' and by index in the
--- buffer's list (true closed).
+-- zn in effect: the closed state of every existing fold, by the mark's 'first:last' and by index in
+-- the buffer's list (true closed). Outer folds first: each closed one found is opened one level
+-- (`:{first}foldopen`: this fold; the ones inside stay as they are), which makes the closed folds
+-- inside it outermost for the next round. Each mark is taken once, so the rounds end.
 local function states_kept(buf)
-  local states = {}
   setlocal('foldenable', true)
+  local closed = {}
   local opened = true
   while opened do
     opened = false
-    for _, m in ipairs(marks(buf)) do
-      local key = m[1] .. ':' .. m[2]
-      if states[key] == nil and outermost_closed(m[1], m[2]) then
-        states[key] = true
-        vim.cmd(m[1] .. 'foldopen') -- one level: this fold; the ones inside stay as they are
+    for _, m in ipairs(closed_marks(buf)) do
+      if not closed[m[3]] then
+        closed[m[3]] = true
+        vim.cmd(m[1] .. 'foldopen')
         opened = true
       end
     end
   end
-  local by_index = {}
+  local states, by_index = {}, {}
   for _, m in ipairs(marks(buf)) do
+    by_index[m[3]] = closed[m[3]] == true
     local key = m[1] .. ':' .. m[2]
-    if states[key] == nil then
-      states[key] = false
-    end
-    by_index[m[3]] = states[key]
+    states[key] = states[key] or by_index[m[3]]
   end
   return states, by_index
 end

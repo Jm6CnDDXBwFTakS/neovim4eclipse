@@ -115,11 +115,9 @@ public final class FoldRegions {
      * index in list {@code previousList}, the one sent before (editor/FoldMirror). Neovim reads the
      * state of the fold it has under that index (its extmark id is the index plus one, and the
      * mark moves with the text), so a fold Eclipse now ends on another line than Neovim's (a
-     * reconcile that counts its lines differently) still finds its state. A line deleted at a
-     * fold's end is not covered: the mark keeps the old last line while Neovim's fold shrinks, so
-     * the state read there is "open" (docs/design/FOLDING.md, section 7). When Neovim has another list (it skipped the one before), it matches by lines
-     * instead. Example: {@code Kept(7, {0: 0, 1: 2})}: folds 0 and 1 of the new list were 0 and 2 of
-     * list 7.
+     * reconcile that counts its lines differently, or a line deleted at its end) still finds its
+     * state. When Neovim has another list (it skipped the one before), it matches by lines instead.
+     * Example: {@code Kept(7, {0: 0, 1: 2})}: folds 0 and 1 of the new list were 0 and 2 of list 7.
      */
     public record Kept(long previousList, Map<Integer, Integer> previousIndex) {
 
