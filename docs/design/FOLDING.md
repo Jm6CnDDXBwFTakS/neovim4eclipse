@@ -360,41 +360,51 @@ plug-in does. Lines are 1-based.
   send them back. They are also made inside `CaretSync.runAsFromNeovim` (section 6). A change
   Eclipse makes for another reason, such as revealing Open Declaration's target, still goes to
   Neovim.
-- **Eclipse may ignore a collapse; then Neovim follows, for that fold alone.** The Generic Editor's
-  fold annotation (`IndentFoldingStrategy.FoldingAnnotation`) overrides `markCollapsed()` to do
-  nothing until the ruler has painted it over more than one line, a workaround for Eclipse bug
-  85874 kept since the editor's first folding. `ProjectionAnnotationModel.collapse` still fires its
-  change event, but inside the apply, where the mirror takes it as Neovim's own (no echo); so
-  without more Neovim would show the fold closed and Eclipse open. The ruler paints every fold that
-  overlaps the screen, and a painted fold stays collapsible, so two cases are left: a fold closed
-  before the ruler's first paint after Eclipse made it, at opening or at a reconcile that made it
-  anew (a race, so it failed now and then; LSP4E's folds do the same, section 7), and a
-  fold no part of which has been on the screen since Eclipse made it, at opening or at a reconcile
-  (`zM` in a long file, always). So `FoldMirror.applyNeovimState` reads back each annotation it
-  collapsed and sends the indexes of the ones still expanded to `LuaScripts.REOPEN_FOLDS`, which
-  opens those folds in Neovim, one level each, where each is still an outermost closed fold. The
-  folds inside keep their state, so `zM` then `zo` shows the inner folds closed, as in Vim; a resend
-  of every fold with Eclipse's states would have opened them (Eclipse keeps an inner fold's own
-  state under a closed one, here open). The reopen names its list's number too, and does nothing
-  in a buffer that has another list by then. The session then reads the state as after a key
-  (`STATE_SNAPSHOT`): a closed fold the reopen shows is collapsed in Eclipse at once (or, ignored
-  too, reopened in turn, one level a round), not at the next key, which would otherwise act on a
-  fold Eclipse shows open (`dd` on it deleting the whole fold); and the cursor comes with it, so a
-  caret Eclipse moved out of a fold it collapsed goes back to the fold's caption line (3.3). A reopen on its way is not asked for
-  again: each key typed before it lands reports the fold still closed, and a second reopen queued
-  then could undo a `zc` typed once the ruler has drawn the fold. An index is free again when its
-  reopen is over, whether it ran, was skipped (the editor's window showed another buffer, as with
-  `q:` open) or failed: the session runs a callback on every one of those paths, so a dropped
-  reopen never blocks a later one. A new list also frees every index. While Eclipse types, the
-  folds Neovim has may lag the text, so the reopen waits for the end of insert mode (`resume`,
-  3.4), unless a whole send was held, which carries Eclipse's states anyway. Two other cures were
-  weighed. Painting the ruler at once and trying again does not work on Linux: neither
-  `Control.update()` (with a `redraw` of the viewer and its children before it) nor the ruler
-  column's `redraw()` paints before it returns, so the fold was still unpainted at the retry
-  (tried in `FoldingEndToEndTest`). Setting the annotation's private `visible` field by reflection
-  would collapse every fold, but depends on an internal class that may change in any release.
-  Eclipse's own *Collapse All* leaves the same folds open in this editor; a `zc` once the fold has
-  been drawn works. Only collapses are read back: no editor is known to ignore an expand.
+- **Eclipse may ignore a collapse; it is tried again through the paint gate, then Neovim follows,
+  for that fold alone.** The Generic Editor's fold annotation (`IndentFoldingStrategy.FoldingAnnotation`)
+  overrides `markCollapsed()` to do nothing until the ruler has painted it over more than one line,
+  a workaround for Eclipse bug 85874 kept since the editor's first folding; its comment says it is
+  there to keep folds that span one line from being drawn. LSP4E's language-server folds do the same
+  (section 7). The ruler paints only the folds that overlap the screen, so two cases were refused: a
+  fold closed before the ruler's first paint after Eclipse made it, at opening or at a reconcile that
+  made it anew (a race: 3 or 4 of 8 `zc`s typed the moment the file opened, in a probe), and a fold
+  no part of which has been on the screen since Eclipse made it (`zM` in a long file, always: 0 to 8
+  of 60 folds collapsed).
+  - **The paint gate.** `FoldMirror.applyNeovimState` reads back each annotation it collapsed; the
+    ones still expanded go to `editor/FoldPaintGate`, which paints each fold of two or more document
+    lines once, through the public `ProjectionAnnotation.paint`, on an image two font lines tall
+    that is then thrown away, and the mirror collapses them again, still inside the apply. That is
+    what the ruler would do for a fold of two lines, so the gate opens; a fold of one line, the case
+    the workaround is for, stays refused. Probed on 2024-12 and 2026-12: `zM` collapsed all 60 folds
+    in both, and none of 8 `zc`s typed at opening was refused; a fold stays collapsible after it, as
+    after a real paint. It costs about 0.2 ms a fold, only for the folds Eclipse refused.
+  - **Still refused: Neovim follows.** `ProjectionAnnotationModel.collapse` fires its change event
+    even when the annotation ignores it, but inside the apply, where the mirror takes it as Neovim's
+    own (no echo); so without more Neovim would show the fold closed and Eclipse open. The indexes
+    of the folds still expanded after the retry go to `LuaScripts.REOPEN_FOLDS`, which opens those
+    folds in Neovim, one level each, where each is still an outermost closed fold. The folds inside
+    keep their state, so `zM` then `zo` shows the inner folds closed, as in Vim; a resend of every
+    fold with Eclipse's states would have opened them (Eclipse keeps an inner fold's own state under
+    a closed one, here open). The reopen names its list's number too, and does nothing in a buffer
+    that has another list by then. The session then reads the state as after a key
+    (`STATE_SNAPSHOT`): a closed fold the reopen shows is collapsed in Eclipse at once (or, ignored
+    too, reopened in turn, one level a round), not at the next key, which would otherwise act on a
+    fold Eclipse shows open (`dd` on it deleting the whole fold); and the cursor comes with it, so a
+    caret Eclipse moved out of a fold it collapsed goes back to the fold's caption line (3.3). A
+    reopen on its way is not asked for again: each key typed before it lands reports the fold still
+    closed, and a second reopen queued then could undo a `zc` that Eclipse took. An index is free
+    again when its reopen is over, whether it ran, was skipped (the editor's window showed another
+    buffer, as with `q:` open) or failed: the session runs a callback on every one of those paths,
+    so a dropped reopen never blocks a later one. A new list also frees every index. While Eclipse
+    types, the folds Neovim has may lag the text, so the reopen waits for the end of insert mode
+    (`resume`, 3.4), unless a whole send was held, which carries Eclipse's states anyway.
+  - **Cures not taken.** Painting the ruler at once and trying again does not work on Linux:
+    neither `Control.update()` (with a `redraw` of the viewer and its children before it) nor the
+    ruler column's `redraw()` paints before it returns, so the fold was still unpainted at the retry
+    (tried in `FoldingEndToEndTest`); waiting for the ruler's next paint frees only the folds on the
+    screen (14 of 60 in the probe). Setting the annotation's private `visible` field by reflection
+    depends on an internal class that may change in any release, and would open the gate for folds
+    of one line too. Only collapses are read back: no editor is known to ignore an expand.
 - **Not seen with this trigger:** a fold opened or closed between keys (a plug-in's timer) shows at
   the next key.
 - **A candidate trigger, redraw (X12; not built).** A fold change always redraws the window, and a
@@ -604,7 +614,8 @@ plug-in does. Lines are 1-based.
      (`skippedList`, 3.2);
    - answers "caption offset of the closed fold at this document offset, or -1"
      (`captionOffset`), and the caption line's end (`captionEndOffset`, for a selection's later
-     end), for the caret code.
+     end), for the caret code;
+   - tries a collapse Eclipse refused once more through `FoldPaintGate` (3.2).
 
    It has no session types: it gets a `Sender` that sends the folds with their list's number (and
    hears when Neovim skipped them) and a `Reopener` that reopens them, and the controller filters
@@ -685,16 +696,17 @@ plug-in does. Lines are 1-based.
   at resume when Eclipse typed, not while it types again, and not at all when a whole send was
   held (3.2); folds inside a closed one keeping Eclipse's state, the caption lookup (the outermost collapsed fold gives the
   caption; its end is the caption line's end), projection turned off and on, the caret going to the
-  caption without unfolding, and a selection whose later end is in a closed fold taking the folded
-  line in (3.3).
+  caption without unfolding, a selection whose later end is in a closed fold taking the folded
+  line in (3.3), and a fold behind a paint gate collapsing without a reopen (3.2).
+  `FoldPaintGateTest`: a fold of two lines opened, one of one line still refused.
 - **UI test, `-Pui`, `FoldingEndToEndTest`**, with a test editor that folds without Java tooling:
   `TestFoldingEditor` in the test fragment, for `*.fold` files, whose brace blocks are its folds.
   It covers `zc` (and `j` stepping over the fold), `zo`, a fold collapsed in Eclipse (through
   `org.eclipse.ui.edit.text.folding.collapse`) closing in Neovim, `zM` then `zo` showing the
   methods as they were, `Ctrl-E` stepping the top line over a closed fold, `zf` showing the error
   and making no fold, an editor that cannot fold turning Neovim's folding off, and `zM` in a long
-  `.txt` file in the Generic Editor (3.2: both folds end the same in Neovim and Eclipse; the one far
-  below the screen, which Eclipse ignores, opens again in Neovim), and folds Eclipse changes while
+  `.txt` file in the Generic Editor collapsing both folds in both, the one far below the screen
+  through its paint gate (3.2), and folds Eclipse changes while
   `q:` is open reaching Neovim once it is closed (`zc` then followed), and `zc` typed in the same
   UI turn as a reconcile staying closed in both, and `zc` on a Generic Editor fold whose last line
   was deleted (`dd`) collapsing it in Eclipse, and a plug-in's `:edit!` keeping the folds and their
@@ -748,8 +760,9 @@ and why", lists them all with the code and the test that holds each.
   fold with Eclipse's states, which also opened the folds hidden inside a closed one (`zM`, then
   `zo` showed them open); `REOPEN_FOLDS` opens only the ignored folds.
   `FoldMirrorTest.aCollapseEclipseIgnoresIsReopenedInNeovimAlone`
-  and `FoldingEndToEndTest.zMInTheGenericEditorLeavesNeovimAsEclipseWhereEclipseRefuses` failed before
-  the fix.
+  and the end-to-end `zM` test (then expecting the far fold open in both) failed before the fix.
+  Since, a refused fold is first painted out of sight and collapsed again (`FoldPaintGate`, 3.2),
+  so the reopen is left for a fold still refused.
 - **Folds before the cursor** (3.2): the session reports folds before the cursor, so a caret is not
   placed in a fold Eclipse still shows collapsed.
 - **An Eclipse caret glitch, left alone:** now and then, right after a fold opens or closes, the
@@ -791,7 +804,9 @@ Checked on Eclipse 2024-12 (`jface.text` 3.26.0, `jdt.ui` 3.33.200), the oldest 
   folds, the same in both 0.7 s after `Esc`, from two sends. LSP4E's fold annotation ignores a
   collapse until the ruler has painted it, as the Generic Editor's own does (`FoldMirror`, "Folds
   Eclipse refuses"): a `zc` typed in the moment between the folds' arrival and that paint did
-  nothing in one run of six, and the fold opened again in Neovim, the same in both.
+  nothing in one run of six, and the fold opened again in Neovim, the same in both. Its gate is
+  the same, so the paint gate (3.2) applies to it as well; that was probed with the Generic
+  Editor's own folds only.
 
 Not checked:
 

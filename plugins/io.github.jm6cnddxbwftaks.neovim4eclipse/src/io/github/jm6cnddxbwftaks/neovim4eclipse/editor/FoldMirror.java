@@ -78,26 +78,25 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions.Region;
  * <p><b>Folds Eclipse refuses.</b> An editor may ignore a collapse. The Generic Editor (where
  * {@code .txt} and other plain files open since Eclipse 4.36, 2025-06) folds by indentation, and its
  * fold annotation's {@code markCollapsed()} does nothing until the ruler has painted that fold over
- * more than one line, an old workaround of Eclipse's (bug 85874); LSP4E's language-server folds in
- * the Generic Editor do the same. The ruler paints the folds that overlap the screen, and a fold
- * stays collapsible once painted; but a fold no part of which has been on the screen since Eclipse
- * made it (at opening, or at a reconcile), or one Neovim closes before the ruler's first paint,
- * stays expanded. The model's change event still fires, inside the apply, where it is taken as
- * Neovim's own (no echo), so nothing else tells Neovim.
- * {@link #applyNeovimState} therefore reads back each fold it collapsed, and has Neovim open the ones
- * Eclipse left expanded ({@code FoldsPort.reopenFoldsAsync}), one level each: the folds inside keep
- * their state, as they would after a {@code zo}. The session then reads Neovim's state as after a
- * key, so a closed fold that the reopen shows is collapsed in Eclipse too (or reopened in turn, if
- * Eclipse ignores that one as well), and the caret follows Neovim's cursor. Example: {@code zM} in
- * a long {@code .txt} file collapses the folds the ruler has drawn; the others open again in
- * Neovim, as Eclipse's own Collapse All leaves them open in this editor. Only collapses are read back: no editor is known to ignore an
- * expand. A reopen on its way is not asked for again ({@code reopening}): the keys typed before it
- * lands would each ask, and a late one could undo a {@code zc} typed once the ruler has drawn the
- * fold. While Eclipse types, the reopen waits for {@link #resume()}, like a send.
+ * more than one line, an old workaround of Eclipse's (bug 85874, which keeps folds of one line from
+ * being drawn); LSP4E's language-server folds in the Generic Editor do the same. The ruler paints
+ * only the folds on the screen, so a fold below it, or one Neovim closes before the ruler's first
+ * paint after Eclipse made it (at opening, or at a reconcile), would stay expanded. So a collapse
+ * that Eclipse refuses is tried once more inside the same apply, after {@link FoldPaintGate} has
+ * painted that fold out of sight, which opens the gate for a fold of two or more lines. Example:
+ * {@code zM} in a long {@code .txt} file collapses every fold, the ones below the screen too.
  *
- * <p>Painting the ruler at once and trying again does not help: on Linux neither
- * {@code Control.update()} nor the ruler column's {@code redraw()} paints before it returns (GTK
- * paints at its next frame), so the fold is still unpainted at the retry.
+ * <p>A fold refused even then (of one line, or an editor that refuses for its own reasons) is read
+ * back: the model's change event still fires, inside the apply, where it is taken as Neovim's own
+ * (no echo), so nothing else would tell Neovim. {@link #applyNeovimState} therefore has Neovim open
+ * the folds Eclipse left expanded ({@code FoldsPort.reopenFoldsAsync}), one level each: the folds
+ * inside keep their state, as they would after a {@code zo}. The session then reads Neovim's state as
+ * after a key, so a closed fold that the reopen shows is collapsed in Eclipse too (or reopened in
+ * turn, if Eclipse ignores that one as well), and the caret follows Neovim's cursor. Only collapses
+ * are read back: no editor is known to ignore an expand. A reopen on its way is not asked for again
+ * ({@code reopening}): the keys typed before it lands would each ask, and a late one could undo a
+ * {@code zc} that Eclipse took. While Eclipse types, the reopen waits for {@link #resume()}, like a
+ * send.
  *
  * <p>When projection is off (the user turned folding off in the editor), Neovim gets an empty list,
  * which turns folding off in Neovim's window too; turning it on sends the regions again.
@@ -535,17 +534,19 @@ final class FoldMirror implements AutoCloseable {
             for (int index : change.collapse()) {
                 annotationsByIndex.get(index).forEach(model::collapse);
             }
+            collapseThroughThePaintGate(stillExpanded(change.collapse()));
         } catch (RuntimeException e) {
             LOG.log(Level.FINE, "applying Neovim's folds failed", e);
         } finally {
             applyingNeovimState = false;
         }
         agree(closedInNeovim);
-        // Read back what Eclipse did. A collapse the editor ignored fired its model event inside this
-        // apply, taken as Neovim's own above, so nothing else would tell Neovim: open those folds in
-        // Neovim, and only those (a resend of every fold would also reset the folds hidden inside a
-        // closed one, which Neovim keeps as Vim does). While Eclipse types, the folds Neovim has may
-        // lag the text, so the reopen waits for resume(), after the typed text reached Neovim.
+        // Read back what Eclipse did. A collapse the editor ignored, even through its paint gate,
+        // fired its model event inside this apply, taken as Neovim's own above, so nothing else would
+        // tell Neovim: open those folds in Neovim, and only those (a resend of every fold would also
+        // reset the folds hidden inside a closed one, which Neovim keeps as Vim does). While Eclipse
+        // types, the folds Neovim has may lag the text, so the reopen waits for resume(), after the
+        // typed text reached Neovim.
         List<Integer> refused = stillExpanded(change.collapse()).stream()
                 .filter(index -> !reopening.contains(index)) // asked for already, on its way
                 .toList();
@@ -611,6 +612,27 @@ final class FoldMirror implements AutoCloseable {
                 reopening.removeAll(indexes);
             }
         }));
+    }
+
+    /**
+     * Collapses again the folds at {@code indexes}, which Eclipse has just refused, once their paint
+     * gate is open ({@link FoldPaintGate}), the painted ones only: an editor that collapses a fold
+     * only once its ruler drew it then collapses it now. A fold still refused (one line, or an editor
+     * that refuses for another reason) is left to the read-back after the apply. Inside the apply, so the change is Neovim's
+     * own (no echo). UI thread.
+     */
+    private void collapseThroughThePaintGate(List<Integer> indexes) {
+        if (indexes.isEmpty()) {
+            return;
+        }
+        List<FoldPaintGate.Fold> folds = new ArrayList<>();
+        for (int index : indexes) {
+            for (ProjectionAnnotation annotation : annotationsByIndex.get(index)) {
+                folds.add(new FoldPaintGate.Fold(annotation, model.getPosition(annotation)));
+            }
+        }
+        FoldPaintGate.open(viewer.getTextWidget(), viewer.getDocument(), folds)
+                .forEach(fold -> model.collapse(fold.annotation()));
     }
 
     /** Of the folds at these indexes, the ones Eclipse shows expanded (none of their annotations collapsed). */

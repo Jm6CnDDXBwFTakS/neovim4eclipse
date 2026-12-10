@@ -185,6 +185,72 @@ class FoldMirrorTest {
         assertEquals(List.of(), sends);
     }
 
+    /**
+     * A fold behind the Generic Editor's paint gate ({@link FoldPaintGateTest.Gated}) that the ruler
+     * has not painted: the first collapse is refused, the mirror opens the gate and collapses it
+     * again in the same apply, so Eclipse shows it collapsed and Neovim is not asked to reopen it.
+     */
+    @Test
+    void aFoldBehindAPaintGateCollapsesWithoutAReopen() {
+        FoldPaintGateTest.Gated gated = new FoldPaintGateTest.Gated();
+        model.removeAnnotation(second);
+        model.addAnnotation(gated, lines(6, 7));
+        List<List<Integer>> reopened = new ArrayList<>();
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> false, reopens(reopened));
+        mirror.send();
+        sends.clear();
+
+        apply(List.of(2)); // zc on it, before the ruler drew it
+        assertTrue(gated.isCollapsed(), "collapsed through the gate");
+        assertEquals(List.of(), reopened, "nothing for Neovim to reopen");
+        assertEquals(List.of(), sends, "no echo");
+    }
+
+    /** A fold annotation that counts its paints, and may ignore a collapse. */
+    private static final class Counting extends ProjectionAnnotation {
+        private final boolean ignoring;
+        private int paints;
+
+        Counting(boolean ignoring) {
+            this.ignoring = ignoring;
+        }
+
+        @Override
+        public void paint(org.eclipse.swt.graphics.GC gc, org.eclipse.swt.widgets.Canvas canvas, org.eclipse.swt.graphics.Rectangle r) {
+            paints++;
+        }
+
+        @Override
+        public void markCollapsed() {
+            if (!ignoring) {
+                super.markCollapsed();
+            }
+        }
+    }
+
+    /** Only a fold Eclipse refused is painted, once; one it took is left alone. */
+    @Test
+    void onlyARefusedFoldIsPainted() {
+        Counting taking = new Counting(false);
+        Counting refusing = new Counting(true);
+        model.removeAnnotation(first);
+        model.removeAnnotation(second);
+        model.addAnnotation(taking, lines(3, 4));
+        model.addAnnotation(refusing, lines(6, 7));
+        List<List<Integer>> reopened = new ArrayList<>();
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> false, reopens(reopened));
+        mirror.send();
+        sends.clear();
+
+        apply(List.of(1, 2));
+        assertTrue(taking.isCollapsed());
+        assertEquals(0, taking.paints, "taken at once: not painted");
+        assertEquals(1, refusing.paints, "refused: painted once");
+        assertEquals(List.of(List.of(2)), reopened, "still refused: reopened in Neovim");
+    }
+
     /** While Eclipse types, Neovim's folds may lag the text: the reopen waits for resume. */
     @Test
     void aCollapseIgnoredWhileEclipseTypesIsReopenedAtResume() {

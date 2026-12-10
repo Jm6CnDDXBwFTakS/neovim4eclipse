@@ -775,7 +775,9 @@ with text, below its `/**`. Neovim has the same idea, manual folds
    `poll`). `StateSync` passes them on as a `FoldState`, before the cursor.
 4. `FoldMirror.applyNeovimState` compares them with the annotations (`FoldRegions.stateChange`) and
    collapses the method's annotation, with a flag set so that its own model listener does not send
-   the change back.
+   the change back. An annotation may refuse: the Generic Editor's collapses only after the ruler
+   painted it. The mirror then paints it once itself, on an image nobody sees (`FoldPaintGate`),
+   and collapses it again; a fold still refused opens again in Neovim.
 5. The cursor arrives next. It is inside a fold that is collapsed, so `StyledTextCaret` asks
    `FoldMirror.captionOffset` and puts the caret on the signature line instead of unfolding.
 

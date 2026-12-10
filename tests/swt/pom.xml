@@ -196,6 +196,7 @@
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/sync/FinalNewlines.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/NeovimMouse.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/FoldMirror.java</include>
+            <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/FoldPaintGate.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/CursorStyleController.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/ViewportFollower.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/NeovimWheel.java</include>
