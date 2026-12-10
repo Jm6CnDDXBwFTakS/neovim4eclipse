@@ -761,8 +761,9 @@ reported errors (`NeovimConnection.waitForStartup`).
 Eclipse folds through *projection*: the viewer is a `ProjectionViewer`, and each fold is a
 `ProjectionAnnotation` in its `ProjectionAnnotationModel`, with a `Position` over the fold's lines.
 Collapsing the annotation makes the widget leave those lines out (hence `WidgetOffsets`), except its
-*caption line*: for a Java member with Javadoc the position is an `IProjectionPosition`, whose
-`computeCaptionOffset` points at the signature. Neovim has the same idea, manual folds
+*caption line*: each of JDT's fold positions is an `IProjectionPosition`, whose
+`computeCaptionOffset` names the line that stays shown, such as a Javadoc comment's first line
+with text, below its `/**`. Neovim has the same idea, manual folds
 (`:{first},{last}fold`). The plug-in copies Eclipse's into Neovim:
 
 1. At attach, `NeovimEditorController.sendFolds` asks `FoldMirror.send`, which reads every annotation's

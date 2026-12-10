@@ -628,7 +628,8 @@ final class FoldMirror implements AutoCloseable {
      * reveals it, as before folds were mirrored). Of nested collapsed folds, the outermost wins: it
      * is the one the widget shows.
      *
-     * <p>Example: a collapsed method with Javadoc on lines 10-20 whose signature is line 14; Neovim's
+     * <p>Example: a collapsed position on lines 10-20 whose caption is line 14 (an
+     * {@code IProjectionPosition} that names a caption line other than its first); Neovim's
      * cursor on line 12 (inside the closed fold) puts the caret at the start of line 14.
      */
     int captionOffset(int modelOffset) {

@@ -6,7 +6,8 @@ Neovim 0.12.6, the minimum version, on Linux (arm64), except where the X5 table 
 The experiments first ran on Neovim 0.12.4 on Windows 11; none of the results repeated on 0.12.6
 differs.
 The Eclipse results of section 2 were checked with `org.eclipse.jface.text` 3.31.100 and
-`org.eclipse.jdt.ui` 3.39.0.
+`org.eclipse.jdt.ui` 3.39.0, and again on the oldest supported Eclipse, 2024-12 (3.26.0 and
+3.33.200), and on 2026-12 (3.32.0 and 3.40.0): section 7 lists what was checked there.
 
 [VIEWPORT.md](VIEWPORT.md) builds on this: the viewport counts screen rows, and only with Eclipse's
 folds in Neovim is a closed fold one row on both sides.
@@ -52,7 +53,7 @@ switches, two editors on one file have their own, and the send on attach finds t
   on its own, and the two always show the same folds open and closed.
 - **Region comments come for free.** Like C#'s `#region`, the Java editor can fold between two
   comments, `// region` and `// endregion` by default (*Java › Editor › Folding*, custom folding
-  regions, Eclipse 4.35 or later, not checked: section 7). A language server can report such regions too
+  regions: Eclipse 2025-06, 4.36, or later, and off by default; section 7). A language server can report such regions too
   (TypeScript's `//#region`). Eclipse turns them into ordinary projection annotations, so the mirror
   copies them like any other fold. This is also the user's way to add a fold, instead of `zf` (next
   points).
@@ -114,8 +115,11 @@ keeps its own collapsed flag, also when an outer one is collapsed around it.
 implements `IProjectionPosition` decides itself which line stays visible:
 `computeCaptionOffset(document)` gives it. JDT's fold positions do this
 (`DefaultJavaFoldingStructureProvider$JavaElementPosition` and `$CommentPosition`, checked with
-`javap`). A method's region starts at its Javadoc, but the collapsed method shows the signature
-line, hiding lines both above and below it.
+`javap`). A Javadoc comment is a fold of its own, a `CommentPosition` whose caption is its first
+line with text: collapsed, it hides its `/**` line above the caption and the rest below. For a
+method with Javadoc and no annotation, the method's region started at its signature, its caption
+(checked on 2024-12 and 2026-12). The code relies on neither: `FoldMirror` asks each position for
+its caption.
 
 ### Neovim 0.12.6
 
@@ -164,8 +168,8 @@ plug-in does. Lines are 1-based.
   hidden. Neovim's default 1 would show a two-line fold open, and Eclipse folds two-line regions.
 - **X7, `dd` and `u`.** `dd` on a closed fold deleted its three lines and the fold; `u` brought the
   lines back but not the fold. In Eclipse the annotation goes with the text, and the reconcile after
-  the undo makes it again (expanded, as JDT does for new regions; section 7). So after `u` the fold
-  is back in both, open, one reconcile later.
+  the undo makes it again, expanded (checked with JDT on 2024-12 and 2026-12). So after `u` the
+  fold is back in both, open, one reconcile later.
 - **X8, speed.** Creating 200 folds in a 5000-line buffer took 0.4 ms; reading the closed ones 0.7 ms
   (both including the round trip).
 - **X9, rows.** With 25 rows and a closed fold over lines 3–40, `line('w$')` was 62 and `L` went to
@@ -176,7 +180,12 @@ plug-in does. Lines are 1-based.
   `:2,10foldclose` closed both (`zo` on line 6 then opened 2–10 and left 2–4 closed). `:5,10foldclose`
   (lines of the outer fold only) closed only 2–10. So a range closes the innermost open fold on each
   of its lines, and one line outside every open inner fold closes exactly the fold wanted.
-- **X12, a redraw trigger:** not run (section 3.2).
+- **X12, a redraw trigger** (section 3.2): a decoration provider's `on_win`, reading every fold's
+  `foldclosed()`, run in Neovim's own terminal UI (redraws need a UI). A fold closed by a
+  `vim.defer_fn` timer, with no key, was seen at the next redraw, as a `zc` was. Reading took
+  0.07 ms per redraw for 200 folds and 0.25 ms for 2,000 (mean; at most 1 ms), on Neovim 0.12.7.
+  `on_win` runs only for windows Neovim draws: an editor's window that is not on the current tab
+  page is not drawn, so a timer's change there would wait until it is.
 - **X13, closing over a closed inner fold.** `:{l}foldclose` on a line inside a *closed* inner fold
   closes the fold around it. So a handle line (3.1) only has to avoid *open* inner folds.
 - **X14, crossing folds.** Two folds that overlap without nesting (2–6, then 4–9) do not stay so:
@@ -387,12 +396,13 @@ plug-in does. Lines are 1-based.
   been drawn works. Only collapses are read back: no editor is known to ignore an expand.
 - **Not seen with this trigger:** a fold opened or closed between keys (a plug-in's timer) shows at
   the next key.
-- **A candidate trigger, redraw (X12, not run).** A fold change always redraws the window, and a
+- **A candidate trigger, redraw (X12; not built).** A fold change always redraws the window, and a
   decoration provider (`nvim_set_decoration_provider`) has an `on_win` callback that runs for each
   window Neovim redraws. Reading the closed folds there (or setting a "dirty" flag there and reading
   in `on_end`) would also catch timer changes. Redraws can be more frequent than keys, so it is worth
   using only if its cost per redraw is about the snapshot's (0.7 ms for 200 folds, X8) or less.
-  Either way it goes behind `watch`/`poll`, and the snapshot element stays as the per-key path.
+  It is: 0.07 ms for 200 (X12), and it sees a timer's change. Either way it goes behind
+  `watch`/`poll`, and the snapshot element stays as the per-key path.
 - **`zn`, then a resend from Eclipse:** while `'foldenable'` is off, a resend (after a reconcile,
   say) does not take Eclipse's open/closed states. Eclipse shows every fold expanded while `zn` is
   in effect (it shows what Neovim asked), so its states would mark them all open, and `zi` would
@@ -747,24 +757,42 @@ and why", lists them all with the code and the test that holds each.
   platform's (likely the caret's blink state across the viewer's redraw). Hiding and showing the
   caret after each fold change was rejected: it would only cover Neovim mode. The user guide notes it ("Folding").
 
-## 7. Not checked
+## 7. Checked on the supported Eclipses, and not checked
+
+Checked on Eclipse 2024-12 (`jface.text` 3.26.0, `jdt.ui` 3.33.200), the oldest supported, and
+2026-12 (3.32.0, 3.40.0), Java editor, Neovim 0.12.7:
+
+- **The projection API and JDT's positions:** every Java fold is a `JavaElementPosition` or a
+  `CommentPosition`, both `IProjectionPosition`s with a caption; collapsing a method (lines 13-20)
+  hid exactly its 7 lines below the caption, and Neovim showed the same levels and closed folds.
+  2026-12 also folds the top-level class, which 2024-12 does not (one level more everywhere).
+- **X7, undo:** after `dd` on a closed method and `u`, JDT made the region again expanded, and
+  Neovim had it open (section 2).
+- **`VisualSelectionView` and `BlockOverlay` over a closed fold** (3.3): `v`, `V` and `Ctrl-V`
+  onto and past a closed method left it collapsed in both; the block overlay drew without an
+  error. `V` onto the fold highlights the folded line, since a selection's later end goes to the
+  caption line's end (3.3).
+- **Custom folding regions** (section 1): added in Eclipse 2025-06 (4.36), off by default. Turned
+  on in 2026-12, `// region` ... `// endregion` became `CommentPosition` annotations, at class level
+  and inside a method, and reached Neovim at the right levels. 2024-12 has none.
+- **Speed** of a send in a real editor: 2,000 methods (6,008 lines, 2,000 folds) were in Neovim
+  380 ms after the editor opened, and the send after an edit took 25-38 ms, with nothing logged;
+  a send waits at most 5 s (`Rpc.TIMEOUT_SEC`). Headless: recreating every fold takes 0.4 ms for
+  200 (X8) and 5.8 ms for 4,020; reading Neovim's states for the folds it keeps (3.2) adds up to
+  12 ms for 4,020 all closed.
+- **The redraw trigger, X12** (3.2): cheap enough, and it sees a timer's fold change (section 2).
+
+Not checked:
 
 - **Two folds that start on one line and whose ends moved by more than half the lines between
   them**: the closed one is taken to be the mark whose end is nearest the closed fold's, which is
-  then the other one. Not seen in a probe.
-- **The Eclipse side against the current target platform:** the projection API and JDT's caption
-  positions (section 2 was checked on the versions at the top); and whether JDT makes a region
-  recreated after an undo expanded (X7).
-- **`VisualSelectionView` and `BlockOverlay`** over closed folds (3.3).
-- **The redraw trigger, X12** (3.2): its cost per redraw, and whether it sees a fold closed by a
-  `vim.defer_fn` timer.
-- **Custom folding regions** (section 1): which Eclipse version added them to the Java editor, and
-  that they arrive as ordinary `ProjectionAnnotation`s (expected; a `-PuiHeavyJava` check).
-- **Speed** of a resend in a real editor, against the session's command timeout. Measured headless
-  only: recreating every fold takes 0.4 ms for 200 (X8) and 5.8 ms for 4,020; reading Neovim's
-  states for the folds it keeps (3.2) adds up to 12 ms for 4,020 all closed.
-- **The Generic Editor's language-server folds** may arrive late or change often; whether the
-  coalescing is enough.
+  then the other one. A headless probe made it happen (the inner fold closed, its last line
+  deleted, read as the outer); `v:foldlevel` in a `'foldtext'` would tell them apart, and is not
+  built, since JDT made no such pair in the probes: on 2024-12 only an anonymous class with more
+  members gave two folds on one line, and on 2026-12 none did.
+- **The Generic Editor's language-server folds** (LSP4E, with TM4E for the grammar; neither is in
+  the Eclipse SDK, so the Generic Editor folds nothing there): they may arrive late or change
+  often; whether the coalescing is enough.
 
 **Not done:** folds the user creates (`zf` making a `ProjectionAnnotation`): the reconciler would
 have to keep them, so `zf` is refused instead (section 1).
