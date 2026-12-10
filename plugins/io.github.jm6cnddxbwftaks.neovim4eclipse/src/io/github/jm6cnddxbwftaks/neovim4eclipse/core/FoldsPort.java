@@ -34,11 +34,37 @@ public interface FoldsPort {
      * the input thread, after every key and command queued before. Returns at once. Nothing happens
      * when folding is off, when the buffer does not exist or has no text yet, or when it is not the
      * buffer Neovim shows: folds belong to Neovim's window, so they are sent again when Eclipse shows
-     * the editor.
+     * the editor. {@code list} numbers this list: Neovim keeps it with the folds and the fold state
+     * listeners hear it with each report ({@link FoldState#list()}), so that a report about an older
+     * list can be told apart. With {@code keepNeovimStates} the folds whose range is unchanged keep
+     * Neovim's open or closed state instead of {@code folds}' (a resend of a list Neovim skipped,
+     * editor/FoldMirror), and the state is then published as after a key. {@code skipped} runs, on
+     * the session's thread (or at once, when nothing was queued), when the folds were not set: the
+     * buffer missing or not in the editor's window, or a failure. It does not run when folding is off (nothing reports folds then) or when the
+     * session closes first.
      */
-    void setFoldsAsync(DocumentBuffer buffer, List<FoldRegions.Fold> folds);
+    void setFoldsAsync(DocumentBuffer buffer, long list, List<FoldRegions.Fold> folds, boolean keepNeovimStates,
+            Runnable skipped);
 
-    /** Hears the closed folds after each key (on a session thread; hop to the UI thread yourself). */
+    /**
+     * Opens, in Neovim, the folds of {@code buffer} at these indexes (0-based, in fold list
+     * {@code list}; nothing happens if the buffer has another one by then), one level each, where
+     * each is still an outermost closed fold; every other fold keeps its state. For a collapse the
+     * editor ignored, so that Neovim shows that fold as Eclipse does (editor/FoldMirror, "Folds
+     * Eclipse refuses"). Queued and skipped as {@link #setFoldsAsync} is; returns at once. When the
+     * reopen ran, the state is then read and published as after a key (the closed folds, which may
+     * include folds that were hidden inside a reopened one, and the cursor), with a key's
+     * conditions: Neovim not waiting for more keys, the editor's window current. Then {@code done}
+     * runs, on the session's thread (or at once, when nothing was queued), whether the reopen ran,
+     * was skipped (the buffer not in the editor's window) or failed: the caller knows the reopen is
+     * no longer on its way. It does not run when the session closes first.
+     */
+    void reopenFoldsAsync(DocumentBuffer buffer, long list, List<Integer> indexes, Runnable done);
+
+    /**
+     * Hears the closed folds after each key and after a {@link #reopenFoldsAsync reopen} (on a session
+     * thread; hop to the UI thread yourself).
+     */
     void addFoldStateListener(Consumer<FoldState> listener);
 
     void removeFoldStateListener(Consumer<FoldState> listener);

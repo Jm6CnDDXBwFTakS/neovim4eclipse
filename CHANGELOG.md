@@ -12,6 +12,14 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Fixed
+
+- Folding in the Generic Editor, where `.txt` files open since Eclipse 4.36: `zc` right after
+  opening a file sometimes closed the fold in Neovim only, and `zM` left the folds not yet shown
+  closed in Neovim but open in Eclipse. Eclipse collapses a fold there only once it has drawn it; a
+  fold Eclipse leaves open now opens in Neovim too, and only that fold, so the folds inside a closed
+  one keep their state.
+
 ## [0.3.10] - 2026-12-08
 
 ### Changed

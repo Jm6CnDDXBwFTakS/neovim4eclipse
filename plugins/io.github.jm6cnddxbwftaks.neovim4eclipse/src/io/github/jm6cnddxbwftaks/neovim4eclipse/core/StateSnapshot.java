@@ -41,6 +41,8 @@ final class StateSnapshot {
     static final int WINID = 13;
     /** The status line's number, which of two lines is newer; see {@link #statusLineStamp}. */
     static final int STATUSLINE_STAMP = 14;
+    /** The number of the fold list the current buffer has; see {@link #foldsList}. */
+    static final int FOLDS_LIST = 15;
 
     private StateSnapshot() {
     }
@@ -95,6 +97,18 @@ final class StateSnapshot {
             }
         }
         return closed;
+    }
+
+    /**
+     * The number of the fold list ({@code FoldsPort.setFoldsAsync}'s) that {@link #closedFolds} index
+     * into, or -1 if none, missing or malformed. Example: after the editor sent list 7, a key's
+     * snapshot reads {@code 7}; one read before that list arrived reads the number before it.
+     */
+    static long foldsList(Object raw) {
+        if (!(raw instanceof List<?> list) || list.size() <= FOLDS_LIST || !(list.get(FOLDS_LIST) instanceof Number n)) {
+            return -1;
+        }
+        return n.longValue();
     }
 
     /** The register being recorded into; "" if not recording or not understood. */

@@ -89,7 +89,10 @@ final class StateSync {
 
         void bufferChange(BufferChange change);
 
-        /** The closed folds of the attached buffer, after each key while folding is on. */
+        /**
+         * The closed folds of the attached buffer, after each key (and after a fold reopen, which
+         * reads the state as a key does) while folding is on.
+         */
         void folds(FoldState folds);
     }
 
@@ -344,7 +347,7 @@ final class StateSync {
                 // the fold was still collapsed in Eclipse would go to its caption line and stay there.
                 List<Integer> closed = folds ? StateSnapshot.closedFolds(raw) : null;
                 if (closed != null) {
-                    listeners.folds(new FoldState(StateSnapshot.buffer(raw), closed));
+                    listeners.folds(new FoldState(StateSnapshot.buffer(raw), StateSnapshot.foldsList(raw), closed));
                 }
                 CursorPos cursor = StateSnapshot.cursor(raw);
                 if (cursor != null) {

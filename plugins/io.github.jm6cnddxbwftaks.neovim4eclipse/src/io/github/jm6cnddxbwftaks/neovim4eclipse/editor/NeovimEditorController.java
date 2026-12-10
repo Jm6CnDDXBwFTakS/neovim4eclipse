@@ -235,8 +235,9 @@ public final class NeovimEditorController implements AutoCloseable {
         this.offsets = new WidgetOffsets(styledText, viewerOf(editor));
         this.buffer = buffer;
         this.foldMirror = session.foldsEnabled() && viewerOf(editor) instanceof ProjectionViewer projection
-                ? new FoldMirror(projection, SwtUiExecutor.INSTANCE, folds -> session.setFoldsAsync(buffer, folds),
-                        session::isTypingMode) // held while Eclipse types: Neovim lacks those lines until Esc
+                ? new FoldMirror(projection, SwtUiExecutor.INSTANCE, (list, folds, keep, skipped) -> session.setFoldsAsync(buffer, list, folds, keep, skipped),
+                        session::isTypingMode, // held while Eclipse types: Neovim lacks those lines until Esc
+                        (list, indexes, done) -> session.reopenFoldsAsync(buffer, list, indexes, done))
                 : null;
         StyledTextCaret caret = new StyledTextCaret(styledText, offsets);
         if (foldMirror != null) {
@@ -472,7 +473,7 @@ public final class NeovimEditorController implements AutoCloseable {
         if (foldMirror != null) {
             foldMirror.send();
         } else if (session.foldsEnabled()) {
-            session.setFoldsAsync(buffer, List.of());
+            session.setFoldsAsync(buffer, -1, List.of(), false, () -> { }); // no mirror: nothing reads the number
         }
     }
 
@@ -492,7 +493,7 @@ public final class NeovimEditorController implements AutoCloseable {
                 // reach Neovim as the user's. Example: zc inside a method left Neovim's cursor on the
                 // line after it, where zo found no fold. The cursor that follows puts the caret on
                 // the fold's caption line.
-                caretSync.runAsFromNeovim(() -> foldMirror.applyNeovimState(folds.closed()));
+                caretSync.runAsFromNeovim(() -> foldMirror.applyNeovimState(folds.list(), folds.closed()));
             }
         });
     }

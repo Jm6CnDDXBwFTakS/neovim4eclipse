@@ -90,7 +90,7 @@ function M.focused_float(win)
 end
 
 --- The window Eclipse's scripts for the editor's view act on (VIEWPORT_OVERHEAD, SET_FOLDS,
---- SET_WRAP, SET_TOPLINE, SCROLL_LINES): the current one, or, while Neovim is in a
+--- REOPEN_FOLDS, SET_WRAP, SET_TOPLINE, SCROLL_LINES): the current one, or, while Neovim is in a
 --- plug-in's float (a picker's prompt, lazy.nvim's installer), the window of the
 --- plug-in's own under it, the editor's or page's of that tab page. They run in it with
 --- nvim_win_call, which fires no autocommands, so the float keeps the focus. Example: the

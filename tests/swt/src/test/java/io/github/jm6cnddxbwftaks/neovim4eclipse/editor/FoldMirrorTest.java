@@ -41,6 +41,16 @@ class FoldMirrorTest {
 
     private final IDocument document = new Document("l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\n");
     private final List<List<Fold>> sends = new ArrayList<>();
+    /** The skip callback of each list sent: running one is Neovim skipping that list. */
+    private final List<Runnable> skips = new ArrayList<>();
+    /** Whether each list sent keeps Neovim's states (a resend). */
+    private final List<Boolean> keeps = new ArrayList<>();
+    /** Records each list sent (without its number), whether it keeps Neovim's states, and its skip. */
+    private final FoldMirror.Sender send = (list, folds, keep, skipped) -> {
+        sends.add(folds);
+        keeps.add(keep);
+        skips.add(skipped);
+    };
     private Shell shell;
     private ProjectionViewer viewer;
     private ProjectionAnnotationModel model;
@@ -71,7 +81,7 @@ class FoldMirrorTest {
         model.addAnnotation(outer, lines(2, 8));
         model.addAnnotation(first, lines(3, 4));
         model.addAnnotation(second, lines(6, 7));
-        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, sends::add);
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send);
         mirror.send();
         sends.clear();
     }
@@ -98,7 +108,7 @@ class FoldMirrorTest {
     @Test
     void sendsWaitWhileHeldAndResumeSendsThem() {
         boolean[] typing = { true };
-        FoldMirror held = new FoldMirror(viewer, UiExecutor.IMMEDIATE, sends::add, () -> typing[0]);
+        FoldMirror held = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> typing[0], (list, indexes, done) -> done.run());
         try {
             sends.clear();
             model.collapse(first); // a change while Eclipse types (a reconcile, say)
@@ -119,15 +129,324 @@ class FoldMirrorTest {
 
     @Test
     void neovimsStateIsAppliedAndNotSentBack() {
-        mirror.applyNeovimState(List.of(1, 2)); // zc on both methods
+        apply(List.of(1, 2)); // zc on both methods
         assertTrue(first.isCollapsed());
         assertTrue(second.isCollapsed());
         assertFalse(outer.isCollapsed());
         assertEquals(List.of(), sends, "no echo");
 
-        mirror.applyNeovimState(List.of(2)); // zo on the first
+        apply(List.of(2)); // zo on the first
         assertFalse(first.isCollapsed());
         assertTrue(second.isCollapsed());
+    }
+
+    /** As IndentFoldingStrategy.FoldingAnnotation before the ruler has painted it: a collapse does nothing. */
+    private static ProjectionAnnotation ignoringCollapse() {
+        return new ProjectionAnnotation() {
+            @Override
+            public void markCollapsed() {
+                // ignored
+            }
+        };
+    }
+
+    /**
+     * The Generic Editor's fold annotation ignores {@code markCollapsed()} until the ruler has painted
+     * it; this viewer has no ruler, so the annotation here ignores it always. Its model event comes
+     * inside the apply and is not sent, so only reading the state back tells Neovim: that fold alone is
+     * reopened there (a resend of every fold would reset the ones hidden inside closed folds).
+     */
+    @Test
+    void aCollapseEclipseIgnoresIsReopenedInNeovimAlone() {
+        ProjectionAnnotation ignoring = ignoringCollapse();
+        model.removeAnnotation(second);
+        model.addAnnotation(ignoring, lines(6, 7));
+        List<List<Integer>> reopened = new ArrayList<>();
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> false, reopens(reopened));
+        mirror.send();
+        sends.clear();
+
+        apply(List.of(1, 2)); // zc on both methods
+        assertTrue(first.isCollapsed());
+        assertFalse(ignoring.isCollapsed());
+        assertEquals(List.of(List.of(2)), reopened, "the ignored fold, by its index, once");
+        assertEquals(List.of(), sends, "no resend of every fold");
+
+        reopened.clear();
+        apply(List.of(1)); // Neovim reopened it: nothing to change, nothing sent
+        assertEquals(List.of(), reopened);
+        assertEquals(List.of(), sends);
+    }
+
+    /** While Eclipse types, Neovim's folds may lag the text: the reopen waits for resume. */
+    @Test
+    void aCollapseIgnoredWhileEclipseTypesIsReopenedAtResume() {
+        ProjectionAnnotation ignoring = ignoringCollapse();
+        model.removeAnnotation(second);
+        model.addAnnotation(ignoring, lines(6, 7));
+        boolean[] typing = { false };
+        List<List<Integer>> reopened = new ArrayList<>();
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> typing[0], reopens(reopened));
+        mirror.send();
+        sends.clear();
+
+        typing[0] = true;
+        apply(List.of(2));
+        assertEquals(List.of(), reopened, "nothing named while held");
+        typing[0] = false;
+        mirror.resume();
+        assertEquals(List.of(List.of(2)), reopened, "the ignored fold alone, at resume");
+        assertEquals(List.of(), sends, "no resend of every fold");
+        mirror.resume();
+        assertEquals(1, reopened.size(), "nothing more was held");
+    }
+
+    /** A send held too carries Eclipse's states: it goes at resume, and no reopen besides. */
+    @Test
+    void aHeldSendTakesThePlaceOfAHeldReopen() {
+        ProjectionAnnotation ignoring = ignoringCollapse();
+        model.removeAnnotation(second);
+        model.addAnnotation(ignoring, lines(6, 7));
+        boolean[] typing = { false };
+        List<List<Integer>> reopened = new ArrayList<>();
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> typing[0], reopens(reopened));
+        mirror.send();
+        sends.clear();
+
+        typing[0] = true;
+        apply(List.of(2));
+        mirror.send(); // a reconcile while Eclipse types: held
+        typing[0] = false;
+        mirror.resume();
+        assertEquals(List.of(List.of(new Fold(2, 8, false), new Fold(3, 4, false), new Fold(6, 7, false))), sends);
+        assertEquals(List.of(), reopened);
+    }
+
+    /** Neovim's report of its closed folds, about the list the mirror sent last. */
+    private void apply(List<Integer> closed) {
+        mirror.applyNeovimState(mirror.list(), closed);
+    }
+
+    /**
+     * A report read before the newest list reached Neovim names the list before: its indexes point
+     * into that list, so it is dropped, and the next report, about the new list, is applied.
+     */
+    @Test
+    void aReportAboutAnOlderListIsDropped() {
+        long older = mirror.list();
+        model.removeAnnotation(first); // a reconcile: lines 3-4 fold no more, so index 1 is 6-7 now
+        mirror.send();
+        assertTrue(mirror.list() > older);
+
+        mirror.applyNeovimState(older, List.of(1)); // zc on 3-4, read before the new list arrived
+        assertFalse(second.isCollapsed(), "index 1 of the old list is not this list's index 1");
+        apply(List.of(1)); // zc on 6-7, about the new list
+        assertTrue(second.isCollapsed());
+    }
+
+    /**
+     * Neovim skipped the newest list (its window showed {@code q:}) and keeps reporting the one
+     * before: the first such report sends the folds again, once, and the reports about the new list
+     * are applied.
+     */
+    @Test
+    void aSkippedListIsSentAgainAtTheFirstReportAboutAnOlderOne() {
+        long older = mirror.list();
+        model.removeAnnotation(second); // a reconcile while q: is open
+        sends.clear();
+        mirror.send();
+        skips.get(skips.size() - 1).run(); // Neovim skipped it
+        sends.clear();
+
+        keeps.clear();
+        mirror.applyNeovimState(older, List.of(1)); // the first key after q: closed
+        assertEquals(1, sends.size(), "sent again");
+        assertEquals(List.of(true), keeps, "keeping Neovim's states, which the dropped reports held");
+        assertFalse(first.isCollapsed(), "the stale report itself is not applied");
+        mirror.applyNeovimState(older, List.of(1)); // read before the resend landed
+        assertEquals(1, sends.size(), "once");
+        apply(List.of(1));
+        assertTrue(first.isCollapsed(), "a report about the resent list is applied");
+    }
+
+    /**
+     * Folding turned off while {@code q:} is open: Neovim skipped the empty list and keeps its folds.
+     * The first report about the list before sends the empty list again, though Eclipse folds no more.
+     */
+    @Test
+    void aSkippedEmptyListIsSentAgainToo() {
+        long older = mirror.list();
+        viewer.disableProjection(); // sends the empty list
+        assertEquals(List.of(), last());
+        skips.get(skips.size() - 1).run();
+        sends.clear();
+        mirror.applyNeovimState(older, List.of(1));
+        assertEquals(List.of(List.of()), sends);
+    }
+
+    /** A resend held while Eclipse types keeps Neovim's states when it goes, at resume. */
+    @Test
+    void aHeldResendStillKeepsNeovimsStates() {
+        boolean[] typing = { false };
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> typing[0], (list, indexes, done) -> done.run());
+        mirror.send();
+        long older = mirror.list();
+        mirror.send();
+        skips.get(skips.size() - 1).run();
+        sends.clear();
+        keeps.clear();
+
+        typing[0] = true;
+        mirror.applyNeovimState(older, List.of(1));
+        assertEquals(List.of(), sends, "held");
+        typing[0] = false;
+        mirror.resume();
+        assertEquals(List.of(true), keeps);
+    }
+
+    /** A report read before the newest list landed is dropped, and nothing is sent: that list is on its way. */
+    @Test
+    void aReportAboutAnOlderListSendsNothingWhenTheNewestWasNotSkipped() {
+        long older = mirror.list();
+        model.removeAnnotation(second);
+        mirror.send();
+        sends.clear();
+        mirror.applyNeovimState(older, List.of(1));
+        assertEquals(List.of(), sends);
+    }
+
+    /** A skip of a list that a newer one replaced says nothing about the newer one. */
+    @Test
+    void aSkipOfAnOlderListDoesNotMarkTheNewest() {
+        long older = mirror.list();
+        mirror.send();
+        Runnable firstSkip = skips.get(skips.size() - 1);
+        mirror.send();
+        firstSkip.run();
+        sends.clear();
+        mirror.applyNeovimState(older, List.of(1));
+        assertEquals(List.of(), sends);
+    }
+
+    /** A reopener that records what it is asked and is done at once. */
+    private static FoldMirror.Reopener reopens(List<List<Integer>> reopened) {
+        return (list, indexes, done) -> {
+            reopened.add(indexes);
+            done.run();
+        };
+    }
+
+    /** A reopener whose reopens stay on their way until the test finishes them. */
+    private static final class SlowReopens implements FoldMirror.Reopener {
+        final List<List<Integer>> asked = new ArrayList<>();
+        private final List<Runnable> onTheirWay = new ArrayList<>();
+
+        @Override
+        public void reopen(long list, List<Integer> indexes, Runnable done) {
+            asked.add(indexes);
+            onTheirWay.add(done);
+        }
+
+        /** Every reopen asked so far is over: ran, skipped or failed alike. */
+        void finish() {
+            List<Runnable> done = List.copyOf(onTheirWay);
+            onTheirWay.clear();
+            done.forEach(Runnable::run);
+        }
+    }
+
+    /**
+     * Keys typed before a reopen is done each report the fold still closed: no second reopen. Once
+     * it is done, whether or not Neovim reported anything (a reopen dropped because the editor's
+     * window showed another buffer reports nothing), a new close that Eclipse ignores is reopened.
+     */
+    @Test
+    void aReopenOnItsWayIsNotAskedForAgain() {
+        ProjectionAnnotation ignoring = ignoringCollapse();
+        model.removeAnnotation(second);
+        model.addAnnotation(ignoring, lines(6, 7));
+        SlowReopens reopens = new SlowReopens();
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> false, reopens);
+        mirror.send();
+
+        apply(List.of(2)); // zc
+        apply(List.of(2)); // j, before the reopen is done
+        apply(List.of(2)); // k
+        assertEquals(List.of(List.of(2)), reopens.asked, "one reopen");
+
+        reopens.finish(); // dropped: Neovim still has the fold closed, and reported nothing
+        apply(List.of(2)); // the next key
+        assertEquals(List.of(List.of(2), List.of(2)), reopens.asked, "asked again once over");
+    }
+
+    /** A reopen for the list before a send says nothing about the new list's folds. */
+    @Test
+    void aReopenForAnOlderListDoesNotFreeTheNewOnes() {
+        ProjectionAnnotation ignoring = ignoringCollapse();
+        model.removeAnnotation(second);
+        model.addAnnotation(ignoring, lines(6, 7));
+        SlowReopens reopens = new SlowReopens();
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> false, reopens);
+        mirror.send();
+
+        apply(List.of(2));
+        mirror.send(); // a new list: nothing is on its way for it
+        apply(List.of(2));
+        assertEquals(2, reopens.asked.size());
+        reopens.onTheirWay.get(0).run(); // the old list's reopen is over
+        apply(List.of(2));
+        assertEquals(2, reopens.asked.size(), "the new list's reopen is still on its way");
+    }
+
+    /**
+     * A fold held while Eclipse typed, then asked for by a report that ran after the Esc and before
+     * the resume: the resume does not ask for it again while it is on its way.
+     */
+    @Test
+    void aHeldReopenAskedForSinceIsNotAskedAgainAtResume() {
+        ProjectionAnnotation ignoring = ignoringCollapse();
+        model.removeAnnotation(second);
+        model.addAnnotation(ignoring, lines(6, 7));
+        boolean[] typing = { false };
+        SlowReopens reopens = new SlowReopens();
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> typing[0], reopens);
+        mirror.send();
+
+        typing[0] = true;
+        apply(List.of(2)); // held
+        typing[0] = false; // Esc
+        apply(List.of(2)); // a report that ran before the resume
+        mirror.resume();
+        assertEquals(List.of(List.of(2)), reopens.asked, "one reopen");
+    }
+
+    /** Insert mode ended and began again before the resume ran: the reopen keeps waiting. */
+    @Test
+    void aResumeWhileEclipseTypesAgainKeepsTheReopenHeld() {
+        ProjectionAnnotation ignoring = ignoringCollapse();
+        model.removeAnnotation(second);
+        model.addAnnotation(ignoring, lines(6, 7));
+        boolean[] typing = { true };
+        List<List<Integer>> reopened = new ArrayList<>();
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> typing[0], reopens(reopened));
+        typing[0] = false;
+        mirror.send();
+        typing[0] = true;
+
+        apply(List.of(2));
+        mirror.resume(); // Esc, then i before the resume ran
+        assertEquals(List.of(), reopened);
+        typing[0] = false;
+        mirror.resume();
+        assertEquals(List.of(List.of(2)), reopened);
     }
 
     @Test
@@ -157,7 +476,7 @@ class FoldMirrorTest {
             }
         };
         mirror.close();
-        mirror = new FoldMirror(viewer, ui, sends::add);
+        mirror = new FoldMirror(viewer, ui, send);
 
         // While Neovim's zc is applied on the UI thread, JDT's reconciler adds a fold on its own.
         // (Adding a listener calls it at once, so it acts only once armed.)
@@ -180,7 +499,7 @@ class FoldMirrorTest {
         queued.clear(); // the sends scheduled while listening started: Neovim has these folds
         sends.clear();
         armed[0] = true;
-        mirror.applyNeovimState(List.of(1));
+        apply(List.of(1));
         assertTrue(first.isCollapsed());
         assertFalse(reconciler[0].isAlive(), "the reconciler's change finished");
 
@@ -196,12 +515,12 @@ class FoldMirrorTest {
     void foldsInsideAClosedOneKeepEclipsesState() {
         model.collapse(first);
         sends.clear();
-        mirror.applyNeovimState(List.of(0)); // zM: Neovim reports the outer fold alone
+        apply(List.of(0)); // zM: Neovim reports the outer fold alone
         assertTrue(outer.isCollapsed());
         assertTrue(first.isCollapsed(), "kept");
         assertFalse(second.isCollapsed(), "kept");
 
-        mirror.applyNeovimState(List.of()); // zR
+        apply(List.of()); // zR
         assertFalse(outer.isCollapsed());
         assertFalse(first.isCollapsed());
     }

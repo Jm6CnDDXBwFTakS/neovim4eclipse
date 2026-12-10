@@ -2,14 +2,15 @@
 -- SPDX-License-Identifier: EPL-2.0
 
 -- Eclipse's folds mirrored into Neovim (docs/design/FOLDING.md): LuaScripts.FOLDS (the module and
--- the opt-out), SET_FOLDS (Eclipse's regions become manual folds) and the snapshot's fold element
--- (which folds are closed). Which regions Eclipse sends and how Neovim's answer becomes "collapse
+-- the opt-out), SET_FOLDS (Eclipse's regions become manual folds, with the list's number),
+-- REOPEN_FOLDS (a collapse Eclipse ignored, undone in Neovim) and the snapshot's fold elements
+-- (which folds are closed, and the number of the list they index into). Which regions Eclipse sends and how Neovim's answer becomes "collapse
 -- these, expand those" is FoldRegionsTest; keys through the session, NeovimSessionIntegrationTest.
 
 local t = ...
 
 -- The snapshot's fold element, by position (see the STATE_SNAPSHOT comment).
-local FOLDS = 13
+local FOLDS, FOLDS_LIST = 13, 16
 
 local function lines(n)
   local list = {}
@@ -20,13 +21,18 @@ local function lines(n)
   return vim.api.nvim_get_current_buf()
 end
 
---- Runs SET_FOLDS for the current buffer with { first, last, collapsed } triples.
-local function set_folds(folds)
-  local args = { tostring(vim.api.nvim_get_current_buf()) }
+local lists_sent = 0
+
+--- Runs SET_FOLDS for the current buffer with { first, last, collapsed } triples, numbered as
+--- editor/FoldMirror numbers its lists (each list a new number), keeping Neovim's states with
+--- `keep` (a resend). Returns the number, and what SET_FOLDS returned (true when it set them).
+local function set_folds(folds, keep)
+  lists_sent = lists_sent + 1
+  local args = { tostring(vim.api.nvim_get_current_buf()), tostring(lists_sent), keep and '1' or '0' }
   for _, f in ipairs(folds) do
     vim.list_extend(args, { tostring(f[1]), tostring(f[2]), f[3] and '1' or '0' })
   end
-  t.run('SET_FOLDS', args)
+  return lists_sent, t.run('SET_FOLDS', args)
 end
 
 --- The closed folds Neovim shows, outermost only, as 'first-last' strings.
@@ -45,6 +51,11 @@ end
 
 local function snapshot_folds()
   return t.run('STATE_SNAPSHOT', '0', '1')[FOLDS]
+end
+
+--- The snapshot's number of the fold list its folds index into.
+local function snapshot_list()
+  return t.run('STATE_SNAPSHOT', '0', '1')[FOLDS_LIST]
 end
 
 local function enabled()
@@ -171,13 +182,127 @@ t.test('a global foldmethod=indent is replaced in the window only, and an empty 
   t.eq('indent', vim.go.foldmethod, 'the global value is the user\'s')
 end)
 
+t.test('a resend keeps Neovim\'s states for the folds whose range is unchanged', function()
+  enabled()
+  lines(30)
+  set_folds({ { 1, 20, false }, { 3, 8, false }, { 10, 15, false } })
+  t.type('3Gzc') -- Eclipse dropped this report: the list was skipped meanwhile
+  set_folds({ { 1, 20, false }, { 3, 8, false }, { 22, 25, true } }, true)
+  t.eq({ '3-8', '22-25' }, shown_closed(), 'the method as Neovim had it; the new fold as Eclipse sent it')
+  t.eq(true, vim.wo.foldenable, 'folding stays on')
+  set_folds({ { 1, 20, false }, { 3, 8, false }, { 22, 25, true } })
+  t.eq({ '22-25' }, shown_closed(), 'a plain send takes Eclipse\'s states')
+end)
+
 t.test('a buffer that is not current is left alone', function()
   enabled()
   local other = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_set_lines(other, 0, -1, false, { 'a', 'b', 'c' })
   lines(10)
-  t.run('SET_FOLDS', { tostring(other), '1', '3', '1' })
+  t.eq(nil, t.run('SET_FOLDS', { tostring(other), '1', '0', '1', '3', '1' }), 'skipped: returns nothing')
+  t.eq(true, select(2, set_folds({ { 1, 3, false } })), 'set: returns true')
   t.eq(nil, vim.b[other].neovim4eclipse_folds)
+end)
+
+-- ---- REOPEN_FOLDS: a collapse Eclipse ignored ----
+
+--- Runs REOPEN_FOLDS for these indexes, into the list the buffer has unless `list` is given.
+local function reopen(ids, buf, list)
+  buf = buf or vim.api.nvim_get_current_buf()
+  local args = { tostring(buf), tostring(list or vim.b[buf].neovim4eclipse_folds_list or -1) }
+  for _, id in ipairs(ids) do
+    args[#args + 1] = tostring(id)
+  end
+  return t.run('REOPEN_FOLDS', args)
+end
+
+t.test('only the listed folds open, one level: the folds inside keep their state', function()
+  enabled()
+  lines(30)
+  -- A class 1-20 with methods 3-8 and 10-15 (indexes 0, 1, 2), and a fold 22-25 (index 3).
+  set_folds({ { 1, 20, false }, { 3, 8, false }, { 10, 15, false }, { 22, 25, false } })
+  t.type('zM')
+  t.eq({ '1-20', '22-25' }, shown_closed())
+  reopen({ 3 }) -- Eclipse collapsed the class, not 22-25
+  t.eq({ '1-20' }, shown_closed(), 'only 22-25 opened')
+  reopen({ 0 })
+  t.eq({ '3-8', '10-15' }, shown_closed(), 'the class opened one level: zM had closed its methods')
+  t.eq({ 1, 2 }, snapshot_folds(), 'and the snapshot read next lists them')
+end)
+
+t.test('a fold and one inside it, both listed: one level still', function()
+  enabled()
+  lines(30)
+  set_folds({ { 1, 20, true }, { 3, 8, true } })
+  reopen({ 0, 1 })
+  t.eq({ '3-8' }, shown_closed(), 'the method was hidden when the class was opened: it stays closed')
+end)
+
+t.test('a reopen into a list the buffer no longer has does nothing', function()
+  enabled()
+  lines(30)
+  local old = set_folds({ { 1, 20, true }, { 22, 25, true } })
+  local new = set_folds({ { 22, 25, true } })
+  t.eq(new, snapshot_list(), 'the snapshot names the list its indexes point into')
+  reopen({ 1 }, nil, old) -- index 1 was 22-25 in the old list; in the new one it is nothing
+  reopen({ 0 }, nil, old) -- index 0 was 1-20; in the new one it is 22-25
+  t.eq({ '22-25' }, shown_closed())
+  reopen({ 0 }, nil, new)
+  t.eq({}, shown_closed())
+end)
+
+t.test('the snapshot names no list where no folds were set', function()
+  enabled()
+  lines(10)
+  t.eq(-1, snapshot_list())
+  set_folds({ { 2, 5, false } })
+  set_folds({})
+  t.eq(-1, snapshot_list(), 'folding turned off: no list')
+end)
+
+t.test('a reopen in insert mode leaves insert mode alone', function()
+  enabled()
+  lines(30)
+  set_folds({ { 1, 20, true }, { 22, 25, false } })
+  local modes = {}
+  t.during('25Go', function()
+    local id = vim.api.nvim_create_autocmd('ModeChanged', {
+      callback = function()
+        modes[#modes + 1] = vim.v.event.new_mode
+      end,
+    })
+    reopen({ 0 })
+    vim.api.nvim_del_autocmd(id)
+    t.eq('i', vim.api.nvim_get_mode().mode, 'still inserting')
+  end)
+  t.eq({}, modes, 'no ModeChanged: the plug-in would take insert mode as ended')
+  t.eq({}, shown_closed(), 'the class opened')
+end)
+
+t.test('a listed fold that is open, inside a closed fold or unknown is left alone', function()
+  enabled()
+  lines(30)
+  set_folds({ { 1, 20, true }, { 3, 8, true }, { 22, 25, false } })
+  reopen({ 1, 2, 7 }) -- 3-8 is hidden in the closed class, 22-25 is open, 7 is no fold
+  t.eq({ '1-20' }, shown_closed())
+  vim.cmd('1foldopen')
+  t.eq({ '3-8' }, shown_closed(), 'the method kept its state')
+end)
+
+t.test('reopen does nothing during zn, in another buffer, or where no folds were set', function()
+  enabled()
+  local other = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_lines(other, 0, -1, false, { 'a', 'b', 'c' })
+  lines(20)
+  set_folds({ { 3, 8, true } })
+  reopen({ 0 }, other, vim.b.neovim4eclipse_folds_list) -- this buffer's list number, another buffer
+  t.eq({ '3-8' }, shown_closed(), 'another buffer named: nothing here changes')
+  t.type('zn')
+  reopen({ 0 })
+  t.type('zi')
+  t.eq({ '3-8' }, shown_closed(), 'zi brings back the fold zn hid')
+  set_folds({})
+  reopen({ 0 }) -- folding off: no error
 end)
 
 -- ---- the snapshot's fold element ----

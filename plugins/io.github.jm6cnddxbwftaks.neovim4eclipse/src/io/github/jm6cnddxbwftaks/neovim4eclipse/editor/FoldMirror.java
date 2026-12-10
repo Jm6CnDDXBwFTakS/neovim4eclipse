@@ -9,8 +9,10 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -67,6 +69,29 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions.Region;
  * sends what was held. The list last sent stays the one Neovim has, so the state Neovim reports
  * meanwhile still maps to the right annotations.
  *
+ * <p><b>Folds Eclipse refuses.</b> An editor may ignore a collapse. The Generic Editor (where
+ * {@code .txt} and other plain files open since Eclipse 4.36, 2025-06) folds by indentation, and its
+ * fold annotation's {@code markCollapsed()} does nothing until the ruler has painted that fold over
+ * more than one line, an old workaround of Eclipse's (bug 85874). The ruler paints the folds that
+ * overlap the screen, and a fold stays collapsible once painted; but a fold no part of which has been
+ * on the screen since Eclipse made it (at opening, or at a reconcile), or one Neovim closes before
+ * the ruler's first paint, stays expanded. The model's change event still fires, inside the apply,
+ * where it is taken as Neovim's own (no echo), so nothing else tells Neovim.
+ * {@link #applyNeovimState} therefore reads back each fold it collapsed, and has Neovim open the ones
+ * Eclipse left expanded ({@code FoldsPort.reopenFoldsAsync}), one level each: the folds inside keep
+ * their state, as they would after a {@code zo}. The session then reads Neovim's state as after a
+ * key, so a closed fold that the reopen shows is collapsed in Eclipse too (or reopened in turn, if
+ * Eclipse ignores that one as well), and the caret follows Neovim's cursor. Example: {@code zM} in
+ * a long {@code .txt} file collapses the folds the ruler has drawn; the others open again in
+ * Neovim, as Eclipse's own Collapse All leaves them open in this editor. Only collapses are read back: no editor is known to ignore an
+ * expand. A reopen on its way is not asked for again ({@code reopening}): the keys typed before it
+ * lands would each ask, and a late one could undo a {@code zc} typed once the ruler has drawn the
+ * fold. While Eclipse types, the reopen waits for {@link #resume()}, like a send.
+ *
+ * <p>Painting the ruler at once and trying again does not help: on Linux neither
+ * {@code Control.update()} nor the ruler column's {@code redraw()} paints before it returns (GTK
+ * paints at its next frame), so the fold is still unpainted at the retry.
+ *
  * <p>When projection is off (the user turned folding off in the editor), Neovim gets an empty list,
  * which turns folding off in Neovim's window too; turning it on sends the regions again.
  *
@@ -81,14 +106,85 @@ final class FoldMirror implements AutoCloseable {
     private final ProjectionViewer viewer;
     private final UiExecutor ui;
     /** Sends the folds to Neovim ({@code FoldsPort.setFoldsAsync} for this editor's buffer). */
-    private final Consumer<List<Fold>> sender;
+    private final Sender sender;
+
+    /**
+     * Sends a fold list to Neovim with its number ({@code FoldsPort.setFoldsAsync}); Neovim keeps the
+     * number beside the folds and reports it with their state. {@code skipped} runs, on any thread,
+     * when the list did not reach Neovim's window (its window showed another buffer, as with the
+     * command-line window {@code q:} open). With {@code keepNeovimStates} the folds whose range is
+     * unchanged keep Neovim's state (a resend, see {@code skippedList}).
+     */
+    @FunctionalInterface
+    interface Sender {
+        void send(long list, List<Fold> folds, boolean keepNeovimStates, Runnable skipped);
+    }
+    /**
+     * Opens folds in Neovim by their index in {@link #sent} ({@code FoldsPort.reopenFoldsAsync}): the
+     * folds Neovim closed and Eclipse would not collapse; see "Folds Eclipse refuses" above.
+     */
+    private final Reopener reopener;
+
+    /**
+     * Opens folds in Neovim ({@code FoldsPort.reopenFoldsAsync}) and runs {@code done}, on any thread,
+     * once that is no longer on its way: ran, skipped or failed.
+     */
+    @FunctionalInterface
+    interface Reopener {
+        void reopen(long list, List<Integer> indexes, Runnable done);
+    }
+
+    /**
+     * Numbers for the fold lists sent, unique among every editor's mirror (one Neovim buffer can be
+     * mirrored by one editor, then by the next one after a re-attach), so a report about one list is
+     * never taken for another's.
+     */
+    private static final AtomicLong LISTS = new AtomicLong();
     /** True while sends must wait (Eclipse is typing in insert mode); see the class comment. */
     private final BooleanSupplier hold;
     /** A send was held; {@link #resume()} makes it. UI thread. */
     private boolean held;
+    /**
+     * Folds (indexes in {@link #sent}) whose reopen is on its way. Each key's report until it lands
+     * asks to collapse them again, Eclipse ignores that again, and a second reopen would follow; one
+     * queued behind a {@code zc} typed once the ruler has drawn the fold would undo that {@code zc}.
+     * An index leaves the set in one place, when its reopen is done (ran, skipped or failed: the
+     * {@link Reopener}'s {@code done}), so a reopen Neovim dropped never blocks a later one; the set
+     * also empties when a new list is sent. UI thread.
+     */
+    private final Set<Integer> reopening = new HashSet<>();
+    /**
+     * Folds Eclipse ignored while sends were held (Eclipse typing): {@link #resume()} reopens them,
+     * unless a whole send was held, which carries Eclipse's states anyway. UI thread.
+     */
+    private final Set<Integer> heldReopens = new TreeSet<>();
 
     /** The list last sent; Neovim reports folds by their index in it. */
     private List<Fold> sent = List.of();
+    /**
+     * The number {@link #sent} went to Neovim with; -1 before the first send. A fold report names the
+     * list Neovim had when it read its folds, and one about another list is dropped: its indexes
+     * point into that list. Example: a reconcile sends a new list while a key's report about the old
+     * one is on its way; applied to the new list, index 2 could be another fold. UI thread.
+     */
+    private long list = -1;
+    /**
+     * The number of a list Neovim skipped ({@link Sender}'s {@code skipped}), while it is the newest;
+     * -1 otherwise. Neovim then keeps the list before, and every report names that one and is
+     * dropped: Eclipse would stop following {@code zc} and {@code zo}. So the first report about an
+     * older list sends the folds again, once: by then Neovim's window shows the buffer again (a
+     * report comes only from the attached editor's window). Only a skipped list is resent: a report
+     * about an older list is also what a key's report read before the newest list landed looks
+     * like, and that one needs no resend. Example: {@code 3dd} then {@code q:} in the Generic
+     * Editor; its reconcile, a moment later, sends while {@code q:} is open; the first key after
+     * {@code q:} closes sends again. The resend keeps Neovim's states for the folds whose range is
+     * unchanged ({@code keepNeovimStates}): those are the user's, set while their reports were
+     * dropped, and that first report may be the {@code zc} that a resend with Eclipse's states would
+     * undo. UI thread.
+     */
+    private long skippedList = -1;
+    /** The next send keeps Neovim's states ({@link Sender}); set by a resend, held with it. UI thread. */
+    private boolean keepNeovimStates;
     /**
      * The annotations behind each sent fold, by index. Usually one; two annotations over the same
      * lines become one fold ({@link FoldRegions#forNeovim}) and are collapsed and expanded together.
@@ -121,15 +217,18 @@ final class FoldMirror implements AutoCloseable {
         }
     };
 
-    FoldMirror(ProjectionViewer viewer, UiExecutor ui, Consumer<List<Fold>> sender) {
-        this(viewer, ui, sender, () -> false);
+    /** For tests: never held, and a collapse the editor ignores is not reported back. */
+    FoldMirror(ProjectionViewer viewer, UiExecutor ui, Sender sender) {
+        this(viewer, ui, sender, () -> false, (list, indexes, done) -> done.run());
     }
 
-    FoldMirror(ProjectionViewer viewer, UiExecutor ui, Consumer<List<Fold>> sender, BooleanSupplier hold) {
+    FoldMirror(ProjectionViewer viewer, UiExecutor ui, Sender sender, BooleanSupplier hold,
+            Reopener reopener) {
         this.viewer = viewer;
         this.ui = ui;
         this.sender = sender;
         this.hold = hold;
+        this.reopener = reopener;
         viewer.addProjectionListener(projectionListener);
         listenToModel();
     }
@@ -171,11 +270,13 @@ final class FoldMirror implements AutoCloseable {
             return;
         }
         held = false;
+        reopening.clear(); // the indexes named the old list
+        heldReopens.clear();
         IDocument document = viewer.getDocument();
         if (!folding() || document == null) {
             sent = List.of();
             annotationsByIndex = List.of();
-            sender.accept(List.of());
+            sendNumbered(List.of());
             return;
         }
         // The lines of each annotation, and the annotations behind each range (see annotationsByIndex).
@@ -200,7 +301,21 @@ final class FoldMirror implements AutoCloseable {
         }
         sent = folds;
         annotationsByIndex = annotations;
-        sender.accept(folds);
+        sendNumbered(folds);
+    }
+
+    /** Sends {@code folds} under a new number, noting it if Neovim skips it. UI thread. */
+    private void sendNumbered(List<Fold> folds) {
+        long number = LISTS.incrementAndGet();
+        list = number;
+        skippedList = -1;
+        boolean keep = keepNeovimStates;
+        keepNeovimStates = false;
+        sender.send(number, folds, keep, () -> ui.asyncExec(() -> {
+            if (list == number) { // a newer list replaces it anyway
+                skippedList = number;
+            }
+        }));
     }
 
     /**
@@ -228,8 +343,15 @@ final class FoldMirror implements AutoCloseable {
 
     /** Sends what was held while Eclipse typed, if anything ({@link #send()}). UI thread. */
     void resume() {
-        if (held && !closed) {
+        if (closed) {
+            return;
+        }
+        if (held) {
             send();
+        } else if (!heldReopens.isEmpty() && !hold.getAsBoolean()) { // typing again (Esc, then i): wait
+            List<Integer> indexes = List.copyOf(heldReopens);
+            heldReopens.clear();
+            reopen(indexes);
         }
     }
 
@@ -263,11 +385,27 @@ final class FoldMirror implements AutoCloseable {
 
     /**
      * Collapses and expands Eclipse's folds to match Neovim's (the outermost closed folds' indexes,
-     * read after a key). Folds inside a closed one keep Eclipse's state ({@link FoldRegions#stateChange}).
-     * Must run before the caret is moved, so that the caret lands on text that is shown. UI thread.
+     * read after a key or a reopen). Folds inside a closed one keep Eclipse's state
+     * ({@link FoldRegions#stateChange}). A report whose {@code reportedList} is not the number of the
+     * list sent last ({@link #list}) is dropped, its indexes pointing into another list; when that
+     * newest list was skipped by Neovim ({@code skippedList}), the folds are sent again, once. Must
+     * run before the caret is moved, so that the caret lands on text that is shown. UI thread.
      */
-    void applyNeovimState(List<Integer> closedInNeovim) {
-        if (closed || !folding() || sent.isEmpty()) {
+    void applyNeovimState(long reportedList, List<Integer> closedInNeovim) {
+        if (closed) {
+            return;
+        }
+        // Before the checks below: a skipped empty list (folding turned off, or every fold gone,
+        // while q: was open) must be sent again too, or Neovim keeps folds Eclipse no longer has.
+        if (reportedList != list) { // another list's indexes: dropped
+            if (skippedList == list) { // Neovim never got the newest list: once, send it again
+                skippedList = -1;
+                keepNeovimStates = true;
+                send();
+            }
+            return;
+        }
+        if (!folding() || sent.isEmpty()) {
             return;
         }
         List<Boolean> collapsed = new ArrayList<>(annotationsByIndex.size());
@@ -292,6 +430,49 @@ final class FoldMirror implements AutoCloseable {
         } finally {
             applyingNeovimState = false;
         }
+        // Read back what Eclipse did. A collapse the editor ignored fired its model event inside this
+        // apply, taken as Neovim's own above, so nothing else would tell Neovim: open those folds in
+        // Neovim, and only those (a resend of every fold would also reset the folds hidden inside a
+        // closed one, which Neovim keeps as Vim does). While Eclipse types, the folds Neovim has may
+        // lag the text, so the reopen waits for resume(), after the typed text reached Neovim.
+        List<Integer> refused = stillExpanded(change.collapse()).stream()
+                .filter(index -> !reopening.contains(index)) // asked for already, on its way
+                .toList();
+        if (!refused.isEmpty()) {
+            if (hold.getAsBoolean()) {
+                heldReopens.addAll(refused);
+            } else {
+                reopen(refused);
+            }
+        }
+    }
+
+    /** The number the folds last sent went with ({@link Sender}); -1 before the first send. */
+    long list() {
+        return list;
+    }
+
+    private void reopen(List<Integer> indexes) {
+        reopening.addAll(indexes);
+        // A fold held while Eclipse typed and asked for since (a report that came after the Esc,
+        // before resume ran) is on its way now: resume must not ask again.
+        heldReopens.removeAll(indexes);
+        long forList = list;
+        // done comes after the reopen's own fold report was queued to the UI thread, so that report
+        // is applied while the folds are still marked as on their way. An index of an older list
+        // (a send came between) says nothing about the new one.
+        reopener.reopen(forList, indexes, () -> ui.asyncExec(() -> {
+            if (list == forList) {
+                reopening.removeAll(indexes);
+            }
+        }));
+    }
+
+    /** Of the folds at these indexes, the ones Eclipse shows expanded (none of their annotations collapsed). */
+    private List<Integer> stillExpanded(List<Integer> toCollapse) {
+        return toCollapse.stream()
+                .filter(index -> annotationsByIndex.get(index).stream().noneMatch(ProjectionAnnotation::isCollapsed))
+                .toList();
     }
 
     // ---- the caret ----

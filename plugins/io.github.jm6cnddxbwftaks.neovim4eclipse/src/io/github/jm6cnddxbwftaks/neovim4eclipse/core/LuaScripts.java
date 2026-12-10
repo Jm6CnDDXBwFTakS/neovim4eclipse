@@ -47,7 +47,7 @@ final class LuaScripts {
     /**
      * Everything the UI needs after a key, in ONE round trip:
      * {@code {cursor_line, cursor_col, vstart_line, vstart_col, vend_line, vend_col, mode, recording,
-     * statusline, bufnr, block, full_mode, folds, winid, stamp}}. {@code bufnr} tells whether the cursor is still in the
+     * statusline, bufnr, block, full_mode, folds, winid, stamp, folds_list}}. {@code bufnr} tells whether the cursor is still in the
      * buffer Eclipse shows (Neovim may just have jumped to another file), {@code winid} whether it is
      * still in the attached editor's window (docs/design/WINDOWS.md). {@code full_mode} is
      * {@code nvim_get_mode().mode} ({@code "n"}, {@code "no"}, {@code "c"}, ...), the mode the editor
@@ -77,7 +77,8 @@ final class LuaScripts {
      * comment, "Which line is newer"); with {@code "0"}, or before that module is loaded, the line
      * is {@code {false}} (no line) and the stamp -1. The second, {@code "1"} when folding is on ({@link #FOLDS}), adds {@code folds}:
      * the indexes of the outermost closed folds, from the fold module's {@code poll} (the per-key
-     * trigger); with {@code "0"} it is an empty list that nothing reads. Messages and the pending command ({@code showcmd}) are not read here: Neovim
+     * trigger), and {@code folds_list}, the number of the fold list they index into ({@code list},
+     * -1 for none); with {@code "0"} they are an empty list and -1, which nothing reads. Messages and the pending command ({@code showcmd}) are not read here: Neovim
      * sends them as UI events ({@code ext_messages}; see {@code StatusTracker}).
      */
     static final String STATE_SNAPSHOT = """
@@ -115,13 +116,15 @@ final class LuaScripts {
                 block[#block + 1] = line[2][3] -- its last byte
               end
             end
-            local folds = {}
-            if want_folds and package.loaded['neovim4eclipse.folds'] then
-              folds = package.loaded['neovim4eclipse.folds'].poll(vim.api.nvim_get_current_win())
+            local folds, folds_list = {}, -1
+            local fold_module = package.loaded['neovim4eclipse.folds']
+            if want_folds and fold_module then
+              folds = fold_module.poll(vim.api.nvim_get_current_win())
+              folds_list = fold_module.list(vim.api.nvim_get_current_buf())
             end
             return { c[1], c[2], s[2], s[3], e[2], e[3], mode, vim.fn.reg_recording(), statusline,
                      vim.api.nvim_get_current_buf(), block, vim.api.nvim_get_mode().mode, folds,
-                     vim.api.nvim_get_current_win(), stamp }
+                     vim.api.nvim_get_current_win(), stamp, folds_list }
             """;
 
     /**
@@ -1087,29 +1090,65 @@ final class LuaScripts {
 
     /**
      * Replaces the folds of the window showing a buffer with Eclipse's (argument: one list, of the
-     * buffer number, then first line, last line, {@code "1"} if collapsed, per fold, from
-     * {@code util/FoldRegions.toLuaArgs}). Done only when that buffer is in the editor's window ({@link #WINDOWS}' {@code editor_window}: the current one, or the one under a plug-in's float Neovim is in): folds
-     * belong to a window, and another buffer gets its folds when Eclipse shows it. With the number
-     * alone the editor cannot fold, and folding is turned off in the window. How: {@link #FOLDS}'
+     * buffer number, the list's number, {@code "1"} to keep Neovim's states (a resend), then first
+     * line, last line, {@code "1"} if collapsed, per fold, from {@code util/FoldRegions.toLuaArgs}).
+     * The list's number is kept with the folds and read back by {@link #STATE_SNAPSHOT} and
+     * {@link #REOPEN_FOLDS}. Done only when that buffer is in the editor's window ({@link #WINDOWS}'
+     * {@code editor_window}: the current one, or the one under a plug-in's float Neovim is in):
+     * folds belong to a window. Returns {@code true} when it set the folds, nothing when it skipped
+     * them; editor/FoldMirror sends a skipped list again. With the first three arguments alone the
+     * editor cannot fold, and folding is turned off in the window. How: {@link #FOLDS}'
      * {@code set}. Sent only when folding is on, so the module is always there.
      *
-     * <p>Example: {@code { 3, 1, 20, 0, 10, 15, 1 }} gives buffer 3 an open fold over lines 1-20 with a
-     * closed one over lines 10-15 inside it; {@code zj} from line 1 then goes to line 10.
+     * <p>Example: {@code { 3, 7, 0, 1, 20, 0, 10, 15, 1 }} gives buffer 3, as list 7, an open fold over
+     * lines 1-20 with a closed one over lines 10-15 inside it; {@code zj} from line 1 then goes to
+     * line 10.
      */
     static final String SET_FOLDS = """
             local args = ...
-            local buf = tonumber(args[1])
+            local buf, number, keep = tonumber(args[1]), tonumber(args[2]), args[3] == '1'
             local folds = package.loaded['neovim4eclipse.folds']
             local windows = package.loaded['neovim4eclipse.windows']
             local win = windows and windows.editor_window() or vim.api.nvim_get_current_win()
-            if not folds or not buf or vim.api.nvim_win_get_buf(win) ~= buf then
+            if not folds or not buf or not number or vim.api.nvim_win_get_buf(win) ~= buf then
               return
             end
             local list = {}
-            for i = 2, #args - 2, 3 do
+            for i = 4, #args - 2, 3 do
               list[#list + 1] = { tonumber(args[i]), tonumber(args[i + 1]), args[i + 2] == '1' }
             end
-            vim.api.nvim_win_call(win, function() folds.set(buf, list) end)
+            vim.api.nvim_win_call(win, function() folds.set(buf, list, number, keep) end)
+            return true
+            """;
+
+    /**
+     * Opens folds Eclipse would not collapse, so that Neovim shows them as Eclipse does (argument: one
+     * list, of the buffer number, the number of the fold list the indexes point into, then the folds'
+     * 0-based indexes in that list). Only those folds change, one level each, and only where each is
+     * still an outermost closed fold; the folds inside keep their state. Done only when that buffer
+     * is in the editor's window, as for {@link #SET_FOLDS}, and only when the buffer still has that
+     * fold list: in another, the indexes would name other folds. How: {@link #FOLDS}'
+     * {@code reopen}; why: {@code editor/FoldMirror}, "Folds Eclipse refuses". Returns nothing: the
+     * session reads {@link #STATE_SNAPSHOT} afterwards, as after a key.
+     *
+     * <p>Example: {@code { 3, 7, 1 }} after {@code zM} in buffer 3, whose folds are list 7, opens the
+     * fold with index 1, which Eclipse's Generic Editor left expanded because its ruler had not drawn
+     * it.
+     */
+    static final String REOPEN_FOLDS = """
+            local args = ...
+            local buf, number = tonumber(args[1]), tonumber(args[2])
+            local folds = package.loaded['neovim4eclipse.folds']
+            local windows = package.loaded['neovim4eclipse.windows']
+            local win = windows and windows.editor_window() or vim.api.nvim_get_current_win()
+            if not folds or not buf or not number or vim.api.nvim_win_get_buf(win) ~= buf then
+              return
+            end
+            local ids = {}
+            for i = 3, #args do
+              ids[#ids + 1] = tonumber(args[i])
+            end
+            vim.api.nvim_win_call(win, function() folds.reopen(buf, number, ids) end)
             """;
 
     /**

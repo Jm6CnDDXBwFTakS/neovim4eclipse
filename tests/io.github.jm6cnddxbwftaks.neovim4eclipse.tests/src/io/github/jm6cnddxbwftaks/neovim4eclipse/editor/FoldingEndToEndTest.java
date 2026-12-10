@@ -81,9 +81,14 @@ class FoldingEndToEndTest extends EndToEndTestBase {
 
     /** The fold annotation starting on {@code line1} (1-based). */
     private ProjectionAnnotation foldOn(int line1) {
-        ProjectionAnnotationModel model = model();
+        return foldOn(foldEditor, line1);
+    }
+
+    /** The fold annotation starting on {@code line1} (1-based) in {@code target}. */
+    private static ProjectionAnnotation foldOn(ITextEditor target, int line1) {
+        ProjectionAnnotationModel model = model(target);
         try {
-            int offset = documentOf(foldEditor).getLineOffset(line1 - 1);
+            int offset = documentOf(target).getLineOffset(line1 - 1);
             for (Iterator<Annotation> it = model.getAnnotationIterator(); it.hasNext();) {
                 Annotation annotation = it.next();
                 Position position = model.getPosition(annotation);
@@ -98,7 +103,11 @@ class FoldingEndToEndTest extends EndToEndTestBase {
     }
 
     private ProjectionAnnotationModel model() {
-        ISourceViewer viewer = (ISourceViewer) foldEditor.getAdapter(org.eclipse.jface.text.ITextOperationTarget.class);
+        return model(foldEditor);
+    }
+
+    private static ProjectionAnnotationModel model(ITextEditor target) {
+        ISourceViewer viewer = (ISourceViewer) target.getAdapter(org.eclipse.jface.text.ITextOperationTarget.class);
         return ((ProjectionViewer) viewer).getProjectionAnnotationModel();
     }
 
@@ -110,6 +119,40 @@ class FoldingEndToEndTest extends EndToEndTestBase {
     private boolean closedInNeovim(int line1) {
         Object start = SessionProbe.lua(session, "return vim.fn.foldclosed(" + line1 + ")");
         return start instanceof Number n && n.intValue() == line1;
+    }
+
+    /** The number of the fold list Neovim keeps for the folding editor's buffer. */
+    private Object foldListInNeovim() {
+        return SessionProbe.lua(session, "for _, b in ipairs(vim.api.nvim_list_bufs()) do "
+                + "if vim.fs.basename(vim.api.nvim_buf_get_name(b)) == 'A.fold' then "
+                + "return vim.b[b].neovim4eclipse_folds_list end end");
+    }
+
+    /**
+     * Folds Eclipse changes while the command-line window ({@code q:}) is open do not reach Neovim,
+     * whose window shows that window's buffer then; Neovim keeps the list before. The first report
+     * about it once {@code q:} is closed has the folds sent again, so Eclipse follows {@code zc}
+     * again. Example: {@code 3dd} then {@code q:} in the Generic Editor, whose reconcile comes a
+     * moment later.
+     */
+    @Test
+    void foldsChangedWhileQColonIsOpenReachNeovimOnceItIsClosed() {
+        typeSlowly(foldWidget, "2G");
+        typeSlowly(foldWidget, "q:");
+        waitUntil("q: open", TIMEOUT_MS, session::isCommandWindowOpen);
+        settle();
+        Object listBefore = foldListInNeovim();
+        model().removeAnnotation(foldOn(6)); // as a reconcile would: the fold of n is gone
+        settle();
+        assertEquals(listBefore, foldListInNeovim(), "Neovim skipped the new list while q: was open");
+        session.closeCommandWindowAsync();
+        waitUntil("q: closed", TIMEOUT_MS, () -> !session.isCommandWindowOpen());
+        settle();
+
+        typeSlowly(foldWidget, "zc");
+        waitUntil("m collapsed in Eclipse", TIMEOUT_MS, () -> foldOn(2).isCollapsed(),
+                () -> "; Neovim: " + (closedInNeovim(2) ? "closed" : "open"));
+        assertEquals(true, closedInNeovim(2), "and still closed in Neovim");
     }
 
     @Test
@@ -183,6 +226,55 @@ class FoldingEndToEndTest extends EndToEndTestBase {
         waitUntil("the class expanded", TIMEOUT_MS, () -> !foldOn(1).isCollapsed());
         // zM closed every fold in Neovim, the methods too: Neovim reports them after zo.
         waitUntil("both methods collapsed", TIMEOUT_MS, () -> foldOn(2).isCollapsed() && foldOn(6).isCollapsed());
+    }
+
+    /**
+     * The Generic Editor (where {@code .txt} files open since Eclipse 4.36) ignores a collapse of a
+     * fold its ruler has not painted (FoldMirror, "Folds Eclipse refuses"). {@code zM} in a long file
+     * closes both folds in Neovim; the one far below the screen stays expanded in Eclipse, so it opens
+     * again in Neovim. The test checks that the two agree on both folds, not a given state: the fold on
+     * the screen may be refused too (its ruler not painted yet), and an Eclipse without the gate would
+     * collapse both.
+     */
+    @Test
+    void zMInTheGenericEditorLeavesNeovimAsEclipseWhereEclipseRefuses() throws Exception {
+        String text = "near\n  a\n  b\n"
+                + IntStream.rangeClosed(1, 400).mapToObj(i -> "x " + i).collect(Collectors.joining("\n", "", "\n"))
+                + "far\n  c\n  d\nend\n";
+        int far = 404;
+        IFile file = project.getFile("indent.txt");
+        file.create(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), true, null);
+        ITextEditor generic = (ITextEditor) IDE.openEditor(page(), file, "org.eclipse.ui.genericeditor.GenericEditor", true);
+        try {
+            waitForAttach(generic, "indent.txt");
+            waitUntil("both folds in Neovim", TIMEOUT_MS, () -> Boolean.TRUE.equals(SessionProbe.lua(session,
+                    "return vim.fn.foldlevel(2) > 0 and vim.fn.foldlevel(" + (far + 1) + ") > 0")));
+            // Neovim's own record of zM: the closed folds it reports, as the User autocommand sees them.
+            SessionProbe.lua(session, """
+                    _G.zm_seen = false
+                    vim.api.nvim_create_autocmd('User', { pattern = 'Neovim4EclipseFolds',
+                      callback = function(ev)
+                        if #ev.data.closed == 2 then
+                          _G.zm_seen = true
+                          return true -- deletes the autocommand
+                        end
+                      end })
+                    return true
+                    """);
+
+            typeSlowly(widgetOf(generic), "zM");
+            waitUntil("zM closing both folds in Neovim", TIMEOUT_MS,
+                    () -> Boolean.TRUE.equals(SessionProbe.lua(session, "return _G.zm_seen")));
+            // Agreement, not a given state: an Eclipse without the paint gate would collapse both.
+            for (int line : new int[] { 1, far }) {
+                waitUntil("the fold on line " + line + " the same in both", TIMEOUT_MS,
+                        () -> closedInNeovim(line) == foldOn(generic, line).isCollapsed(),
+                        () -> "; Neovim: " + (closedInNeovim(line) ? "closed" : "open") + ", Eclipse: "
+                                + (foldOn(generic, line).isCollapsed() ? "collapsed" : "expanded"));
+            }
+        } finally {
+            generic.getSite().getPage().closeEditor(generic, false);
+        }
     }
 
     @Test

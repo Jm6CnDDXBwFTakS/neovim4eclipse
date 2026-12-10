@@ -56,8 +56,9 @@ class FoldRegionsTest {
     @Test
     void luaArgsAreTheBufferThenThreePerFold() {
         List<Fold> folds = FoldRegions.forNeovim(List.of(collapsed(2, 5), open(7, 9)));
-        assertEquals(List.of("3", "2", "5", "1", "7", "9", "0"), FoldRegions.toLuaArgs(3, folds));
-        assertEquals(List.of("4"), FoldRegions.toLuaArgs(4, List.of()));
+        assertEquals(List.of("3", "7", "0", "2", "5", "1", "7", "9", "0"), FoldRegions.toLuaArgs(3, 7, false, folds));
+        assertEquals("1", FoldRegions.toLuaArgs(3, 7, true, folds).get(2), "a resend keeps Neovim's states");
+        assertEquals(List.of("4", "-1", "0"), FoldRegions.toLuaArgs(4, -1, false, List.of()));
     }
 
     // ---- stateChange ----

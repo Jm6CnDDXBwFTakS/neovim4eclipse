@@ -215,7 +215,8 @@ How it works: [docs/design/DIAGNOSTICS.md](design/DIAGNOSTICS.md), section 5.
 
 ## Folding (`zo`, `zc`, `zM`)
 
-In an editor that folds (the Java editor; the Generic Editor with a language server), Eclipse's
+In an editor that folds (the Java editor; the Generic Editor, where `.txt` files open since Eclipse
+4.36, by indentation or with a language server), Eclipse's
 folds are also Neovim's, so Vim's fold commands work on them and the two always show the same folds
 open and closed:
 
@@ -243,6 +244,12 @@ the open and closed state the same both ways: a fold collapsed with the ruler's 
   *Window → Preferences → Java → Editor → Folding* says so (custom folding regions).
 - **`dd` on a closed fold, then `u`**, brings the lines back at once and the fold a moment later,
   open (Neovim does not keep manual folds through an undo; Eclipse makes the fold again).
+- **The Generic Editor collapses only folds it has drawn.** It ignores a collapse of a fold no part
+  of which has been on the screen since the file opened (or since Eclipse remade its folds), and of
+  one it has not drawn yet right after the file opened; its own *Collapse All* does the same.
+  Neovim then opens that fold again, and only that one, so `zM` in a long `.txt` file closes the
+  folds you have seen and leaves the others open. Once a fold has been on the screen, `zc` closes
+  it.
 - **Editors that cannot fold** (the plain Text Editor) turn Neovim's folding off in its window, so
   a `'foldmethod'` of yours cannot hide lines Eclipse shows.
 - **To leave Neovim's folding alone**: `vim.g.neovim4eclipse_folds = 0` in `init.lua`. Eclipse then

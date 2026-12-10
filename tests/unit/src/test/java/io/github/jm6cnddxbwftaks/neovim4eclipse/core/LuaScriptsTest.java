@@ -281,7 +281,8 @@ class LuaScriptsTest {
         // The line itself is STATUS_LINE's (status_line_spec.lua); the snapshot asks it for the current window.
         assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("want_line, want_folds = want_line == '1', want_folds == '1'"));
         assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("if want_line and lines then"));
-        assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("if want_folds and package.loaded['neovim4eclipse.folds'] then"));
+        assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("local fold_module = package.loaded['neovim4eclipse.folds']"));
+        assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("if want_folds and fold_module then"));
     }
 
     /**
@@ -314,8 +315,8 @@ class LuaScriptsTest {
         assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("vim.fn.mode()"));
         assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("block, vim.api.nvim_get_mode().mode, folds,\n"),
                 "the full mode, then the folds");
-        assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("vim.api.nvim_get_current_win(), stamp }"),
-                "the window, then the status line's number last");
+        assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("vim.api.nvim_get_current_win(), stamp, folds_list }"),
+                "the window, the status line's number, then the fold list's number last");
         // A block's lines come from Neovim; no curswant or tabstop for Java to compute them from.
         assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("vim.fn.getregionpos(s, e, { type = mode, eol = true })"));
         assertTrue(code(LuaScripts.STATE_SNAPSHOT).contains("if mode == string.char(22) then"), "blocks only");

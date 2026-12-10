@@ -110,14 +110,18 @@ public final class FoldRegions {
     }
 
     /**
-     * {@code SET_FOLDS}' arguments: the buffer number, then three per fold: first line, last line,
-     * {@code "1"} if collapsed (else {@code "0"}). Example: buffer 3 with one collapsed fold over
-     * lines 2-5 gives {@code ["3", "2", "5", "1"]}. An empty list gives the number alone, which tells
-     * Neovim the editor cannot fold.
+     * {@code SET_FOLDS}' arguments: the buffer number, the list's number (which Neovim reports back
+     * with the folds' state, editor/FoldMirror), {@code "1"} if Neovim keeps its own states for the
+     * folds whose range is unchanged (a resend; else {@code "0"}), then three per fold: first line,
+     * last line, {@code "1"} if collapsed (else {@code "0"}). Example: buffer 3 with one collapsed
+     * fold over lines 2-5, sent as list 7, gives {@code ["3", "7", "0", "2", "5", "1"]}. An empty
+     * list gives the first three alone, which tells Neovim the editor cannot fold.
      */
-    public static List<String> toLuaArgs(int bufnr, List<Fold> folds) {
-        List<String> args = new ArrayList<>(1 + LUA_ARGS_PER_FOLD * folds.size());
+    public static List<String> toLuaArgs(int bufnr, long list, boolean keepNeovimStates, List<Fold> folds) {
+        List<String> args = new ArrayList<>(3 + LUA_ARGS_PER_FOLD * folds.size());
         args.add(String.valueOf(bufnr));
+        args.add(String.valueOf(list));
+        args.add(keepNeovimStates ? "1" : "0");
         for (Fold fold : folds) {
             args.add(String.valueOf(fold.firstLine()));
             args.add(String.valueOf(fold.lastLine()));

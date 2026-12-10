@@ -231,6 +231,18 @@ class StateSnapshotTest {
     }
 
     @Test
+    void theFoldListIsTheSixteenthElement() {
+        assertEquals(15, StateSnapshot.FOLDS_LIST);
+        List<Object> raw = new java.util.ArrayList<>(java.util.Collections.nCopies(StateSnapshot.FOLDS_LIST + 1, (Object) ""));
+        raw.set(StateSnapshot.FOLDS_LIST, 7L);
+        assertEquals(7, StateSnapshot.foldsList(raw));
+        raw.set(StateSnapshot.FOLDS_LIST, "7");
+        assertEquals(-1, StateSnapshot.foldsList(raw), "not a number");
+        assertEquals(-1, StateSnapshot.foldsList(raw.subList(0, StateSnapshot.FOLDS_LIST)), "an older, shorter answer");
+        assertEquals(-1, StateSnapshot.foldsList(null));
+    }
+
+    @Test
     void entriesThatAreNotIndexesAreSkipped() {
         assertEquals(List.of(1, 4), StateSnapshot.closedFolds(withFolds(List.of(1L, "x", -2L, 4L))));
     }

@@ -9,7 +9,7 @@
 local t = ...
 
 -- The answer's fields, by position (see the STATE_SNAPSHOT comment).
-local BUFNR, BLOCK, FULL_MODE, WINID, STAMP = 10, 11, 12, 14, 15
+local BUFNR, BLOCK, FULL_MODE, WINID, STAMP, FOLDS_LIST = 10, 11, 12, 14, 15, 16
 
 local function snapshot_after(lines, keys)
   vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
@@ -46,7 +46,8 @@ t.test('the answer holds the current buffer and window, to tell the attached edi
   local snap = snapshot_after({ 'abc' }, 'l')
   t.eq(vim.api.nvim_get_current_buf(), snap[BUFNR])
   t.eq(vim.api.nvim_get_current_win(), snap[WINID], 'docs/design/WINDOWS.md')
-  t.eq(STAMP, #snap, 'the status line\'s number is the last field')
+  t.eq(FOLDS_LIST, #snap, 'the fold list\'s number is the last field')
+  t.eq(-1, snap[FOLDS_LIST], 'folds not asked for: no list')
 end)
 
 -- The first argument asks for the current window's status line (LuaScripts.STATUS_LINE, tested in

@@ -1798,7 +1798,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     @Override
-    public void setFoldsAsync(DocumentBuffer buffer, List<FoldRegions.Fold> folds) {
+    public void setFoldsAsync(DocumentBuffer buffer, long list, List<FoldRegions.Fold> folds, boolean keepNeovimStates,
+            Runnable skipped) {
         if (!foldsEnabled) {
             return;
         }
@@ -1808,15 +1809,65 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         // typed z and thinks about the next key, and Eclipse's reconcile sends new folds: Neovim
         // answers nothing until that key, so asking now would hold the input thread, and the key
         // queued behind it, for the RPC limit. Held sends run in order, so the newest folds win.
-        submit(what, Level.FINE, () -> whenAnswering(what, () -> {
-            // As for the diagnostics: the number could be another buffer's, or the text not there yet.
-            // SET_FOLDS itself skips a buffer that is not the current one. The number is read here, on
-            // the input thread: at attach the buffer is created by the push queued just before.
-            if (buffers.handleOf(buffer) == null || !buffer.loaded) {
-                return;
+        boolean queued = submit(what, Level.FINE, () -> whenAnswering(what, () -> {
+            boolean set = false;
+            try {
+                // As for the diagnostics: the number could be another buffer's, or the text not there
+                // yet. SET_FOLDS itself skips a buffer that is not in the editor's window, and says
+                // so. The number is read here, on the input thread: at attach the buffer is created
+                // by the push queued just before.
+                if (buffers.handleOf(buffer) == null || !buffer.loaded) {
+                    return;
+                }
+                set = Boolean.TRUE.equals(await(api.execLua(LuaScripts.SET_FOLDS,
+                        List.of(FoldRegions.toLuaArgs(buffer.bufnr, list, keepNeovimStates, copy)))));
+                if (set && keepNeovimStates) {
+                    // Neovim's states, kept, may differ from Eclipse's (the reports were dropped
+                    // until now): tell the editor, as after a key, so it shows them.
+                    state.syncModeAndCursor();
+                }
+            } finally {
+                if (!set) {
+                    skipped.run(); // skipped or failed alike: Neovim keeps the list before
+                }
             }
-            await(api.execLua(LuaScripts.SET_FOLDS, List.of(FoldRegions.toLuaArgs(buffer.bufnr, copy))));
         }));
+        if (!queued) {
+            skipped.run();
+        }
+    }
+
+    @Override
+    public void reopenFoldsAsync(DocumentBuffer buffer, long list, List<Integer> indexes, Runnable done) {
+        if (!foldsEnabled || indexes.isEmpty()) {
+            done.run();
+            return;
+        }
+        List<Integer> copy = List.copyOf(indexes);
+        String what = copy.size() + " folds to reopen for " + buffer.name();
+        // Queued and held as setFoldsAsync is, so it runs after the folds it names were set.
+        boolean queued = submit(what, Level.FINE, () -> whenAnswering(what, () -> {
+            try {
+                if (buffers.handleOf(buffer) == null || !buffer.loaded) {
+                    return;
+                }
+                List<String> args = new ArrayList<>();
+                args.add(String.valueOf(buffer.bufnr)); // read here, on the input thread, as setFoldsAsync does
+                args.add(String.valueOf(list));
+                copy.forEach(index -> args.add(String.valueOf(index)));
+                await(api.execLua(LuaScripts.REOPEN_FOLDS, List.of(args)));
+                // Then the state, as after a key: the folds the reopen shows may be closed ones from
+                // inside it, and Eclipse must show them so too (or reopen them in turn), now, not at
+                // the next key; and the cursor, which the editor's caret may have to rejoin when
+                // Eclipse hides the line it was on. Published before done runs.
+                state.syncModeAndCursor();
+            } finally {
+                done.run(); // ran, skipped or failed: either way it is no longer on its way
+            }
+        }));
+        if (!queued) {
+            done.run();
+        }
     }
 
     @Override

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.function.BooleanSupplier;
 
@@ -33,6 +34,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
 class NeovimFoldsIntegrationTest {
 
     private static final String NVIM = TestNeovim.PATH;
+
+    /** The number the folds below are sent with, as editor/FoldMirror numbers its lists. */
+    private static final long LIST = 7;
 
     /** A class 1-20 (index 0) with methods 3-8 (1) and 10-15 (2), all open. */
     private static final List<FoldRegions.Fold> CLASS = FoldRegions.forNeovim(List.of(
@@ -64,8 +68,11 @@ class NeovimFoldsIntegrationTest {
             lines.add("line " + i);
         }
         s.setBufferLines(lines);
-        s.setFoldsAsync(doc, CLASS);
+        AtomicBoolean skipped = new AtomicBoolean();
+        s.setFoldsAsync(doc, LIST, CLASS, false, () -> skipped.set(true));
         waitFor(() -> mirrored(s), "the folds to arrive");
+        NeovimBarrier.pass(s);
+        assertFalse(skipped.get(), "set: no skip heard");
         return doc;
     }
 
@@ -103,9 +110,60 @@ class NeovimFoldsIntegrationTest {
                     throw new IllegalStateException(e);
                 }
             });
-            s.setFoldsAsync(doc, FoldRegions.forNeovim(List.of(new Region(2, 3, true))));
+            s.setFoldsAsync(doc, LIST, FoldRegions.forNeovim(List.of(new Region(2, 3, true))), false, () -> { });
             waitFor(() -> mirrored(s), "the folds to arrive");
             assertEquals(2, ((Number) s.lua("return vim.fn.foldclosed(3)")).intValue());
+        }
+    }
+
+    /**
+     * A collapse Eclipse ignored (editor/FoldMirror, "Folds Eclipse refuses"): the reopen opens that
+     * fold alone, one level, the closed folds it shows are heard at once, without a key, and then
+     * {@code done} runs. A reopen for a buffer Neovim does not have is skipped, and {@code done}
+     * runs too: the mirror must hear that it is no longer on its way.
+     */
+    @Test
+    void aReopenOpensOneLevelAndTheClosedFoldsItShowsAreHeard() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer doc = documentWithFolds(s);
+            List<FoldState> heard = new CopyOnWriteArrayList<>();
+            s.addFoldStateListener(heard::add);
+            keys(s, "z", "M");
+            assertEquals(List.of(0), heard.get(heard.size() - 1).closed());
+
+            AtomicBoolean stale = new AtomicBoolean();
+            s.reopenFoldsAsync(doc, LIST + 1, List.of(0), () -> stale.set(true));
+            waitFor(stale::get, "done for a list the buffer does not have");
+            assertEquals(1, ((Number) s.lua("return vim.fn.foldclosed(1)")).intValue(), "its indexes name nothing here");
+
+            AtomicBoolean done = new AtomicBoolean();
+            s.reopenFoldsAsync(doc, LIST, List.of(0), () -> done.set(heard.get(heard.size() - 1).closed().equals(List.of(1, 2))));
+            waitFor(done::get, "the methods zM closed, heard after the reopen, before done");
+            assertEquals(new FoldState(doc.bufnr(), LIST, List.of(1, 2)), heard.get(heard.size() - 1));
+            assertEquals(-1, ((Number) s.lua("return vim.fn.foldclosed(1)")).intValue(), "the class is open");
+
+            AtomicBoolean skipped = new AtomicBoolean();
+            s.reopenFoldsAsync(new DocumentBuffer(""), LIST, List.of(0), () -> skipped.set(true));
+            waitFor(skipped::get, "done for a buffer Neovim does not have");
+        }
+    }
+
+    /**
+     * Folds for a buffer Neovim's window does not show are not set, and the caller hears so: Neovim
+     * keeps the list before, and editor/FoldMirror sends this one again when a report names that one.
+     */
+    @Test
+    void foldsForABufferNotInTheWindowAreReportedSkipped() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer doc = documentWithFolds(s);
+            DocumentBuffer other = new DocumentBuffer("");
+            s.showBuffer(other);
+            s.setBufferLines(List.of("a", "b", "c"));
+            AtomicBoolean skipped = new AtomicBoolean();
+            s.setFoldsAsync(doc, LIST + 1, CLASS, false, () -> skipped.set(true));
+            waitFor(skipped::get, "the skip heard");
+            assertEquals(LIST, ((Number) s.lua("return vim.b[" + doc.bufnr() + "].neovim4eclipse_folds_list")).longValue(),
+                    "Neovim keeps the list before");
         }
     }
 
@@ -118,7 +176,7 @@ class NeovimFoldsIntegrationTest {
             s.addFoldStateListener(heard::add);
 
             keys(s, "3", "G", "z", "c");
-            assertEquals(new FoldState(doc.bufnr(), List.of(1)), heard.get(heard.size() - 1));
+            assertEquals(new FoldState(doc.bufnr(), LIST, List.of(1)), heard.get(heard.size() - 1));
 
             keys(s, "z", "M");
             assertEquals(List.of(0), heard.get(heard.size() - 1).closed(), "the methods inside are not listed");
@@ -311,7 +369,7 @@ class NeovimFoldsIntegrationTest {
             // All three through the session's one input thread, as the editor sends them, so the
             // order is fixed: z, the folds, j. (A key sent from this thread would race the folds.)
             s.inputAsync("z");
-            s.setFoldsAsync(doc, FoldRegions.forNeovim(List.of(new Region(1, 20, false)))); // the two methods are gone
+            s.setFoldsAsync(doc, LIST + 1, FoldRegions.forNeovim(List.of(new Region(1, 20, false))), false, () -> { }); // the two methods are gone
             s.inputAsync("j");
             waitFor(() -> "0".equals(String.valueOf(luaOrNull(s, "return vim.fn.foldlevel(5) - 1"))), "the new folds applied");
             log.assertNotLoggedAtOrAbove(Level.FINE, "folds for");
@@ -344,7 +402,7 @@ class NeovimFoldsIntegrationTest {
             s.setBufferLines(List.of("class A {", "    int x;", "    int y;", "}"));
             List<FoldState> heard = new CopyOnWriteArrayList<>();
             s.addFoldStateListener(heard::add);
-            s.setFoldsAsync(doc, CLASS); // ignored
+            s.setFoldsAsync(doc, LIST, CLASS, false, () -> { }); // ignored
             keys(s, "j");
             NeovimBarrier.pass(s);
 
