@@ -127,7 +127,10 @@ plug-in does. Lines are 1-based.
 - **X1, edits through `nvim_buf_set_lines`** (the plug-in's way) move the folds. Two lines inserted
   above a fold at 3–5 moved it to 5–7. One line inside it replaced by two made it 5–8. Replacing the
   whole fold and the line after it by one line left a one-line fold (5–5): the fold is gone in
-  Eclipse then, and the next resend (after the reconcile) replaces it.
+  Eclipse then, and the next resend (after the reconcile) replaces it. Not the same way as Eclipse
+  at a fold's edge, though: a line replaced at its end (one line by one) shrinks the fold (3-8
+  becomes 3-7), and one replaced at its start moves the fold's mark to the next line; Eclipse's
+  positions keep 3-8. So the folds go again after every push that changes the buffer (3.4).
 - **X2, a full reload** as `LOAD_WITHOUT_UNDO` does it (`'undolevels'` -1, all lines replaced, same
   count) kept the fold. A reload is followed by a resend anyway (3.1).
 - **X3, nested folds.** A `:fold` makes a *closed* fold, and a range on a closed fold is extended to
@@ -422,8 +425,32 @@ plug-in does. Lines are 1-based.
   edit. Eclipse drops or shrinks the annotations, and the next reconcile resends the regions.
 - **Typing in insert mode** happens in Eclipse, where annotation positions follow the text. On
   `Esc` the text reaches Neovim through `nvim_buf_set_lines` (only the lines that differ,
-  `LuaScripts.SET_LINES_MARKED`), which moves Neovim's folds the same way (X1). The reconcile after typing resends
-  the regions anyway.
+  `LuaScripts.SET_LINES_MARKED`), which moves Neovim's folds, but not always as Eclipse moves its
+  own (X1).
+- **The folds go again after every push that changes the buffer.** Every push of Eclipse's lines
+  into the editor's buffer passes `NeovimSession.setAttachedLines`; when `SET_LINES_MARKED`
+  answers `"changed"`, the session tells the editor (`FoldsPort.addLinesPushedListener`), and
+  `FoldMirror.afterPush` sends the folds again. Why: a line Eclipse replaced at a fold's edge (a
+  quick fix on a method's closing line, Find/Replace on a heading) moved Neovim's fold its own way
+  (Eclipse's 4-7, Neovim's 4-6: the two hid other lines; or the fold's mark on the next line, so a
+  `zc` there was not reported), and the editor may send no new folds after the edit (the Generic
+  Editor's folds move with the text, JDT's stay when the regions do). That send carries Eclipse's
+  states, none kept: Neovim's would be read through the marks the push moved. Eclipse's are
+  current, since every report from before the push reached the UI thread first, and a report read
+  after it names the list this send replaces and is dropped; while the send is held (a push at a
+  sync point in insert mode, `Ctrl-W`), Neovim keeps the old list until `Esc`, so a report is
+  dropped while a send after a push is held (`heldAfterPush`). A line split as Eclipse splits it
+  (`splitLineBreaks`, a `\r` inside a line) counts as a push. The costs: one send per changing
+  push (about 1-3 ms per 1,000 folds); until a report agrees again a send keeps nothing (3.2),
+  so a `zc` typed as Eclipse reconciles right after the push may open again; a send already
+  waiting when the push came (a reconcile's) is the one after the push, so a `zc` reported between
+  that send's scheduling and the push is dropped with its list (the fold stays open in both); and
+  a `Ctrl-O zc` after a sync point's push is dropped and undone at `Esc`. Neovim's states for folds
+  inside a closed fold, which no report shows, are Eclipse's after such a send (as after any
+  send that keeps nothing). A push that changes nothing sends nothing. Tests: `FoldMirrorTest.aSendAfterAPush*`,
+  `NeovimFoldsIntegrationTest.aPushThatChangesTheBufferIsHeardAndAnEqualOneIsNot`,
+  `FoldingEndToEndTest.aFoldWhoseFirstOrLastLineEclipseReplacedStaysTheSameInNeovim`,
+  `JavaEditorEndToEndTest.aMethodWhoseClosingLineEclipseReplacedKeepsItsFoldInNeovim`.
 - **Fold sends wait while Eclipse types.** Typing a new method in insert mode (`{`, Enter) makes
   JDT's reconcile add a fold. Neovim does not have the typed lines until `Esc`, so a fold sent then
   would land on the wrong lines. `FoldMirror` holds sends while `NeovimSession.isTypingMode()`
@@ -614,7 +641,9 @@ plug-in does. Lines are 1-based.
   last report, not one Eclipse collapsed (nor collapsed and expanded again), not a new one, not
   one inside a reported closed fold nor a refused collapse, and a state from Neovim agreed once
   applied; each kept fold named by its index in the list before; a report not undoing a collapse
-  Neovim has not heard yet (sent held while Eclipse typed); asked for once while on its way, and again once
+  Neovim has not heard yet (sent held while Eclipse typed); none kept in a send after a push, also
+  one held while Eclipse typed (a report dropped while it is held), and kept again once a report
+  agrees; asked for once while on its way, and again once
   over even with no report (a dropped reopen); an older list's reopen not freeing the new list's;
   at resume when Eclipse typed, not while it types again, and not at all when a whole send was
   held (3.2); folds inside a closed one keeping Eclipse's state, the caption lookup (the outermost collapsed fold gives the
@@ -635,7 +664,8 @@ plug-in does. Lines are 1-based.
 - **`-PuiHeavyJava`, `JavaEditorEndToEndTest`:** `zMAndZRFoldAndUnfoldEverything`,
   `zcOnAMethodWithJavadocPutsTheCaretOnItsSignature`,
   `zcInTheBodyOfAMethodWithJavadocAndZoReopensIt`, `aMethodTypedInInsertModeStaysAndBecomesAFold`,
-  `oAboveAFoldedHeaderCommentTypesOnTheNewLine`; and for `'foldopen'`,
+  `oAboveAFoldedHeaderCommentTypesOnTheNewLine`,
+  `aMethodWhoseClosingLineEclipseReplacedKeepsItsFoldInNeovim`; and for `'foldopen'`,
   `movingIntoFoldedImportsLeavesThemFoldedWithTheCaretOnTheirCaption` (`4G` into closed imports;
   `jump` is not in the default) and `withFoldopenAllMovingIntoFoldedImportsUnfoldsThem`.
 
@@ -689,11 +719,9 @@ and why", lists them all with the code and the test that holds each.
 
 ## 7. Not checked
 
-- **A push from Eclipse that replaces a fold's first line** (`nvim_buf_set_lines` over that one
-  line, as `SET_LINES_MARKED` sends a change Eclipse made there): the mark moves to the next line,
-  and Neovim's fold shrinks at its end (probed headless: fold 3-8, line 3 replaced, Neovim 3-7,
-  mark 4-8). The fold is then not named until Eclipse sends its folds again. Typing on that line
-  in Neovim (insert mode, then `Esc`) did not do this in the Generic Editor or the Java editor.
+- **A reload after a plug-in's `:bunload`** (`NeovimSession.reloadDocumentAsync`, which runs
+  `RELOAD_DOCUMENT_BUFFER` into the attached buffer) sends no folds after it; whether the window's
+  folds survive the unload is not checked.
 - **A kept state matched by lines after a line deleted at a fold's end**: when the buffer has
   another list than the one before (Neovim skipped it), or during `zn` for a fold Eclipse
   changed, `set` matches a kept state by the mark's lines, and after `dd` on the fold's last

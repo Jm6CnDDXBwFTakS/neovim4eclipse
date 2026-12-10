@@ -69,4 +69,21 @@ public interface FoldsPort {
     void addFoldStateListener(Consumer<FoldState> listener);
 
     void removeFoldStateListener(Consumer<FoldState> listener);
+
+    /**
+     * Hears that a push of Eclipse's lines changed the lines of the editor's buffer in Neovim (the
+     * attached one; {@code SET_LINES_MARKED} answered {@code "changed"}, or a line was split as
+     * Eclipse splits it, {@code SPLIT_LINE_BREAKS}), with that buffer's number,
+     * on the session's thread, before the session runs anything queued after the push. A push that
+     * changed nothing is not heard.
+     *
+     * <p>Why: Neovim moves its manual folds and the plug-in's fold marks on such a push in its own
+     * way, not as Eclipse moves its fold positions. A replaced last line shrinks the fold (Eclipse's
+     * 4-7, Neovim's 4-6), and a replaced first line moves the mark to the next line. The editor may
+     * send no new folds after the edit (the Generic Editor's folds move with the text), so
+     * editor/FoldMirror sends them again (docs/design/FOLDING.md, 3.4).
+     */
+    void addLinesPushedListener(Consumer<Integer> listener);
+
+    void removeLinesPushedListener(Consumer<Integer> listener);
 }

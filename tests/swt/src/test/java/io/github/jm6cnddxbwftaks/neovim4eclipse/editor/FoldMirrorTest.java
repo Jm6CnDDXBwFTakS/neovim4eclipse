@@ -387,6 +387,49 @@ class FoldMirrorTest {
         assertFalse(first.isCollapsed());
     }
 
+    /**
+     * A push of Eclipse's lines moved Neovim's folds and marks: the folds go again with Eclipse's
+     * states, none read from the moved marks, even for folds both sides agreed on. A report agreeing
+     * again makes the next send keep them.
+     */
+    @Test
+    void aSendAfterAPushCarriesEclipsesStates() {
+        apply(List.of(1)); // both agree: 3-4 closed, the rest open
+        int count = sends.size();
+        mirror.afterPush();
+        assertEquals(count + 1, sends.size(), "sent again, with no change of the model");
+        assertEquals(Set.of(), keeps.get(keeps.size() - 1), "nothing kept");
+        assertTrue(last().get(1).collapsed(), "Eclipse's state of 3-4");
+        apply(List.of(1)); // Neovim's report, after the send
+        mirror.send(); // a later send, not after a push
+        assertEquals(Set.of(0, 1, 2), keeps.get(keeps.size() - 1), "kept again once a report agreed");
+    }
+
+    /**
+     * A push while Eclipse types: the send waits for the resume at Esc, and is the one after the
+     * push; a report meanwhile is dropped, since Neovim reads it through the marks the push moved.
+     */
+    @Test
+    void aSendAfterAPushWhileEclipseTypesWaitsAndCarriesEclipsesStates() {
+        boolean[] typing = { false };
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> typing[0], (list, indexes, done) -> done.run());
+        mirror.send();
+        apply(List.of());
+        typing[0] = true;
+        int count = sends.size();
+        mirror.afterPush(); // a sync point's push in insert mode
+        assertEquals(count, sends.size(), "held");
+        apply(List.of(1)); // a report read through the marks the push moved (Neovim keeps the old list)
+        assertFalse(first.isCollapsed(), "dropped while the send after the push is held");
+        typing[0] = false;
+        mirror.resume();
+        assertEquals(count + 1, sends.size());
+        assertEquals(Set.of(), keeps.get(keeps.size() - 1));
+        apply(List.of(1)); // about the list sent at resume
+        assertTrue(first.isCollapsed(), "reports apply again");
+    }
+
     /** Collapsed, then expanded again in Eclipse with no key between: Eclipse's state, both times. */
     @Test
     void aFoldEclipseCollapsedAndExpandedAgainTakesEclipsesState() {

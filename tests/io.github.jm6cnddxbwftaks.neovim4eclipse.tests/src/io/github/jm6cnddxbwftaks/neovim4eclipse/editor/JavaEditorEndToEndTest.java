@@ -32,6 +32,7 @@ import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences;
 import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.jface.text.IDocument;
+import org.eclipse.jface.text.IRegion;
 import org.eclipse.jface.text.ITextSelection;
 import org.eclipse.jface.text.link.LinkedModeModel;
 import org.eclipse.swt.custom.StyledText;
@@ -940,6 +941,40 @@ class JavaEditorEndToEndTest extends EndToEndTestBase {
         settle();
         waitUntil("the caret back on line 14", TIMEOUT_MS, () -> selectionLine() == 13,
                 () -> "; the selection is on line " + selectionLine());
+    }
+
+    /**
+     * A method's closing line replaced by Eclipse (here through the document, as a quick fix or
+     * Find/Replace would): the push shrank Neovim's fold (4-7 became 4-6, so the two hid other lines),
+     * and JDT sends no new folds when the regions stay. The plug-in sends them again after the push.
+     */
+    @Test
+    void aMethodWhoseClosingLineEclipseReplacedKeepsItsFoldInNeovim() throws Exception {
+        openJava("C.java", """
+                package p;
+
+                public class C {
+                    void m() {
+                        int a = 1;
+                        int b = 2;
+                    }
+
+                    void n() {
+                        int c = 3;
+                    }
+                }
+                """);
+        waitForFoldsInNeovim();
+        // Line 7 one level deeper than line 8, outside the method: Eclipse 2026-12's Java editor also
+        // folds the top-level class, which 2024-12's does not, so the levels themselves differ.
+        waitUntil("the method's fold in Neovim", TIMEOUT_MS,
+                () -> Boolean.TRUE.equals(SessionProbe.lua(session, "return vim.fn.foldlevel(7) == vim.fn.foldlevel(8) + 1")));
+        IDocument document = documentOf(javaEditor);
+        IRegion line7 = document.getLineInformation(6);
+        document.replace(line7.getOffset(), line7.getLength(), "    } // m");
+        waitUntil("the line replaced, and line 7 still in the method's fold in Neovim", TIMEOUT_MS,
+                () -> Boolean.TRUE.equals(SessionProbe.lua(session,
+                        "return vim.fn.getline(7) == '    } // m' and vim.fn.foldlevel(7) == vim.fn.foldlevel(8) + 1")));
     }
 
     /**

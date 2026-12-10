@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
@@ -149,6 +150,14 @@ final class FoldMirror implements AutoCloseable {
     /** A send was held; {@link #resume()} makes it. UI thread. */
     private boolean held;
     /**
+     * A send after a push is held (Eclipse types: a push at a sync point, Ctrl-W in insert mode):
+     * Neovim keeps the list whose folds the push moved until {@link #resume()}, so a report about
+     * it, read through the moved marks, is dropped meanwhile ({@link #applyNeovimState}). Every
+     * report from before the push reached the UI thread before the held send did, and was applied.
+     * UI thread.
+     */
+    private boolean heldAfterPush;
+    /**
      * Folds (indexes in {@link #sent}) whose reopen is on its way. Each key's report until it lands
      * asks to collapse them again, Eclipse ignores that again, and a second reopen would follow; one
      * queued behind a {@code zc} typed once the ruler has drawn the fold would undo that {@code zc}.
@@ -228,6 +237,11 @@ final class FoldMirror implements AutoCloseable {
     private boolean applyingNeovimState;
     /** A send is scheduled for this UI-thread turn. Any thread. */
     private volatile boolean sendScheduled;
+    /**
+     * A push of Eclipse's lines changed Neovim's buffer since the last send ({@link #afterPush}): the
+     * next send carries Eclipse's states, none kept. Set on the session's thread, taken by the send.
+     */
+    private final AtomicBoolean pushedSinceSend = new AtomicBoolean();
     private volatile boolean closed;
     /** The model listened to; it changes when projection is turned off and on again. */
     private ProjectionAnnotationModel model;
@@ -297,9 +311,12 @@ final class FoldMirror implements AutoCloseable {
         sendScheduled = false;
         if (hold.getAsBoolean()) {
             held = true;
+            heldAfterPush |= pushedSinceSend.get();
             return;
         }
         held = false;
+        heldAfterPush = false;
+        boolean afterPush = pushedSinceSend.getAndSet(false); // after sendScheduled's reset: a later push sends again
         reopening.clear(); // the indexes named the old list
         heldReopens.clear();
         IDocument document = viewer.getDocument();
@@ -345,7 +362,7 @@ final class FoldMirror implements AutoCloseable {
             Integer was = behind.isEmpty() ? null : before.get(behind.get(0));
             // Kept only when the same annotations, all of them, made fold `was`: one fold split in
             // two would hand the merged fold's state to both.
-            if (was != null && annotationsByIndex.get(was).size() == behind.size()
+            if (!afterPush && was != null && annotationsByIndex.get(was).size() == behind.size()
                     && behind.stream().allMatch(a -> was.equals(before.get(a))
                             && Boolean.valueOf(a.isCollapsed()).equals(agreed.get(a)))) {
                 keep.put(i, was); // Eclipse has not changed it since both sides agreed
@@ -394,6 +411,34 @@ final class FoldMirror implements AutoCloseable {
 
     private static String key(int first, int last) {
         return first + ":" + last;
+    }
+
+    /**
+     * A push of Eclipse's lines changed Neovim's buffer: sends the folds again, with Eclipse's states
+     * (coalesced, as a change of the model is; held while Eclipse types, so the send at the end of
+     * insert mode is this one). Any thread; the session calls it on its own, after the push.
+     *
+     * <p>Why again: Neovim moves its folds and their marks on a push in its own way. A line Eclipse
+     * replaced at a fold's end shrinks the fold in Neovim (Eclipse's 4-7, Neovim's 4-6: the two hide
+     * other lines), and one replaced at its start moves the fold's mark to the next line, so a
+     * {@code zc} there is not reported. The editor may send nothing new after the edit: the Generic
+     * Editor's folds move with the text, and JDT's when the regions stay. Example: Find/Replace on a
+     * method's closing line.
+     *
+     * <p>Why Eclipse's states: Neovim's are read through the marks the push moved, and a closed fold
+     * would read as open. Eclipse's are current: every report of Neovim's from before the push
+     * reached the UI thread before this send (both hop there in the session's order), and one read
+     * after the push names the list this send replaces, so it is dropped (while the send is held, by
+     * {@link #heldAfterPush}). The costs: until a report agrees again, a send keeps nothing, so a
+     * {@code zc} typed while Eclipse reconciles right after the push may open again. A send already
+     * waiting when the push came (a reconcile's) is this send: a {@code zc} reported between it
+     * and the push is dropped with its list, and the fold stays open in both. And a {@code zc}
+     * typed in insert mode after a sync point's push ({@code Ctrl-O zc}) is dropped and undone at
+     * {@code Esc}.
+     */
+    void afterPush() {
+        pushedSinceSend.set(true);
+        scheduleSend();
     }
 
     /** Sends what was held while Eclipse typed, if anything ({@link #send()}). UI thread. */
@@ -458,6 +503,9 @@ final class FoldMirror implements AutoCloseable {
                 skippedList = -1;
                 send();
             }
+            return;
+        }
+        if (heldAfterPush) { // read through marks a push moved; the held send brings Eclipse's states
             return;
         }
         if (!folding() || sent.isEmpty()) {

@@ -279,8 +279,9 @@ end
 -- (3-8 becomes 3-7) while the mark, which ends at the start of the last line, keeps that line's old
 -- place and ends at 8; a check of both ends took that fold as open, and its `zc` never reached
 -- Eclipse. The first line follows the edits that keep the fold (probed: `dd`, `J`, `o`, `O` at
--- either end, and Eclipse's line pushes, but not a push that replaces the fold's first line, which
--- moves the mark to the next line). The end still tells apart folds that start on one line (a
+-- either end; a push of Eclipse's that replaces the fold's first line moves the mark to the
+-- next line, and editor/FoldMirror sends the folds again after every changing push). The end
+-- still tells apart folds that start on one line (a
 -- method and its Javadoc, X3): the closed one is the mark whose end is nearest the closed fold's
 -- end. Example: marks 2-10 and 2-4, `zc` on line 2 closes 2-4, so the mark 2-4 is the closed one.
 local function closed_marks(buf)

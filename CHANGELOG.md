@@ -27,6 +27,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   report from Neovim that was already on its way.
 - After `dd` on a fold's last line, `zc` on that fold closed it in Neovim only: Eclipse stayed
   expanded until its folds changed (seen in the Generic Editor, whose folds move with the text).
+- A line Eclipse changed at a fold's first or last line (Find/Replace, a quick fix) moved the fold
+  in Neovim: Neovim hid one line less than Eclipse, or `zc` on it closed the fold in Neovim only.
+  The folds now go to Neovim again after such a change.
 
 ## [0.3.10] - 2026-12-08
 

@@ -32,6 +32,7 @@ final class SessionEvents implements StateSync.Listeners {
     private final ListenerList<CursorPos> cursorListeners = new ListenerList<>("cursor", Level.WARNING);
     private final ListenerList<VisualSelection> selectionListeners = new ListenerList<>("selection", Level.WARNING);
     private final ListenerList<FoldState> foldListeners = new ListenerList<>("folds", Level.WARNING);
+    private final ListenerList<Integer> linesPushedListeners = new ListenerList<>("lines pushed", Level.WARNING);
     private final ListenerList<IdeAction> ideActionListeners = new ListenerList<>("IDE action", Level.WARNING);
     private final ListenerList<HostCommand> hostCommandListeners = new ListenerList<>("host command", Level.WARNING);
     /** {@link ListenerList} holds consumers; these take no value, so each is wrapped once, here. */
@@ -75,6 +76,11 @@ final class SessionEvents implements StateSync.Listeners {
     @Override
     public void folds(FoldState folds) {
         foldListeners.fire(folds);
+    }
+
+    /** A push of Eclipse's lines changed buffer {@code bufnr} (see {@link FoldsPort#addLinesPushedListener}). */
+    void linesPushed(int bufnr) {
+        linesPushedListeners.fire(bufnr);
     }
 
     /** A key mapped in Neovim asks the IDE to act (see {@link IdeAction}). */
@@ -206,6 +212,14 @@ final class SessionEvents implements StateSync.Listeners {
 
     void removeFoldListener(Consumer<FoldState> listener) {
         foldListeners.remove(listener);
+    }
+
+    void addLinesPushedListener(Consumer<Integer> listener) {
+        linesPushedListeners.add(listener);
+    }
+
+    void removeLinesPushedListener(Consumer<Integer> listener) {
+        linesPushedListeners.remove(listener);
     }
 
     void addIdeActionListener(Consumer<IdeAction> listener) {

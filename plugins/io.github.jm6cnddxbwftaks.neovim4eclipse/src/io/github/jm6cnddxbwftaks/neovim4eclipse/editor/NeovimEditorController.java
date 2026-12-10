@@ -211,6 +211,7 @@ public final class NeovimEditorController implements AutoCloseable {
      */
     private final Listener endCompletionListener = e -> endCompletion();
     private final Consumer<FoldState> foldListener = this::onFolds;
+    private final Consumer<Integer> linesPushedListener = this::onLinesPushed;
     private final Consumer<ViewportPort.WrapChange> wrapListener = this::onNeovimWrap;
     private final Consumer<ViewportPort.TopLine> topLineListener = this::onNeovimTopLine;
     private final Consumer<SearchPort.Matches> searchListener = this::onSearchMatches;
@@ -404,6 +405,7 @@ public final class NeovimEditorController implements AutoCloseable {
         onFloatingWindows(session.floatingWindows());
         if (foldMirror != null) {
             session.addFoldStateListener(foldListener);
+            session.addLinesPushedListener(linesPushedListener);
         }
         session.addWrapListener(wrapListener);
         session.addTopLineListener(topLineListener);
@@ -475,6 +477,16 @@ public final class NeovimEditorController implements AutoCloseable {
             foldMirror.send();
         } else if (session.foldsEnabled()) {
             session.setFoldsAsync(buffer, -1, List.of(), FoldRegions.Kept.NONE, () -> { }); // no mirror: nothing reads the number
+        }
+    }
+
+    /**
+     * A push of Eclipse's lines changed a buffer in Neovim: if it is this editor's, its folds go to
+     * Neovim again (FoldMirror#afterPush, which says why). Session thread.
+     */
+    private void onLinesPushed(int bufnr) {
+        if (!closed && foldMirror != null && bufnr == buffer.bufnr()) {
+            foldMirror.afterPush();
         }
     }
 
@@ -1514,6 +1526,7 @@ public final class NeovimEditorController implements AutoCloseable {
             session.removeCursorListener(cursorListener);
             session.removeSelectionListener(selectionListener);
             session.removeFoldStateListener(foldListener);
+            session.removeLinesPushedListener(linesPushedListener);
             session.removeWrapListener(wrapListener);
             session.removeTopLineListener(topLineListener);
             session.removeSearchListener(searchListener);

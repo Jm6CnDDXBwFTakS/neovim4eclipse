@@ -229,6 +229,33 @@ class NeovimFoldsIntegrationTest {
         }
     }
 
+    /**
+     * A push of Eclipse's lines that changes the editor's buffer is heard, with the buffer's number,
+     * before the push returns; one that changes nothing is not, as a whole push or a part's
+     * ({@link FoldsPort#addLinesPushedListener}: the folds go again after it).
+     */
+    @Test
+    void aPushThatChangesTheBufferIsHeardAndAnEqualOneIsNot() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer doc = documentWithFolds(s);
+            List<Integer> heard = new CopyOnWriteArrayList<>();
+            s.addLinesPushedListener(heard::add);
+            List<String> lines = new ArrayList<>();
+            for (int i = 1; i <= 30; i++) {
+                lines.add("line " + i);
+            }
+            s.setBufferLines(lines);
+            assertEquals(List.of(), heard, "the same lines");
+            lines.set(7, "changed 8");
+            s.setBufferLines(lines);
+            assertEquals(List.of(doc.bufnr()), heard, "line 8 changed");
+            assertTrue(s.setBufferRegion(7, 22, List.of("changed 8")));
+            assertEquals(List.of(doc.bufnr()), heard, "a part with the same lines");
+            assertTrue(s.setBufferRegion(7, 22, List.of("again 8")));
+            assertEquals(List.of(doc.bufnr(), doc.bufnr()), heard, "a part with line 8 changed");
+        }
+    }
+
     @Test
     void foldsMoveWithLinesAddedAbove() throws Exception {
         try (NeovimSession s = start()) {

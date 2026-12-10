@@ -1652,15 +1652,22 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /**
      * Makes the attached buffer's lines from {@code first} up to its last {@code keep} equal to
      * {@code lines}, in one script that reads, compares and sets them and marks the change's line
-     * events as its echo, which the session drops ({@link LuaScripts#SET_LINES_MARKED}).
+     * events as its echo, which the session drops ({@link LuaScripts#SET_LINES_MARKED}). Every push
+     * of Eclipse's lines into the editor's buffer after its first load passes here, so a change is
+     * announced here, once ({@link FoldsPort#addLinesPushedListener}; also by
+     * {@link #splitLineBreaks}, which replaces lines too).
      *
      * @return the script's answer: {@code "changed"}, {@code "equal"} or {@code "outside"} first, the
      *         part's old lines second when {@code wantOld}
      */
     private List<?> setAttachedLines(int first, int keep, List<String> lines, boolean wantOld) throws Exception {
+        int bufnr = buffers.attachedBufnr();
         Object answer = await(api.execLua(LuaScripts.SET_LINES_MARKED,
-                List.of(buffers.attachedBufnr(), first, keep, lines, wantOld)));
+                List.of(bufnr, first, keep, lines, wantOld)));
         if (answer instanceof List<?> list && !list.isEmpty()) {
+            if ("changed".equals(list.get(0))) {
+                events.linesPushed(bufnr);
+            }
             return list;
         }
         throw new IllegalStateException("Unexpected answer from SET_LINES_MARKED: " + answer);
@@ -1685,6 +1692,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         parts.forEach((line0, lines) -> splits.add(List.of(line0 + 1, lines))); // Lua's lines are 1-based
         Object cursor = await(api.execLua(LuaScripts.SPLIT_LINE_BREAKS, List.of(
                 String.valueOf(bufnr), String.valueOf(buffers.attachedWin()), splits)));
+        if (bufnr == buffers.attachedBufnr()) {
+            events.linesPushed(bufnr); // a line split as Eclipse splits it moves folds as a push does
+        }
         if (bufnr == buffers.attachedBufnr() && cursor instanceof List<?> pos && pos.size() == 2
                 && pos.get(0) instanceof Number line && pos.get(1) instanceof Number col) {
             state.dispatchCursor(line.intValue(), col.intValue());
@@ -2160,6 +2170,16 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     @Override
     public void removeFoldStateListener(Consumer<FoldState> listener) {
         events.removeFoldListener(listener);
+    }
+
+    @Override
+    public void addLinesPushedListener(Consumer<Integer> listener) {
+        events.addLinesPushedListener(listener);
+    }
+
+    @Override
+    public void removeLinesPushedListener(Consumer<Integer> listener) {
+        events.removeLinesPushedListener(listener);
     }
 
     public List<String> getBufferLines() throws Exception {

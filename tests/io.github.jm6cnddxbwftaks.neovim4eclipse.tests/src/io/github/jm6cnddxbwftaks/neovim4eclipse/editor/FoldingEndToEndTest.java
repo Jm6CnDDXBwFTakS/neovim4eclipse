@@ -9,11 +9,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.jface.text.BadLocationException;
+import org.eclipse.jface.text.IDocument;
+import org.eclipse.jface.text.IRegion;
 import org.eclipse.jface.text.ITextSelection;
 import org.eclipse.jface.text.ITextViewer;
 import org.eclipse.jface.text.Position;
@@ -316,6 +319,44 @@ class FoldingEndToEndTest extends EndToEndTestBase {
             typeSlowly(widget, "1Gzc");
             waitUntil("the fold collapsed in Eclipse", TIMEOUT_MS, () -> foldOn(generic, 1).isCollapsed(),
                     () -> "; Neovim: " + (closedInNeovim(1) ? "closed" : "open"));
+        } finally {
+            generic.getSite().getPage().closeEditor(generic, false);
+        }
+    }
+
+    /**
+     * A line Eclipse replaces at a fold's start or end (Find/Replace, a refactoring) reaches Neovim
+     * as a replaced line, which moves Neovim's fold its own way: the start moved the fold's mark to
+     * the next line, the end shrank the fold (1-4 became 1-3). The Generic Editor sends no new folds
+     * after it, so the plug-in sends them again after the push: the fold is 1-4 in both, and
+     * {@code zc} collapses it in Eclipse too.
+     */
+    @Test
+    void aFoldWhoseFirstOrLastLineEclipseReplacedStaysTheSameInNeovim() throws Exception {
+        IFile file = project.getFile("edges.txt");
+        file.create(new ByteArrayInputStream("alpha\n  a1\n  a2\n  a3\nbeta\n  b1\nend\n".getBytes(StandardCharsets.UTF_8)),
+                true, null);
+        ITextEditor generic = (ITextEditor) IDE.openEditor(page(), file, "org.eclipse.ui.genericeditor.GenericEditor", true);
+        try {
+            waitForAttach(generic, "edges.txt");
+            StyledText widget = widgetOf(generic);
+            String fold14 = " and vim.fn.foldlevel(4) == 1 and vim.fn.foldlevel(5) == 1 and vim.fn.foldlevel(1) == 1";
+            waitUntil("the fold 1-4 in Neovim", TIMEOUT_MS,
+                    () -> Boolean.TRUE.equals(SessionProbe.lua(session, "return true" + fold14)));
+            for (int line : new int[] { 1, 4 }) {
+                IDocument document = documentOf(generic);
+                IRegion region = document.getLineInformation(line - 1);
+                String text = document.get(region.getOffset(), region.getLength()).toUpperCase(Locale.ROOT);
+                document.replace(region.getOffset(), region.getLength(), text);
+                waitUntil("line " + line + " replaced, and the fold 1-4 again in Neovim", TIMEOUT_MS,
+                        () -> Boolean.TRUE.equals(SessionProbe.lua(session,
+                                "return vim.fn.getline(" + line + ") == '" + text + "'" + fold14)));
+                typeSlowly(widget, "1Gzc");
+                waitUntil("the fold collapsed in Eclipse", TIMEOUT_MS, () -> foldOn(generic, 1).isCollapsed(),
+                        () -> "; Neovim: " + (closedInNeovim(1) ? "closed" : "open"));
+                typeSlowly(widget, "zo");
+                waitUntil("the fold expanded in Eclipse", TIMEOUT_MS, () -> !foldOn(generic, 1).isCollapsed());
+            }
         } finally {
             generic.getSite().getPage().closeEditor(generic, false);
         }
