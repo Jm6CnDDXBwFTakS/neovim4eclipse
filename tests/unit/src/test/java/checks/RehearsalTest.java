@@ -53,7 +53,39 @@ class RehearsalTest {
         assertEquals(site, platforms(workflow("rehearse-release.yml")),
                 "rehearse-release.yml's smoke matrix (URLs, SHA-512s) differs from update-site.yml's: move both together");
         assertEquals(EclipseRelease.smokeEntries(siteYml), EclipseRelease.smokeEntries(workflow("rehearse-release.yml")),
-                "rehearse-release.yml's smoke entries (eclipse numbers, URLs, SHA-512s) differ from update-site.yml's");
+                "rehearse-release.yml's smoke entries (eclipse numbers, Javas, URLs, SHA-512s) differ from update-site.yml's");
+        assertEquals(site.size(), EclipseRelease.smokeEntries(siteYml).size(),
+                "update-site.yml: every smoke entry needs eclipse, java, platform-url and platform-sha512, in that order");
+    }
+
+    /**
+     * Each smoke entry runs its Eclipse on its own Java, never below the one the plug-in is built
+     * for ({@code .java-version}): an install on a lower Java would not start the plug-in, and the
+     * job would test nothing the users have. And the job takes the entry's Java, not
+     * {@code .java-version}: Eclipse 4.42 asks for Java 25, and 4.34 does not start on Java 24.
+     */
+    @Test
+    void eachEclipseIsInstalledOnItsOwnJavaNeverBelowThePluginsOne() throws IOException {
+        Path root = Path.of("").toAbsolutePath();
+        while (root != null && !Files.isRegularFile(root.resolve(".java-version"))) {
+            root = root.getParent();
+        }
+        assertTrue(root != null, "no .java-version above the working folder");
+        int plugin = Integer.parseInt(Files.readString(root.resolve(".java-version")).strip());
+        for (String name : List.of("update-site.yml", "rehearse-release.yml")) {
+            String yml = workflow(name);
+            for (EclipseRelease.SmokeEntry e : EclipseRelease.smokeEntries(yml)) {
+                assertTrue(e.java() >= plugin, name + ": Eclipse " + e.eclipse() + " runs on Java " + e.java()
+                        + ", below the plug-in's " + plugin + " (.java-version)");
+            }
+            // The smoke job: from its key to the next job's (a line indented two spaces), or the end.
+            int start = yml.indexOf("\n  smoke:");
+            assertTrue(start >= 0, name + ": no smoke job");
+            Matcher next = Pattern.compile("\n  [a-z][\\w-]*:").matcher(yml);
+            String smoke = next.find(start + 1) ? yml.substring(start, next.start()) : yml.substring(start);
+            assertTrue(smoke.contains("java-version: ${{ matrix.java }}"), name + ": the smoke job's setup-java takes the entry's java");
+            assertFalse(smoke.contains("java-version-file:"), name + ": the smoke job's setup-java takes the entry's java, not .java-version");
+        }
     }
 
     @Test

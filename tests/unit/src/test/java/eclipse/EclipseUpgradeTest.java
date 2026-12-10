@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -94,6 +96,21 @@ class EclipseUpgradeTest {
         assertEquals(21, EclipseFiles.javaRelease("IMPLEMENTOR=\"Debian\"\nJAVA_VERSION=\"21.0.5\"\n"));
         assertEquals(8, EclipseFiles.javaRelease("JAVA_VERSION=\"1.8.0_412\"\n"));
         assertEquals(11, EclipseFiles.javaRelease("JAVA_VERSION=\"11.0.2\"\n"));
+    }
+
+    /**
+     * An install runs on a Java of exactly its smoke entry's release, as CI does: a newer one is no
+     * proof (Eclipse 4.34 does not start on Java 24). The first such home in the order given wins.
+     */
+    @Test
+    void anInstallRunsOnAJavaOfExactlyItsEntrysRelease() {
+        Map<Path, Integer> homes = new LinkedHashMap<>();
+        homes.put(Path.of("/jdk-25"), 25);
+        homes.put(Path.of("/jdk-21"), 21);
+        homes.put(Path.of("/jdk-21b"), 21);
+        assertEquals(Optional.of(Path.of("/jdk-21")), EclipseUpgradeTool.homeOfRelease(homes, 21));
+        assertEquals(Optional.of(Path.of("/jdk-25")), EclipseUpgradeTool.homeOfRelease(homes, 25));
+        assertEquals(Optional.empty(), EclipseUpgradeTool.homeOfRelease(homes, 23), "not 25 for 23, nor 21");
     }
 
     @Test

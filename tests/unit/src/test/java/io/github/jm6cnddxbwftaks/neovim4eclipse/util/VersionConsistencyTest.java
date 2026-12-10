@@ -121,15 +121,23 @@ class VersionConsistencyTest {
                 PLUGIN + "build.properties: jre.compilation.profile");
     }
 
+    /**
+     * Every setup-java step takes {@code .java-version}, but a smoke job's, which takes its matrix
+     * entry's Java ({@code java-version: ${{ matrix.java }}}): no one Java runs both the oldest and
+     * the newest Eclipse ({@code RehearsalTest} checks each entry's against {@code .java-version}).
+     */
     @Test
     void workflowsTakeTheJavaVersionFromTheFile() throws Exception {
+        String entrys = "java-version: ${{ matrix.java }}";
         for (String workflow : WORKFLOWS) {
             String text = read(workflow);
-            assertFalse(text.contains("java-version:"),
-                    workflow + ": use 'java-version-file: .java-version' instead of a literal java-version");
+            assertEquals(EclipseRelease.SMOKE_WORKFLOWS.contains(workflow) ? 1 : 0, count(text, entrys),
+                    workflow + ": only a smoke job's setup-java takes " + entrys);
+            assertEquals(count(text, entrys), count(text, "java-version:"),
+                    workflow + ": use 'java-version-file: .java-version' instead of a literal java-version (a smoke job: " + entrys + ")");
             int setups = count(text, "actions/setup-java@");
-            assertEquals(setups, count(text, "java-version-file: .java-version"),
-                    workflow + ": every setup-java step needs java-version-file: .java-version");
+            assertEquals(setups, count(text, "java-version-file: .java-version") + count(text, entrys),
+                    workflow + ": every setup-java step needs java-version-file: .java-version (a smoke job: " + entrys + ")");
         }
     }
 

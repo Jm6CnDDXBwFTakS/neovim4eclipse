@@ -26,7 +26,7 @@ The safe loop for any upgrade:
 |------|-----------------|-----------------------------------------------------------|
 | Java release (minimum JRE) | `<java.release>` in the root `pom.xml` | listed under `[java.release]` in `releng/version-copies.txt`: `.java-version`; `Bundle-RequiredExecutionEnvironment` in both `MANIFEST.MF`; `jre.compilation.profile` in the plug-in's `build.properties`; "JDK/Java/JavaSE-N" in README, CONTRIBUTING, docs/HOWTO_ECLIPSE, docs/LEARNING |
 | Eclipse release (oldest supported) | `<eclipse-repo.url>` in the root `pom.xml` | the release name (`2024-12`) and its number (`4.34`) where `releng/version-copies.txt` lists them, sections `[eclipse.oldest]` and `[eclipse.oldest.number]` (docs, `feature.xml` with its `org.eclipse.platform` import, workflow comments); the first entry of the smoke job in `update-site.yml` and `rehearse-release.yml` (checked: its number and that its download is that release's). Not checked: the jar versions for `tests/text` and `tests/swt` (the `<eclipse.*.version>` properties). `java releng/tools/eclipse/EclipseUpgrade.java oldest <release>` moves all of them |
-| Eclipse release (newest tested) | the second entry (`eclipse: '4.41'`, its `platform-url` and `platform-sha512`) of the `smoke` job in `.github/workflows/update-site.yml` | the same entry in `rehearse-release.yml`; the README's "tested up to 2026-09 (4.41)" and the copies in sections `[eclipse.newest]` and `[eclipse.newest.number]`. `java releng/tools/eclipse/EclipseUpgrade.java newest` moves them |
+| Eclipse release (newest tested) | the second entry (`eclipse: '4.41'`, its `java`, `platform-url` and `platform-sha512`) of the `smoke` job in `.github/workflows/update-site.yml` | the same entry in `rehearse-release.yml`; the README's "tested up to 2026-09 (4.41)" and the copies in sections `[eclipse.newest]` and `[eclipse.newest.number]`. `java releng/tools/eclipse/EclipseUpgrade.java newest` moves them |
 | Embedded library (msgpack-core) | `<msgpack.version>` in the root `pom.xml` | none; `BundleClassPathConsistencyTest` checks the jar list. `plugins/.../licenses/` is compared by `Dependencies.java` |
 | JUnit | `<junit.version>` in the root `pom.xml` | none |
 | Tycho | `<tycho.version>` in the root `pom.xml` | `tycho-gpg-plugin`'s `<version>` in `releng/sign/pom.xml`, which has no parent (it signs releases without loading the target platform); listed as section `[tycho.version]` of `releng/version-copies.txt`, which `Dependencies.java` rewrites with the property |
@@ -115,7 +115,7 @@ property's copies are its section in `releng/version-copies.txt` (`[tycho.versio
 The Java release is the **minimum** Java the plug-in runs on, not the JDK you build with. Building
 with a newer JDK is fine: `--release 21` produces Java 21 class files on JDK 25 too.
 
-**The tool** (a JDK of release 22 or newer runs it, as the Release tool) does steps 3 to 5 and
+**The tool** (a JDK of release 22 or newer runs it, as the Release tool) does steps 3 to 6 and
 proves the result:
 
 ```bash
@@ -126,13 +126,16 @@ It raises only to a long-term-support release (17, 21, 25, 29: every fourth sinc
 with years of updates; Eclipse raises its own minimum only to one), higher than today's, and wants
 a JDK of exactly that release (`--java` names its home; on macOS `…/Contents/Home`). It downloads
 no JDK. After y/N it sets `<java.release>`, rewrites every copy listed under `[java.release]` in
-`releng/version-copies.txt`, and adds the changelog entry users need
+`releng/version-copies.txt`, raises each smoke entry's `java` that is lower (in both workflows: no
+Eclipse is installed on a Java below the plug-in's), and adds the changelog entry users need
 (**Java 25 or newer** is now required…). Then, with `JAVA_HOME` and `PATH` on that JDK, so that
 `./mvnw` builds with it: `EclipseUpgrade.java smoke`, which installs the plug-in into the oldest
-and the newest pinned Eclipse started on that Java, and `LikeCi --all`. Only after both does it
+and the newest pinned Eclipse, each on its entry's Java (the new JDK, or for an entry already
+above it, a JDK of that release from `eclipse.java` in `releng/tools/common/local.properties`),
+and `LikeCi --all`. Only after both does it
 commit *Raise the Java release to 25*; a failure puts every file back. If the oldest Eclipse does
 not start on the new Java (4.34 refuses 24 and newer), raise it first, on today's Java (next
-section). `--no-tests` skips the proof, `--dry-run` shows the steps. Steps 1, 2 and 6 stay yours,
+section). `--no-tests` skips the proof, `--dry-run` shows the steps. Steps 1, 2 and 7 stay yours,
 and `LikeCi --all` and `smoke` on macOS and Windows (on Windows from Git Bash: CONTRIBUTING.md,
 "Developer tools: where they run").
 
@@ -147,7 +150,9 @@ To raise it by hand (example: 21 to 25):
    `tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/META-INF/MANIFEST.MF`, and
    `jre.compilation.profile = JavaSE-25` in the plug-in's `build.properties`.
 5. Update the docs; the test prints each `file:line` that still names the old version.
-6. In the IDE: register a JDK 25 under *Preferences > Java > Installed JREs > Execution
+6. Raise each smoke entry's `java` below 25 to 25, in both `update-site.yml` and
+   `rehearse-release.yml` (`RehearsalTest` fails on one below `.java-version`).
+7. In the IDE: register a JDK 25 under *Preferences > Java > Installed JREs > Execution
    Environments*, then *Maven > Update Project*.
 
 Effect on users: an Eclipse running on an older Java refuses to install the plug-in ("missing
@@ -189,12 +194,14 @@ and puts the working tree back if a step fails. Downloads are kept in
   example `drops4/R-4.41-202608281142`) and does nothing if the smoke job has it. Otherwise it takes
   the Linux x86_64 Platform's SHA-512 from the drop's checksums file for CI, downloads this
   machine's Platform (or only CI's, with `--no-tests` or where the drop has none for this
-  machine, which skips the local install), stops if its `eclipse.ini` (`-Dosgi.requiredJavaVersion`) needs a newer Java
-  than `.java-version` (the smoke job runs it on that Java; raise the Java release first), sets the
-  smoke entry in `update-site.yml` and `rehearse-release.yml`, rewrites the `[eclipse.newest]`
-  copies, adds a changelog entry, builds the update site and installs it into that Eclipse, and
-  commits *Test with Eclipse 2026-12 (4.42)*. Once the plug-in is listed, tick the release in the
-  Marketplace listing.
+  machine, which skips the local install), sets the smoke entry in `update-site.yml` and
+  `rehearse-release.yml`, with the Java the job runs it on: the plug-in's (`.java-version`), or the
+  one its `eclipse.ini` asks for (`-Dosgi.requiredJavaVersion`) if higher. Each entry has its own
+  Java because no one Java runs both ends: 4.34 does not start on Java 24 and newer, and 4.42 asks
+  for 25. So a newest Eclipse that needs a newer Java moves without raising the plug-in's. It
+  rewrites the `[eclipse.newest]` copies, adds a changelog entry, builds the update site and
+  installs it into that Eclipse, and commits *Test with Eclipse 2026-12 (4.42)*. Once the plug-in
+  is listed, tick the release in the Marketplace listing.
 - **`oldest <release>`** finds the release's drop on its p2 repository's page
   (`https://download.eclipse.org/eclipse/updates/4.38/`), downloads its Platform the same way,
   stops if it needs a newer Java than the plug-in is built for (raise the Java release first, in a
@@ -202,7 +209,7 @@ and puts the working tree back if a step fails. Downloads are kept in
   core.commands, swt, jface, jface.text, core.runtime, osgi) from the Platform's `plugins/` folder:
   `tests/text` and `tests/swt` take these jars from Maven Central, and they should be the ones the
   plug-in is built against. Then it sets `<eclipse-repo.url>` and those properties, the first smoke
-  entry, the `[eclipse.oldest]` copies and the changelog, runs every test (`LikeCi --all`), installs
+  entry (on the plug-in's Java), the `[eclipse.oldest]` copies and the changelog, runs every test (`LikeCi --all`), installs
   into the new oldest and the newest Eclipse, and commits. What stays yours: the release notes,
   the workarounds for older releases, and the comments that name the old release for itself
   (such as 4.34's `eclipse.ini`, which does not start on Java 24).
@@ -211,13 +218,15 @@ and puts the working tree back if a step fails. Downloads are kept in
   Windows (from the `.zip`). Run it on macOS and Windows after a move (on Windows from Git Bash: it
   refuses cmd and PowerShell). A release with no Platform
   for this machine is skipped with a note (Eclipse 4.34 has no Windows on ARM build); it fails only
-  if none can be installed into. A Platform brings no Java:
-  it runs on `--java <home>`, else `eclipse.java` in `releng/tools/common/local.properties`, else
-  `JAVA_HOME`, else the tool's own Java. Eclipse 4.34 needs Java 21 to 23 (its `eclipse.ini` asks
-  for a security manager, which Java 24 removed):
+  if none can be installed into. A Platform brings no Java: each release runs on a Java of
+  exactly its smoke entry's `java`, as CI runs it, the first found among `--java <home>` (give it
+  once per Java), `eclipse.java` in `releng/tools/common/local.properties` (homes separated by
+  commas), `JAVA_HOME` and the tool's own Java. Exactly, since a newer Java is no proof: Eclipse
+  4.34 needs Java 21 to 23 (its `eclipse.ini` asks for a security manager, which Java 24 removed).
+  For entries on Java 21 and 25:
 
   ```bash
-  java releng/tools/eclipse/EclipseUpgrade.java smoke --java /usr/lib/jvm/java-21-openjdk-amd64
+  java releng/tools/eclipse/EclipseUpgrade.java smoke --java /usr/lib/jvm/java-21-openjdk-amd64 --java /usr/lib/jvm/java-25-openjdk-amd64
   ```
 
 The release names come from counting quarters; the tool checks each against its drop, which is
@@ -232,13 +241,14 @@ match="greaterOrEqual"`) stops an install on an Eclipse older than the target; t
 is the promise.
 
 **By hand**, if the tool cannot run: the same edits. For the newest, the second smoke entry in both
-workflows (`eclipse`, `platform-url`, `platform-sha512`: the download's line in
+workflows (`eclipse`; `java`, the higher of `.java-version` and the release's
+`-Dosgi.requiredJavaVersion` in its `eclipse.ini`; `platform-url`, `platform-sha512`: the download's line in
 `<drop>/eclipse-4.41-checksums`, for example
 `curl -sSfL https://download.eclipse.org/eclipse/downloads/drops4/R-4.41-202608281142/eclipse-4.41-checksums | grep platform-4.41-linux-gtk-x86_64`)
 and the `[eclipse.newest]` copies; then `releng/smoke-install.sh` into that Eclipse
 (docs/PACKAGING.md). For the oldest, `<eclipse-repo.url>`, the eight jar versions (the folder names
 in the release's `plugins/`, `org.eclipse.text_3.14.200.v20240915-0736.jar` meaning `3.14.200`),
-the first smoke entry (older drops name their checksums `checksum/eclipse-<version>-SUMSSHA512`)
+the first smoke entry (its `java` as `.java-version`; older drops name their checksums `checksum/eclipse-<version>-SUMSSHA512`)
 and the `[eclipse.oldest]` copies. `VersionConsistencyTest` lists every copy still missed.
 
 ## Embedded library (msgpack-core)

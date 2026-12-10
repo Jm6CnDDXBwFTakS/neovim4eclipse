@@ -7,9 +7,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -56,8 +60,10 @@ import common.VersionCopies;
  *       {@code R-4.42-202611271200}, 2026-12 (4.42); nothing to do if the smoke job has it.</li>
  *   <li>Its Linux x86_64 Platform's SHA-512 for CI, and this machine's Platform, downloaded and
  *       checked against the same checksums file ({@link Platform}).</li>
- *   <li>Its {@code eclipse.ini} must start on the Java in {@code .java-version}, which CI's smoke
- *       job runs it with; if not, the Java upgrade comes first.</li>
+ *   <li>The Java its smoke entry runs it on: the plug-in's ({@code .java-version}), or the one its
+ *       {@code eclipse.ini} asks for ({@code -Dosgi.requiredJavaVersion}) if that is higher. Each
+ *       entry has its own, so a newest Eclipse that needs a newer Java moves alone, and the
+ *       plug-in's Java stays as it is.</li>
  *   <li>The edits: the smoke entry in {@code update-site.yml} and {@code rehearse-release.yml}, the
  *       {@code [eclipse.newest]} copies, an entry under <i>Unreleased</i>, <i>Changed</i>.</li>
  *   <li>The update site built from this checkout and installed into that Eclipse ({@link Smoke}).</li>
@@ -67,7 +73,7 @@ import common.VersionCopies;
  * <h2>The steps of {@code oldest <release>}</h2>
  * The same downloads for that release (its drop found on its p2 repository's page), then: stop if
  * it needs a newer Java (that upgrade is its own commit, first); read the eight test jars'
- * versions from its {@code plugins/} folder; set {@code <eclipse-repo.url>} and those
+ * versions from its {@code plugins/} folder; set the entry's Java to the plug-in's; set {@code <eclipse-repo.url>} and those
  * {@code <eclipse.*.version>} properties, the first smoke entry, the {@code [eclipse.oldest]}
  * copies and the changelog; run every test ({@code LikeCi --all}) and install into the new oldest
  * and the newest Eclipse; commit.
@@ -78,13 +84,13 @@ import common.VersionCopies;
 public final class EclipseUpgradeTool {
 
     static final String TOOL = "releng/tools/eclipse/EclipseUpgrade.java";
-    static final String UPDATE_SITE_YML = ".github/workflows/update-site.yml";
-    static final String REHEARSAL_YML = ".github/workflows/rehearse-release.yml";
+    static final String UPDATE_SITE_YML = EclipseRelease.SMOKE_WORKFLOWS.get(0);
+    static final String REHEARSAL_YML = EclipseRelease.SMOKE_WORKFLOWS.get(1);
     private static final List<String> WORKFLOWS = List.of(UPDATE_SITE_YML, REHEARSAL_YML);
     private static final Pattern REPO_RELEASE = Pattern.compile("/releases/(20\\d\\d-\\d\\d)$");
     private static final Pattern DROP_IN_URL = Pattern.compile("/(R-4\\.\\d+-\\d{12})/");
     private static final String USAGE = "Usage: java " + TOOL + " newest | oldest <release> | smoke"
-            + " [--no-tests] [--java <Java home>] [--yes] [--dry-run]";
+            + " [--no-tests] [--java <Java home>]... [--yes] [--dry-run]";
 
     /** The two smoke entries, by their place in the matrix. */
     static final int OLDEST = 0;
@@ -96,20 +102,24 @@ public final class EclipseUpgradeTool {
     private final Settings settings;
     private final Ask ask;
     private final boolean tests;
-    /** The Java home given with --java or eclipse.java, or empty; resolved by {@link #javaHome()} when an install needs it. */
-    private final String javaGiven;
-    private Path javaHome;
+    /** The Java homes given with --java (each one), then eclipse.java (comma-separated); {@link #javaHomeFor} picks one per install. */
+    private final List<String> javaGiven;
+    /** The Java home found for each Java release, once looked up. */
+    private final Map<Integer, Path> javaHomes = new HashMap<>();
     private final String os = EclipseFiles.os(System.getProperty("os.name"));
     private final String arch = EclipseFiles.arch(System.getProperty("os.arch"));
 
-    private EclipseUpgradeTool(Path root, Ask ask, boolean tests, String java) {
+    private EclipseUpgradeTool(Path root, Ask ask, boolean tests, List<String> java) {
         this.root = root;
         this.shell = new Shell(root);
         this.git = new Git(shell);
         this.settings = Settings.load(List.of(root.resolve(Settings.COMMON)), Map.of());
         this.ask = ask;
         this.tests = tests;
-        this.javaGiven = java != null ? java : settings.get("eclipse.java", "");
+        // Both: the Java tool gives its new JDK with --java, and an entry on another Java finds its own in eclipse.java.
+        List<String> given = new ArrayList<>(java);
+        Arrays.stream(settings.get("eclipse.java", "").split(",")).map(String::strip).filter(s -> !s.isEmpty()).forEach(given::add);
+        this.javaGiven = List.copyOf(given);
     }
 
     public static void main(String[] args) {
@@ -121,7 +131,7 @@ public final class EclipseUpgradeTool {
             }
             List<String> words = new ArrayList<>();
             boolean tests = true;
-            String java = null;
+            List<String> java = new ArrayList<>();
             Ask.Mode mode = Ask.Mode.ASK;
             List<String> rerun = new ArrayList<>(List.of("java", TOOL));
             for (int i = 0; i < args.length; i++) {
@@ -135,9 +145,10 @@ public final class EclipseUpgradeTool {
                             throw new ToolFailure("--java needs a Java home folder\n" + USAGE);
                         }
                         // Absolute, so the printed rerun line works from any folder.
-                        java = Shell.path("--java", args[++i]).toAbsolutePath().toString();
+                        String home = Shell.path("--java", args[++i]).toAbsolutePath().toString();
+                        java.add(home);
                         rerun.add(a);
-                        a = java;
+                        a = home;
                     }
                     default -> {
                         if (a.startsWith("-")) {
@@ -201,27 +212,24 @@ public final class EclipseUpgradeTool {
             System.out.println("  skipped: no install here, Eclipse " + to + " has no Platform for " + os + "-" + arch
                     + "; CI's smoke job installs into it on Linux");
         }
-        // Unpacked even without an install: its eclipse.ini says which Java it needs, which CI's smoke job must have.
+        // Unpacked even without an install: its eclipse.ini says which Java it needs, which CI's smoke job runs it on.
         Platform.Installation eclipse = unpack(d, to, install);
-        OptionalInt needs = requiredJava(eclipse);
-        if (needs.isPresent() && needs.getAsInt() > javaVersionFile()) {
-            throw new ToolFailure("Eclipse " + to + " needs Java " + needs.getAsInt() + ", but the smoke job runs it on Java "
-                    + javaVersionFile() + " (.java-version): raise the Java release first (docs/UPGRADING.md, \"JDK\")");
-        }
+        int java = Math.max(javaVersionFile(), requiredJava(eclipse).orElse(0));
         if (install) {
-            checkJava(eclipse, to);
+            checkJava(eclipse, to, java);
         }
         List<VersionCopies.Copy> names = copies("eclipse.newest");
         List<VersionCopies.Copy> numbers = copies("eclipse.newest.number");
         List<String> plan = new ArrayList<>(List.of(
-                "smoke entry " + (NEWEST + 1) + " in " + String.join(" and ", WORKFLOWS) + ": " + to.number() + ", " + d.ciUrl(),
+                "smoke entry " + (NEWEST + 1) + " in " + String.join(" and ", WORKFLOWS) + ": " + to.number() + " on Java " + java
+                        + ", " + d.ciUrl(),
                 "rewrite " + from.name() + " and " + from.number() + " to " + to.name() + " and " + to.number()
                         + " in " + files(names, numbers) + " (" + VersionCopies.FILE + ")",
                 Changelog.FILE + ", Unreleased, Changed: " + EclipseFiles.newestEntry(to)));
         plan.add(install ? "build the update site and install it into " + to + " (" + os + "-" + arch + ")"
                 : tests ? "no install (no Platform for " + os + "-" + arch + ")" : "no install (--no-tests)");
         boolean committed = commit("Test every release with Eclipse " + to + ", the newest, then commit", plan, "Test with Eclipse " + to, () -> {
-            setSmokeEntry(NEWEST, new EclipseRelease.SmokeEntry(to.number(), d.ciUrl(), d.ciSha512()));
+            setSmokeEntry(NEWEST, new EclipseRelease.SmokeEntry(to.number(), java, d.ciUrl(), d.ciSha512()));
             rewrite(names, to.name());
             rewrite(numbers, to.number());
             Changelog.Removed earlier = Changelog.withoutEntry(read(Changelog.FILE), EclipseFiles.NEWEST_ENTRY);
@@ -229,7 +237,7 @@ public final class EclipseUpgradeTool {
             ok(Changelog.FILE + ": the entry under Unreleased, Changed");
             if (install) {
                 buildSite();
-                Smoke.install(root, eclipse, javaHome(), os, version(), work(to).resolve("director.log"));
+                Smoke.install(root, eclipse, javaHomeFor(java), os, version(), work(to).resolve("director.log"));
             }
         });
         if (!committed) {
@@ -265,7 +273,9 @@ public final class EclipseUpgradeTool {
                     + ": raise the Java release first, in a commit of its own (docs/UPGRADING.md, \"JDK\"), then run this again");
         }
         if (tests) {
-            checkJava(eclipse, to);
+            checkJava(eclipse, to, java);
+            // The newest is installed into too, after every test: find its Java now, not after that run.
+            javaHomeFor(smokeEntry(NEWEST).java());
         }
         Map<String, String> jars = EclipseFiles.testJarVersions(pluginEntries(eclipse));
         List<VersionCopies.Copy> names = copies("eclipse.oldest");
@@ -273,7 +283,8 @@ public final class EclipseUpgradeTool {
         List<String> plan = new ArrayList<>(List.of(
                 "pom.xml: <eclipse-repo.url>" + EclipseFiles.repoUrl(to) + "</eclipse-repo.url>",
                 "pom.xml: " + String.join(", ", jars.entrySet().stream().map(e -> e.getKey() + " " + e.getValue()).toList()),
-                "smoke entry " + (OLDEST + 1) + " in " + String.join(" and ", WORKFLOWS) + ": " + to.number() + ", " + d.ciUrl(),
+                "smoke entry " + (OLDEST + 1) + " in " + String.join(" and ", WORKFLOWS) + ": " + to.number() + " on Java " + java
+                        + ", " + d.ciUrl(),
                 "rewrite " + from.name() + " and " + from.number() + " to " + to.name() + " and " + to.number()
                         + " in " + files(names, numbers) + " (" + VersionCopies.FILE + ")",
                 Changelog.FILE + ", Unreleased, Changed: " + EclipseFiles.oldestEntry(from, to)));
@@ -287,7 +298,7 @@ public final class EclipseUpgradeTool {
                     }
                     write("pom.xml", pom);
                     ok("pom.xml: " + to.name() + " and its test jars");
-                    setSmokeEntry(OLDEST, new EclipseRelease.SmokeEntry(to.number(), d.ciUrl(), d.ciSha512()));
+                    setSmokeEntry(OLDEST, new EclipseRelease.SmokeEntry(to.number(), java, d.ciUrl(), d.ciSha512()));
                     rewrite(names, to.name());
                     rewrite(numbers, to.number());
                     Changelog.Removed earlier = Changelog.withoutEntry(read(Changelog.FILE), EclipseFiles.OLDEST_ENTRY);
@@ -300,8 +311,8 @@ public final class EclipseUpgradeTool {
                             throw new ToolFailure("the tests failed against Eclipse " + to + " (see above)");
                         }
                         ok("every test passed against Eclipse " + to);
-                        Smoke.install(root, eclipse, javaHome(), os, version(), work(to).resolve("director.log"));
-                        smokeInto(newest, dropOf(smokeEntry(NEWEST)));
+                        Smoke.install(root, eclipse, javaHomeFor(java), os, version(), work(to).resolve("director.log"));
+                        smokeInto(newest, dropOf(smokeEntry(NEWEST)), smokeEntry(NEWEST).java());
                     }
                 });
         if (!committed) {
@@ -319,6 +330,8 @@ public final class EclipseUpgradeTool {
 
     private void smoke() {
         List<EclipseRelease.SmokeEntry> entries = List.of(smokeEntry(OLDEST), smokeEntry(NEWEST));
+        // Each entry's Java found before the build, so a missing one stops at once.
+        entries.forEach(e -> javaHomeFor(e.java()));
         buildSite();
         List<String> installed = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
@@ -332,7 +345,7 @@ public final class EclipseUpgradeTool {
                 skipped.add(e.eclipse());
                 continue;
             }
-            smokeInto(release, d);
+            smokeInto(release, d, e.java());
             installed.add(e.eclipse());
         }
         if (installed.isEmpty()) {
@@ -342,15 +355,15 @@ public final class EclipseUpgradeTool {
                 + (skipped.isEmpty() ? "" : " (skipped, no Platform here: " + String.join(", ", skipped) + ")"));
     }
 
-    /** Downloads, unpacks and smoke-installs into one pinned release, on this machine. */
-    private void smokeInto(EclipseRelease release, String drop) {
-        smokeInto(release, downloads(drop, release));
+    /** Downloads, unpacks and smoke-installs into one pinned release, on this machine, on its entry's Java. */
+    private void smokeInto(EclipseRelease release, String drop, int java) {
+        smokeInto(release, downloads(drop, release), java);
     }
 
-    private void smokeInto(EclipseRelease release, Downloads d) {
+    private void smokeInto(EclipseRelease release, Downloads d, int java) {
         Platform.Installation eclipse = unpack(d, release, true);
-        checkJava(eclipse, release);
-        Smoke.install(root, eclipse, javaHome(), os, version(), work(release).resolve("director.log"));
+        checkJava(eclipse, release, java);
+        Smoke.install(root, eclipse, javaHomeFor(java), os, version(), work(release).resolve("director.log"));
     }
 
     // ------------------------------------------------------------ shared steps
@@ -409,19 +422,19 @@ public final class EclipseUpgradeTool {
     }
 
     /**
-     * Stops unless the Java the installs run on ({@link #javaHome()}) is one {@code eclipse} starts
-     * on: at least its {@code -Dosgi.requiredJavaVersion}. A newer Java is no proof (4.34's
-     * {@code eclipse.ini} stops on Java 24+), which the install then shows.
+     * Stops unless {@code java}, the release {@code eclipse}'s smoke entry runs it on, is one it
+     * starts on: at least its {@code -Dosgi.requiredJavaVersion}. A newer Java is no proof (4.34's
+     * {@code eclipse.ini} stops on Java 24+), which the install then shows. Then finds a home of
+     * that release here ({@link #javaHomeFor}).
      */
-    private void checkJava(Platform.Installation eclipse, EclipseRelease release) {
+    private void checkJava(Platform.Installation eclipse, EclipseRelease release, int java) {
         OptionalInt needs = requiredJava(eclipse);
-        int have = javaRelease(javaHome());
-        if (needs.isPresent() && needs.getAsInt() > have) {
-            throw new ToolFailure("Eclipse " + release + " needs Java " + needs.getAsInt() + "; " + javaHome() + " is Java " + have
-                    + ": name a Java it starts on with --java, or eclipse.java in releng/tools/common/local.properties");
+        if (needs.isPresent() && needs.getAsInt() > java) {
+            throw new ToolFailure("Eclipse " + release + " asks for Java " + needs.getAsInt() + ", but its smoke entry runs it on Java "
+                    + java + ": raise the entry's java in " + String.join(" and ", WORKFLOWS));
         }
         ok("Eclipse " + release + " starts on Java " + (needs.isPresent() ? needs.getAsInt() + "+" : "(any)") + "; installing with "
-                + javaHome() + " (Java " + have + ")");
+                + javaHomeFor(java) + " (Java " + java + ", as its smoke entry)");
     }
 
     private void buildSite() {
@@ -517,25 +530,45 @@ public final class EclipseUpgradeTool {
     }
 
     /**
-     * The Java home the installs run on: {@code --java}, else {@code eclipse.java} in
-     * {@code releng/tools/common/local.properties}, else {@code JAVA_HOME}, else the Java running
-     * this tool. Example: {@code --java /usr/lib/jvm/java-21-openjdk-amd64} for Eclipse 4.34,
-     * whose {@code eclipse.ini} does not start on Java 24 and newer.
+     * The Java home an install of an Eclipse whose smoke entry names Java {@code release} runs on,
+     * as CI's smoke job runs it: the first of {@code --java} (each one given), {@code eclipse.java}
+     * in {@code releng/tools/common/local.properties} (comma-separated), {@code JAVA_HOME} and the
+     * Java running this tool that is of exactly that release. Exactly: a newer Java is no proof
+     * (Eclipse 4.34 does not start on Java 24). Example: {@code --java
+     * /usr/lib/jvm/java-21-openjdk-amd64 --java /usr/lib/jvm/java-25-openjdk-amd64} for entries on
+     * Java 21 and 25.
      */
-    private Path javaHome() {
-        if (javaHome == null) {
-            javaHome = javaHome(javaGiven);
+    private Path javaHomeFor(int release) {
+        Path found = javaHomes.get(release);
+        if (found == null) {
+            List<String> candidates = new ArrayList<>(javaGiven);
+            candidates.add(Shell.env("JAVA_HOME", ""));
+            candidates.add(System.getProperty("java.home"));
+            Map<Path, Integer> releases = new LinkedHashMap<>();
+            for (String c : candidates) {
+                if (c.isBlank()) {
+                    continue;
+                }
+                Path home = Path.of(c).toAbsolutePath();
+                if (!Files.isRegularFile(home.resolve("release"))) {
+                    if (javaGiven.contains(c)) {
+                        throw new ToolFailure(home + " is not a Java home (it has no release file); name one with --java");
+                    }
+                    continue;
+                }
+                releases.putIfAbsent(home, javaRelease(home));
+            }
+            found = homeOfRelease(releases, release).orElseThrow(() -> new ToolFailure("no Java " + release + " here: its smoke entry"
+                    + " runs this Eclipse on Java " + release + ", and the Javas found are " + releases
+                    + "; name a Java " + release + " home with --java, or in eclipse.java in releng/tools/common/local.properties"));
+            javaHomes.put(release, found);
         }
-        return javaHome;
+        return found;
     }
 
-    private static Path javaHome(String given) {
-        String home = !given.isBlank() ? given : Shell.env("JAVA_HOME", "");
-        Path path = Path.of(home.isBlank() ? System.getProperty("java.home") : home).toAbsolutePath();
-        if (!Files.isRegularFile(path.resolve("release"))) {
-            throw new ToolFailure(path + " is not a Java home (it has no release file); name one with --java");
-        }
-        return path;
+    /** The first home whose Java is of exactly {@code release}, in the order given. */
+    static Optional<Path> homeOfRelease(Map<Path, Integer> releases, int release) {
+        return releases.entrySet().stream().filter(e -> e.getValue() == release).map(Map.Entry::getKey).findFirst();
     }
 
     /** A Java home's feature release, from {@code JAVA_VERSION="21.0.5"} in its {@code release} file. */

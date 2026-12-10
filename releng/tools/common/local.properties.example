@@ -13,7 +13,9 @@
 #site.url=https://<owner>.github.io/<repository>/
 #signing.key=releng/signing-key.asc
 
-# The Java home the Eclipse tool runs a downloaded Eclipse Platform on (it brings none): Eclipse
-# 4.34 needs Java 21 to 23 (its eclipse.ini asks for a security manager, which Java 24 removed).
-# Without it: JAVA_HOME, else the tool's own Java.
-#eclipse.java=/usr/lib/jvm/java-21-openjdk-amd64
+# The Java homes the Eclipse tool runs a downloaded Eclipse Platform on (it brings none), separated
+# by commas: each release runs on one of exactly its smoke entry's java (the matrix in
+# .github/workflows/update-site.yml), as CI runs it. Eclipse 4.34 needs Java 21 to 23 (its
+# eclipse.ini asks for a security manager, which Java 24 removed), 4.42 asks for 25. Also tried:
+# JAVA_HOME, then the tool's own Java.
+#eclipse.java=/usr/lib/jvm/java-21-openjdk-amd64,/usr/lib/jvm/java-25-openjdk-amd64

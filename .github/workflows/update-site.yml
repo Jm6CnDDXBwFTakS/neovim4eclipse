@@ -122,8 +122,12 @@ jobs:
         include:
           # The oldest supported release, 2024-12. It must match eclipse-repo.url in the root
           # pom.xml (docs/UPGRADING.md, "Eclipse"): installing into it tests the "or newer" promise
-          # from below, since only the update site is given to p2.
+          # from below, since only the update site is given to p2. Each entry's java is the Java
+          # release it runs on: no one Java runs both ends (4.34's eclipse.ini does not start on
+          # Java 24 and newer; 4.42's asks for 25). Never below .java-version, the plug-in's Java
+          # (RehearsalTest); the Eclipse tool writes it when it moves an entry.
           - eclipse: '4.34'
+            java: '21'
             platform-url: https://download.eclipse.org/eclipse/downloads/drops4/R-4.34-202411201800/eclipse-platform-4.34-linux-gtk-x86_64.tar.gz
             platform-sha512: a3464f0b262625d5366d57307bccee3bddeffcf3f8655bdb9952df2ef8f64d75b5710110d017b3993558a5e3f002a7dc07d3620192c261971f0a18ca0b4d3038
           # The newest Eclipse release, the top of the range the Marketplace listing ticks. Pinned
@@ -132,16 +136,16 @@ jobs:
           # listing. The drops are listed in https://download.eclipse.org/eclipse/downloads/data.json
           # ("releases", newest first).
           - eclipse: '4.41'
+            java: '21'
             platform-url: https://download.eclipse.org/eclipse/downloads/drops4/R-4.41-202608281142/eclipse-platform-4.41-linux-gtk-x86_64.tar.gz
             platform-sha512: dd4e732816280fb596f1c279f355e2e531668f98c896845ab21d268e3cab30233980bfdd9e5de7b5757f7098194f5dfe8a63b43b9e7da506382a60ee9be84048
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Java 21 for both: the plug-in needs it, Eclipse 4.34's eclipse.ini does not start on Java
-      # 24+, and 4.41 asks for 21 or newer (-Dosgi.requiredJavaVersion=21).
+      # The entry's own Java (see the matrix): at least the plug-in's, and one that Eclipse starts on.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version-file: .java-version
+          java-version: ${{ matrix.java }}
       - name: Download Eclipse Platform ${{ matrix.eclipse }}
         env:
           PLATFORM_URL: ${{ matrix.platform-url }}

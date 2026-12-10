@@ -96,8 +96,11 @@ To install this checkout instead of a release, into the same two Eclipses on any
 downloads and unpacks them for you), use the Eclipse tool (docs/UPGRADING.md, "Eclipse release"):
 
 ```bash
-java releng/tools/eclipse/EclipseUpgrade.java smoke --java /usr/lib/jvm/java-21-openjdk-amd64
+java releng/tools/eclipse/EclipseUpgrade.java smoke --java /usr/lib/jvm/java-21-openjdk-amd64 --java /usr/lib/jvm/java-25-openjdk-amd64
 ```
+
+Each Eclipse runs on a Java of exactly its smoke entry's `java`, so give one home per release the
+entries name (or list them in `eclipse.java`).
 
 The repository needs two settings for it, made once: *Settings → Pages → Source: GitHub Actions*,
 and in *Settings → Environments → github-pages*, deployment tags `v*` allowed besides `main`

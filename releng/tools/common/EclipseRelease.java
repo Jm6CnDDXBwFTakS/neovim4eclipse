@@ -95,29 +95,37 @@ public record EclipseRelease(int year, int month) implements Comparable<EclipseR
 
     // ------------------------------------------------------------ the smoke job's matrix
 
+    /** The workflows with a smoke matrix: the update site's, then the release rehearsal's (the same entries). */
+    public static final List<String> SMOKE_WORKFLOWS = List.of(".github/workflows/update-site.yml", ".github/workflows/rehearse-release.yml");
+
     /**
      * One entry of the {@code smoke} job's matrix, where a release of the plug-in is installed from
      * the live update site:
      * <pre>
      *   - eclipse: '4.34'
+     *     java: '21'
      *     platform-url: https://download.eclipse.org/eclipse/downloads/drops4/R-4.34-202411201800/eclipse-platform-4.34-linux-gtk-x86_64.tar.gz
      *     platform-sha512: a3464f0b…
      * </pre>
-     * The first entry is the oldest supported Eclipse, the second the newest tested.
+     * The first entry is the oldest supported Eclipse, the second the newest tested. {@code java}
+     * is the Java release the job runs that Eclipse on, its own for each: Eclipse 4.34's
+     * {@code eclipse.ini} does not start on Java 24 and newer, and 4.42's asks for 25
+     * ({@code -Dosgi.requiredJavaVersion=25}), so no one Java runs both. It is never below
+     * {@code .java-version}, the Java the plug-in is built for ({@code RehearsalTest} checks).
      */
-    public record SmokeEntry(String eclipse, String platformUrl, String platformSha512) {
+    public record SmokeEntry(String eclipse, int java, String platformUrl, String platformSha512) {
     }
 
-    /** The entry: three lines, each with its own indent; comments between entries are left alone. */
-    private static final Pattern ENTRY = Pattern.compile(
-            "(?m)^(\\s*- eclipse: ')([^']*)('\\R\\s*platform-url: )(\\S+)(\\R\\s*platform-sha512: )([0-9a-f]+)$");
+    /** The entry: four lines, each with its own indent; comments between entries are left alone. */
+    private static final Pattern ENTRY = Pattern.compile("(?m)^(\\s*- eclipse: ')([^']*)('\\R\\s*java: ')(\\d+)"
+            + "('\\R\\s*platform-url: )(\\S+)(\\R\\s*platform-sha512: )([0-9a-f]+)$");
 
     /** The matrix's entries, in the workflow's order (update-site.yml and rehearse-release.yml have the same). */
     public static List<SmokeEntry> smokeEntries(String workflow) {
         List<SmokeEntry> found = new ArrayList<>();
         Matcher m = ENTRY.matcher(workflow);
         while (m.find()) {
-            found.add(new SmokeEntry(m.group(2), m.group(4), m.group(6)));
+            found.add(new SmokeEntry(m.group(2), Integer.parseInt(m.group(4)), m.group(6), m.group(8)));
         }
         return found;
     }
@@ -130,10 +138,27 @@ public record EclipseRelease(int year, int month) implements Comparable<EclipseR
         Matcher m = ENTRY.matcher(workflow);
         for (int i = 0; m.find(); i++) {
             if (i == index) {
-                return workflow.substring(0, m.start()) + m.group(1) + entry.eclipse() + m.group(3) + entry.platformUrl()
-                        + m.group(5) + entry.platformSha512() + workflow.substring(m.end());
+                return workflow.substring(0, m.start()) + m.group(1) + entry.eclipse() + m.group(3) + entry.java()
+                        + m.group(5) + entry.platformUrl() + m.group(7) + entry.platformSha512() + workflow.substring(m.end());
             }
         }
-        throw new ToolFailure("the workflow has no smoke entry " + (index + 1) + " (- eclipse: '…', platform-url, platform-sha512)");
+        throw new ToolFailure("the workflow has no smoke entry " + (index + 1) + " (- eclipse: '…', java, platform-url, platform-sha512)");
+    }
+
+    /**
+     * {@code workflow} with each smoke entry's Java raised to {@code release} where it is lower,
+     * and every other line kept: the Java upgrade's edit, so that no entry runs below the Java the
+     * plug-in is then built for. Example: 21 and 25, raised to 25, become 25 and 25.
+     */
+    public static String withSmokeJavaAtLeast(String workflow, int release) {
+        List<SmokeEntry> entries = smokeEntries(workflow);
+        String out = workflow;
+        for (int i = 0; i < entries.size(); i++) {
+            SmokeEntry e = entries.get(i);
+            if (e.java() < release) {
+                out = withSmokeEntry(out, i, new SmokeEntry(e.eclipse(), release, e.platformUrl(), e.platformSha512()));
+            }
+        }
+        return out;
     }
 }
