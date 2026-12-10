@@ -125,9 +125,18 @@ public record EclipseRelease(int year, int month) implements Comparable<EclipseR
         List<SmokeEntry> found = new ArrayList<>();
         Matcher m = ENTRY.matcher(workflow);
         while (m.find()) {
-            found.add(new SmokeEntry(m.group(2), Integer.parseInt(m.group(4)), m.group(6), m.group(8)));
+            found.add(new SmokeEntry(m.group(2), javaRelease(m.group(4)), m.group(6), m.group(8)));
         }
         return found;
+    }
+
+    /** A smoke entry's {@code java} value as a number; a ToolFailure, not a raw exception, for one no int holds. */
+    private static int javaRelease(String digits) {
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            throw new ToolFailure("a smoke entry's java: '" + digits + "' is not a Java release");
+        }
     }
 
     /**

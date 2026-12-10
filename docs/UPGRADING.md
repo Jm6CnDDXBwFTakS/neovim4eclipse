@@ -221,9 +221,9 @@ and puts the working tree back if a step fails. Downloads are kept in
   if none can be installed into. A Platform brings no Java: each release runs on a Java of
   exactly its smoke entry's `java`, as CI runs it, the first found among `--java <home>` (give it
   once per Java), `eclipse.java` in `releng/tools/common/local.properties` (homes separated by
-  commas), `JAVA_HOME` and the tool's own Java. Exactly, since a newer Java is no proof: Eclipse
-  4.34 needs Java 21 to 23 (its `eclipse.ini` asks for a security manager, which Java 24 removed).
-  For entries on Java 21 and 25:
+  commas), `JAVA_HOME` and the tool's own Java (a named folder that is no Java home is skipped
+  with a note). Exactly, since a newer Java is no proof: Eclipse 4.34 needs Java 21 to 23 (its
+  `eclipse.ini` asks for a security manager, which Java 24 removed). For entries on Java 21 and 25:
 
   ```bash
   java releng/tools/eclipse/EclipseUpgrade.java smoke --java /usr/lib/jvm/java-21-openjdk-amd64 --java /usr/lib/jvm/java-25-openjdk-amd64

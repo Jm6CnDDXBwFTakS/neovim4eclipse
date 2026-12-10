@@ -106,6 +106,8 @@ public final class EclipseUpgradeTool {
     private final List<String> javaGiven;
     /** The Java home found for each Java release, once looked up. */
     private final Map<Integer, Path> javaHomes = new HashMap<>();
+    /** Whether the note on named folders that are no Java home was printed: once a run, not once per release. */
+    private boolean skipNoted;
     private final String os = EclipseFiles.os(System.getProperty("os.name"));
     private final String arch = EclipseFiles.arch(System.getProperty("os.arch"));
 
@@ -545,22 +547,31 @@ public final class EclipseUpgradeTool {
             candidates.add(Shell.env("JAVA_HOME", ""));
             candidates.add(System.getProperty("java.home"));
             Map<Path, Integer> releases = new LinkedHashMap<>();
+            List<Path> notJava = new ArrayList<>();
             for (String c : candidates) {
                 if (c.isBlank()) {
                     continue;
                 }
                 Path home = Path.of(c).toAbsolutePath();
                 if (!Files.isRegularFile(home.resolve("release"))) {
-                    if (javaGiven.contains(c)) {
-                        throw new ToolFailure(home + " is not a Java home (it has no release file); name one with --java");
+                    // Only a home that was named is worth a word; a stale JAVA_HOME is not this tool's business.
+                    if (javaGiven.contains(c) && !notJava.contains(home)) {
+                        notJava.add(home);
                     }
                     continue;
                 }
                 releases.putIfAbsent(home, javaRelease(home));
             }
+            // A named folder that is no Java home stops the tool only when no other has the release:
+            // the Java 25 a run needs is not held up by a stale Java 21 path in eclipse.java.
+            String skipped = notJava.isEmpty() ? "" : " (not a Java home, no release file: " + notJava + ")";
             found = homeOfRelease(releases, release).orElseThrow(() -> new ToolFailure("no Java " + release + " here: its smoke entry"
-                    + " runs this Eclipse on Java " + release + ", and the Javas found are " + releases
+                    + " runs this Eclipse on Java " + release + ", and the Javas found are " + releases + skipped
                     + "; name a Java " + release + " home with --java, or in eclipse.java in releng/tools/common/local.properties"));
+            if (!notJava.isEmpty() && !skipNoted) {
+                System.out.println("  note: skipped " + notJava + ": not Java homes (no release file)");
+                skipNoted = true;
+            }
             javaHomes.put(release, found);
         }
         return found;

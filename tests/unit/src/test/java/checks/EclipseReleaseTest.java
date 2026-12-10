@@ -74,6 +74,14 @@ class EclipseReleaseTest {
         assertThrows(ToolFailure.class, () -> EclipseRelease.withSmokeEntry(MATRIX, 2, e("4.42")));
     }
 
+    /** A java value no int holds stops the tool with its own message, not a raw NumberFormatException. */
+    @Test
+    void aJavaNoNumberHoldsIsAToolFailure() {
+        String huge = MATRIX.replaceFirst("java: '21'", "java: '99999999999'");
+        ToolFailure f = assertThrows(ToolFailure.class, () -> EclipseRelease.smokeEntries(huge));
+        assertTrue(f.getMessage().contains("99999999999"), f.getMessage());
+    }
+
     /** The Java upgrade raises each entry below the new release to it, and leaves a higher one alone. */
     @Test
     void theJavaUpgradeRaisesOnlyTheEntriesBelowIt() {
