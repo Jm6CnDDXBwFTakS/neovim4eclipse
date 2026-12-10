@@ -6,7 +6,6 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -49,6 +48,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.DocumentPush;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
@@ -474,7 +474,7 @@ public final class NeovimEditorController implements AutoCloseable {
         if (foldMirror != null) {
             foldMirror.send();
         } else if (session.foldsEnabled()) {
-            session.setFoldsAsync(buffer, -1, List.of(), Set.of(), () -> { }); // no mirror: nothing reads the number
+            session.setFoldsAsync(buffer, -1, List.of(), FoldRegions.Kept.NONE, () -> { }); // no mirror: nothing reads the number
         }
     }
 

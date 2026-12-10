@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -56,8 +57,9 @@ class FoldRegionsTest {
     @Test
     void luaArgsAreTheBufferThenFourPerFold() {
         List<Fold> folds = FoldRegions.forNeovim(List.of(collapsed(2, 5), open(7, 9)));
-        assertEquals(List.of("3", "7", "2", "5", "1", "0", "7", "9", "0", "1"), FoldRegions.toLuaArgs(3, 7, folds, Set.of(1)));
-        assertEquals(List.of("4", "-1"), FoldRegions.toLuaArgs(4, -1, List.of(), Set.of()));
+        assertEquals(List.of("3", "7", "6", "2", "5", "1", "-1", "7", "9", "0", "4"),
+                FoldRegions.toLuaArgs(3, 7, folds, new FoldRegions.Kept(6, Map.of(1, 4))));
+        assertEquals(List.of("4", "-1", "-1"), FoldRegions.toLuaArgs(4, -1, List.of(), FoldRegions.Kept.NONE));
     }
 
     // ---- agreedAfter ----

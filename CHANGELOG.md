@@ -23,6 +23,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   after folds changed while `q:` was open Eclipse stopped following `zc` and `zo` until its next
   change. Neovim now keeps its own state for every fold Eclipse has not collapsed or expanded
   itself, and Eclipse follows it.
+- A fold collapsed or expanded in Eclipse (a click on the ruler) could be undone at once by a fold
+  report from Neovim that was already on its way.
 
 ## [0.3.10] - 2026-12-08
 

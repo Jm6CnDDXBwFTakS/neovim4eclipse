@@ -5,6 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
@@ -115,12 +116,12 @@ final class FoldMirror implements AutoCloseable {
      * Sends a fold list to Neovim with its number ({@code FoldsPort.setFoldsAsync}); Neovim keeps the
      * number beside the folds and reports it with their state. {@code skipped} runs, on any thread,
      * when the list did not reach Neovim's window (its window showed another buffer, as with the
-     * command-line window {@code q:} open). The folds at the indexes in {@code keepNeovimState} keep
-     * Neovim's state (see {@code agreed}).
+     * command-line window {@code q:} open). The folds named in {@code kept} keep Neovim's state (see
+     * {@code agreed}).
      */
     @FunctionalInterface
     interface Sender {
-        void send(long list, List<Fold> folds, Set<Integer> keepNeovimState, Runnable skipped);
+        void send(long list, List<Fold> folds, FoldRegions.Kept kept, Runnable skipped);
     }
     /**
      * Opens folds in Neovim by their index in {@link #sent} ({@code FoldsPort.reopenFoldsAsync}): the
@@ -199,10 +200,21 @@ final class FoldMirror implements AutoCloseable {
      * {@code zc} on a method while Eclipse reconciles; the reconcile's send names the method open,
      * the report of the {@code zc} names the list before and is dropped, and without this the send
      * would open the method again in Neovim. By identity, which follows a fold moved by typing; an
-     * editor that hands an annotation to other lines (the Generic Editor's reconcile reuses them) is
-     * harmless, since Neovim matches a kept state by lines. UI thread.
+     * editor that hands an annotation to other lines (the Generic Editor's reconcile reuses them)
+     * moves its collapsed state there too, as Eclipse does, and the kept state goes with it: the
+     * agreed one, unless the user changed it in Neovim. UI thread.
      */
     private final Map<ProjectionAnnotation, Boolean> agreed = new IdentityHashMap<>();
+    /**
+     * Each annotation's collapsed state as Neovim last heard it: sent with Eclipse's state, or
+     * applied from a report that showed it the same on both sides. An annotation whose state differs
+     * now was collapsed or expanded by Eclipse since, and its send is on its way (scheduled for this
+     * UI turn, or held while Eclipse types): a report read before Neovim got it leaves that fold
+     * alone, or it would undo Eclipse's change. Example: a click on the ruler collapses a method
+     * while a key's report, naming it open, waits in the UI queue ahead of the send. A fold kept at
+     * a send keeps the entry it had, which matches {@link #agreed}. UI thread.
+     */
+    private final Map<ProjectionAnnotation, Boolean> told = new IdentityHashMap<>();
     /**
      * The annotations behind each sent fold, by index. Usually one; two annotations over the same
      * lines become one fold ({@link FoldRegions#forNeovim}) and are collapsed and expanded together.
@@ -295,7 +307,8 @@ final class FoldMirror implements AutoCloseable {
             sent = List.of();
             annotationsByIndex = List.of();
             agreed.clear();
-            sendNumbered(List.of(), Set.of());
+            told.clear();
+            sendNumbered(List.of(), FoldRegions.Kept.NONE);
             return;
         }
         // The lines of each annotation, and the annotations behind each range (see annotationsByIndex).
@@ -315,27 +328,41 @@ final class FoldMirror implements AutoCloseable {
         }
         List<Fold> folds = FoldRegions.forNeovim(regions);
         List<List<ProjectionAnnotation>> annotations = new ArrayList<>(folds.size());
-        Set<Integer> keep = new TreeSet<>();
+        // Each annotation's index in the list sent before: Neovim reads a kept state from that fold.
+        Map<ProjectionAnnotation, Integer> before = new IdentityHashMap<>();
+        for (int i = 0; i < annotationsByIndex.size(); i++) {
+            for (ProjectionAnnotation annotation : annotationsByIndex.get(i)) {
+                before.put(annotation, i);
+            }
+        }
+        Map<Integer, Integer> keep = new HashMap<>();
         Set<ProjectionAnnotation> present = Collections.newSetFromMap(new IdentityHashMap<>());
         for (int i = 0; i < folds.size(); i++) {
             List<ProjectionAnnotation> behind = byRange.getOrDefault(key(folds.get(i).firstLine(), folds.get(i).lastLine()),
                     List.of());
             annotations.add(behind);
             present.addAll(behind);
-            if (!behind.isEmpty() && behind.stream().allMatch(a -> Boolean.valueOf(a.isCollapsed()).equals(agreed.get(a)))) {
-                keep.add(i); // Eclipse has not changed it since both sides agreed
+            Integer was = behind.isEmpty() ? null : before.get(behind.get(0));
+            // Kept only when the same annotations, all of them, made fold `was`: one fold split in
+            // two would hand the merged fold's state to both.
+            if (was != null && annotationsByIndex.get(was).size() == behind.size()
+                    && behind.stream().allMatch(a -> was.equals(before.get(a))
+                            && Boolean.valueOf(a.isCollapsed()).equals(agreed.get(a)))) {
+                keep.put(i, was); // Eclipse has not changed it since both sides agreed
             } else {
                 behind.forEach(agreed::remove); // Eclipse's state, sent: Eclipse's until the next report
+                behind.forEach(a -> told.put(a, a.isCollapsed()));
             }
         }
         agreed.keySet().retainAll(present); // removed annotations never come back
+        told.keySet().retainAll(present);
         sent = folds;
         annotationsByIndex = annotations;
-        sendNumbered(folds, keep);
+        sendNumbered(folds, new FoldRegions.Kept(list, keep));
     }
 
     /** Sends {@code folds} under a new number, noting it if Neovim skips it. UI thread. */
-    private void sendNumbered(List<Fold> folds, Set<Integer> keep) {
+    private void sendNumbered(List<Fold> folds, FoldRegions.Kept keep) {
         long number = LISTS.incrementAndGet();
         list = number;
         skippedList = -1;
@@ -416,8 +443,9 @@ final class FoldMirror implements AutoCloseable {
      * read after a key or a reopen). Folds inside a closed one keep Eclipse's state
      * ({@link FoldRegions#stateChange}). A report whose {@code reportedList} is not the number of the
      * list sent last ({@link #list}) is dropped, its indexes pointing into another list; when that
-     * newest list was skipped by Neovim ({@code skippedList}), the folds are sent again, once. Must
-     * run before the caret is moved, so that the caret lands on text that is shown. UI thread.
+     * newest list was skipped by Neovim ({@code skippedList}), the folds are sent again, once. A fold
+     * Eclipse collapsed or expanded since Neovim last heard its state keeps Eclipse's ({@link #told}).
+     * Must run before the caret is moved, so that the caret lands on text that is shown. UI thread.
      */
     void applyNeovimState(long reportedList, List<Integer> closedInNeovim) {
         if (closed) {
@@ -439,7 +467,8 @@ final class FoldMirror implements AutoCloseable {
         for (List<ProjectionAnnotation> annotations : annotationsByIndex) {
             collapsed.add(annotations.stream().anyMatch(ProjectionAnnotation::isCollapsed));
         }
-        FoldRegions.StateChange change = FoldRegions.stateChange(sent, collapsed, new HashSet<>(closedInNeovim));
+        FoldRegions.StateChange change = withoutEclipsesOwn(
+                FoldRegions.stateChange(sent, collapsed, new HashSet<>(closedInNeovim)));
         if (change.isEmpty()) {
             agree(closedInNeovim);
             return;
@@ -476,6 +505,18 @@ final class FoldMirror implements AutoCloseable {
         }
     }
 
+    /** {@code change} without the folds Eclipse changed since Neovim last heard them ({@link #told}). */
+    private FoldRegions.StateChange withoutEclipsesOwn(FoldRegions.StateChange change) {
+        return new FoldRegions.StateChange(
+                change.collapse().stream().filter(i -> !changedByEclipse(i)).toList(),
+                change.expand().stream().filter(i -> !changedByEclipse(i)).toList());
+    }
+
+    private boolean changedByEclipse(int index) {
+        return annotationsByIndex.get(index).stream()
+                .anyMatch(a -> told.containsKey(a) && told.get(a) != a.isCollapsed());
+    }
+
     /**
      * Notes the folds the report about the newest list showed the same on both sides as agreed
      * ({@link #agreed}), read after it was applied, and forgets the others. UI thread.
@@ -490,6 +531,7 @@ final class FoldMirror implements AutoCloseable {
             for (ProjectionAnnotation annotation : annotationsByIndex.get(i)) {
                 if (same.contains(i)) {
                     agreed.put(annotation, annotation.isCollapsed());
+                    told.put(annotation, annotation.isCollapsed());
                 } else {
                     agreed.remove(annotation);
                 }

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -110,24 +111,46 @@ public final class FoldRegions {
     }
 
     /**
-     * {@code SET_FOLDS}' arguments: the buffer number, the list's number (which Neovim reports back
-     * with the folds' state, editor/FoldMirror), then four per fold: first line, last line,
-     * {@code "1"} if collapsed (else {@code "0"}), and {@code "1"} if Neovim keeps its own state for
-     * the fold when it has one over the same lines (else {@code "0"}; {@code keepNeovimState} holds
-     * those folds' indexes). Example: buffer 3 with a collapsed fold over lines 2-5 and a kept one
-     * over 7-9, sent as list 7, gives {@code ["3", "7", "2", "5", "1", "0", "7", "9", "0", "1"]}.
-     * An empty list gives the first two alone, which tells Neovim the editor cannot fold.
+     * The folds of a list that keep Neovim's state: each one's index in the new list, mapped to its
+     * index in list {@code previousList}, the one sent before (editor/FoldMirror). Neovim reads the
+     * state of the fold it has under that index (its extmark id is the index plus one, and the
+     * mark moves with the text), so a fold Eclipse now ends on another line than Neovim's (a
+     * reconcile that counts its lines differently) still finds its state. A line deleted at a
+     * fold's end is not covered: the mark keeps the old last line while Neovim's fold shrinks, so
+     * the state read there is "open" (docs/design/FOLDING.md, section 7). When Neovim has another list (it skipped the one before), it matches by lines
+     * instead. Example: {@code Kept(7, {0: 0, 1: 2})}: folds 0 and 1 of the new list were 0 and 2 of
+     * list 7.
      */
-    public static List<String> toLuaArgs(int bufnr, long list, List<Fold> folds, Set<Integer> keepNeovimState) {
-        List<String> args = new ArrayList<>(2 + LUA_ARGS_PER_FOLD * folds.size());
+    public record Kept(long previousList, Map<Integer, Integer> previousIndex) {
+
+        /** Nothing kept: every fold takes Eclipse's state. */
+        public static final Kept NONE = new Kept(-1, Map.of());
+
+        public Kept {
+            previousIndex = Map.copyOf(previousIndex);
+        }
+    }
+
+    /**
+     * {@code SET_FOLDS}' arguments: the buffer number, the list's number (which Neovim reports back
+     * with the folds' state, editor/FoldMirror), the number of the list before ({@link Kept}), then
+     * four per fold: first line, last line, {@code "1"} if collapsed (else {@code "0"}), and its
+     * index in the list before if it keeps Neovim's state (else {@code "-1"}). Example: buffer 3 with
+     * a collapsed fold over lines 2-5 and one over 7-9 that was fold 4 of list 6, sent as list 7,
+     * gives {@code ["3", "7", "6", "2", "5", "1", "-1", "7", "9", "0", "4"]}. An empty list gives the
+     * first three alone, which tells Neovim the editor cannot fold.
+     */
+    public static List<String> toLuaArgs(int bufnr, long list, List<Fold> folds, Kept kept) {
+        List<String> args = new ArrayList<>(3 + LUA_ARGS_PER_FOLD * folds.size());
         args.add(String.valueOf(bufnr));
         args.add(String.valueOf(list));
+        args.add(String.valueOf(kept.previousList()));
         for (int i = 0; i < folds.size(); i++) {
             Fold fold = folds.get(i);
             args.add(String.valueOf(fold.firstLine()));
             args.add(String.valueOf(fold.lastLine()));
             args.add(fold.collapsed() ? "1" : "0");
-            args.add(keepNeovimState.contains(i) ? "1" : "0");
+            args.add(String.valueOf(kept.previousIndex().getOrDefault(i, -1)));
         }
         return args;
     }

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.eclipse.jface.text.BadLocationException;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions.Fold;
 
 /**
@@ -46,10 +48,13 @@ class FoldMirrorTest {
     private final List<Runnable> skips = new ArrayList<>();
     /** The indexes of the folds that keep Neovim's state, per list sent. */
     private final List<Set<Integer>> keeps = new ArrayList<>();
+    /** What each list sent keeps, in full: the list before and each kept fold's index in it. */
+    private final List<FoldRegions.Kept> kepts = new ArrayList<>();
     /** Records each list sent (without its number), the folds that keep Neovim's state, and its skip. */
-    private final FoldMirror.Sender send = (list, folds, keep, skipped) -> {
+    private final FoldMirror.Sender send = (list, folds, kept, skipped) -> {
         sends.add(folds);
-        keeps.add(keep);
+        keeps.add(kept.previousIndex().keySet());
+        kepts.add(kept);
         skips.add(skipped);
     };
     private Shell shell;
@@ -347,6 +352,39 @@ class FoldMirrorTest {
         assertEquals(List.of(new Fold(1, 9, false), new Fold(2, 8, false), new Fold(3, 4, false), new Fold(6, 7, false)),
                 last());
         assertEquals(Set.of(1, 2, 3), keeps.get(keeps.size() - 1));
+    }
+
+    /** A kept fold names its index in the list before, from which Neovim reads its state. */
+    @Test
+    void aKeptFoldNamesItsIndexInTheListBefore() {
+        apply(List.of());
+        long before = mirror.list();
+        model.removeAnnotation(first); // the list is now 2-8 (0) and 6-7 (1); 6-7 was index 2
+        assertEquals(new FoldRegions.Kept(before, Map.of(0, 0, 1, 2)), kepts.get(kepts.size() - 1));
+    }
+
+    /**
+     * Collapsed in Eclipse while it types (the send held): a report about the list Neovim has, read
+     * before Neovim got the collapse, names the fold open, and must not expand it again.
+     */
+    @Test
+    void aReportDoesNotUndoACollapseNeovimHasNotHeardYet() {
+        boolean[] typing = { false };
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> typing[0], (list, indexes, done) -> done.run());
+        mirror.send();
+        apply(List.of());
+        typing[0] = true;
+        model.collapse(first); // held
+        apply(List.of(2)); // Neovim: 3-4 open (as before the collapse), 6-7 closed (zc)
+        assertTrue(first.isCollapsed(), "Eclipse's collapse stays");
+        assertTrue(second.isCollapsed(), "the rest of the report is applied");
+        typing[0] = false;
+        sends.clear();
+        mirror.resume();
+        assertTrue(last().get(1).collapsed(), "and reaches Neovim");
+        apply(List.of()); // Neovim now expands it (zo): applied
+        assertFalse(first.isCollapsed());
     }
 
     /** Collapsed, then expanded again in Eclipse with no key between: Eclipse's state, both times. */
