@@ -784,7 +784,7 @@ class FoldMirrorTest {
     void theCaretGoesToTheCaptionOfAClosedFoldWithoutUnfoldingIt() {
         model.collapse(first);
         StyledTextCaret caret = new StyledTextCaret(viewer.getTextWidget(), new WidgetOffsets(viewer.getTextWidget(), viewer));
-        caret.setFoldCaption(mirror::captionOffset, mirror::captionEndOffset);
+        caret.setFoldPlaces(mirror::captionOffset, mirror::afterFoldOffset);
 
         assertTrue(caret.moveCaret(line(4) + 1)); // Neovim's cursor on line 4, inside the closed fold
         assertTrue(first.isCollapsed(), "still folded");
@@ -792,26 +792,25 @@ class FoldMirrorTest {
     }
 
     /**
-     * {@code V} from the line above onto a closed fold: Neovim selects the whole fold, so Eclipse
-     * highlights the folded line to its end, not only up to its start. Backward, the earlier end
-     * keeps the caption's start. Neither unfolds.
+     * {@code V} from the line above onto a closed fold: Neovim selects the whole fold, so Eclipse's
+     * selection runs to the start of the line after it, which its commands then act on. Backward,
+     * the later end is the anchor's; the earlier end keeps the caption's start. Neither unfolds.
      */
     @Test
-    void aSelectionsLaterEndInAClosedFoldTakesTheFoldedLineIn() {
+    void aSelectionsLaterEndInAClosedFoldGoesAfterTheFold() {
         model.collapse(first); // lines 3-4, caption line 3
-        StyledTextCaret caret = new StyledTextCaret(viewer.getTextWidget(), new WidgetOffsets(viewer.getTextWidget(), viewer));
-        caret.setFoldCaption(mirror::captionOffset, mirror::captionEndOffset);
-        int endOfLine3 = line(3) + 2; // "l3", before its line delimiter
+        StyledTextCaret caret = caretWithFoldPlaces();
 
         assertTrue(caret.select(line(2), line(4) + 1)); // anchor on line 2, cursor inside the fold
         assertTrue(first.isCollapsed(), "still folded");
         assertEquals(line(2), caret.selectionStart());
-        assertEquals(endOfLine3 - line(2), caret.selectionLength(), "through the folded line's end");
-        assertEquals(endOfLine3, caret.caretOffset(), "the caret on the folded line");
+        assertEquals(line(5) - line(2), caret.selectionLength(), "lines 2-4, up to line 5's start");
+        assertEquals(line(5), caret.caretOffset(), "the caret at the start of the line after the fold");
+        assertEquals(new org.eclipse.jface.text.Region(line(2), line(5) - line(2)), selectedRange(), "what Eclipse's commands read");
 
         assertTrue(caret.select(line(4) + 1, line(2))); // anchor inside the fold, cursor above it
         assertTrue(first.isCollapsed(), "still folded");
-        assertEquals(endOfLine3 - line(2), caret.selectionLength());
+        assertEquals(line(5) - line(2), caret.selectionLength());
         assertEquals(line(2), caret.caretOffset());
 
         assertTrue(caret.select(line(5), line(4) + 1)); // cursor inside the fold, anchor below: the earlier end
@@ -819,15 +818,68 @@ class FoldMirrorTest {
         assertTrue(first.isCollapsed(), "still folded");
     }
 
+    /**
+     * The line after the fold is the first line of the next closed fold, hidden: a Javadoc's
+     * {@code /**} line above the method's caption. The end goes to that fold's caption, and Eclipse's
+     * selection, mapped back to the document, still ends before the hidden line.
+     */
     @Test
-    void theCaptionEndIsTheEndOfTheCaptionLine() {
+    void aLaterEndBeforeAHiddenLineEndsBeforeIt() {
+        ProjectionAnnotation javadoc = new ProjectionAnnotation();
+        model.removeAllAnnotations();
+        model.addAnnotation(first, lines(3, 4));
+        model.addAnnotation(javadoc, new CaptionPosition(line(5), line(8) - line(5), line(6) - line(5))); // 5-7, caption 6
+        mirror.send();
+        model.collapse(first);
+        model.collapse(javadoc);
+        StyledTextCaret caret = caretWithFoldPlaces();
+
+        assertTrue(caret.select(line(2), line(4) + 1));
+        assertTrue(first.isCollapsed() && javadoc.isCollapsed(), "both still folded");
+        assertEquals(new org.eclipse.jface.text.Region(line(2), line(5) - line(2)), selectedRange(), "lines 2-4, not the hidden line 5");
+    }
+
+    /** A closed fold that ends the document: the later end is the document's end. */
+    @Test
+    void aLaterEndInAFoldAtTheDocumentsEndIsTheEnd() {
+        ProjectionAnnotation last = new ProjectionAnnotation();
+        model.removeAllAnnotations();
+        model.addAnnotation(last, lines(8, 9));
+        mirror.send();
+        model.collapse(last);
+        StyledTextCaret caret = caretWithFoldPlaces();
+
+        assertTrue(caret.select(line(7), line(9) + 1));
+        assertTrue(last.isCollapsed(), "still folded");
+        assertEquals(new org.eclipse.jface.text.Region(line(7), document.getLength() - line(7)), selectedRange());
+    }
+
+    @Test
+    void theOffsetAfterAFoldIsTheNextLinesStart() {
+        model.collapse(first);
+        assertEquals(line(5), mirror.afterFoldOffset(line(4) + 1), "after lines 3-4");
+        assertEquals(-1, mirror.afterFoldOffset(line(8)), "not in a collapsed fold");
+        model.collapse(outer);
+        assertEquals(line(9), mirror.afterFoldOffset(line(4)), "the outermost: after lines 2-8");
+
         ProjectionAnnotation method = new ProjectionAnnotation();
         model.removeAllAnnotations();
         model.addAnnotation(method, new CaptionPosition(line(2), line(7) - line(2), line(4) - line(2)));
         mirror.send();
         model.collapse(method);
-        assertEquals(line(4) + 2, mirror.captionEndOffset(line(3)), "the end of \"l4\", the signature line");
-        assertEquals(-1, mirror.captionEndOffset(line(8)), "not in a collapsed fold");
+        assertEquals(line(7), mirror.afterFoldOffset(line(3)), "after lines 2-6, whatever the caption");
+    }
+
+    private StyledTextCaret caretWithFoldPlaces() {
+        StyledTextCaret caret = new StyledTextCaret(viewer.getTextWidget(), new WidgetOffsets(viewer.getTextWidget(), viewer));
+        caret.setFoldPlaces(mirror::captionOffset, mirror::afterFoldOffset);
+        return caret;
+    }
+
+    /** The selection as the editor's commands read it: the viewer maps the widget's range to the document. */
+    private org.eclipse.jface.text.Region selectedRange() {
+        org.eclipse.swt.graphics.Point range = viewer.getSelectedRange();
+        return new org.eclipse.jface.text.Region(range.x, range.y);
     }
 
     @Test

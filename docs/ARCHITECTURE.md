@@ -1805,8 +1805,10 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   key the state snapshot lists the outermost closed folds, which the mirror collapses and expands in
   Eclipse (with a no-echo flag), before the caret moves: the session reports folds before the cursor,
   and both go through one UI queue. A cursor inside a closed fold puts the caret on the fold's
-  caption line without unfolding (`StyledTextCaret` asks `FoldMirror.captionOffset`); an offset
-  hidden by anything else is unfolded as before. Editors that cannot fold get an empty list, which
+  caption line without unfolding (`StyledTextCaret` asks `FoldMirror.captionOffset`), and a visual
+  selection's later end there to the start of the line after the fold (`FoldMirror.afterFoldOffset`),
+  so Eclipse's selection covers the fold's lines as Neovim's does; an offset hidden by anything else
+  is unfolded as before. Editors that cannot fold get an empty list, which
   sets `'nofoldenable'`. `vim.g.neovim4eclipse_folds = 0`, read once at start
   (`FoldsPort.foldsEnabled`), turns all of it off.
 
@@ -1845,7 +1847,7 @@ reason is gone.
 | The mouse in normal and visual mode | `editor/NeovimMouse` (which events, the character under the pointer), `core/MouseInput`, `util/LatestValue` (drags merged), `KeyInput.mouse`, `LuaScripts.MOUSE` (Neovim's screen cell) | `tests/swt` `NeovimMouseTest`, `MouseInputTest`, `LatestValueTest`, `KeyInputTest`, `NeovimSessionIntegrationTest` (real Neovim: click off its screen, word, line, drag, Shift+click, `'mouse'` off), UI `MouseEndToEndTest`, `EditorEndToEndTest` |
 | Mode strings | `util/VimModes` | `VimModesTest` |
 | Folding: which regions, the state diff | `util/FoldRegions`, `LuaScripts.FOLDS` / `SET_FOLDS` / `REOPEN_FOLDS`, the snapshot's fold element (`StateSnapshot.closedFolds`), `core/FoldsPort` | `FoldRegionsTest`, `folds_spec.lua`, `StateSnapshotTest`, `StateSyncTest`, `NeovimFoldsIntegrationTest` |
-| Folding: Eclipse's annotations, the caption line | `editor/FoldMirror`, `editor/FoldPaintGate`, `StyledTextCaret.setFoldCaption`, `NeovimEditorController.sendFolds` | `tests/swt` `FoldMirrorTest`, `FoldPaintGateTest`, UI `FoldingEndToEndTest` (test editor `TestFoldingEditor`), `JavaEditorEndToEndTest` (`-PuiHeavyJava`) |
+| Folding: Eclipse's annotations, the caption line | `editor/FoldMirror`, `editor/FoldPaintGate`, `StyledTextCaret.setFoldPlaces`, `NeovimEditorController.sendFolds` | `tests/swt` `FoldMirrorTest`, `FoldPaintGateTest`, UI `FoldingEndToEndTest` (test editor `TestFoldingEditor`), `JavaEditorEndToEndTest` (`-PuiHeavyJava`) |
 | `:terminal` | `util/HostCommand` (`TERMINAL`), `util/EclipseTerminal` (which command id, the messages), `editor/EclipseTerminals` (runs it), `LuaScripts.TERMINALS` (a terminal started another way) | `EclipseTerminalTest`, `HostCommandRunnerTest`, `terminal_spec.lua`, UI `TerminalEndToEndTest` (no Terminal), manual card `tm-open` |
 | Host `:` commands (`:w`, `:qa`, `:e`, `:tabn`, ...) | `LuaScripts.HOST_COMMANDS` (Neovim parses and hands over), `util/HostCommand` (which commands, by full name), `util/HostCommandRunner` (which IDE calls, through its `Ide` interface), `editor/HostCommands` (Eclipse's save, close, open, tabs), `editor/NewFiles` (`:e` of a new file, and the write that creates it) | `HostCommandTest`, `HostCommandRunnerTest` (fake `Ide`), `host_commands_spec.lua`, `command_routes_spec.lua` (every command through every route: typed, mapping, macro, `@:`, `:normal`, `<Cmd>`, `:execute`, Lua), `NeovimSessionIntegrationTest` (typed, mapping, macro, `@:`, arguments), `WrittenMessageTest`, UI `HostCommandsTest` (one real path per operation), `NewFileEndToEndTest` |
 | Indent style per document | `util/Indentation` | `IndentationTest`, `NeovimSessionIntegrationTest`, `EditorEndToEndTest` |

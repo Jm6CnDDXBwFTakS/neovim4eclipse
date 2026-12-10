@@ -436,15 +436,26 @@ plug-in does. Lines are 1-based.
 - **Eclipse to Neovim:** a click on a closed method's signature line puts Neovim's cursor on that
   line, inside the closed fold. Neovim treats that as standing on the fold, so `j` goes past it and
   `zo` opens it with the cursor on the signature.
-- **Visual mode** over a closed fold: Neovim's selection includes the whole fold. Eclipse's shows
-  it as the folded line, but in document offsets it ends on the caption line, so the hidden lines
-  are not in it: an Eclipse command on the selection (Toggle Comment, Copy) acts on fewer lines than
-  a Vim operator, which Neovim runs on its own selection. An end of Neovim's visual selection inside a closed fold
-  stays on the caption line, so selecting into a fold does not reveal it: the earlier end at the
-  line's start, as the caret is, and the later end at the line's end
-  (`FoldMirror.captionEndOffset`), so that the folded line is highlighted. Example: `V` on line 12,
-  then `j` onto a closed method on lines 13-20: Neovim selects lines 12-20, Eclipse line 12 and the
-  folded line 13 to its end. With both ends at the caption's start, Eclipse showed line 12 alone.
+- **Visual mode** over a closed fold: Neovim's selection includes the whole fold, and Eclipse's
+  covers the same document lines, so that an Eclipse command on it (Toggle Comment, Copy, Shift
+  Right) acts on the lines a Vim operator would. Selecting into a fold does not reveal it:
+  - **The later end** inside a closed fold goes to the start of the line after the fold
+    (`FoldMirror.afterFoldOffset`; the document's end when the fold is its last line). Example: `V`
+    on line 4, then `jj` onto a closed method on lines 6-8: Neovim selects lines 4-8, and so does
+    Eclipse, the fold still collapsed. Eclipse's caret, at that end, shows at the start of line 9:
+    where Eclipse's own Shift+Down over a folded line puts it too. When that line is itself hidden,
+    the first line of the next closed fold (a Javadoc's `/**` line, or an annotation above a
+    method's signature), the end goes to that fold's caption; the viewer maps the selection back to
+    the document so that it still ends before the hidden line (probed on 2024-12 and 2026-12: lines
+    4-8, not 4-9). When neither place can be shown, the end goes to the fold's caption start, which
+    leaves the fold out of the selection but does not unfold it.
+  - **The earlier end** goes to the caption line's start, as the caret does. The viewer maps a
+    selection starting there back to the start of the hidden lines above the caption, so `V` on a
+    closed Javadoc fold (lines 9-11, caption 10) or on an annotated method (16-19, caption 17) gives
+    Eclipse lines 9-11 and 16-19, as Neovim.
+  - Rejected: the later end at the caption line's end highlights the folded line but leaves its
+    hidden lines out (Toggle Comment acted on lines 4-6 of 4-8); both ends at the caption's start
+    show the lines above the fold alone.
   A block (`Ctrl-V`) over a closed fold: `BlockOverlay` gets a range for every line of it and draws
   only the shown ones, the caption line; the caret goes to the caption line, as above.
 
@@ -613,8 +624,8 @@ plug-in does. Lines are 1-based.
    - sends a list Neovim skipped again, once, at the first report about an older list
      (`skippedList`, 3.2);
    - answers "caption offset of the closed fold at this document offset, or -1"
-     (`captionOffset`), and the caption line's end (`captionEndOffset`, for a selection's later
-     end), for the caret code;
+     (`captionOffset`), and the start of the line after that fold (`afterFoldOffset`, for a
+     selection's later end), for the caret code;
    - tries a collapse Eclipse refused once more through `FoldPaintGate` (3.2).
 
    It has no session types: it gets a `Sender` that sends the folds with their list's number (and
@@ -695,10 +706,11 @@ plug-in does. Lines are 1-based.
   over even with no report (a dropped reopen); an older list's reopen not freeing the new list's;
   at resume when Eclipse typed, not while it types again, and not at all when a whole send was
   held (3.2); folds inside a closed one keeping Eclipse's state, the caption lookup (the outermost collapsed fold gives the
-  caption; its end is the caption line's end), projection turned off and on, the caret going to the
-  caption without unfolding, a selection whose later end is in a closed fold taking the folded
-  line in (3.3), and a fold behind a paint gate collapsing without a reopen (3.2).
-  `FoldPaintGateTest`: a fold of two lines opened, one of one line still refused.
+  caption) and the line after a fold, projection turned off and on, the caret going to the caption
+  without unfolding, a selection whose later end is in a closed fold running to the line after it,
+  also when that line is hidden in the next fold or the fold ends the document (3.3), and a fold
+  behind a paint gate collapsing without a reopen (3.2). `FoldPaintGateTest`: a fold of two lines
+  opened, one of one line still refused.
 - **UI test, `-Pui`, `FoldingEndToEndTest`**, with a test editor that folds without Java tooling:
   `TestFoldingEditor` in the test fragment, for `*.fold` files, whose brace blocks are its folds.
   It covers `zc` (and `j` stepping over the fold), `zo`, a fold collapsed in Eclipse (through
@@ -706,7 +718,8 @@ plug-in does. Lines are 1-based.
   methods as they were, `Ctrl-E` stepping the top line over a closed fold, `zf` showing the error
   and making no fold, an editor that cannot fold turning Neovim's folding off, and `zM` in a long
   `.txt` file in the Generic Editor collapsing both folds in both, the one far below the screen
-  through its paint gate (3.2), and folds Eclipse changes while
+  through its paint gate (3.2), `V` onto a closed fold selecting its lines in Eclipse, the fold
+  still collapsed (3.3), and folds Eclipse changes while
   `q:` is open reaching Neovim once it is closed (`zc` then followed), and `zc` typed in the same
   UI turn as a reconcile staying closed in both, and `zc` on a Generic Editor fold whose last line
   was deleted (`dd`) collapsing it in Eclipse, and a plug-in's `:edit!` keeping the folds and their
@@ -784,8 +797,10 @@ Checked on Eclipse 2024-12 (`jface.text` 3.26.0, `jdt.ui` 3.33.200), the oldest 
   Neovim had it open (section 2).
 - **`VisualSelectionView` and `BlockOverlay` over a closed fold** (3.3): `v`, `V` and `Ctrl-V`
   onto and past a closed method left it collapsed in both; the block overlay drew without an
-  error. `V` onto the fold highlights the folded line, since a selection's later end goes to the
-  caption line's end (3.3).
+  error. `V` onto the fold selects its lines in Eclipse too, since a selection's later end goes to
+  the line after the fold; Toggle Comment, Copy and Shift Right then act on the same lines as Neovim
+  (3.3). Javadoc folds and annotated methods hide their first line under the caption: a selection
+  starting or ending at their caption still takes in, or stops before, those hidden lines.
 - **Custom folding regions** (section 1): added in Eclipse 2025-06 (4.36), off by default. Turned
   on in 2026-12, `// region` ... `// endregion` became `CommentPosition` annotations, at class level
   and inside a method, and reached Neovim at the right levels. 2024-12 has none.

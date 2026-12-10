@@ -185,6 +185,32 @@ class FoldingEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code V} onto a closed fold: Neovim selects the whole fold, and the editor's selection, which
+     * its commands (Toggle Comment, Copy, Shift Right) act on, takes in the same lines, the fold still
+     * collapsed (FoldMirror.afterFoldOffset).
+     */
+    @Test
+    void aVisualSelectionOntoAClosedFoldTakesInItsLines() {
+        typeSlowly(foldWidget, "6Gzc");
+        waitUntil("n collapsed in Eclipse", TIMEOUT_MS, () -> foldOn(6).isCollapsed());
+
+        typeSlowly(foldWidget, "5GVj");
+        try {
+            waitUntil("lines 5-8 selected in Eclipse", TIMEOUT_MS, () -> {
+                ITextSelection selection = (ITextSelection) foldEditor.getSelectionProvider().getSelection();
+                return selection.getStartLine() == 4 && selection.getEndLine() == 7;
+            }, () -> {
+                ITextSelection selection = (ITextSelection) foldEditor.getSelectionProvider().getSelection();
+                return "; Eclipse selects lines " + (selection.getStartLine() + 1) + "-" + (selection.getEndLine() + 1)
+                        + ", Neovim " + SessionProbe.lua(session, "return vim.fn.line('v') .. '-' .. vim.fn.line('.')");
+            });
+            assertEquals(true, foldOn(6).isCollapsed(), "n still collapsed");
+        } finally {
+            UiTestSupport.escape(foldWidget); // out of visual mode, also when the selection was wrong
+        }
+    }
+
+    /**
      * The top line comes from Neovim in document lines; the editor's viewer converts them to the
      * widget's, which leave out a collapsed fold's hidden lines (docs/design/VIEWPORT.md, 3.4).
      */

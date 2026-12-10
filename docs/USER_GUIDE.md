@@ -244,6 +244,10 @@ the open and closed state the same both ways: a fold collapsed with the ruler's 
   *Window → Preferences → Java → Editor → Folding* says so (custom folding regions).
 - **`dd` on a closed fold, then `u`**, brings the lines back at once and the fold a moment later,
   open (Neovim does not keep manual folds through an undo; Eclipse makes the fold again).
+- **`V` or `v` onto a closed fold** selects all of its lines in Eclipse too, the fold staying
+  closed, so an Eclipse command on the selection (*Toggle Comment*, *Copy*, *Shift Right*) acts on
+  the lines a Vim operator would. Eclipse's caret then shows at the start of the line after the
+  fold, as after Shift+Down over a folded line in Eclipse.
 - **The Generic Editor** (where `.txt` files open) collapses on its own only the folds it has drawn:
   its *Collapse All* leaves the folds below the screen open. `zc` and `zM` collapse every fold there,
   the ones below the screen and the ones just made too.

@@ -243,7 +243,7 @@ public final class NeovimEditorController implements AutoCloseable {
                 : null;
         StyledTextCaret caret = new StyledTextCaret(styledText, offsets);
         if (foldMirror != null) {
-            caret.setFoldCaption(foldMirror::captionOffset, foldMirror::captionEndOffset); // a closed fold's caption, without unfolding
+            caret.setFoldPlaces(foldMirror::captionOffset, foldMirror::afterFoldOffset); // a closed fold's caption, and the line after it for a selection's end
         }
         this.viewport = new ViewportFollower(styledText, new ViewportSession(session, buffer), new ViewportEditor());
         this.caretSync = new CaretSync(caret, session, SwtUiExecutor.INSTANCE,

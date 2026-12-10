@@ -35,7 +35,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   Neovim while Eclipse kept them; `zc` and `zo` then did nothing. The folds now go to Neovim again
   after the reload.
 - `V` onto a closed fold highlighted only the lines above it in Eclipse, while Neovim selected the
-  whole fold. Eclipse now highlights the folded line too.
+  whole fold, and an Eclipse command on the selection (Toggle Comment, Copy, Shift Right) left the
+  fold's lines out. Eclipse's selection now holds the same lines as Neovim's, the fold still closed;
+  its caret shows at the start of the line after the fold.
 
 ## [0.3.10] - 2026-12-08
 

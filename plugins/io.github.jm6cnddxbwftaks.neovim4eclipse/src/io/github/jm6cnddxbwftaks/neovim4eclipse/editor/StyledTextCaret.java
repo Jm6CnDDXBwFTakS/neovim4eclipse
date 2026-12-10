@@ -34,17 +34,23 @@ import org.eclipse.swt.widgets.Event;
  * updates all of those. See {@link #announceMove()}.
  *
  * <p><b>Folded code.</b> An offset the widget does not show (it is inside a collapsed fold) is
- * handled in one of two ways. When Neovim has that fold closed too ({@link #setFoldCaption}, from
+ * handled in one of two ways. When Neovim has that fold closed too ({@link #setFoldPlaces}, from
  * {@link FoldMirror#captionOffset}), the caret goes to the fold's caption line and nothing unfolds:
  * Neovim's cursor anywhere in a closed fold stands "on the fold", as Vim shows it. Otherwise the
  * fold is opened, as Eclipse does when it jumps into folded code ({@link WidgetOffsets#toWidgetRevealing}):
  * that is the case without mirrored folds (the opt-out, or a region Neovim could not have).
  *
- * <p>A selection's later end inside such a fold goes to the <em>end</em> of the caption line instead
- * ({@link FoldMirror#captionEndOffset}), so that the folded line is highlighted: Neovim's visual
- * selection takes in the whole fold, and the caption's start would leave it out. Example: {@code V}
- * on line 12, {@code j} onto a closed fold on lines 13-20; Eclipse selects line 12 and the folded
- * line 13 to its end. The earlier end keeps the caption's start.
+ * <p>A selection's later end inside such a fold goes to the start of the line <em>after</em> the
+ * fold instead ({@link FoldMirror#afterFoldOffset}): Neovim's visual selection takes in the whole
+ * fold, and so does Eclipse's then, which its commands (Toggle Comment, Copy, Shift Right) act on.
+ * The caret, at that end, shows at the start of the line after the fold, where Eclipse's own
+ * Shift+Down over a folded line puts it too. When that line is itself hidden (the first line of the
+ * next closed fold, a Javadoc's {@code /**}), the end goes to that fold's caption: the selection,
+ * mapped back to the document, still ends before the hidden line. When neither can be shown, the
+ * caption's start is used, which leaves the fold out of the selection but does not unfold it.
+ * Example: {@code V} on line 4, {@code jj} onto a closed method on lines 6-8; Eclipse selects lines
+ * 4-8, the fold still collapsed. The earlier end keeps the caption's start: the selection, read
+ * back, takes in the hidden lines above a caption too (a method's annotation line).
  */
 final class StyledTextCaret implements EditorCaret {
 
@@ -54,8 +60,8 @@ final class StyledTextCaret implements EditorCaret {
     private final Map<Runnable, Object[]> registered = new IdentityHashMap<>();
     /** Document offset to the caption offset of the closed fold hiding it, or -1 (see the class comment). */
     private IntUnaryOperator foldCaption = offset -> -1;
-    /** The same, but the end of the caption line: for a selection's later end (see the class comment). */
-    private IntUnaryOperator foldCaptionEnd = offset -> -1;
+    /** Document offset to the start of the line after the closed fold hiding it, or -1: for a selection's later end. */
+    private IntUnaryOperator afterFold = offset -> -1;
 
     StyledTextCaret(StyledText widget, WidgetOffsets offsets) {
         this.widget = widget;
@@ -63,29 +69,25 @@ final class StyledTextCaret implements EditorCaret {
     }
 
     /**
-     * See the class comment, <em>Folded code</em>: {@code start} gives the start of the caption line
-     * of the closed fold hiding an offset, {@code end} its end, each -1 outside such a fold. UI thread.
+     * See the class comment, <em>Folded code</em>: {@code caption} gives the start of the caption line
+     * of the closed fold hiding an offset, {@code after} the start of the line after that fold, each
+     * -1 outside such a fold. UI thread.
      */
-    void setFoldCaption(IntUnaryOperator start, IntUnaryOperator end) {
-        this.foldCaption = start != null ? start : offset -> -1;
-        this.foldCaptionEnd = end != null ? end : offset -> -1;
-    }
-
-    private int widgetOffsetFor(int modelOffset) {
-        return widgetOffsetFor(modelOffset, foldCaption);
+    void setFoldPlaces(IntUnaryOperator caption, IntUnaryOperator after) {
+        this.foldCaption = caption != null ? caption : offset -> -1;
+        this.afterFold = after != null ? after : offset -> -1;
     }
 
     /**
      * The widget offset to show {@code modelOffset} at: itself when shown; inside a fold Neovim has
-     * closed, the place {@code caption} gives on the fold's caption line; else revealed by
-     * unfolding. -1 if it stays hidden.
+     * closed, the start of the fold's caption line; else revealed by unfolding. -1 if it stays hidden.
      */
-    private int widgetOffsetFor(int modelOffset, IntUnaryOperator caption) {
+    private int widgetOffsetFor(int modelOffset) {
         int shown = offsets.toWidget(modelOffset);
         if (shown >= 0) {
             return shown;
         }
-        int onCaption = caption.applyAsInt(modelOffset);
+        int onCaption = foldCaption.applyAsInt(modelOffset);
         if (onCaption >= 0) {
             int atCaption = offsets.toWidget(onCaption);
             if (atCaption >= 0) {
@@ -93,6 +95,30 @@ final class StyledTextCaret implements EditorCaret {
             }
         }
         return offsets.toWidgetRevealing(modelOffset);
+    }
+
+    /**
+     * The widget offset for a selection's later end (see the class comment): itself when shown;
+     * inside a fold Neovim has closed, the start of the line after it, or the caption of the next
+     * closed fold when that line is hidden in it; failing both, as {@link #widgetOffsetFor(int)}.
+     */
+    private int laterEndWidgetOffset(int modelOffset) {
+        int shown = offsets.toWidget(modelOffset);
+        if (shown >= 0) {
+            return shown;
+        }
+        int after = afterFold.applyAsInt(modelOffset);
+        if (after >= 0) {
+            int atAfter = offsets.toWidget(after);
+            if (atAfter < 0) {
+                int nextCaption = foldCaption.applyAsInt(after);
+                atAfter = nextCaption >= 0 ? offsets.toWidget(nextCaption) : -1;
+            }
+            if (atAfter >= 0) {
+                return atAfter;
+            }
+        }
+        return widgetOffsetFor(modelOffset);
     }
 
     @Override
@@ -133,9 +159,9 @@ final class StyledTextCaret implements EditorCaret {
 
     @Override
     public boolean select(int anchor, int caret) {
-        // The later end, inside a closed fold, takes the caption line's end: the fold is in the selection.
-        int widgetAnchor = widgetOffsetFor(anchor, anchor > caret ? foldCaptionEnd : foldCaption);
-        int widgetCaret = widgetOffsetFor(caret, caret > anchor ? foldCaptionEnd : foldCaption);
+        // The later end, inside a closed fold, goes after the fold: the whole fold is in the selection.
+        int widgetAnchor = anchor > caret ? laterEndWidgetOffset(anchor) : widgetOffsetFor(anchor);
+        int widgetCaret = caret > anchor ? laterEndWidgetOffset(caret) : widgetOffsetFor(caret);
         if (widgetAnchor < 0 || widgetCaret < 0) {
             return false;
         }

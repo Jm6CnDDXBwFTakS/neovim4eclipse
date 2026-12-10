@@ -781,6 +781,11 @@ with text, below its `/**`. Neovim has the same idea, manual folds
 5. The cursor arrives next. It is inside a fold that is collapsed, so `StyledTextCaret` asks
    `FoldMirror.captionOffset` and puts the caret on the signature line instead of unfolding.
 
+`V` from the line above onto the closed method works the same way, with one difference: the
+selection's later end goes to the start of the line *after* the fold (`FoldMirror.afterFoldOffset`),
+so that Eclipse's selection, read back in document offsets, holds every line of the method, and
+*Toggle Comment* comments the lines `>` would indent.
+
 The other way, a fold collapsed with the ruler changes the annotation model; the mirror's listener
 sends every fold again (one send per UI turn), and Neovim closes it. Design: [FOLDING.md](design/FOLDING.md).
 
