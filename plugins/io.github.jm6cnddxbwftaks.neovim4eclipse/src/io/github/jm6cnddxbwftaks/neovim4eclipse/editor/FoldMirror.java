@@ -78,11 +78,12 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions.Region;
  * <p><b>Folds Eclipse refuses.</b> An editor may ignore a collapse. The Generic Editor (where
  * {@code .txt} and other plain files open since Eclipse 4.36, 2025-06) folds by indentation, and its
  * fold annotation's {@code markCollapsed()} does nothing until the ruler has painted that fold over
- * more than one line, an old workaround of Eclipse's (bug 85874). The ruler paints the folds that
- * overlap the screen, and a fold stays collapsible once painted; but a fold no part of which has been
- * on the screen since Eclipse made it (at opening, or at a reconcile), or one Neovim closes before
- * the ruler's first paint, stays expanded. The model's change event still fires, inside the apply,
- * where it is taken as Neovim's own (no echo), so nothing else tells Neovim.
+ * more than one line, an old workaround of Eclipse's (bug 85874); LSP4E's language-server folds in
+ * the Generic Editor do the same. The ruler paints the folds that overlap the screen, and a fold
+ * stays collapsible once painted; but a fold no part of which has been on the screen since Eclipse
+ * made it (at opening, or at a reconcile), or one Neovim closes before the ruler's first paint,
+ * stays expanded. The model's change event still fires, inside the apply, where it is taken as
+ * Neovim's own (no echo), so nothing else tells Neovim.
  * {@link #applyNeovimState} therefore reads back each fold it collapsed, and has Neovim open the ones
  * Eclipse left expanded ({@code FoldsPort.reopenFoldsAsync}), one level each: the folds inside keep
  * their state, as they would after a {@code zo}. The session then reads Neovim's state as after a

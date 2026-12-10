@@ -245,8 +245,10 @@ the open and closed state the same both ways: a fold collapsed with the ruler's 
 - **`dd` on a closed fold, then `u`**, brings the lines back at once and the fold a moment later,
   open (Neovim does not keep manual folds through an undo; Eclipse makes the fold again).
 - **The Generic Editor collapses only folds it has drawn.** It ignores a collapse of a fold no part
-  of which has been on the screen since the file opened (or since Eclipse remade its folds), and of
-  one it has not drawn yet right after the file opened; its own *Collapse All* does the same.
+  of which has been on the screen since the file opened (or since Eclipse remade its folds). Nor
+  does it collapse a fold in the moment before it first draws it, right after the file opened, an
+  edit, or a language server's new folds: a `zc` then does nothing, and a second one, a moment
+  later, closes the fold. Its own *Collapse All* does the same.
   Neovim then opens that fold again, and only that one, so `zM` in a long `.txt` file closes the
   folds you have seen and leaves the others open. Once a fold has been on the screen, `zc` closes
   it.

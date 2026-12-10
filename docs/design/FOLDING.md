@@ -367,7 +367,8 @@ plug-in does. Lines are 1-based.
   change event, but inside the apply, where the mirror takes it as Neovim's own (no echo); so
   without more Neovim would show the fold closed and Eclipse open. The ruler paints every fold that
   overlaps the screen, and a painted fold stays collapsible, so two cases are left: a fold closed
-  before the ruler's first paint after the editor opened (a race, so it failed now and then), and a
+  before the ruler's first paint after Eclipse made it, at opening or at a reconcile that made it
+  anew (a race, so it failed now and then; LSP4E's folds do the same, section 7), and a
   fold no part of which has been on the screen since Eclipse made it, at opening or at a reconcile
   (`zM` in a long file, always). So `FoldMirror.applyNeovimState` reads back each annotation it
   collapsed and sends the indexes of the ones still expanded to `LuaScripts.REOPEN_FOLDS`, which
@@ -781,6 +782,16 @@ Checked on Eclipse 2024-12 (`jface.text` 3.26.0, `jdt.ui` 3.33.200), the oldest 
   200 (X8) and 5.8 ms for 4,020; reading Neovim's states for the folds it keeps (3.2) adds up to
   12 ms for 4,020 all closed.
 - **The redraw trigger, X12** (3.2): cheap enough, and it sees a timer's fold change (section 2).
+- **The Generic Editor's language-server folds** (2026-12 only, LSP4E 0.20.1, which is not in the
+  Eclipse SDK; a test language server folding between braces, no TM4E): folds that arrived 2 s
+  after the file opened reached Neovim within 50 ms of Eclipse; a collapsed fold stayed collapsed
+  in both through a line typed into another fold (the edit moved that fold's end; the reconcile
+  found every fold where the edit had moved it, so LSP4E kept its annotations and nothing was
+  sent); twelve braced blocks typed in one insert gave 15
+  folds, the same in both 0.7 s after `Esc`, from two sends. LSP4E's fold annotation ignores a
+  collapse until the ruler has painted it, as the Generic Editor's own does (`FoldMirror`, "Folds
+  Eclipse refuses"): a `zc` typed in the moment between the folds' arrival and that paint did
+  nothing in one run of six, and the fold opened again in Neovim, the same in both.
 
 Not checked:
 
@@ -790,9 +801,6 @@ Not checked:
   deleted, read as the outer); `v:foldlevel` in a `'foldtext'` would tell them apart, and is not
   built, since JDT made no such pair in the probes: on 2024-12 only an anonymous class with more
   members gave two folds on one line, and on 2026-12 none did.
-- **The Generic Editor's language-server folds** (LSP4E, with TM4E for the grammar; neither is in
-  the Eclipse SDK, so the Generic Editor folds nothing there): they may arrive late or change
-  often; whether the coalescing is enough.
 
 **Not done:** folds the user creates (`zf` making a `ProjectionAnnotation`): the reconciler would
 have to keep them, so `zf` is refused instead (section 1).
