@@ -34,7 +34,6 @@ import org.eclipse.swt.custom.CTabFolder;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Rectangle;
-import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IEditorReference;
@@ -319,14 +318,15 @@ class SplitsEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * The editor's part on screen, in display pixels: its control, rulers included. Not its text
-     * widget: where the text starts depends on the editor's rulers, so two editors one above the
-     * other started 9 px apart once the Generic Editor drew a folding column (Eclipse 2025-06 and
-     * newer) beside a Text Editor that has none.
+     * The editor's part on screen, in display pixels ({@link #partBounds}, the picture Ctrl-W
+     * reads), or an empty rectangle while it is not drawn. Its control, rulers included; not its
+     * text widget: where the text starts depends on the editor's rulers, so two editors one above
+     * the other started 9 px apart once the Generic Editor drew a folding column (Eclipse 2025-06
+     * and newer) beside a Text Editor that has none.
      */
     private static Rectangle onScreen(ITextEditor target) {
-        Control control = (Control) target.getSite().getService(MPart.class).getWidget();
-        return control.getDisplay().map(control.getParent(), null, control.getBounds());
+        WindowLayout.Rect r = partBounds(target);
+        return r == null ? new Rectangle(0, 0, 0, 0) : new Rectangle(r.x(), r.y(), r.width(), r.height());
     }
 
     /** Runs Eclipse's Toggle Split Editor, as Ctrl+_ ({@code oneAboveTheOther}) or Ctrl+{ does. */
