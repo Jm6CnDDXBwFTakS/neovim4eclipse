@@ -51,6 +51,19 @@ t.test('zf keeps the user\'s operatorfunc; an empty one is kept as the plug-in\'
   t.eq(1, #fold_commands(), '. makes another fold')
 end)
 
+t.test('zf puts back a user\'s operatorfunc that is a Lua function', function()
+  enabled_with_host_commands()
+  lines(20)
+  set_folds({ { 3, 8, false } })
+  local mine = function() end
+  vim.o.operatorfunc = mine
+  t.type('10Gzfj')
+  t.eq(mine, vim.o.operatorfunc, 'put back once zf ran')
+  t.type('12Gzf\27')
+  vim.api.nvim_exec_autocmds('SafeState', {}) -- as Neovim does once it waits for a key
+  t.eq(mine, vim.o.operatorfunc, 'back after zf<Esc>')
+end)
+
 t.test('zf given up puts the user\'s operatorfunc back; a lambda funcref does not break zf', function()
   enabled_with_host_commands()
   lines(20)

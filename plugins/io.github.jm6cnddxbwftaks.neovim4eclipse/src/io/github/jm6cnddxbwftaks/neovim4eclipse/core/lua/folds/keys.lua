@@ -87,9 +87,10 @@ end
 -- given up (`zf<Esc>`, a motion that fails): Neovim's own zf leaves the option alone, and a mapping
 -- of the user's may set it once and map `g@` to it. An empty one is not put back: `.` after zf
 -- then makes another fold (with the user's, `.` runs the user's operator over zf's motion, as
--- `g@` with it would). One set as a funcref to a lambda (`let &opfunc = {t -> ...}`, which reads
--- back as "function('<lambda>3')") cannot be: the lambda is gone once the option holds another
--- value. It is replaced, as Neovim's own `g@` mappings replace it.
+-- `g@` with it would). A name (`MyOperator`) and a Lua function (`vim.o.operatorfunc = fn`) read
+-- back as themselves and are put back. A Vim lambda (`let &opfunc = {t -> ...}`, which reads back
+-- as "<lambda>3") cannot be: the lambda is gone once the option holds another value. It is
+-- replaced, as Neovim's own `g@` mappings replace it.
 local saved_operatorfunc = nil
 local restore_operatorfunc -- below, after OPERATOR
 
@@ -106,11 +107,13 @@ function M.hand_fold_operator()
   local first, last = whole(vim.fn.line("'["), vim.fn.line("']"))
   tell_from_keys(buf, 'zf', first, last)
 end
--- 'operatorfunc' holds text, not a Lua function: a Vim lambda that reads the module from
--- package.loaded, as every script of the plug-in does (`v:lua.require'...'` would search the
--- runtimepath, where a file of the user's or of a cloned repository could answer, should the
--- module be missing).
-local OPERATOR = [[{_ -> luaeval("package.loaded['neovim4eclipse.folds'].hand_fold_operator()")}]]
+-- 'operatorfunc' holds this Lua function itself: Neovim 0.13 takes one, and reading the option
+-- from Lua gives the same function back, so the plug-in's own value is known by identity (a Vim
+-- lambda reads back as "<lambda>3", whichever it is). No name is looked up: `v:lua.require'...'`
+-- would search the runtimepath, where a file of the user's or of a cloned repository could answer.
+local function OPERATOR()
+  M.hand_fold_operator()
+end
 
 -- Puts the user's 'operatorfunc' back (saved_operatorfunc), once; only over the plug-in's own, so
 -- a value the user set meanwhile stays. In pcall: a value that cannot be set again must not stop
@@ -149,7 +152,8 @@ end
 local function use_operator()
   local current = vim.o.operatorfunc
   if current ~= OPERATOR then
-    saved_operatorfunc = not current:find('<lambda>', 1, true) and current or nil
+    local vim_lambda = type(current) == 'string' and current:find('<lambda>', 1, true)
+    saved_operatorfunc = not vim_lambda and current or nil
   end
   vim.o.operatorfunc = OPERATOR
   restore_when_no_operator_pending()
