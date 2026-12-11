@@ -26,7 +26,7 @@ end)
 -- runs without that start command, so the groups exist; NeovimSessionIntegrationTest checks that
 -- a session has none of them. A Neovim that renames a group fails here, not silently there.
 t.test('the bundled readers of URLs and archives have the groups the session test looks for', function()
-  for _, group in ipairs({ 'Network', 'nvim.net.remotefile', 'zip', 'tar' }) do
+  for _, group in ipairs({ 'Network', 'nvim.net.remotefile', 'nvim.zip', 'tar', 'nvim.dir' }) do
     t.eq(1, vim.fn.exists('#' .. group), group)
   end
 end)

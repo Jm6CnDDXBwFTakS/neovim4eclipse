@@ -20,12 +20,12 @@ end
 
 local function info(program)
   return { minimum = '0.12.6', program = program, plugin = '0.2.27', eclipse = '4.38.0',
-    readers = { 'loaded_netrw', 'loaded_zipPlugin' } }
+    readers = { 'loaded_netrw', 'loaded_nvim_zip_plugin' } }
 end
 
 t.test(':checkhealth neovim4eclipse: the dedicated Neovim, and what is off for the files you open', function()
   vim.g.loaded_netrw = 1
-  vim.g.loaded_zipPlugin = 1
+  vim.g.loaded_nvim_zip_plugin = 1
   vim.go.modeline = false
   local text = report(info('dedicated'))
   t.ok(not text:find('stub', 1, true), 'the registered check ran, not the file: ' .. text)
@@ -39,7 +39,7 @@ end)
 
 t.test(':checkhealth neovim4eclipse warns of a program of your own and of what is on again', function()
   vim.g.loaded_netrw = nil
-  vim.g.loaded_zipPlugin = 1
+  vim.g.loaded_nvim_zip_plugin = 1
   vim.go.modeline = true
   local text = report(info('own'))
   t.ok(text:find('WARNING A Neovim program of your own', 1, true), text)

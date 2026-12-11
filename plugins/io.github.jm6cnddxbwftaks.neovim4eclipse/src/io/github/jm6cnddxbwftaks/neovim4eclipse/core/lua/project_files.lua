@@ -48,7 +48,7 @@
 -- without autocommands, the empty first line removed, under `lockmarks` (the marks stay on their
 -- lines) and with `'undolevels'` -1 (no undo step). A closed document's buffer then has its cursor
 -- put on `'"`, where Vim's `:b` puts it; a mark jump or a quickfix entry moves it on afterwards. A
--- buffer that another `BufReadCmd` filled first (Neovim's `zip.vim` lists an archive's files,
+-- buffer that another `BufReadCmd` filled first (Neovim's `zip.lua` lists an archive's files,
 -- read-only) is left to it: reading the raw bytes on top of it failed with E21.
 --
 -- A document's buffer (`'buftype'` `acwrite`, an editor shows it) is left alone:
@@ -150,7 +150,7 @@ local function read(ev)
   if vim.fn.filereadable(name) == 0 or not ends(name) then
     return
   end
-  -- Another reader came first (Neovim's zip.vim or tar.vim browse an archive with a
+  -- Another reader came first (Neovim's zip.lua or tar.vim browse an archive with a
   -- BufReadCmd of their own, defined before this one): the buffer is theirs.
   local first = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]
   if not vim.bo[buf].modifiable or vim.api.nvim_buf_line_count(buf) > 1 or (first and first ~= '') then

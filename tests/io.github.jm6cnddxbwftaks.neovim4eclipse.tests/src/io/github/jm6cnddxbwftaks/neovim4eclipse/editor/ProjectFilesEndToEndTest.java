@@ -439,7 +439,7 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
     /**
      * Files Eclipse would open outside the IDE (a zip: the system's program) or not as text are not
      * opened, and Neovim goes back, as before; {@code :help} afterwards still goes to the help
-     * editor, which takes the keyboard, with a.txt still in its own window. Neovim's {@code zip.vim} lists the archive in the
+     * editor, which takes the keyboard, with a.txt still in its own window. Neovim's {@code zip.lua} lists the archive in the
      * buffer ({@code 'buftype'} set), so Neovim does not name it to Eclipse at all; were it named,
      * {@link ProjectFileEditors}' check would still keep the system's program from starting.
      *

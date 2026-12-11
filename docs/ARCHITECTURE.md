@@ -1624,10 +1624,11 @@ reads file text on many routes (the plug-in's own reads, the first match of `:vi
 archive's listing, a help page), and the option is where all of them end.
 
 **Neovim's readers of URLs and archives never load** (`util/NvimExecutable.READERS_OFF`, set by
-the `--cmd` Neovim is started with, before any config): netrw, the `http://` reader, `zip.vim`
-and `tar.vim` each check an "already loaded" variable in their first lines. With them, `gf` on a
-URL in a file's text made a network request to the host the file names, and the fetched text got
-filetype plug-ins; their buffers are no files, so no Eclipse editor could show them anyway.
+the `--cmd` Neovim is started with, before any config): netrw, the `http://` reader, `zip.lua`,
+`tar.vim` and the directory browser `dir.lua` each check an "already loaded" variable in their
+first lines. With them, `gf` on a URL in a file's text made a network request to the host the file
+names, and the fetched text got filetype plug-ins; their buffers are no files, so no Eclipse editor
+could show them anyway.
 A `file://` link, which netrw used to read, is turned into its path instead and that path edited
 (`project_files.lua`, a `BufReadCmd` for `file://*` in any case, and `file_url_path`), so it takes every check
 a typed path does (a typed `:e` of one, which Eclipse runs, reads it the same way in

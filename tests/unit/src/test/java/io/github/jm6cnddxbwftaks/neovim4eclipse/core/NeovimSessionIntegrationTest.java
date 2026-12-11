@@ -843,7 +843,7 @@ class NeovimSessionIntegrationTest {
             // without READERS_OFF has each of them, so a renamed group is noticed there).
             assertEquals(0L, ((Number) s.lua("""
                     local n = 0
-                    for _, group in ipairs({ 'Network', 'nvim.net.remotefile', 'zip', 'tar' }) do
+                    for _, group in ipairs({ 'Network', 'nvim.net.remotefile', 'nvim.zip', 'tar', 'nvim.dir' }) do
                       n = n + vim.fn.exists('#' .. group)
                     end
                     return n + vim.fn.exists('#nvim.terminal#BufReadCmd')""")).longValue(),

@@ -1332,7 +1332,7 @@ final class LuaScripts {
      *
      * <p><b>Why for all buffers.</b> Neovim reads file text on many routes: the plug-in's own
      * reads ({@link #PROJECT_FILES}, {@link #CREATE_DOCUMENT_BUFFER}), but also the first match of
-     * {@code :vimgrep}, an archive's listing and its members ({@code zip.vim}, {@code tar.vim}),
+     * {@code :vimgrep}, an archive's listing and its members ({@code zip.lua}, {@code tar.vim}),
      * a help page, {@code gf} on a URL. Turned off per route, each new route would be a hole;
      * the option itself is the one place all of them end in.
      *

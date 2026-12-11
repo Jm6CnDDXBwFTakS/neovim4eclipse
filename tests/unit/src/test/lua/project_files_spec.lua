@@ -350,9 +350,9 @@ t.test('bufload() of a project file (a picker\'s preview) is read by the hook to
   t.eq({ 'class B {', '\tint x;', '}' }, vim.api.nvim_buf_get_lines(p, 0, -1, false))
 end)
 
-t.test('a file another BufReadCmd reads (zip.vim browsing an archive) is left to it', function()
+t.test('a file another BufReadCmd reads (zip.lua browsing an archive) is left to it', function()
   local root = project()
-  -- As Neovim's zip.vim does for *.zip: its own reader, defined before the plug-in's, read-only.
+  -- As Neovim's zip.lua does for *.zip: its own reader, defined before the plug-in's, read-only.
   vim.api.nvim_create_autocmd('BufReadCmd', { pattern = '*.archive', callback = function(ev)
     vim.api.nvim_buf_set_lines(ev.buf, 0, -1, false, { '" Browsing', 'inner.txt' })
     vim.bo[ev.buf].modifiable = false
