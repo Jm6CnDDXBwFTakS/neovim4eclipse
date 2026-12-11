@@ -522,6 +522,12 @@ makes unnecessary, each as its own commit after the move. Read every entry about
 experimental, so it can change in a patch release without a deprecation, and the specs pin only
 what the plug-in already relies on. A change there goes into `LuaScripts.UI2`, the one place the
 plug-in talks to ui2, with a spec in `ui2_spec.lua`.
+Look at the new runtime's `plugin/` folder too: a file reader or directory browser that is new or
+renamed (0.13 rewrote the zip reader in Lua, with a new `loaded_nvim_zip_plugin` guard, and added a
+directory browser) needs its guard in `NvimExecutable.READERS_OFF` and its autocommand group in
+`readers_spec.lua`, so that Eclipse, not Neovim, keeps reading the files. And a key or mode Neovim
+gives a new meaning (0.13: `gQ` and `Ctrl-C` in Insert mode) needs the docs that described the old
+one changed with it.
 
 By hand, the same: run the updater, change each copy `releng/version-copies.txt` lists, add the
 changelog entry, run the tests with `-Dnvim.path=/path/to/nvim-0.13.0/bin/nvim` and *Get Neovim*

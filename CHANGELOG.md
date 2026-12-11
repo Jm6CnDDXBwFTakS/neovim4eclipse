@@ -23,6 +23,15 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 - *Get Neovim* installs Neovim 0.13.0, which is also the oldest the plug-in runs (it was 0.12.7).
   After updating the plug-in, Eclipse offers *Get Neovim* at its next start.
+- What Neovim 0.13 changes, the plug-in follows:
+  - `Ctrl+C`, where it ends an insert, ends it as `Esc` does, as Neovim 0.13's `Ctrl-C` does in a
+    terminal: `3ihi` and `Ctrl+C` leave `hihihi`, and `InsertLeave` runs. Before, it left one `hi`.
+  - Ex mode is `1q:` or `:exmode`, a command-line window drawn as `q:`'s is: Enter runs a line and
+    leaves the window open, `:vi` closes it. `gQ` no longer enters Ex mode, and the status bar's
+    `EX` label is gone.
+  - The `:checkhealth` page opens at once and fills in as the checks finish.
+  - Settings in your `init.lua` that Neovim 0.13 renames: ui2's `msg.target` is `msg.targets`, and
+    `vim.hl.on_yank` is `vim.hl.hl_op` (`:help news`).
 
 ## [0.3.11] - 2026-12-11
 
