@@ -11,6 +11,8 @@
 --  - the operator (`hand_fold_operator`, `use_operator` and the 'operatorfunc' it keeps);
 --  - `no_fold_here`: where Neovim's own zd/zD answer at once (E490);
 --  - `hand_command`, `leave_visual`: what a key names, and leaving visual mode as Vim does;
+--  - `fold_key`: what a fold key does, decided once for both routes that follow, which only
+--    carry the answer out (a case for a fold key, the `zn` rule say, goes there, not into a route);
 --  - 1. `map_hand_keys`: the two keys typed together (buffer-local mappings);
 --  - 2. the key watcher (`vim.on_key`, `pending`, `z_mode`): the keys typed apart, after the
 --    mapping timed out and `z` became Neovim's own pending command;
@@ -219,7 +221,29 @@ local function leave_visual(escs)
   vim.api.nvim_feedkeys(string.rep(ESC, escs) .. move, 'ni', false)
 end
 
--- 1. The two keys together.
+-- What a fold key does, decided once for both routes below (the mappings, and the key watcher):
+-- every case is handled here, and each route only carries the answer out its own way. Returns
+-- - 'own': Neovim's own z{key} runs (zd or zD where it finds no fold: E490 at once);
+-- - 'operator': `zf` in normal mode; 'operatorfunc' is set, and the route starts `g@`;
+-- - 'told': Eclipse was told the command's lines (`tell`); the route leaves visual mode or ends the
+--   pending z.
+-- Before any of it, `zf` and `zF` turn folding on (normal_fold_key), as Vim's do at the key.
+-- `count` is the count typed before z (zF's lines).
+local function fold_key(mode, key, count)
+  if no_fold_here(mode, key) then
+    return 'own'
+  end
+  normal_fold_key(mode, key)
+  if mode == 'n' and key == 'f' then
+    use_operator()
+    return 'operator'
+  end
+  tell_from_keys(vim.api.nvim_get_current_buf(), hand_command(mode, key, count))
+  return 'told'
+end
+
+-- 1. The two keys together. `zf` in normal mode is an expression mapping that answers `g@`, so
+-- that the count and the motion typed around it are the operator's, as with Neovim's own zf.
 local function map_hand_keys(buf, on)
   for _, mode in ipairs({ 'n', 'x' }) do
     for key in pairs(HAND_KEYS) do
@@ -227,19 +251,14 @@ local function map_hand_keys(buf, on)
         pcall(vim.keymap.del, mode, 'z' .. key, { buffer = buf })
       elseif mode == 'n' and key == 'f' then
         vim.keymap.set(mode, 'zf', function()
-          normal_fold_key(mode, 'f')
-          use_operator()
-          return 'g@'
+          return fold_key(mode, 'f', vim.v.count) == 'operator' and 'g@' or ''
         end, { buffer = buf, expr = true, desc = WHAT.f })
       else
         vim.keymap.set(mode, 'z' .. key, function()
-          if no_fold_here(mode, key) then
+          local done = fold_key(mode, key, vim.v.count)
+          if done == 'own' then
             vim.api.nvim_feedkeys('z' .. key, 'ni', false) -- Neovim's own: E490
-            return
-          end
-          normal_fold_key(mode, key)
-          tell_from_keys(vim.api.nvim_get_current_buf(), hand_command(mode, key, vim.v.count))
-          if mode == 'x' then
+          elseif mode == 'x' then
             leave_visual(1)
           end
         end, { buffer = buf, desc = WHAT[key] })
@@ -315,12 +334,11 @@ vim.on_key(function(_, typed)
     if rest ~= 'z' then
       return false
     end
-    if no_fold_here(mode, typed) then
+    local done = fold_key(mode, typed, count)
+    if done == 'own' then
       return false -- Neovim's own z{typed}: E490
     end
-    normal_fold_key(mode, typed)
-    if mode == 'n' and typed == 'f' then
-      use_operator()
+    if done == 'operator' then
       -- After Ctrl-O (mode "niI"), the Esc ends that one command and insert mode goes on: a
       -- Ctrl-O again makes the g@ a command, not typed text.
       local ctrl_o = vim.api.nvim_get_mode().mode:match('^ni') and string.char(15) or ''
@@ -328,7 +346,6 @@ vim.on_key(function(_, typed)
       vim.api.nvim_feedkeys(ESC, 'ni', false) -- in front of the g@: it ends the z first
       return true
     end
-    tell_from_keys(vim.api.nvim_get_current_buf(), hand_command(mode, typed, count))
     if mode == 'x' then
       leave_visual(2)
     else
