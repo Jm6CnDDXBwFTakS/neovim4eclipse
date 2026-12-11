@@ -111,7 +111,8 @@ end)
 -- buffers had no hook, and Eclipse opened no editor. What the hook cannot prevent: to search a file,
 -- :vimgrep loads it itself, filetype detection included, so the matched buffers keep a filetype; and
 -- the first match stays loaded from that search (without a swap file: the search makes none). A
--- later jump (:cnext) is read by the hook. Both go to Eclipse to open their editors.
+-- later jump (:cnext) is read by the hook, without the filetype the search gave the buffer: Neovim
+-- would fire FileType for it after the read (Neovim 0.13). Both go to Eclipse to open their editors.
 t.test(':vimgrep and :cnext into project files: Eclipse gets each file; :cnext reads by the hook', function()
   local root = project()
   vim.o.updatecount = 200 -- nvim -l starts with swap files off (0), a normal Neovim with 200
@@ -134,6 +135,7 @@ t.test(':vimgrep and :cnext into project files: Eclipse gets each file; :cnext r
   local b = vim.api.nvim_get_current_buf()
   t.same_file(file(root, 'src', 'B.java'), vim.api.nvim_buf_get_name(b))
   t.eq({}, seen, ':cnext: read by the hook, no BufReadPre, BufReadPost or FileType')
+  t.eq('', vim.bo[b].filetype, 'not the one the search detected')
   entered = t.sent('eclipse_buf_enter')
   t.eq(vim.api.nvim_buf_get_name(b), entered[#entered][4], 'its file, for Eclipse to open its editor')
 end)

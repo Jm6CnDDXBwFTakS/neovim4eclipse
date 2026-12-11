@@ -156,6 +156,14 @@ local function read(ev)
   if not vim.bo[buf].modifiable or vim.api.nvim_buf_line_count(buf) > 1 or (first and first ~= '') then
     return
   end
+  -- No filetype either: a buffer :vimgrep searched keeps the filetype its search detected when the
+  -- search unloads it, and Neovim fires FileType for that kept filetype when the buffer is loaded
+  -- again (:cnext into it), after this read or a refusal below, as if Neovim had read the file (see "Why" above).
+  -- Cleared without autocommands, so nothing hears it. Example: :vimgrep /B/ src/*.java, then
+  -- :cnext into B.java: no FileType java, filetype ''.
+  vim.api.nvim_buf_call(buf, function()
+    vim.cmd('noautocmd setlocal filetype= syntax=')
+  end)
   -- A line break in the name would split the :read below into two commands: fnameescape()
   -- puts a backslash before it but leaves it in, and vim.cmd() runs each line on its own,
   -- so a cloned repository's file named "x<newline>lua=os.execute(...)" ran that Lua when
