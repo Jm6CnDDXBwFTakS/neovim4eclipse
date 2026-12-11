@@ -1539,8 +1539,8 @@ through `KeyInterceptor` (`KeyRouter.route` and the insert filter).
 `Ctrl-X` `Ctrl-O` is not a sync point: it runs Eclipse's Content Assist (`KeyRouter.Completion`,
 run by the controller), and Eclipse goes on typing the insert. `Ctrl-C` ends the insert by the
 route `Esc` takes (the typed text handed over, then the key), with Neovim's own `<C-c>` as the
-key: as in a terminal, it drops a count's copies and runs no `InsertLeave` (`:help i_CTRL-C`),
-and a user's `inoremap <C-c> <Esc>` makes it `Esc`. The `<C-c>` waits for the user's autocommands the
+key: it ends the insert as Neovim's `Ctrl-C` does in a terminal (as `Esc` does, with a count's
+copies and `InsertLeave`; Vim's drops both), and a user's `<C-c>` mapping applies. The `<C-c>` waits for the user's autocommands the
 hand-over started, and the callbacks they queued (a request, then in a plain insert an
 `eclipse_safe_state` notice at the next `SafeState`), so that it does not interrupt one of them
 (docs/design/INSERT_CTRL_KEYS.md, section 6). `Ctrl-N`, `Ctrl-P` and `Ctrl-X` with another

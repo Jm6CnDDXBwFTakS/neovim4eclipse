@@ -326,7 +326,7 @@ class KeyInputTest {
 
     /**
      * Ctrl-C takes Esc's route (the text re-typed and pushed first) but sends Neovim its own
-     * {@code <C-c>}, which leaves insert mode without the count's copies ({@code :help i_CTRL-C}).
+     * {@code <C-c>}, which ends the insert as Neovim's Ctrl-C does in a terminal.
      * Before it, a wait until Neovim waits for a key: the autocommands the cursor move started, and
      * the callbacks they queued, have run, so the {@code <C-c>} does not interrupt one of them
      * instead of ending the insert.

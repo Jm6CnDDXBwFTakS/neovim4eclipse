@@ -1563,11 +1563,12 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * Ctrl-C, when ticked for insert mode, ends the insert as Vim's Ctrl-C: {@code 2A foo} leaves one
-     * {@code foo} (the count dropped), and {@code .} repeats the typed text with the count.
+     * Ctrl-C, when ticked for insert mode, ends the insert as Neovim's Ctrl-C in a terminal, which
+     * ends it as Esc does: {@code 2A foo} leaves {@code foo foo}, and {@code .} repeats the typed
+     * text with the count.
      */
     @Test
-    void ctrlCEndsAnInsertAsVimsCtrlC() {
+    void ctrlCEndsAnInsertAsNeovimsCtrlC() {
         IPreferenceStore store = Activator.getDefault().getPreferenceStore();
         store.setValue(PreferenceConstants.ctrlKeyInsert('c'), true);
         try {
@@ -1577,9 +1578,9 @@ class EditorEndToEndTest extends EndToEndTestBase {
             type(widget, " foo");
             ctrlKey(widget, 'c');
             waitUntil("normal mode", TIMEOUT_MS, () -> !session.isTypingMode());
-            expectText("alpha foo\nbeta\ngamma\n");
+            expectText("alpha foo foo\nbeta\ngamma\n");
             typeSlowly("j.");
-            expectText("alpha foo\nbeta foo foo\ngamma\n");
+            expectText("alpha foo foo\nbeta foo foo\ngamma\n");
         } finally {
             store.setToDefault(PreferenceConstants.ctrlKeyInsert('c'));
         }

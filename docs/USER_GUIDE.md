@@ -1181,8 +1181,8 @@ Counts work too, since Neovim's own Esc makes the copies: `3A;` then Esc gives `
 `hihihi`, and `2o` opens two lines, the second with Neovim's own `'autoindent'`. One `u` undoes it,
 and `.` repeats it with the count. A line break you type inside the text keeps Eclipse's indent in
 every copy: `3A`, Enter, `bar` gives three lines `bar` with the indent Eclipse gave the first.
-`Ctrl+C`, where it ends the insert (KEYBOARD.md), is Vim's `Ctrl-C`: it drops the count's copies, as
-in a terminal.
+`Ctrl+C`, where it ends the insert (KEYBOARD.md), is Neovim's `Ctrl-C`: as in a terminal Neovim, it
+keeps the count's copies, as `Esc` does (Vim's `Ctrl-C` drops them).
 
 A bracket Eclipse closes for you is re-typed as mini.pairs would type it: `3i`, `hi(` (Eclipse adds
 the `)`), Esc gives `hi(hi(hi()))`, as with mini.pairs in a terminal Neovim. This is done specifically

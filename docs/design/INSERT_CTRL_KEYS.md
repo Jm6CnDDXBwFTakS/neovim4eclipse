@@ -253,9 +253,10 @@ back, `anInsertFromBlockwiseVisual…`, `anInsertWhileRecording…`).
   insert-start sync hands typing back to Eclipse.
 - **`Ctrl-C`**: offered, off by default (copy) except on macOS. When ticked, `KeyRouter` ends the
   insert by the route `Esc` takes (the typed text handed over, so `.` repeats it), with Neovim's own `<C-c>` as
-  the key instead of `<Esc>`. So it is Vim's `Ctrl-C` (`:help i_CTRL-C`): a count's copies are
-  dropped (`3ihi`, Ctrl-C leaves one `hi`), `InsertLeave` does not run, and `.` still repeats with
-  the count. A user's `inoremap <C-c> <Esc>` applies, as in a terminal. Probed on Neovim 0.12:
+  the key instead of `<Esc>`. So it is Neovim's `Ctrl-C` as in a terminal: since Neovim 0.13 it
+  ends the insert as `Esc` does, with a count's copies (`3ihi`, Ctrl-C leaves `hihihi`) and
+  `InsertLeave`, where Vim's (`:help i_CTRL-C`) and Neovim's before drop both; `.` repeats with
+  the count. A user's `<C-c>` mapping applies, as in a terminal. Probed on Neovim 0.12:
   `nvim_input('<C-c>')` leaves insert mode, fires `ModeChanged` (the editor's insert ends on it),
   and prints nothing. As in Vim, it also interrupts what Neovim is running then, where that
   code checks for an interrupt (a `system()` call). So `KeyInput` sends it only once Neovim is

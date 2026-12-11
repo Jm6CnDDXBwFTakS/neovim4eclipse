@@ -694,9 +694,10 @@ final class KeyInput {
      * ({@code 3o} still opens its two more lines, empty, as Vim's {@code 3o<Esc>} does).
      *
      * <p>{@code Ctrl-C} takes the same route with {@code <C-c>} as its key: Neovim then ends the
-     * insert as Vim's {@code Ctrl-C} does, without a count's copies or {@code InsertLeave} (unless
-     * the user maps {@code <C-c>}). Example: {@code 3ihi} and {@code Ctrl-C} leave one {@code hi}.
-     * As in Vim, {@code <C-c>} also interrupts what Neovim is running then, where that code checks
+     * insert as its {@code Ctrl-C} does in a terminal, a user's {@code <C-c>} mapping included: as
+     * {@code Esc} does, with a count's copies and {@code InsertLeave} (Vim's {@code Ctrl-C} drops
+     * both). Example: {@code 3ihi} and {@code Ctrl-C} leave {@code hihihi}. As in Vim,
+     * {@code <C-c>} also interrupts what Neovim is running then, where that code checks
      * for an interrupt. So it waits for the work the hand-over started
      * ({@link #awaitIdleBeforeCtrlC}): the cursor move and the push start {@code CursorMovedI} and
      * {@code TextChangedI}, which run after Neovim answered {@code setCursor}, and the timers and

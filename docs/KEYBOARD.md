@@ -182,7 +182,7 @@ types until the completion has ended:
 | any other character, while Neovim completes | Ends the completion and is typed by Neovim; the next key is Eclipse's again. |
 | `Ctrl+X` and another `Ctrl` letter | Vim's other completions (`Ctrl+L` whole lines, `Ctrl+F` file names, `Ctrl+N` this file's words). `Ctrl+X` is ticked by default. `Ctrl+X Ctrl+O` is Eclipse's Content Assist, also while the list is open; not in an insert Neovim types to its end (recording, after a completion plug-in's key), where it is dropped. `Ctrl+X Ctrl+V` (a Vim command; it could run programs named in the text) is refused. |
 | `Ctrl+X` `Ctrl+O` | Eclipse's *Content Assist* (`Ctrl+Space`), in place of Vim's omni completion. `Ctrl+X` then a plain key while Eclipse types: that key, as usual. While the list is open the two go to Neovim together, where `Ctrl+X` `s` is spelling and `Ctrl+X` `Tab` is `Ctrl+X Ctrl+I`. |
-| `Ctrl+C` | Ends the insert as Vim's `Ctrl-C`: `.` repeats it, a count's copies are dropped and `InsertLeave` does not run (`:help i_CTRL-C`); your `<C-c>` mapping applies. |
+| `Ctrl+C` | Ends the insert as Neovim's `Ctrl-C` in a terminal: as `Esc` does, with a count's copies and `InsertLeave`, and `.` repeats it; your `<C-c>` mapping applies. |
 
 Before 0.3.0, `vim.g.neovim4eclipse_completion_menu = 0` gave these keys to Eclipse's *Word
 Completion* (`Alt+/`); the switch was removed, and they are always Neovim's completion. Eclipse's

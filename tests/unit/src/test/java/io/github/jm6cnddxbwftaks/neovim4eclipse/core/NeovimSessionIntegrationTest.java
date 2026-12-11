@@ -1323,23 +1323,24 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
-     * {@code 3ihi} ended with Ctrl-C: Neovim gets its own {@code <C-c>}, which drops the count and
-     * runs no {@code InsertLeave} ({@code :help i_CTRL-C}), so one {@code hi} stays, as in a
-     * terminal. {@code .} still repeats the insert with its count, as Vim's does.
+     * {@code 3ihi} ended with Ctrl-C: Neovim gets its own {@code <C-c>}, which ends the insert as
+     * Neovim's Ctrl-C does in a terminal: as {@code Esc} does, with the count's copies and
+     * {@code InsertLeave} (Vim's, and Neovim's before 0.13, dropped both). {@code .} repeats the
+     * insert with its count.
      */
     @Test
-    void ctrlCEndsACountedInsertWithOneCopyAndNoInsertLeave() throws Exception {
+    void ctrlCEndsACountedInsertAsNeovimsOwnCtrlCDoes() throws Exception {
         try (NeovimSession s = start()) {
             s.lua("vim.g.left = 0; vim.api.nvim_create_autocmd('InsertLeave', { callback = function() vim.g.left = vim.g.left + 1 end })");
             s.setBufferLines(List.of("one", "two"));
             keys(s, "g", "g", "3", "i");
             finishEclipseInsert(s, "one\ntwo\n", "hione\ntwo\n", 0, 2, List.of("hione", "two"), "<C-c>");
-            assertEquals(List.of("hione", "two"), s.getBufferLines(), "Ctrl-C drops the count");
+            assertEquals(List.of("hihihione", "two"), s.getBufferLines(), "Ctrl-C keeps the count's copies");
             assertEquals("n", s.getMode());
-            assertEquals(0L, ((Number) s.lua("return vim.g.left")).longValue(), "Ctrl-C runs no InsertLeave");
+            assertEquals(1L, ((Number) s.lua("return vim.g.left")).longValue(), "Ctrl-C runs InsertLeave");
 
             keys(s, "j", "0", ".");
-            assertEquals(List.of("hione", "hihihitwo"), s.getBufferLines(), "dot keeps the count, as Vim's does");
+            assertEquals(List.of("hihihione", "hihihitwo"), s.getBufferLines(), "dot keeps the count");
         }
     }
 
@@ -1458,21 +1459,21 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
-     * A user's {@code inoremap <C-c> <Esc>} holds: Ctrl-C then ends the insert as Esc does, with the
-     * count's copies and {@code InsertLeave}. With the test before it (no mapping: one copy, no
-     * {@code InsertLeave}), this shows the key sent is {@code <C-c>} and mappings apply to it.
+     * A user's {@code <C-c>} mapping in insert mode holds: the key sent is {@code <C-c>}, and
+     * mappings apply to it. Here the mapping marks that it ran and ends the insert with Esc.
      */
     @Test
     void aUsersCtrlCMappingIsHonored() throws Exception {
         try (NeovimSession s = start()) {
             s.lua("vim.g.left = 0; vim.api.nvim_create_autocmd('InsertLeave', { callback = function() vim.g.left = vim.g.left + 1 end })");
-            s.lua("vim.keymap.set('i', '<C-c>', '<Esc>')");
+            s.lua("vim.keymap.set('i', '<C-c>', function() vim.g.mapped = true return '<Esc>' end, { expr = true })");
             s.setBufferLines(List.of("one", "two"));
             keys(s, "g", "g", "3", "i");
             finishEclipseInsert(s, "one\ntwo\n", "hione\ntwo\n", 0, 2, List.of("hione", "two"), "<C-c>");
             assertEquals(List.of("hihihione", "two"), s.getBufferLines());
             assertEquals("n", s.getMode());
             assertEquals(1L, ((Number) s.lua("return vim.g.left")).longValue(), "the mapping's Esc runs InsertLeave");
+            assertEquals(Boolean.TRUE, s.lua("return vim.g.mapped"), "the mapping ran");
         }
     }
 
