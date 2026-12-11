@@ -552,6 +552,10 @@ cursor on a history line, a double click selects a word, dragging selects, and t
 does nothing). The right and middle buttons do nothing there. An input method's composed text (Japanese, say) does not reach it: the
 `:` line has that.
 
+Ex mode (`1q:` or `:exmode`) is Neovim's command-line window too, and opens the same way: Enter
+runs the line in the editor and leaves the window open for the next one, until `:vi` (or a click
+elsewhere) closes it. `gQ` no longer enters Ex mode in Neovim.
+
 File and tab commands are carried out by Eclipse, everything else by Neovim.
 
 | Command | Eclipse does |

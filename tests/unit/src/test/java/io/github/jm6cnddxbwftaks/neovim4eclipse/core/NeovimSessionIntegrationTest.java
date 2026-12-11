@@ -2328,6 +2328,45 @@ class NeovimSessionIntegrationTest {
         }
     }
 
+    /** How many windows that are not floats (ui2's, for one) the current tabpage has. */
+    private static final String PLAIN_WINDOWS = "return #vim.tbl_filter(function(w) return vim.api.nvim_win_get_config(w).relative == '' end, vim.api.nvim_tabpage_list_wins(0))";
+
+    /**
+     * Ex mode ({@code 1q:}, {@code :exmode}) is a command-line window that stays open after Enter:
+     * each line runs in the window it was opened from, and {@code :vi} ends it, leaving no window
+     * behind. The window shows as {@code q:}'s does, and closes as it does.
+     */
+    @Test
+    void exModeIsACommandLineWindowThatStaysOpenUntilVi() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("one", "two", "three"));
+            String doc = String.valueOf(s.lua("return vim.api.nvim_get_current_buf()"));
+            keys(s, "1", "q", ":");
+            waitFor(s::isCommandWindowOpen, "open");
+            keys(s, "2", "d", "<CR>"); // Ex mode starts in Insert mode
+            waitFor(() -> {
+                try {
+                    return Boolean.TRUE.equals(s.lua("return vim.api.nvim_buf_line_count(" + doc + ") == 2"));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }, "the line ran");
+            assertEquals(List.of("one", "three"), s.lua("return vim.api.nvim_buf_get_lines(" + doc + ", 0, -1, false)"));
+            assertTrue(s.isCommandWindowOpen(), "still open after a line");
+            keys(s, "v", "i", "<CR>");
+            waitFor(() -> !s.isCommandWindowOpen(), "closed by :vi");
+            assertEquals(1L, ((Number) s.lua(PLAIN_WINDOWS)).longValue(), "no window left");
+            assertEquals("n", s.getMode());
+
+            keys(s, "1", "q", ":");
+            waitFor(s::isCommandWindowOpen, "open again");
+            s.closeCommandWindowAsync();
+            waitFor(() -> !s.isCommandWindowOpen(), "closed as q: is");
+            assertEquals(1L, ((Number) s.lua(PLAIN_WINDOWS)).longValue(), "no window left");
+            assertEquals("n", s.getMode());
+        }
+    }
+
     @Test
     void ctrlFOnTheCommandLineOpensTheWindowWithTheLine() throws Exception {
         try (NeovimSession s = start()) {
