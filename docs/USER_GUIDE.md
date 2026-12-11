@@ -515,15 +515,16 @@ Eclipse → Search match*), a box around the match under the caret. `vim.g.neovi
 
 The editor also shows two kinds of highlight you set up in your `init.lua`, in the colors of their
 Neovim group (its background, and its text color when the group has one): the flash over the text
-you yank, which `vim.hl.on_yank` makes, and your window matches (`:match`, `:2match`, `matchadd()`,
+you yank, which `vim.hl.hl_op` makes, and your window matches (`:match`, `:2match`, `matchadd()`,
 `matchaddpos()`). They lie over search matches, as in Neovim. Neovim's matching-bracket highlight
 (matchparen) is left out: the code editors mark the matching bracket themselves.
 `vim.g.neovim4eclipse_highlights = 0` turns these off, and the [jump labels](#jump-labels) with them. For example:
 
 ```lua
--- Flash the yanked text, as kickstart.nvim does
+-- Flash the yanked text, as kickstart.nvim does (with vim.hl.on_yank, hl_op's older name);
+-- the same callback on 'TextPutPost' flashes the text you put
 vim.api.nvim_create_autocmd('TextYankPost', {
-  callback = function() vim.hl.on_yank() end,
+  callback = function() vim.hl.hl_op() end,
 })
 -- Mark trailing white space in red, in every window (a :match belongs to one window)
 vim.api.nvim_create_autocmd('BufWinEnter', {

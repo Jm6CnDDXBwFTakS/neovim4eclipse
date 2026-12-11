@@ -45,10 +45,10 @@ local function highlights(m)
 end
 
 --- Has every yank flash, for a minute, in group Paired: as a user's TextYankPost autocommand does.
-local function flash_on_yank()
+local function flash_after_yank()
   vim.api.nvim_create_autocmd('TextYankPost', {
     callback = function()
-      vim.hl.on_yank({ higroup = 'Paired', timeout = 60000 })
+      vim.hl.hl_op({ higroup = 'Paired', timeout = 60000 })
     end,
   })
 end
@@ -62,10 +62,10 @@ end)
 
 t.test('the flash of a yank is sent with its colors, and nothing once it is gone', function()
   local m = start({ 'foo bar', 'second' })
-  flash_on_yank()
+  flash_after_yank()
   t.type('wyiw')
   t.eq({ { 1, 4, 1, 7, BG, FG } }, highlights(m), 'bar, in Paired with its text color')
-  vim.api.nvim_buf_clear_namespace(0, vim.api.nvim_create_namespace('nvim.hlyank'), 0, -1)
+  vim.api.nvim_buf_clear_namespace(0, vim.api.nvim_create_namespace('nvim.hl.events'), 0, -1)
   t.eq({}, highlights(m), 'the timeout took it away')
   local sent = t.sent('eclipse_highlights')
   t.eq(2, #sent, 'one notification each')
@@ -76,7 +76,7 @@ end)
 
 t.test('a line-wise flash ends at the end of its last line, the file last line too', function()
   local m = start({ 'abc', 'défg' })
-  flash_on_yank()
+  flash_after_yank()
   t.type('Gyy')
   t.eq({ { 2, 0, 2, 5, BG, FG } }, highlights(m), 'défg is five bytes; line 3 does not exist')
   t.type('ggyj')
@@ -108,7 +108,7 @@ end)
 
 t.test('the highest priority comes last, so Eclipse paints it on top', function()
   local m = start({ 'foo bar' })
-  flash_on_yank()
+  flash_after_yank()
   vim.fn.matchadd('Mine', 'foo', 20)
   t.type('yiw')
   t.eq({ { 1, 0, 1, 3, BG, -1 }, { 1, 0, 1, 3, BG, FG } }, highlights(m), 'the match (20), then the flash (200)')

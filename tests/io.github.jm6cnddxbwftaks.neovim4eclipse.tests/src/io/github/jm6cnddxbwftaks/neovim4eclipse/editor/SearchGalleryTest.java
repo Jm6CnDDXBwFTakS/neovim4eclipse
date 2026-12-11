@@ -218,7 +218,7 @@ class SearchGalleryTest extends EndToEndTestBase {
             int classLine = JAVA.indexOf("public class");
             int count = JAVA.indexOf("count(");
             session.inputAsync(":lua vim.api.nvim_create_autocmd('TextYankPost', { group = vim.api.nvim_create_augroup('gallery_flash', {}),"
-                    + " callback = function() vim.hl.on_yank({ timeout = 600000 }) end })<CR>");
+                    + " callback = function() vim.hl.hl_op({ timeout = 600000 }) end })<CR>");
             session.inputAsync(":match Error /count/<CR>4Gyy");
             settle();
             waitUntil("the flash on the class line", TIMEOUT_MS, () -> textWidgetBackground(javaWidget, classLine) != null);
@@ -227,7 +227,7 @@ class SearchGalleryTest extends EndToEndTestBase {
                 take(javaWidget, "neovim", 16);
             } finally {
                 session.inputAsync(":match none<CR>:lua vim.api.nvim_del_augroup_by_name('gallery_flash')"
-                        + " vim.api.nvim_buf_clear_namespace(0, vim.api.nvim_create_namespace('nvim.hlyank'), 0, -1)<CR>");
+                        + " vim.api.nvim_buf_clear_namespace(0, vim.api.nvim_create_namespace('nvim.hl.events'), 0, -1)<CR>");
                 settle();
                 waitUntil("the flash gone", TIMEOUT_MS, () -> textWidgetBackground(javaWidget, classLine) == null);
             }

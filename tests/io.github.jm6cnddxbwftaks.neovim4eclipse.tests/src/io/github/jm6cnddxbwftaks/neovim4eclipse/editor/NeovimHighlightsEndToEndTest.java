@@ -65,20 +65,20 @@ class NeovimHighlightsEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * The flash a user's {@code TextYankPost} autocommand asks for ({@code vim.hl.on_yank}), here
+     * The flash a user's {@code TextYankPost} autocommand asks for ({@code vim.hl.hl_op}), here
      * kept until the test takes it away: a flash that ends on its own (150 ms by default) could end
      * before a loaded machine paints it, and its timer is Neovim's.
      */
     @Test
     void theFlashOfAYankIsPaintedAndGoesWithIt() {
         session.inputAsync(GROUP + ":lua vim.api.nvim_create_autocmd('TextYankPost', { group = vim.api.nvim_create_augroup('flash_test', {}),"
-                + " callback = function() vim.hl.on_yank({ higroup = 'Mine', timeout = 600000 }) end })<CR>");
+                + " callback = function() vim.hl.hl_op({ higroup = 'Mine', timeout = 600000 }) end })<CR>");
         session.inputAsync("ggjyy"); // beta, offsets 6 to 9
         settle();
         waitForColors(6, BACKGROUND, FOREGROUND);
         waitForColors(9, BACKGROUND, FOREGROUND);
         waitForNone(0);
-        session.inputAsync(":lua vim.api.nvim_buf_clear_namespace(0, vim.api.nvim_create_namespace('nvim.hlyank'), 0, -1)<CR>");
+        session.inputAsync(":lua vim.api.nvim_buf_clear_namespace(0, vim.api.nvim_create_namespace('nvim.hl.events'), 0, -1)<CR>");
         settle();
         waitForNone(6);
     }

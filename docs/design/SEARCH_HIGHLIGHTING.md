@@ -219,10 +219,11 @@ editor's theme.
 
 Two more kinds of highlight users set up in their `init.lua` reach the editor the same way:
 
-- **The flash after a yank.** `vim.hl.on_yank`, which a user's `TextYankPost` autocommand calls
-  (kickstart.nvim has one), puts an extmark in the namespace `nvim.hlyank` over the yanked text,
+- **The flash after a yank.** `vim.hl.hl_op`, which a user's `TextYankPost` autocommand calls
+  (kickstart.nvim has one), puts an extmark in the namespace `nvim.hl.events` over the yanked text,
   group `IncSearch` unless the user names another, priority 200, and removes it after its timeout
-  (150 ms by default). Neovim never flashes on its own.
+  (150 ms by default). A `TextPutPost` autocommand that calls it flashes a put the same way.
+  Neovim never flashes on its own.
 - **Window matches** (`getmatches()`): `:match`, `:2match`, `matchadd()` with a pattern,
   `matchaddpos()` with positions. Example: `:match Error /\s\+$/` marks trailing white space. A
   pattern is found with `matchbufline()` after `\C` and `\m`, since a match ignores

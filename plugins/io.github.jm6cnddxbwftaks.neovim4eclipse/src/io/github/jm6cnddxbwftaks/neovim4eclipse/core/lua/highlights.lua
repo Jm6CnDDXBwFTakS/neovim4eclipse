@@ -7,10 +7,11 @@
 -- installs nothing) when the config sets `vim.g.neovim4eclipse_highlights = 0` (or `false`).
 --
 -- What.
--- - The yank flash: `vim.hl.on_yank`, which a user's `TextYankPost` autocommand calls
---   (kickstart.nvim has one), puts an extmark in the namespace `nvim.hlyank` over the yanked text,
---   group `IncSearch` unless the user names another, priority 200, and removes it after its timeout
---   (150 ms by default). Neovim never flashes on its own.
+-- - The yank flash: `vim.hl.hl_op`, which a user's `TextYankPost` autocommand calls
+--   (kickstart.nvim has one), puts an extmark in the namespace `nvim.hl.events` over the yanked
+--   text, group `IncSearch` unless the user names another, priority 200, and removes it after its timeout
+--   (150 ms by default). A `TextPutPost` autocommand that calls it flashes a put the same way.
+--   Neovim never flashes on its own.
 -- - The window's matches (`getmatches()`): `:match`, `:2match`, `matchadd()` with a pattern,
 --   `matchaddpos()` with positions. Example: `:match Error /\s\+$/` marks trailing white space. A
 --   pattern is found with `matchbufline()` after `\C` and `\m`, since a match ignores
@@ -83,8 +84,9 @@ local function notify(...)
 end
 
 local ns = vim.api.nvim_create_namespace('neovim4eclipse_highlights')
--- Neovim's own namespace for the flash: creating it again gives the same id.
-local yank_ns = vim.api.nvim_create_namespace('nvim.hlyank')
+-- Neovim's own namespace for the flash (`vim.hl.hl_op`'s; `nvim.hlyank` before 0.13): creating it
+-- again gives the same id.
+local yank_ns = vim.api.nvim_create_namespace('nvim.hl.events')
 
 local group = vim.api.nvim_create_augroup('neovim4eclipse_highlights', { clear = true })
 vim.api.nvim_create_autocmd({ 'WinEnter', 'BufWinEnter' }, {
