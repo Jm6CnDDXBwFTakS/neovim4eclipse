@@ -905,8 +905,8 @@ Each code editor draws its Neovim window's status line in a row under its text
   in `core/lua/statusline.lua` ("Which line is newer") says why.
 - **When:** the current window's line with each key's `STATE_SNAPSHOT` (its first argument `"1"`);
   every window's as `eclipse_status_lines` on `WinEnter` (the window left turns `StatusLineNC`),
-  `BufEnter`, `BufModifiedSet`, `BufWritePost`, `BufFilePost`, `ColorScheme`, `VimResized`,
-  `WinResized`, `DirChanged`, `FileType`, `DiagnosticChanged` and `OptionSet` of `laststatus` or
+  `BufEnter`, `BufWritePost`, `BufFilePost`, `ColorScheme`, `VimResized`, `WinResized`,
+  `DirChanged`, `FileType`, `DiagnosticChanged`, and `OptionSet` of `modified`, `laststatus` or
   `statusline`, scheduled once per moment; on each attach (`NeovimSession.refreshStatusLinesAsync`);
   and when an editor's width in columns changes.
 - **Width:** every tabpage shares Neovim's one screen, sized to the focused editor, so a background

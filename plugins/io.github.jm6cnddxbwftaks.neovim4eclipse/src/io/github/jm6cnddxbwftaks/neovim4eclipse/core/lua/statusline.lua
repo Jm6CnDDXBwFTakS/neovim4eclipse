@@ -203,10 +203,12 @@ function M.send_all()
 end
 
 local group = vim.api.nvim_create_augroup('neovim4eclipse_status_line', { clear = true })
-vim.api.nvim_create_autocmd({ 'WinEnter', 'BufModifiedSet', 'BufWritePost', 'BufFilePost',
-                              'BufEnter', 'ColorScheme', 'VimResized', 'WinResized',
+vim.api.nvim_create_autocmd({ 'WinEnter', 'BufWritePost', 'BufFilePost', 'BufEnter', 'ColorScheme', 'VimResized', 'WinResized',
                               'DirChanged', 'FileType', 'DiagnosticChanged' },
   { group = group, callback = M.send_all })
+-- A buffer's [+] follows 'modified': Neovim 0.13 sets it off OptionSet for an edit, an undo back to
+-- the written text and a write alike (0.12's BufModifiedSet, which 0.13 removed, did the same).
+vim.api.nvim_create_autocmd('OptionSet', { group = group, pattern = 'modified', callback = M.send_all })
 vim.api.nvim_create_autocmd('WinClosed', { group = group, callback = function(ev)
   local win = tonumber(ev.match)
   M.widths[win] = nil -- window ids are not reused: only a closed one's width goes
