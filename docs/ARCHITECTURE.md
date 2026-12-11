@@ -370,7 +370,9 @@ caret's calls (`setCursor`, `getCursor`) name the attached window instead of Neo
 `focusAttachedAsync`, an editor shown, or the page window's close give the focus back.
 A `BufEnter` in a window Eclipse does not show sends Neovim back to the editor's window unless,
 asked of Neovim when the return happens, Neovim is by then in another window that is a plug-in's
-float the editor draws (`LuaScripts.IN_OTHER_FLOAT`, `DocumentBuffers.returnFromEnter`): a plug-in
+float the editor draws, or in the command-line window (`LuaScripts.STAYS_AFTER_ENTER`,
+`DocumentBuffers.returnFromEnter`). The command-line window is a split Neovim enters, whose
+`BufEnter` comes before `CmdwinEnter` marks it as that window, so it is reported as any window. A plug-in
 that sets a buffer into a window it does not enter (`nvim_win_set_buf` on a preview float, as
 snacks.nvim's picker does with the open file) fires `BufEnter` there only for the moment of the
 call, while Neovim stays in the picker's input, and taking it from there would close the picker.
@@ -1231,8 +1233,13 @@ focus elsewhere ── closeCommandWindowAsync ── <C-\><C-N><C-\><C-N> ─�
 - **Its mode stays in the panel:** while the window is open, `NeovimEditorController.onModeChanged`
   hands Neovim's mode only to the panel's cursor (a block, a bar in insert mode); the editor keeps
   its caret and never types. The cursor and buffer reports are already filtered by window.
-- **Its buffer sends no `eclipse_buf_enter`** (`LuaScripts.SETUP`): the session would take Neovim
-  back to the editor's window, which Neovim refuses while the command-line window is open (E11).
+- **Neovim stays in it:** the window is a split Neovim enters, and its first `BufEnter` comes before
+  `CmdwinEnter` marks it, so `LuaScripts.SETUP` reports it as any window's; the session's way back
+  to the editor's window asks Neovim first and leaves it in the command-line window
+  (`LuaScripts.STAYS_AFTER_ENTER`). Later `BufEnter`s in it are not reported.
+- **Closed by its type** (`NeovimSession.closeCommandWindowAsync`): `Ctrl-\ Ctrl-N` twice ends
+  whatever is half typed, then the window that `win_gettype()` calls `command` is closed, wherever
+  the cursor is: a window like any other, the user can leave it with `Ctrl-W`.
 - **The screen keeps its size** while it is open: `NeovimSession.resizeGrid` waits (`gridPending`),
   since Neovim's editor window is shorter by the window's rows and the overhead would count them.
 - **`Ctrl-F` on the `:` line:** Neovim closes its line and opens the window; the panel takes the

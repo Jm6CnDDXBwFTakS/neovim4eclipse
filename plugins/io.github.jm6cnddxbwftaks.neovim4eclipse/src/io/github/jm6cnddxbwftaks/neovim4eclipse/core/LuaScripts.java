@@ -317,20 +317,31 @@ final class LuaScripts {
             """;
 
     /**
-     * Whether Neovim, after a {@code BufEnter} that named a window (argument: its id), is now in
-     * another window that is a plug-in's float the editor draws ({@code WINDOWS}' {@code focused_float},
-     * not hidden), asked as that {@code BufEnter}'s way back to the editor is about to act
-     * ({@code DocumentBuffers.returnFromEnter}). A plug-in that puts a buffer into a window it does
+     * Whether Neovim stays where it is after a {@code BufEnter} that named a window (argument: its
+     * id), asked as that {@code BufEnter}'s way back to the editor is about to act
+     * ({@code DocumentBuffers.returnFromEnter}): Neovim is now in another window that is a plug-in's
+     * float the editor draws ({@code WINDOWS}' {@code focused_float}, not hidden), or in the
+     * command-line window ({@code win_gettype()} {@code command}), which the editor draws too.
+     * <p>
+     * The command-line window ({@code q:}, {@code Ctrl-F} on the command line) is a plain split
+     * Neovim enters, and its {@code BufEnter} comes before anything marks it as that window (its
+     * type and {@code getcmdwintype()} come only with {@code CmdwinEnter}, its {@code 'buftype'}
+     * only after the split), so
+     * {@code SETUP} reports it as any window; by the time Eclipse acts, Neovim knows it.
+     * <p> A plug-in that puts a buffer into a window it does
      * not enter ({@code nvim_win_set_buf} on a preview float, as snacks.nvim's picker does with the
      * file it previews) fires {@code BufEnter} with that window current only for the moment of the
      * call; by the time Eclipse acts, Neovim is back in the picker's input, and taking it from there
      * would close the picker. Any other window Neovim is in (the one named, a plain window of
      * another tab page) answers {@code false}, and Neovim goes back as before. Example: {@code true}
-     * for snacks' preview float, Neovim in its input; {@code false} after a {@code :tabnext} typed
-     * by the user.
+     * for snacks' preview float, Neovim in its input, and after {@code q:}; {@code false} after a
+     * {@code :tabnext} typed by the user.
      */
-    static final String IN_OTHER_FLOAT = """
+    static final String STAYS_AFTER_ENTER = """
             local current = vim.api.nvim_get_current_win()
+            if vim.fn.win_gettype(current) == 'command' then
+              return true
+            end
             local windows = package.loaded['neovim4eclipse.windows']
             return current ~= tonumber((...)) and windows ~= nil and windows.focused_float(current)
               and not vim.api.nvim_win_get_config(current).hide
@@ -1060,6 +1071,20 @@ final class LuaScripts {
     static final String IDE_KEYS = LuaModules.script("ide_keys.lua");
 
     /**
+     * The keys that close the command-line window without running its line, whatever mode it is
+     * in. {@code <C-\><C-N>} ends a command half typed ({@code r}, {@code "}, {@code d}), a
+     * {@code :} line typed in the window, and Insert or Visual mode (the second one for a command
+     * half typed in Insert mode, {@code Ctrl-R}); in Normal mode it does nothing. Then SETUP's
+     * {@code neovim4eclipse.cmdwin} closes the window, found by its type wherever the cursor is,
+     * with its buffer, its line dropped, as {@code :quit} there does. Keys, not a call: while
+     * Neovim waits for the rest of a command it reads keys but answers no call. Not {@code Ctrl-C}:
+     * in that window it goes back to the command line with the line under the cursor (and Enter
+     * then runs it).
+     */
+    static final String CLOSE_COMMAND_WINDOW_KEYS =
+            "<C-\\><C-N><C-\\><C-N><Cmd>lua package.loaded['neovim4eclipse.cmdwin'].close()<CR>";
+
+    /**
      * Module {@code neovim4eclipse.quickfix}: the quickfix lists of the workspace's problems and
      * tasks (docs/design/DIAGNOSTICS.md, section 5). The code and its comments:
      * {@code core/lua/quickfix.lua}.
@@ -1492,7 +1517,8 @@ final class LuaScripts {
                 return nil -- a completion that is over or of another kind: the key ends it, as in Vim
               end
               local in_cmdwin, cmdwin = pcall(vim.fn.getcmdwintype)
-              if in_cmdwin and cmdwin == ':' then
+              -- In that window: getcmdwintype() names one open anywhere, the cursor maybe elsewhere.
+              if in_cmdwin and cmdwin == ':' and vim.fn.win_gettype() == 'command' then
                 return nil -- the window of : commands: its lines are the user's own commands
               end
               pcall(vim.api.nvim_feedkeys, CTRL_Z, 'ni', false)

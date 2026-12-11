@@ -335,7 +335,8 @@ local file_words
 --   its input thread, held by that, could never send the answer.
 -- - An autocommand, or anything run while another command waits (a timer): Neovim is in the middle of
 --   something Eclipse's answer may need to be over.
--- - The command-line window: Neovim changes no window while it is open (E11), so no editor could attach.
+-- - The command-line window: Eclipse draws it and sends it every key while it is open; an editor
+--   attached meanwhile would take Neovim out of it.
 -- - `<Cmd>`, the Ctrl-W keys, Lua: as before the wait, what follows may run in the old file.
 --
 -- Not for the commands that close something: Eclipse may ask about changes, and Neovim would wait as
@@ -364,7 +365,10 @@ package.loaded['neovim4eclipse.host_commands'].answered = function(id, err, go_o
   end
 end
 local function may_wait()
-  return running_line and not waiting and vim.fn.getcmdwintype() == '' and not vim.fn.state('x'):find('x', 1, true)
+  -- Not in the command-line window: found by the current window's type, since getcmdwintype()
+  -- names one open anywhere (Neovim 0.13 lets Ctrl-W leave it open).
+  return running_line and not waiting and vim.fn.win_gettype() ~= 'command'
+    and not vim.fn.state('x'):find('x', 1, true)
 end
 local function drop_keys()
   for _ = 1, MOST_KEYS do
@@ -1226,7 +1230,7 @@ end
 vim.api.nvim_create_autocmd('QuitPre', {
   desc = 'a quit noted, until Neovim has run it',
   callback = function(ev)
-    if vim.fn.getcmdwintype() ~= '' then
+    if vim.fn.win_gettype() == 'command' then -- a quit of the command-line window: no editor's
       return
     end
     -- ev.buf is the buffer of the window the quit closes, which is not the current one for `:2quit`.

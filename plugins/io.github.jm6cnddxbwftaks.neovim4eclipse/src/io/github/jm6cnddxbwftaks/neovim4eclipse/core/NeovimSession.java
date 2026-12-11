@@ -1098,18 +1098,6 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     /**
-     * The keys that close the command-line window without running its line, whatever mode it is
-     * in. {@code <C-\><C-N>} ends a command half typed ({@code r}, {@code "}, {@code d}) and Insert
-     * or Visual mode; in the window's Normal mode it closes the window, its line dropped, as
-     * {@code :quit} there does. So the first one closes a window in Normal mode, the second one one
-     * that was in another mode; a second one left over goes to the editor's window, where in Normal
-     * mode it does nothing. Keys, not a call: while Neovim waits for the rest of a command it reads
-     * keys but answers no call. Not {@code Ctrl-C}: in that window it goes back to the command line
-     * with the line under the cursor (and Enter then runs it).
-     */
-    static final String CLOSE_COMMAND_WINDOW_KEYS = "<C-\\><C-N><C-\\><C-N>";
-
-    /**
      * Draws page window {@code win} ({@link #openPageWindow}) from now on: its grid goes to the
      * page grid listeners ({@link #addPageGridListener}) whenever it changes, which is while the
      * page has the focus (a page in a tabpage that is not current gets no redraws, and keeps its
@@ -1259,12 +1247,12 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     /**
-     * Closes the command-line window without running its line ({@link #CLOSE_COMMAND_WINDOW_KEYS});
+     * Closes the command-line window without running its line ({@link LuaScripts#CLOSE_COMMAND_WINDOW_KEYS});
      * nothing when it is not open. Example: the user clicks into another view while {@code q:} is
      * shown, maybe in Insert mode, maybe after a {@code d} still waiting for its motion.
      */
     public void closeCommandWindowAsync() {
-        submit("close the command-line window", Level.FINE, () -> await(api.input(CLOSE_COMMAND_WINDOW_KEYS)));
+        submit("close the command-line window", Level.FINE, () -> await(api.input(LuaScripts.CLOSE_COMMAND_WINDOW_KEYS)));
     }
 
     // ---- per-document buffers (see DocumentBuffers) ----

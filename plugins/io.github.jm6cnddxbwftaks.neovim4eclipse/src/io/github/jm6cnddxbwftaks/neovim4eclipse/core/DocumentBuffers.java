@@ -209,7 +209,7 @@ final class DocumentBuffers {
             return entered;
         } finally {
             if (!entered) {
-                focusedPage = before; // refused or failed (E11 in the command-line window): the focus stays
+                focusedPage = before; // refused or failed: the focus stays
             }
         }
     }
@@ -977,27 +977,27 @@ final class DocumentBuffers {
      * {@link #returnToAttached}, for a {@code BufEnter} that named {@code entered} as the window
      * Neovim went into ({@link EnterDecision.Action#RETURN_BACK}), unless that window is one
      * Eclipse does not show (neither the attached editor's nor a page's) and Neovim is by now in
-     * another window that is a plug-in's float the editor draws, asked of Neovim now
-     * ({@link LuaScripts#IN_OTHER_FLOAT}), not taken from the notice. A plug-in that sets a buffer
+     * another window that is a plug-in's float the editor draws, or in the command-line window,
+     * asked of Neovim now ({@link LuaScripts#STAYS_AFTER_ENTER}), not taken from the notice. A plug-in that sets a buffer
      * into a window it does not enter (a picker's preview float showing the open file) fires
      * {@code BufEnter} there for a moment while Neovim stays in the picker's input; going back to
      * the editor's window would take it out, which closes the picker. Anywhere else Neovim goes back
      * as before: the window named is the editor's or a page's (whose buffer must be put back, a
-     * picker's preview set into the editor's window too), Neovim is in the window named or in a
-     * plain window of another tab page, the question fails, or the notice named no window
+     * picker's preview set into the editor's window too), Neovim is in the window named (unless it
+     * is the command-line window) or in a plain window of another tab page, the question fails, or the notice named no window
      * ({@link EditorWindow#UNKNOWN}).
      */
     void returnFromEnter(int entered) throws Exception {
         if (entered != EditorWindow.UNKNOWN && entered != attachedWin && !pageWindows.containsKey(entered)) {
-            Object inFloat;
+            Object stays;
             try {
-                inFloat = await(api.execLua(LuaScripts.IN_OTHER_FLOAT, List.of(String.valueOf(entered))));
+                stays = await(api.execLua(LuaScripts.STAYS_AFTER_ENTER, List.of(String.valueOf(entered))));
             } catch (Exception e) {
                 LOG.log(Level.FINE, "Could not ask where Neovim is after entering window " + entered + "; going back", e);
-                inFloat = false;
+                stays = false;
             }
-            if (Boolean.TRUE.equals(inFloat)) {
-                LOG.fine(() -> "Window " + entered + " was entered for a moment; Neovim stays in the plug-in's float it is in");
+            if (Boolean.TRUE.equals(stays)) {
+                LOG.fine(() -> "Window " + entered + " was entered; Neovim stays in the float or command-line window it is in");
                 return;
             }
         }

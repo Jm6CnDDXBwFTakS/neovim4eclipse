@@ -351,7 +351,7 @@ end)
 
 -- A plug-in's preview float on the open file (snacks.nvim's picker): nvim_win_set_buf on a window
 -- Neovim does not enter fires BufEnter, which SETUP reports with that window, current only for the
--- moment of the call. IN_OTHER_FLOAT, asked once the call is over (as Eclipse does before sending
+-- moment of the call. STAYS_AFTER_ENTER, asked once the call is over (as Eclipse does before sending
 -- Neovim back), says Neovim is in another window, a plug-in's float: it stays there. For the window
 -- named itself, a plain window, or a hidden float, it says no, and Neovim goes back as before.
 t.test('a BufEnter in a preview float leaves Neovim in the plug-in\'s float it is in', function()
@@ -368,12 +368,67 @@ t.test('a BufEnter in a preview float leaves Neovim in the plug-in\'s float it i
   t.eq(1, #reported)
   t.eq({ doc, preview }, { reported[1][1], reported[1][2] }, 'the enter names the preview float')
   t.eq(input, vim.api.nvim_get_current_win(), 'Neovim stays in the input')
-  t.eq(true, t.run('IN_OTHER_FLOAT', tostring(preview)), 'in another float: it stays')
-  t.eq(false, t.run('IN_OTHER_FLOAT', tostring(input)), 'in the window named: it goes back')
+  t.eq(true, t.run('STAYS_AFTER_ENTER', tostring(preview)), 'in another float: it stays')
+  t.eq(false, t.run('STAYS_AFTER_ENTER', tostring(input)), 'in the window named: it goes back')
   vim.api.nvim_win_set_config(input, { hide = true })
-  t.eq(false, t.run('IN_OTHER_FLOAT', tostring(preview)), 'a hidden float: it goes back')
+  t.eq(false, t.run('STAYS_AFTER_ENTER', tostring(preview)), 'a hidden float: it goes back')
   vim.api.nvim_set_current_win(home)
-  t.eq(false, t.run('IN_OTHER_FLOAT', tostring(preview)), 'a plain window: it goes back')
+  t.eq(false, t.run('STAYS_AFTER_ENTER', tostring(preview)), 'a plain window: it goes back')
+end)
+
+-- The command-line window is a split Neovim enters. Its BufEnter comes before CmdwinEnter marks it
+-- as that window, so SETUP reports it as any window's; once q: is over, Neovim knows it, and
+-- STAYS_AFTER_ENTER keeps Neovim there instead of sending it back to the editor's window.
+t.test('q: is reported as any window, and Neovim stays in the command-line window', function()
+  t.setup()
+  local doc = vim.api.nvim_get_current_buf()
+  local home = t.run('WINDOWS', tostring(doc))
+  t.forget()
+  t.type('q:')
+  local cmdwin = vim.api.nvim_get_current_win()
+  t.eq('command', vim.fn.win_gettype(cmdwin))
+  local reported = t.sent('eclipse_buf_enter')
+  t.eq(cmdwin, reported[#reported][2], 'its BufEnter named the new window')
+  t.eq(true, t.run('STAYS_AFTER_ENTER', tostring(cmdwin)), 'in the command-line window: it stays')
+  vim.cmd('quit')
+  t.eq(home, vim.api.nvim_get_current_win())
+  t.eq(false, t.run('STAYS_AFTER_ENTER', tostring(cmdwin)), 'back in the editor: it goes back')
+end)
+
+-- Neovim deletes the command-line window's buffer as it closes, and where no other buffer is listed
+-- (a help page's editor) that left an empty window instead of closing it. SETUP's CmdwinLeave closes
+-- the windows showing that buffer first.
+t.test('Enter in q: leaves no window behind where no other buffer is listed', function()
+  t.setup()
+  local editor = vim.api.nvim_get_current_win()
+  vim.bo.buflisted = false
+  vim.g.from_cmdwin = nil
+  t.type('q:')
+  t.eq('command', vim.fn.win_gettype())
+  vim.api.nvim_buf_set_lines(0, -2, -1, false, { 'let g:from_cmdwin = 1' })
+  t.type('<CR>')
+  t.eq(1, vim.g.from_cmdwin, 'the line ran')
+  t.eq(editor, vim.api.nvim_get_current_win())
+  local plain = vim.tbl_filter(function(w) return vim.api.nvim_win_get_config(w).relative == '' end,
+    vim.api.nvim_tabpage_list_wins(0))
+  t.eq({ editor }, plain, 'no empty window left')
+end)
+
+-- Eclipse closes the command-line window (a click elsewhere) by its type, wherever Neovim's cursor
+-- is: Neovim 0.13 lets Ctrl-W leave it for the editor's window. With none open, nothing happens.
+t.test('the command-line window is closed by its type, from any window', function()
+  t.setup()
+  local editor = vim.api.nvim_get_current_win()
+  t.type('q:')
+  local cmdwin = vim.api.nvim_get_current_win()
+  t.eq('command', vim.fn.win_gettype(cmdwin))
+  vim.api.nvim_set_current_win(editor)
+  package.loaded['neovim4eclipse.cmdwin'].close()
+  t.eq(false, vim.api.nvim_win_is_valid(cmdwin), 'closed though the cursor was in the editor')
+  t.eq(editor, vim.api.nvim_get_current_win())
+  package.loaded['neovim4eclipse.cmdwin'].close()
+  t.eq({ editor }, vim.tbl_filter(function(w) return vim.api.nvim_win_get_config(w).relative == '' end,
+    vim.api.nvim_tabpage_list_wins(0)), 'none open: nothing closed')
 end)
 
 -- ModeChanged does not fire for a mode changed inside another autocommand that is not ++nested:

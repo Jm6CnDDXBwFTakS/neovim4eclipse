@@ -30,9 +30,8 @@
 --   of the problem `]d` lands on.
 -- - The command-line window (`q:`, `q/`, `Ctrl-F` on the command line) sends `eclipse_cmdwin` with
 --   its window and type when it opens, and ` eclipse_cmdwin_closed` when it closes: Eclipse draws
---   it from its grid, over the bottom of the editor (`editor/NeovimWindowPanel`). Its buffer sends
---   no ` eclipse_buf_enter`: Eclipse would take Neovim back to the editor's window, which Neovim
---   refuses while the command-line window is open (E11).
+--   it from its grid, over the bottom of the editor (`editor/NeovimWindowPanel`), and leaves Neovim
+--   in it (LuaScripts.STAYS_AFTER_ENTER).
 -- - A guard against files a cloned repository brings: `package.path` and `package.cpath` lose
 --   their `./` entries. Neovim's folder is the project's (`:lcd`), so a `require` of a module not
 --   on the runtimepath (a config's `pcall(require, 'optional')`) would load `./optional.lua` from
@@ -108,9 +107,10 @@ vim.api.nvim_create_autocmd({'CursorMoved', 'CursorMovedI'}, {
 -- record of the switch a repeat that Back may step over (util/HistorySteps).
 vim.api.nvim_create_autocmd('BufEnter', {
   callback = function(ev)
-    -- The command-line window's own buffer: Eclipse draws that window (eclipse_cmdwin
-    -- below), and taking Neovim back to the editor's window is refused while it is open.
-    if vim.fn.getcmdwintype() ~= '' then
+    -- In the command-line window: Eclipse draws that window (eclipse_cmdwin below) and
+    -- leaves Neovim there. Its first BufEnter, as it opens, comes before Neovim marks it as
+    -- that window, and is reported as any window's (LuaScripts.STAYS_AFTER_ENTER).
+    if vim.fn.win_gettype() == 'command' then
       return
     end
     -- Neovim's autocommand window (win_gettype() 'autocmd'): a hidden window it opens only
@@ -388,13 +388,39 @@ end
 -- with no editor behind it: Eclipse draws it from its grid (ext_multigrid) over the
 -- bottom of the editor, and sends it every key while it is open. The window's ID tells
 -- Eclipse which grid to draw; its type (':', '/', '?') is for the panel's title.
+-- Its buffer, kept from CmdwinEnter (fired in that window) to CmdwinLeave, which closes the
+-- windows still showing it. Neovim deletes the buffer right after CmdwinLeave, and expects that
+-- to close the window too; but where no other buffer is listed (a help page's editor: help and
+-- the plug-in's home buffer are unlisted), deleting the current buffer makes an empty one in its
+-- window instead, and Enter left an empty split in the editor's tab page.
+local cmdwin_buf = nil
 vim.api.nvim_create_autocmd('CmdwinEnter', {
   callback = function()
+    cmdwin_buf = vim.api.nvim_get_current_buf()
     vim.rpcnotify(0, 'eclipse_cmdwin', vim.api.nvim_get_current_win(), vim.fn.getcmdwintype())
   end
 })
 vim.api.nvim_create_autocmd('CmdwinLeave', {
   callback = function()
     vim.rpcnotify(0, 'eclipse_cmdwin_closed')
+    if cmdwin_buf and vim.api.nvim_buf_is_valid(cmdwin_buf) then
+      for _, win in ipairs(vim.fn.win_findbuf(cmdwin_buf)) do
+        pcall(vim.api.nvim_win_close, win, true) -- one closing already (:quit) refuses: pcall
+      end
+    end
+    cmdwin_buf = nil
   end
 })
+-- Closes the command-line window without running its line: the window Neovim calls `command`
+-- (win_gettype()), wherever the cursor is (0.13 lets Ctrl-W leave it), with its buffer, as :quit
+-- there does; nothing when none is open. LuaScripts.CLOSE_COMMAND_WINDOW_KEYS calls it after the
+-- keys that end a command half typed.
+package.loaded['neovim4eclipse.cmdwin'] = {
+  close = function()
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      if vim.fn.win_gettype(win) == 'command' then
+        pcall(vim.api.nvim_win_close, win, true)
+      end
+    end
+  end,
+}
