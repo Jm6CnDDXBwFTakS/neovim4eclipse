@@ -211,9 +211,17 @@ local function set_topline(line, mode)
     return
   end
   local view = vim.fn.winsaveview()
-  -- The cursor on the top line first: nothing clamps, and line('w$') is the new view's.
+  -- The cursor on the top line first, with 'scrolloff' 0 for that moment: nothing clamps, and
+  -- line('w$') is the new view's. Neovim keeps 'scrolloff' lines above a cursor winrestview puts
+  -- on the top line, moving the view up (topline 40 would become 37 with 'scrolloff' 3).
+  -- :noautocmd, so a user's OptionSet never sees the two sets; the window's own value goes back,
+  -- read with scope 'local' (-1 where it follows the global one: vim.wo would give the value in
+  -- effect, and restoring that would pin the window to it, deaf to a later :set scrolloff=8).
+  local window_so = vim.api.nvim_get_option_value('scrolloff', { scope = 'local' })
+  vim.cmd('noautocmd setlocal scrolloff=0')
   vim.fn.winrestview({ topline = line, lnum = line, col = 0 })
   local bottom = vim.fn.line('w$')
+  vim.cmd('noautocmd setlocal scrolloff=' .. window_so)
   if mode == 'show' and view.lnum >= line and view.lnum <= bottom then
     vim.fn.winrestview({ topline = line, lnum = view.lnum, col = view.col, curswant = view.curswant })
     return

@@ -208,6 +208,10 @@ t.test("a scroll keeps 'scrolloff' lines between the dragged cursor and the edge
   scroll(10)
   t.eq(10, vim.fn.line('w0'))
   t.eq(vim.fn.line('w$') - 3, vim.fn.line('.'), 'scrolled up: the cursor dragged up to the bottom')
+  t.eq(-1, vim.api.nvim_get_option_value('scrolloff', { scope = 'local' }),
+    'the window still follows the global value')
+  vim.o.scrolloff = 8
+  t.eq(8, vim.wo.scrolloff, 'a later :set scrolloff reaches it')
 end)
 
 t.test('a scroll that keeps the cursor in view leaves it where it is, column included', function()
