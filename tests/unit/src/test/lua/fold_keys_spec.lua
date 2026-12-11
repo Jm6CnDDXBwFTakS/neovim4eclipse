@@ -535,6 +535,10 @@ local CONTEXTS = {
   { 'visual zF', '10GVjzF', { { 'zf', 10, 11 } } },
   { 'visual zd', '10GVjzd', { { 'vzd', 10, 11 } } },
   { 'visual zD', '2GVjzD', { { 'vzD', 2, 3 } } },
+  -- A selection that ends or starts in a closed fold takes it in whole (whole), as Neovim's own
+  -- selection does: 2GVj ends on the closed fold 3-8; 5GVj starts in it and j steps past it to 9.
+  { 'visual zd onto a closed fold', '2GVjzd', { { 'vzd', 2, 8 } }, { folds = CLOSED } },
+  { 'visual zD from inside a closed fold', '5GVjzD', { { 'vzD', 3, 9 } }, { folds = CLOSED } },
   { 'visual zE', '10GVzE', { { 'zE', 10, 10 } } },
   { 'visual zd in a macro', '10G@q', { { 'vzd', 10, 11 } }, { macro = 'Vjzd' } },
   { 'visual zd where there is no fold: Eclipse decides', '14GVjzd', { { 'vzd', 14, 15 } } },
