@@ -34,10 +34,11 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
  * <p>Each case starts from the folds Neovim made of the random ranges (Neovim grows a range that
  * crosses another, so both sides start from the same nested set), all open, or with one closed:
  * which fold {@code zd} takes depends on it. They are opened with {@code :foldopen}, as the plug-in's
- * {@code set} opens them, not with {@code zR}: after {@code zR} or {@code zM} Neovim's folds follow
- * {@code 'foldlevel'}, and its delete walk ({@code deleteFold} in fold.c) does not reset the depth it
- * counts from one fold to the next, so a visual {@code zd} over two folds side by side inside a third
- * takes the outer one for the second. That quirk is left out ({@link HandFolds} walks as Vim does with
+ * {@code set} opens them, not with {@code zR}: after a change of {@code 'foldlevel'} ({@code zR},
+ * {@code zr}, {@code zm}, {@code :set foldlevel}) Neovim's folds follow it, and its delete walk
+ * ({@code deleteFold} in fold.c) does not reset the depth it counts from one fold to the next, so a
+ * visual {@code zd} over several folds may take an outer one where the depth reached the level
+ * (two folds side by side inside a third: the outer one for the second). That quirk is left out ({@link HandFolds} walks as Vim does with
  * folds opened or closed one by one), and so are two folds over the same lines, which Eclipse shows
  * as one. A new fold is made only with every fold open, as
  * Neovim's {@code :fold} grows a range over a closed fold before {@code decide} sees it (the
@@ -160,7 +161,8 @@ class HandFoldsVimIntegrationTest {
             }
         }
         assertEquals(List.of(), broken.subList(0, Math.min(10, broken.size())),
-                broken.size() + " of " + SEEDS * CASES + " cases differ from Vim (the first 10 shown)");
+                broken.size() + " of " + SEEDS * CASES + " cases (less those not compared) differ from Vim"
+                        + " (the first 10 shown)");
     }
 
     /** Runs one case on both sides; null when they agree, else what each left. */
@@ -176,8 +178,9 @@ class HandFoldsVimIntegrationTest {
         List<int[]> start = pairs(vim.get("start"));
         int[] closed = vim.get("closed") instanceof List<?> c ? new int[] { num(c.get(0)), num(c.get(1)) } : null;
 
-        // Two folds over the same lines: Neovim nests them, Eclipse shows them as one fold (FOLDING.md,
-        // 3.5), which zd deletes whole. A deliberate difference, so such a case is not compared.
+        // Two folds over the same lines: Neovim nests them, Eclipse shows them as one fold
+        // (FoldRegions.forNeovim merges them), which zd deletes whole. A deliberate difference, so such
+        // a case is not compared (about one in fifteen).
         if (start.stream().map(f -> f[0] + "-" + f[1]).distinct().count() < start.size()) {
             return null;
         }
