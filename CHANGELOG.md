@@ -19,6 +19,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   after the link. A link that names a machine (`file://server/share/x`) opens only on Windows, as
   the network path `\\server\share\x`.
 
+### Changed
+
+- *Get Neovim* installs Neovim 0.13.0, which is also the oldest the plug-in runs (it was 0.12.7).
+  After updating the plug-in, Eclipse offers *Get Neovim* at its next start.
+
 ## [0.3.11] - 2026-12-11
 
 ### Changed
