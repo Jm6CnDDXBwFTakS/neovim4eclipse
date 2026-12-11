@@ -454,8 +454,18 @@ class NeovimSessionIntegrationTest {
         return pages;
     }
 
-    /** The text of {@code page}'s buffer, its lines joined. */
+    /**
+     * The text of {@code page}'s buffer, its lines joined, once its checks are done: Neovim runs
+     * them after {@code :checkhealth} and gives the report its filetype when the last one ends.
+     */
     private static String linesOf(NeovimSession s, PageBuffer page) throws Exception {
+        waitFor(() -> {
+            try {
+                return "checkhealth".equals(s.lua("return vim.bo[" + page.buffer() + "].filetype"));
+            } catch (Exception e) {
+                return false;
+            }
+        }, "the checks to end");
         return String.valueOf(s.lua("return table.concat(vim.api.nvim_buf_get_lines(" + page.buffer() + ", 0, -1, false), '\\n')"));
     }
 

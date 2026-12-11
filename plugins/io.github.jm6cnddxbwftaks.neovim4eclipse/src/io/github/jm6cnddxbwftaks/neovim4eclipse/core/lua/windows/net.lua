@@ -69,13 +69,14 @@ vim.api.nvim_create_autocmd('WinClosed', {
 -- moves Neovim out of it (M.move_out_of_float); one the editor does not draw is closed by
 -- M.close_undrawn.
 -- A :checkhealth report opens in a window of its own however it is asked for (a new
--- tab, a split with :vert, a float with vim.g.health's style 'float'), and Neovim has
--- filled it and set its filetype by the time this net runs (after the command). Its
+-- tab, a split with :vert, a float with vim.g.health's style 'float'), named health://
+-- by the time this net runs (after the command), while its checks may still be running
+-- (S.is_health_report): the page editor shows the lines as Neovim adds them. Its
 -- buffer goes to a page editor instead (eclipse_view_page, then M.show_page): kept
 -- when its window closes ('bufhidden' hide: a float's would be wiped), unlisted, so
 -- that :ls and :bnext never meet it, and renamed health://<number>, since the next
--- :checkhealth wipes whatever is named health://. Matched by all three marks Neovim's
--- report has (filetype, scratch buffer, its name), so a file the user gave the
+-- :checkhealth wipes whatever is named health://. Matched by the marks Neovim's report
+-- has from the start (its name, a scratch buffer), so a file the user gave the
 -- filetype by hand is never taken.
 -- Neovim goes back to the window the report's was opened from first, then the window
 -- closes. Closed while current, its tab would hand Neovim to the next tab, another
@@ -88,8 +89,7 @@ local function take_health_report(win)
   end
   local before = opened_from[win]
   local buf = vim.api.nvim_win_get_buf(win)
-  if vim.bo[buf].filetype ~= 'checkhealth' or vim.bo[buf].buftype ~= 'nofile'
-      or vim.api.nvim_buf_get_name(buf) ~= 'health://' then
+  if vim.api.nvim_buf_get_name(buf) ~= 'health://' or not S.is_health_report(buf) then
     return false
   end
   vim.bo[buf].bufhidden, vim.bo[buf].buflisted = 'hide', false

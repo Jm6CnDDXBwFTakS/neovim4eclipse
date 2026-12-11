@@ -1129,6 +1129,7 @@ t.test(':checkhealth hands its report buffer to a page editor and leaves no wind
   local kind, buf, line = unpack(t.sent('eclipse_view_page')[1])
   t.eq({ 'checkhealth', 1 }, { kind, line })
   t.ok(vim.api.nvim_buf_is_valid(buf), 'the report is kept, for the page window')
+  t.wait_for('the checks to end', function() return vim.bo[buf].filetype == 'checkhealth' end)
   t.eq({ 'checkhealth', 'hide', false }, { vim.bo[buf].filetype, vim.bo[buf].bufhidden, vim.bo[buf].buflisted },
     'unlisted, so :ls and :bnext never meet it')
   t.ok(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n'):find('vim.health', 1, true))
@@ -1180,6 +1181,7 @@ t.test(':checkhealth as a float (vim.g.health style) keeps its buffer when the f
   t.wait_for('the report', function() return #t.sent('eclipse_view_page') == 1 end)
   local buf = t.sent('eclipse_view_page')[1][2]
   t.ok(vim.api.nvim_buf_is_valid(buf), 'a float would wipe it: kept')
+  t.wait_for('the checks to end', function() return vim.bo[buf].filetype == 'checkhealth' end)
   t.ok(vim.api.nvim_buf_line_count(buf) > 1, 'with its lines')
   vim.g.health = nil
 end)
@@ -2817,8 +2819,10 @@ end)
 t.test('a new report replaces the old one, which is wiped when no window shows it', function()
   start()
   local function report()
-    local buf = vim.api.nvim_create_buf(false, true) -- as :checkhealth makes one: scratch, its filetype
+    -- As :checkhealth makes one: scratch, its filetype, the name the net gives it
+    local buf = vim.api.nvim_create_buf(false, true)
     vim.bo[buf].filetype = 'checkhealth'
+    vim.api.nvim_buf_set_name(buf, 'health://' .. buf)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'vim.health: OK' })
     return buf
   end

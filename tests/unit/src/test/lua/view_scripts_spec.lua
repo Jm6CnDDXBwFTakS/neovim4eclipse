@@ -15,7 +15,10 @@ local function report(info)
   local rtp = vim.opt.runtimepath:get()
   t.same_file(folder, rtp[#rtp], 'appended, last')
   vim.cmd('checkhealth neovim4eclipse')
-  return table.concat(vim.api.nvim_buf_get_lines(vim.fn.bufnr('health://'), 0, -1, false), '\n')
+  -- The checks run after the command; Neovim gives the report its filetype once they are done.
+  local buf = vim.fn.bufnr('health://')
+  t.wait_for('the report', function() return vim.bo[buf].filetype == 'checkhealth' end)
+  return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n')
 end
 
 local function info(program)

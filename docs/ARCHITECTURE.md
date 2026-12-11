@@ -572,7 +572,8 @@ the page editor ── keys, mouse, size ──▶ NeovimSession (the editing Ne
   (`msg_history_show`, see "Messages and output"), and the buffers the `WinNew` net of
   `LuaScripts.WINDOWS` takes from their windows. A `:checkhealth` report, however it opens (a new
   tab, a split with `:vert`, a focused float with `vim.g.health`'s style `'float'`), passes that one
-  net with the report already in its buffer; a help window (`:help`, `:helpgrep`, `:cnext` through
+  net while its checks may still run: Neovim runs them after the command and adds each one's lines
+  as it ends, so the page editor shows the report filling; a help window (`:help`, `:helpgrep`, `:cnext` through
   its list, `:vert` or `:tab help`, a plug-in's `vim.cmd.help`) passes it with `'buftype'` `help` set.
   The net keeps the buffer (`'bufhidden'` hide: a float's would be wiped; a report also unlisted, so
   `:ls` and `:bnext` never meet it, and renamed `health://<number>`, since Neovim's next
@@ -580,8 +581,9 @@ the page editor ── keys, mouse, size ──▶ NeovimSession (the editing Ne
   back to the window it came from, closes the new window, and sends `eclipse_view_page(kind, buf, line)`: the kind, the buffer, the line the cursor
   was on. `NotificationBridge` passes on the kinds `help` and `checkhealth` only, with a buffer and
   a line of 1 or more (`util/PageBuffer`).
-- **The report is matched** by all three marks Neovim gives it: filetype `checkhealth`, a `nofile`
-  buffer, the name `health://`; so a file the user set to that filetype is never taken. The net
+- **The report is matched** by the marks Neovim gives it from the start (`WINDOWS`'
+  `is_health_report`): a `nofile` buffer named `health://`, with no filetype while the checks run and
+  `checkhealth` once they end; so a file the user set to that filetype is never taken. The net
   goes back to the window the report was opened from before it closes the report's window: the
   window last left (a `WinLeave` autocmd keeps it; by `WinNew` Neovim is already in the new one),
   kept per new window, since a check scheduled for an earlier window may be the one that finds it:
@@ -595,7 +597,7 @@ the page editor ── keys, mouse, size ──▶ NeovimSession (the editing Ne
   `Ctrl-T` and `Ctrl-O`.
 - **One check for what a page shows** (`WINDOWS`' `page_ok`), passed by every way into a page
   window (`open_page`, `show_page`, `follow_page`, the net's hand-over): a help page is a `'buftype'`
-  `help` buffer, a report a `checkhealth` scratch buffer, and never a document's buffer (marked
+  `help` buffer, a report `is_health_report`'s scratch buffer, and never a document's buffer (marked
   `b:neovim4eclipse_file`, with its hooks on: `WINDOWS.is_document`; a closed editor's buffer keeps
   the mark but not the hooks, so its help is a page again). `:help` or `Ctrl-]` on a help file open
   in an editor reuses the document's buffer and makes it read-only help; as a page it would take the

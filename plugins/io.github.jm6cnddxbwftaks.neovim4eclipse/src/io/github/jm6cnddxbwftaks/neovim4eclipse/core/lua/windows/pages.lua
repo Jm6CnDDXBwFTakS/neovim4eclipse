@@ -144,12 +144,25 @@ local function give_document_back(buf)
 end
 S.give_document_back = give_document_back
 
+--- Whether buf is a :checkhealth report: a scratch buffer named health:// (health://<number> once
+--- the net took it), with no filetype while its checks run and checkhealth once they are done.
+--- Neovim runs the checks after the command and fills the buffer as each one ends, so the net
+--- meets a report still running. A file the user gave the filetype by hand is no report: it has
+--- neither the name nor 'buftype' nofile. Example: `:checkhealth vim.lsp` makes health://, which
+--- the net renames health://7.
+local function is_health_report(buf)
+  local filetype = vim.bo[buf].filetype
+  return vim.bo[buf].buftype == 'nofile' and (filetype == 'checkhealth' or filetype == '')
+    and vim.api.nvim_buf_get_name(buf):match('^health://%d*$') ~= nil
+end
+S.is_health_report = is_health_report
+
 --- Whether buf may be shown as a page of kind: the one check every way into a page window
 --- passes (open_page, show_page, follow_page, the net's hand-over). Never an open
 --- document's buffer (M.is_document): :help on a help file
 --- that is open in an editor reuses the document's buffer and gives it 'buftype' help,
 --- and as a page it would take the page's q, keys and write hooks into the code's
---- editor. A help page is a 'buftype' help buffer, a report a checkhealth scratch
+--- editor. A help page is a 'buftype' help buffer, a report is_health_report's
 --- buffer; messages are PAGE_TEXT's own buffer. Example: doc/myplug.txt open in an
 --- editor, :help myplug-tag: refused as a page.
 local function page_ok(buf, kind)
@@ -159,7 +172,7 @@ local function page_ok(buf, kind)
   if kind == 'help' then
     return vim.bo[buf].buftype == 'help'
   elseif kind == 'checkhealth' then
-    return vim.bo[buf].filetype == 'checkhealth' and vim.bo[buf].buftype == 'nofile'
+    return is_health_report(buf)
   end
   return true
 end
@@ -256,7 +269,7 @@ function M.show_page(win, buf, line, kind)
     give_ide_keys_back(buf)
     page_buf[win] = buf
     page_kind[win] = kind
-    if old and old ~= buf and vim.api.nvim_buf_is_valid(old) and vim.bo[old].filetype == 'checkhealth'
+    if old and old ~= buf and vim.api.nvim_buf_is_valid(old) and is_health_report(old)
         and #vim.fn.win_findbuf(old) == 0 then
       pcall(vim.api.nvim_buf_delete, old, { force = true })
     end
