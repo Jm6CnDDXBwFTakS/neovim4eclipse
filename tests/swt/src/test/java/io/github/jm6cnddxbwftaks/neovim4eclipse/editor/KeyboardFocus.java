@@ -59,7 +59,7 @@ final class KeyboardFocus {
      * event instead ends at the first one. Giving it again matters on a desktop with a window
      * manager: SWT can report the window active before the activation has arrived, and a focus
      * given then is replaced by the window's own last one when it does arrive, with no focus event.
-     * Example: the {@code :} box in Ex mode takes the focus back from the editor on its focus event:
+     * Example: a control that takes the focus back from the editor on its focus event:
      * {@code KeyboardFocus.give(host, () -> tookIt[0], () -> "the editor's focus event", TestWait.millis())}.
      */
     static void give(Control control, BooleanSupplier done, Supplier<String> what, long timeoutMs) {

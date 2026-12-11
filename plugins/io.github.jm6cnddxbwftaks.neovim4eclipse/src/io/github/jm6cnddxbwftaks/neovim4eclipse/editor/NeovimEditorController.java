@@ -315,8 +315,7 @@ public final class NeovimEditorController implements AutoCloseable {
         // scroll to (docs/design/VIEWPORT.md, "Where Eclipse cannot follow"); the follower knows it.
         floatingWindows.followNeovimLeftCol(viewport::neovimLeftColAhead);
         this.lineOnFocusLoss = new LineOnFocusLoss(styledText,
-                () -> !closed && neovimModeActive && session.commandLineOpen()
-                        && !VimModes.isExMode(session.getMode()), // gQ: Vim cannot cancel its line
+                () -> !closed && neovimModeActive && session.commandLineOpen(),
                 this::abandonLine,
                 () -> !closed && neovimModeActive ? session.pluginFloat() : -1, session::moveOutOfFloatAsync);
         this.statusLineRow = STATUS_ROWS.rowFor(styledText, window, window::winid, new SessionStatusLines(session));
@@ -947,7 +946,7 @@ public final class NeovimEditorController implements AutoCloseable {
             modeStatus.setHostEclipseMode();
             // Neovim's command line, if one is open, would wait for keys it no longer gets: it is
             // abandoned, as a click away from it does.
-            if (VimModes.isCmdline(session.getMode()) && !VimModes.isExMode(session.getMode())) {
+            if (VimModes.isCmdline(session.getMode())) {
                 session.abandonLineAsync();
             }
             if (session.inPluginFloat()) {
@@ -1203,8 +1202,7 @@ public final class NeovimEditorController implements AutoCloseable {
      * Runs before each click {@link NeovimMouse} hands to Neovim, and when the keyboard goes to
      * another part ({@link LineOnFocusLoss}): a {@code :}, {@code /} or {@code ?} line that is open
      * is abandoned ({@code <C-c>}), as clicking away from a field does; a click then lands in the
-     * text, in that order on the input thread. Ex mode ({@code gQ}) gets no clicks at all
-     * ({@link #neovimHandlesMouse}). The float the cursor is in goes too: for a click
+     * text, in that order on the input thread. The float the cursor is in goes too: for a click
      * {@link #abandonLineAndFloat}, for the keyboard leaving {@link LineOnFocusLoss} itself: Neovim
      * moves out of it, and its plug-in decides whether it closes. UI thread.
      */
@@ -1243,16 +1241,14 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /**
      * Whether a left click goes to Neovim's mouse ({@link NeovimMouse}): in Neovim mode, except in
-     * insert and replace mode, where Eclipse types and so places the caret itself, and in Ex mode,
-     * where Neovim would take it as a click on its command line. On a {@code :} line it first
+     * insert and replace mode, where Eclipse types and so places the caret itself. On a {@code :} line it first
      * abandons the line ({@link #abandonLine}). In a plug-in's float (a picker's prompt, in an
      * insert or not) the click is Neovim's too: Neovim moves out of the float first, and the click
      * lands in the editor's window, as in Normal mode.
      */
     private boolean neovimHandlesMouse() {
         String mode = session.getMode();
-        return !closed && started && neovimModeActive && (!VimModes.isTyping(mode) || session.inPluginFloat())
-                && !VimModes.isExMode(mode);
+        return !closed && started && neovimModeActive && (!VimModes.isTyping(mode) || session.inPluginFloat());
     }
 
     /**

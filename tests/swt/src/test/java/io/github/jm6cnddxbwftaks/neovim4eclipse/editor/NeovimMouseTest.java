@@ -147,7 +147,7 @@ class NeovimMouseTest {
         assertEquals(3, eclipsePresses, "each of them closes a float that has the keyboard");
     }
 
-    /** A plain left click Neovim does not take now (Ex mode, an insert Eclipse types) closes no float. */
+    /** A plain left click Neovim does not take now (an insert Eclipse types) closes no float. */
     @Test
     void aPlainLeftClickLeftToTheWidgetIsNoPressForEclipsesMenus() {
         forward = false;

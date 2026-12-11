@@ -470,8 +470,7 @@ the status line ([Status line](#status-line)). The last message stays on that ro
 replaces it, as in Neovim, and covers no text. Turning Neovim mode off cancels the line, and so does a click in the text, as clicking away
 from a field does, and so does the keyboard going to another part of Eclipse (a view, another
 editor, a dialog): coming back, `:` starts a new line, and the old one is in the history (`Up`). Switching
-to another application keeps the line, to paste into it on your return. In Ex mode (`gQ`), where
-Vim cannot cancel a line, it stays; `:vi` leaves Ex mode.
+to another application keeps the line, to paste into it on your return.
 
 The `Ctrl` letters ticked for normal mode on the preferences' *Ctrl Keys* page
 ([Preferences](#preferences)) go to Neovim's line (`Ctrl-R`, `Ctrl-U`, `Ctrl-W`). Eclipse's Paste

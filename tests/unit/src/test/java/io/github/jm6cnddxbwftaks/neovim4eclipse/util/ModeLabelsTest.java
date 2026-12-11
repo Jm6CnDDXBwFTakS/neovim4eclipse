@@ -50,7 +50,6 @@ class ModeLabelsTest {
             row(List.of("S"), "S-LINE", "-- SELECT LINE --"),
             row(List.of(CTRL_S), "S-BLOCK", "-- SELECT BLOCK --"),
             row(List.of("c", "cr"), "COMMAND", "-- COMMAND --"),
-            row(List.of("cv", "cvr"), "EX", "-- EX --"),
             row(List.of("rm"), "MORE", "-- More --"),
             row(List.of("r"), "HIT-ENTER", "Press ENTER"),
             row(List.of("r?"), "CONFIRM", "-- CONFIRM --"),
@@ -114,7 +113,6 @@ class ModeLabelsTest {
         assertEquals(Group.INSERT, ModeLabels.of("niI").group());
         assertEquals(Group.INSERT, ModeLabels.of("Rv").group());
         assertEquals(Group.PENDING, ModeLabels.of("no").group());
-        assertEquals(Group.PENDING, ModeLabels.of("cv").group());
         assertEquals(Group.OTHER, ModeLabels.of("n").group());
         assertEquals(Group.OTHER, ModeLabels.of(CTRL_S).group());
         assertEquals(Group.ECLIPSE, ModeLabels.ECLIPSE.group());

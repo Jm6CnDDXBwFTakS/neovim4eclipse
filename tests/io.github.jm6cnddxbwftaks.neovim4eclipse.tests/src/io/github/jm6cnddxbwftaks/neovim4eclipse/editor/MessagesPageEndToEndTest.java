@@ -43,7 +43,6 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PageKind;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ScreenInput;
-import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimModes;
 
 /**
  * The messages page as a window of the editing Neovim ({@link WindowPane}): what one Neovim
@@ -614,33 +613,6 @@ class MessagesPageEndToEndTest extends EndToEndTestBase {
             settle();
             return popupMenu() == null;
         });
-    }
-
-    /** Ex mode ({@code gQ}) in the page: a one-line {@code :echo} stays shown when the next line opens. */
-    @Test
-    void exModeKeepsAOneLineEchoShown() {
-        NeovimPageEditor page = messagesShowing("ex mode here");
-        UiTestSupport.requireKeyboardFocus(page.canvasForTests(), TIMEOUT_MS);
-        waitUntil("Neovim in the page", TIMEOUT_MS, () -> currentWin() == page.windowPane().window());
-        SessionProbe.lua(session, "vim.api.nvim_feedkeys('gQ', 'n', false) return 0");
-        waitUntil("Ex mode", TIMEOUT_MS, () -> VimModes.isExMode(session.getMode()));
-        try {
-            for (char c : "echo 'ex one'".toCharArray()) {
-                key(page.canvasForTests(), c);
-            }
-            Event enter = new Event();
-            enter.keyCode = SWT.CR;
-            enter.character = SWT.CR;
-            enter.doit = true;
-            page.canvasForTests().notifyListeners(SWT.KeyDown, enter);
-            waitUntil("the echo shown, with the next Ex line open", TIMEOUT_MS, () -> {
-                settle();
-                return shownText().contains("ex one") && commandLine().startsWith(":");
-            }, () -> "; Neovim shows '" + shownText() + "', its line '" + commandLine() + "'");
-        } finally {
-            session.inputAsync("vi<CR>"); // leaves Ex mode
-            waitUntil("Ex mode left", TIMEOUT_MS, () -> !VimModes.isExMode(session.getMode()));
-        }
     }
 
     /**

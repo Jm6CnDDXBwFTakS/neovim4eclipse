@@ -227,7 +227,7 @@ final class WindowPane {
         });
         canvas.addListener(SWT.FocusIn, e -> takeFocus());
         lineOnFocusLoss = new LineOnFocusLoss(canvas,
-                () -> session.commandLineOpen() && !VimModes.isExMode(session.getMode()), () -> {
+                session::commandLineOpen, () -> {
             if (VimModes.isCmdline(session.getMode())) {
                 session.abandonLineAsync();
             }

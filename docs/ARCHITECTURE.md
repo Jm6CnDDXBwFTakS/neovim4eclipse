@@ -1059,8 +1059,7 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
 - **Opening and closing** follow Neovim: whoever opens a line (`:` or `/` typed, a mapping, a count,
   `:` in visual mode, an operator's `d/`, `input()`, `confirm()`), `LuaScripts.UI2` reports it
   (`eclipse_cmdline`), and the controller turns the edit handlers and the input method on
-  (`NeovimEditorController.onCmdlineType`). Neovim mode turned off sends `<C-c>` to a line still open
-  (not in Ex mode, where Neovim ignores it).
+  (`NeovimEditorController.onCmdlineType`). Neovim mode turned off sends `<C-c>` to a line still open.
 - **The input method** (Japanese, Chinese, Korean) would compose into the `StyledText`, the widget
   with the keyboard, and so into the document. `editor/LineInputMethod` takes the widget's
   `ImeComposition` events first, with a display filter, while a line is open (a filter runs before

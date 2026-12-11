@@ -22,7 +22,7 @@ import java.util.Locale;
  *
  * <p>The tooltip keeps Vim's own {@code 'showmode'} wording where Vim has one
  * ({@code -- (insert) --} after {@code Ctrl-O} in Insert mode, {@code -- VREPLACE --}), so nothing is
- * lost by the short label. Vim shows nothing in Normal mode, on the command line, in Ex mode and
+ * lost by the short label. Vim shows nothing in Normal mode, on the command line and
  * while a shell command runs; the tooltip names those in the same form ({@code -- NORMAL --}).
  *
  * <p>Parentheses follow Vim's rule: they name the mode that comes back after one command.
@@ -53,7 +53,7 @@ public final class ModeLabels {
         VISUAL,
         /** Insert, Replace, and Normal for one command from them ({@code (INSERT)}). */
         INSERT,
-        /** Waiting for the rest of a command: an operator, the command line, Ex mode. */
+        /** Waiting for the rest of a command: an operator, the command line. */
         PENDING,
         /** The rest: Normal, Select, prompts, the shell, the terminal. */
         OTHER
@@ -91,7 +91,6 @@ public final class ModeLabels {
     private static final Label SELECT_LINE = new Label("S-LINE", "-- SELECT LINE --", Group.OTHER);
     private static final Label SELECT_BLOCK = new Label("S-BLOCK", "-- SELECT BLOCK --", Group.OTHER);
     private static final Label COMMAND = new Label("COMMAND", "-- COMMAND --", Group.PENDING);
-    private static final Label EX = new Label("EX", "-- EX --", Group.PENDING);
     private static final Label MORE = new Label("MORE", "-- More --", Group.OTHER);
     /** Rarely seen: the plug-in shows Neovim's messages itself, without Vim's prompt. */
     private static final Label HIT_ENTER = new Label("HIT-ENTER", "Press ENTER", Group.OTHER);
@@ -104,7 +103,7 @@ public final class ModeLabels {
     /** Every label, for {@link #texts}. */
     private static final List<Label> ALL = List.of(ECLIPSE, NORMAL, OPERATOR, CTRL_O_INSERT, CTRL_O_REPLACE,
             CTRL_O_VREPLACE, INSERT, REPLACE, VREPLACE, VISUAL, VISUAL_LINE, VISUAL_BLOCK, SELECT_VISUAL,
-            SELECT_VISUAL_LINE, SELECT_VISUAL_BLOCK, SELECT, SELECT_LINE, SELECT_BLOCK, COMMAND, EX, MORE,
+            SELECT_VISUAL_LINE, SELECT_VISUAL_BLOCK, SELECT, SELECT_LINE, SELECT_BLOCK, COMMAND, MORE,
             HIT_ENTER, CONFIRM, SHELL, TERMINAL);
 
     private ModeLabels() {
@@ -134,7 +133,7 @@ public final class ModeLabels {
             case 's' -> SELECT;
             case 'S' -> SELECT_LINE;
             case VimModes.CTRL_S -> SELECT_BLOCK;
-            case 'c' -> VimModes.isExMode(mode) ? EX : COMMAND; // c, cr; cv, cvr
+            case 'c' -> COMMAND; // c, cr (Ex mode is a command-line window now: n or i)
             case 'r' -> mode.equals("rm") ? MORE : mode.equals("r?") ? CONFIRM : HIT_ENTER;
             case '!' -> SHELL;
             case 't' -> TERMINAL;

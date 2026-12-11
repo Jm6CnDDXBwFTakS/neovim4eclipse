@@ -63,7 +63,6 @@ The code is `util/ModeLabels`, the test `ModeLabelsTest`.
 | Select by character / line / block | `s`, `S`, `^S` | `-- SELECT --` etc. | `SELECT`, `S-LINE`, `S-BLOCK` | as Vim |
 | Select via Ctrl-O from Insert | `s` (as plain) | `-- (insert) SELECT --` | as plain Select (not tracked) | |
 | Command line | `c`, `cr` | nothing | `COMMAND` | `-- COMMAND --` |
-| Ex mode (`gQ`) | `cv`, `cvr` | nothing | `EX` | `-- EX --` |
 | `-- More --` prompt | `rm` | the prompt | `MORE` | `-- More --` |
 | Hit-enter / `:confirm` | `r` / `r?` | the prompt | `HIT-ENTER` / `CONFIRM` | `Press ENTER` / `-- CONFIRM --` |
 | Shell command running | `!` | nothing | `SHELL` (practically never shown, below) | `-- SHELL --` |

@@ -63,14 +63,6 @@ public final class VimModes {
     }
 
     /**
-     * Ex mode ({@code gQ}: {@code cv}, {@code cvr}), where Neovim reads one command line after
-     * another until {@code :vi}, and ignores {@code <C-c>}.
-     */
-    public static boolean isExMode(String mode) {
-        return mode != null && mode.startsWith("cv");
-    }
-
-    /**
      * A terminal buffer's modes: Terminal mode {@code t}, and Normal mode in it {@code nt},
      * {@code ntT}. Not operator-pending {@code no} or Normal {@code n}.
      */

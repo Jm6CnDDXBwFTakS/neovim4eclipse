@@ -18,12 +18,10 @@ import java.nio.file.Path;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
-import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.dnd.Transfer;
-import org.eclipse.swt.widgets.Event;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IURIEditorInput;
 import org.eclipse.ui.ide.IDE;
@@ -33,7 +31,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimCtrlKeys;
-import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimModes;
 
 /**
  * Neovim's command line the whole way: {@code :} typed in the editor opens it, ui2 draws it over
@@ -92,41 +89,6 @@ class CommandBoxEndToEndTest extends EndToEndTestBase {
     private void paste(String text, String expected) {
         session.pasteAsync(text);
         expectCommandLine(expected);
-    }
-
-    /**
-     * Ex mode ({@code gQ}): a click in the editor keeps Neovim's line and the editor's focus. Before,
-     * the click sent {@code <C-c>}, which Neovim ignores in Ex mode, and closed the line Eclipse
-     * showed over the line Neovim kept: the user typed blind. Sent to Neovim, the click also moved
-     * the line's cursor to its start ({@code :ho 1ec}). {@code :vi} leaves Ex mode.
-     */
-    @Test
-    void aClickInTheEditorKeepsExModesLine() {
-        type(widget, "gQ");
-        try {
-            expectCommandLine(":");
-            paste("echo", ":echo");
-
-            Event click = new Event();
-            click.button = 1;
-            click.x = 5;
-            click.y = 5;
-            widget.notifyListeners(SWT.MouseDown, click);
-            settle();
-            expectCommandLine(":echo"); // still open, its cursor still at the end
-
-            paste(" 1", ":echo 1");
-            pressEnter(widget);
-            waitUntil("the command run", TIMEOUT_MS,
-                    () -> "echo 1".equals(SessionProbe.lua(session, "return vim.fn.histget(':', -1)")),
-                    () -> "; last command " + SessionProbe.lua(session, "return vim.fn.histget(':', -1)"));
-            assertEquals("cv", session.getMode(), "still in Ex mode");
-        } finally {
-            if (VimModes.isExMode(session.getMode())) {
-                session.inputAsync("<C-u>vi<CR>");
-            }
-            waitUntil("normal mode", TIMEOUT_MS, () -> "n".equals(session.getMode()));
-        }
     }
 
     /**
