@@ -219,10 +219,10 @@ jobs:
             java: '21'
             platform-url: https://download.eclipse.org/eclipse/downloads/drops4/R-4.34-202411201800/eclipse-platform-4.34-linux-gtk-x86_64.tar.gz
             platform-sha512: a3464f0b262625d5366d57307bccee3bddeffcf3f8655bdb9952df2ef8f64d75b5710110d017b3993558a5e3f002a7dc07d3620192c261971f0a18ca0b4d3038
-          - eclipse: '4.41'
-            java: '21'
-            platform-url: https://download.eclipse.org/eclipse/downloads/drops4/R-4.41-202608281142/eclipse-platform-4.41-linux-gtk-x86_64.tar.gz
-            platform-sha512: dd4e732816280fb596f1c279f355e2e531668f98c896845ab21d268e3cab30233980bfdd9e5de7b5757f7098194f5dfe8a63b43b9e7da506382a60ee9be84048
+          - eclipse: '4.42'
+            java: '25'
+            platform-url: https://download.eclipse.org/eclipse/downloads/drops4/R-4.42-202611252300/eclipse-platform-4.42-linux-gtk-x86_64.tar.gz
+            platform-sha512: f1666fe7a1aff06430037b43c8d14787d0efeda89ef96c2bbcbf362adc5a133d82160c10abc7511bdd6d90c1d864c4cbaf2e2115bad0165b85f13b5be904c0e2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The entry's own Java, as in update-site.yml.

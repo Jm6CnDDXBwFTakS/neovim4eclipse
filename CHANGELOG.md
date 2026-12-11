@@ -14,6 +14,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Changed
 
+- Each release is now also installed into Eclipse 2026-12 (4.42) before it is published, the newest
+  Eclipse it is tested with.
 - `zf`, `zF` and `:fold` make a fold in editors that fold (the Java editor, the Generic Editor),
   in Eclipse and Neovim alike, collapsed; before, they were refused. `zd`, `zD` and `zE` delete
   such folds, and leave the ones the editor made, saying so. A fold made this way lasts until
