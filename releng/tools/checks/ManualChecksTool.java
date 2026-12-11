@@ -717,7 +717,7 @@ public final class ManualChecksTool {
                   close()
                   vim.notify('float prompt: ' .. text)
                 end)
-                vim.keymap.set('i', '<Esc>', close, { buffer = buf })
+                vim.keymap.set('i', '<Esc>', close, { buf = buf })
                 vim.cmd.startinsert()
                 """);
         // A line wider than most editors, of wide and narrow letters mixed ("Wil1." 20 times, 100

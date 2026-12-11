@@ -416,7 +416,7 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
         waitUntil("insert mode", TIMEOUT_MS, () -> "i".equals(session.getMode()));
         SessionProbe.lua(session, """
                 vim.g.n4e_ctrl = ''
-                vim.keymap.set('i', '<C-a>', function() vim.g.n4e_ctrl = 'a' end, { buffer = 0 })
+                vim.keymap.set('i', '<C-a>', function() vim.g.n4e_ctrl = 'a' end, { buf = 0 })
                 vim.g.n4e_float = vim.api.nvim_open_win(0, true,
                   { relative = 'editor', row = 1, col = 2, width = 20, height = 3, style = 'minimal' })
                 """);
@@ -443,7 +443,7 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
         waitUntil("Neovim got Ctrl-A", TIMEOUT_MS, () -> "a".equals(SessionProbe.lua(session, "return vim.g.n4e_ctrl")),
                 () -> "; got " + SessionProbe.lua(session, "return vim.g.n4e_ctrl"));
         assertEquals(0, widget.getSelectionCount(), "Eclipse's Select All did not run");
-        SessionProbe.lua(session, "pcall(vim.keymap.del, 'i', '<C-a>', { buffer = 0 })");
+        SessionProbe.lua(session, "pcall(vim.keymap.del, 'i', '<C-a>', { buf = 0 })");
     }
 
     @Test

@@ -248,11 +248,11 @@ local function map_hand_keys(buf, on)
   for _, mode in ipairs({ 'n', 'x' }) do
     for key in pairs(HAND_KEYS) do
       if not on then
-        pcall(vim.keymap.del, mode, 'z' .. key, { buffer = buf })
+        pcall(vim.keymap.del, mode, 'z' .. key, { buf = buf })
       elseif mode == 'n' and key == 'f' then
         vim.keymap.set(mode, 'zf', function()
           return fold_key(mode, 'f', vim.v.count) == 'operator' and 'g@' or ''
-        end, { buffer = buf, expr = true, desc = WHAT.f })
+        end, { buf = buf, expr = true, desc = WHAT.f })
       else
         vim.keymap.set(mode, 'z' .. key, function()
           local done = fold_key(mode, key, vim.v.count)
@@ -261,7 +261,7 @@ local function map_hand_keys(buf, on)
           elseif mode == 'x' then
             leave_visual(1)
           end
-        end, { buffer = buf, desc = WHAT[key] })
+        end, { buf = buf, desc = WHAT[key] })
       end
     end
   end

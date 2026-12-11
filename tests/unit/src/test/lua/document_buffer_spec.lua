@@ -821,7 +821,7 @@ t.test('closing a document fires BufDelete once, for a plug-in that waits for it
   t.setup()
   local buf = t.document('Waited.txt', { 'x' })
   local deleted = 0
-  vim.api.nvim_create_autocmd('BufDelete', { buffer = buf, callback = function()
+  vim.api.nvim_create_autocmd('BufDelete', { buf = buf, callback = function()
     deleted = deleted + 1
   end })
   vim.cmd('enew') -- the plug-in leaves the buffer first (RELEASE_BUFFER)

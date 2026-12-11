@@ -1056,7 +1056,7 @@ t.test("a file window handed to Eclipse keeps its buffer, whatever its 'bufhidde
     vim.cmd('split ' .. vim.fn.fnameescape(path))
     local buf = vim.api.nvim_get_current_buf()
     vim.bo[buf].bufhidden = bufhidden
-    vim.api.nvim_create_autocmd('BufDelete', { buffer = buf, once = true, callback = function()
+    vim.api.nvim_create_autocmd('BufDelete', { buf = buf, once = true, callback = function()
       deleted = true
     end })
     handed_over(1)
@@ -2149,7 +2149,7 @@ for _, line in ipairs({ 'wq', 'wq!', 'x', 'exit!' }) do
     vim.bo[buf].buftype = 'acwrite' -- a commit message, say
     vim.api.nvim_buf_set_name(buf, 'commit-message')
     local written = {}
-    vim.api.nvim_create_autocmd('BufWriteCmd', { buffer = buf, callback = function()
+    vim.api.nvim_create_autocmd('BufWriteCmd', { buf = buf, callback = function()
       written[#written + 1] = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
       vim.bo[buf].modified = false
     end })
@@ -2244,7 +2244,7 @@ local function writable(buf)
   vim.api.nvim_buf_set_name(buf, 'commit-message')
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'changed' })
   local state = { written = 0 }
-  vim.api.nvim_create_autocmd('BufWriteCmd', { buffer = buf, callback = function()
+  vim.api.nvim_create_autocmd('BufWriteCmd', { buf = buf, callback = function()
     state.written = state.written + 1
     vim.bo[buf].modified = false
   end })
@@ -2686,7 +2686,7 @@ end)
 t.test('a q the user mapped for the page buffer is kept', function()
   start()
   local buf = page_text({ 'one' })
-  vim.keymap.set('n', 'q', '<Cmd>let g:mine = 1<CR>', { buffer = buf })
+  vim.keymap.set('n', 'q', '<Cmd>let g:mine = 1<CR>', { buf = buf })
   page_text({ 'two' })
   t.eq('<Cmd>let g:mine = 1<CR>', vim.api.nvim_buf_call(buf, function() return vim.fn.maparg('q', 'n') end))
 end)

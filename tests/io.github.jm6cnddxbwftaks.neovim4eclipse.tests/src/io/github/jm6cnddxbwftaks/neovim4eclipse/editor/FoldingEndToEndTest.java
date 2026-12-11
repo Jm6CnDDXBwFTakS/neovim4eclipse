@@ -436,7 +436,7 @@ class FoldingEndToEndTest extends EndToEndTestBase {
     void aPluginsEditBangKeepsTheFoldsInNeovim() {
         typeSlowly(foldWidget, "2Gzc");
         waitUntil("m collapsed in Eclipse", TIMEOUT_MS, () -> foldOn(2).isCollapsed());
-        SessionProbe.lua(session, "vim.keymap.set('n', ',e', '<Cmd>edit!<CR>', { buffer = 0 }) return true");
+        SessionProbe.lua(session, "vim.keymap.set('n', ',e', '<Cmd>edit!<CR>', { buf = 0 }) return true");
         typeSlowly(foldWidget, ",e");
         // The re-attach after the reload sends the whole buffer, which the document takes on the UI
         // thread: let it run before this thread waits on Neovim again.

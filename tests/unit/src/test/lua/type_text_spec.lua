@@ -158,7 +158,7 @@ t.test('a mapping that takes a completion key is told apart from none: global, b
   vim.keymap.set('i', '<C-n>', function() end)
   t.eq(true, t.run('INSERT_KEY_MAPPED', '<C-n>'), 'a Lua callback, as nvim-cmp maps it')
   vim.keymap.del('i', '<C-n>')
-  vim.keymap.set('i', '<C-p>', '<C-p>', { buffer = 0 })
+  vim.keymap.set('i', '<C-p>', '<C-p>', { buf = 0 })
   t.eq(true, t.run('INSERT_KEY_MAPPED', '<C-p>'), 'a buffer-local one, as blink.cmp maps it')
   vim.api.nvim_create_buf(true, false)
   vim.cmd('enew')

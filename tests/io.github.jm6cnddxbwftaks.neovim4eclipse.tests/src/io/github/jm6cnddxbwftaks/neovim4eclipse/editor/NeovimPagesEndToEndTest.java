@@ -884,7 +884,7 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
         assertFalse(contexts.getActiveContextIds().contains(VimCtrlKeys.contextId('n')), "Eclipse's on a page");
         SessionProbe.lua(session, FloatingWindowsEndToEndTest.OPEN_PROMPT + """
                 vim.g.n4e_ctrl = ''
-                vim.keymap.set('i', '<C-n>', function() vim.g.n4e_ctrl = 'n' end, { buffer = 0 })
+                vim.keymap.set('i', '<C-n>', function() vim.g.n4e_ctrl = 'n' end, { buf = 0 })
                 """);
         waitUntil("the letters on while the prompt has the cursor", TIMEOUT_MS, () -> {
             settle();

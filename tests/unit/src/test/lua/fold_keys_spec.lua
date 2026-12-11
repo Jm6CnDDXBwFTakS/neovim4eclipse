@@ -566,7 +566,7 @@ t.test('every fold command in every context keeps the rules (the table above)', 
       end
       vim.fn.setreg('q', o.macro or '')
       if o.map then -- F34: a key no keyboard sends
-        vim.keymap.set('n', '<F34>', o.map, { buffer = buf, remap = not o.noremap })
+        vim.keymap.set('n', '<F34>', o.map, { buf = buf, remap = not o.noremap })
       end
       vim.o.operatorfunc = 'MyOperator'
       local before = fold_shape()

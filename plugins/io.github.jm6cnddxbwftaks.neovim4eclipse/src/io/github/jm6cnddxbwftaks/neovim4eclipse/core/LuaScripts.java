@@ -490,7 +490,7 @@ final class LuaScripts {
                 return vim.fn.maparg('q', 'n', false, true)
               end)
               if own_q.buffer ~= 1 or own_q.desc == 'Close the page editor' then
-                vim.keymap.set('n', 'q', '<Cmd>Eclipse quit<CR>', { buffer = buf, nowait = true, desc = 'Close the page editor' })
+                vim.keymap.set('n', 'q', '<Cmd>Eclipse quit<CR>', { buf = buf, nowait = true, desc = 'Close the page editor' })
               end
               local line = cursor == 'end' and vim.api.nvim_buf_line_count(buf) or 1
               for _, win in ipairs(vim.fn.win_findbuf(buf)) do

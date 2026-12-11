@@ -50,7 +50,7 @@ local function give_ide_keys_back(buf)
             local_map.buffer = 1
             vim.fn.mapset(local_map)
           else
-            vim.keymap.set(mode, key.lhs, key.lhs, { buffer = buf, remap = false, desc = 'Neovim (a page)' })
+            vim.keymap.set(mode, key.lhs, key.lhs, { buf = buf, remap = false, desc = 'Neovim (a page)' })
           end
         end)
       end
@@ -82,7 +82,7 @@ local function page_buffer(buf)
     return vim.fn.maparg('q', 'n', false, true)
   end)
   if own_q.buffer ~= 1 then
-    vim.keymap.set('n', 'q', '<Cmd>Eclipse quit<CR>', { buffer = buf, nowait = true, desc = 'Close the page editor' })
+    vim.keymap.set('n', 'q', '<Cmd>Eclipse quit<CR>', { buf = buf, nowait = true, desc = 'Close the page editor' })
   end
 end
 

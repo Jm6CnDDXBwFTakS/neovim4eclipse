@@ -309,7 +309,7 @@ class PickersEndToEndTest extends EndToEndTestBase {
                 vim.g.n4e_ctrl = ''
                 for _, key in ipairs({ 'a', 'b', 'f', 's' }) do
                   vim.keymap.set('i', '<C-' .. key .. '>', function() vim.g.n4e_ctrl = vim.g.n4e_ctrl .. key end,
-                    { buffer = 0 })
+                    { buf = 0 })
                 end""");
         for (char letter : "abfs".toCharArray()) {
             ctrlKey(widget, letter);

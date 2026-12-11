@@ -451,8 +451,8 @@ class NeovimFoldsIntegrationTest {
     private static void withoutTheMappings(NeovimSession s) throws Exception {
         s.lua("""
                 for _, key in ipairs({ 'f', 'F', 'd', 'D', 'E' }) do
-                  vim.keymap.del('n', 'z' .. key, { buffer = 0 })
-                  vim.keymap.del('x', 'z' .. key, { buffer = 0 })
+                  vim.keymap.del('n', 'z' .. key, { buf = 0 })
+                  vim.keymap.del('x', 'z' .. key, { buf = 0 })
                 end
                 """);
     }
