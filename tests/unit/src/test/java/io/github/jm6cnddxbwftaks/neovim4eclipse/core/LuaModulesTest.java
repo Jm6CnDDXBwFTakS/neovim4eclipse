@@ -58,7 +58,7 @@ class LuaModulesTest {
     void aFileIsCountedOnlyWhereAScriptRunsIt() {
         assertEquals(Set.of("paths.lua"), filesNamedBy(List.of(LuaModules.script("paths.lua"))));
         assertEquals(Set.of(), filesNamedBy(List.of(LuaModules.text("paths.lua"),
-                "-- an error reads neovim4eclipse/core/lua/folds.lua:120\n")));
+                "-- an error reads neovim4eclipse/core/lua/folds/keys.lua:120\n")));
     }
 
     /**

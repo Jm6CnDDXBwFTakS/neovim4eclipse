@@ -1085,9 +1085,12 @@ final class LuaScripts {
     /**
      * Installs the fold module, {@code package.loaded['neovim4eclipse.folds']}, unless the user's
      * config turned folding off with {@code vim.g.neovim4eclipse_folds = 0} (or {@code false}),
-     * and returns whether folding is on. The code and its comments: {@code core/lua/folds.lua}.
+     * and returns whether folding is on. The code and its comments: {@code core/lua/folds/}, four files
+     * sent as one script, each a chunk of its own, in this order ({@code init.lua} says how they
+     * share): the mirror of Eclipse's folds, the fold keys, and the redraw trigger.
      */
-    static final String FOLDS = LuaModules.script("folds.lua");
+    static final String FOLDS = LuaModules.script("folds/init.lua", "folds/mirror.lua", "folds/keys.lua",
+            "folds/redraw.lua");
 
     /**
      * Replaces the folds of the window showing a buffer with Eclipse's (argument: one list, of the

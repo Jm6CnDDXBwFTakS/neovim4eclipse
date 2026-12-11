@@ -25,7 +25,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds.Kind;
 
 /**
  * {@link HandFolds}: what {@code zf}, {@code zd}, {@code zD} and {@code zE} do where Eclipse defines
- * the folds. Which keys send which command is {@code folds_spec.lua}; the annotations,
+ * the folds. Which keys send which command is {@code fold_keys_spec.lua}; the annotations,
  * {@code FoldMirrorTest}.
  */
 class HandFoldsTest {

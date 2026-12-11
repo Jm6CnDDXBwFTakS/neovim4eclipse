@@ -519,7 +519,7 @@ plug-in does. Lines are 1-based.
   the window and moves the fold marks past the buffer's end (probed: a method collapsed in Eclipse
   showed open in Neovim, and `zc` found no fold); its `:bunload` and a later read kept the folds in
   the probe, and sends them again anyway. The unload also drops the buffer's list number
-  (`folds.lua`, a `BufUnload` hook): a key that ran `:edit!` reads its report after the reload, with
+  (`folds/mirror.lua`, a `BufUnload` hook): a key that ran `:edit!` reads its report after the reload, with
   no fold closed, and it named the list Eclipse has, so Eclipse opened its collapsed folds; now it
   names none and is dropped, and a `set` into a buffer without a list keeps nothing. A buffer
   reloaded while another editor is in front gets no send then; each attach makes a new
@@ -639,7 +639,7 @@ plug-in does. Lines are 1-based.
   Eclipse sends meanwhile (folds, problems, the dirty flag) waits for the next key
   (`NeovimSession.whenAnswering`).
   Neovim keeps that text only while a UI is attached, so the watcher is tested through a session
-  (`NeovimFoldsIntegrationTest`), not in `folds_spec.lua`.
+  (`NeovimFoldsIntegrationTest`), not in `fold_keys_spec.lua`.
 - **`:fold`** (with its abbreviations and ranges): a built-in command cannot be mapped, but every
   `:` line already passes through `HOST_COMMANDS`' `CmdlineLeavePre`, which parses it with
   `nvim_parse_cmd`. The catch is a hook, not a rule in the Java table of host commands: that table
@@ -749,7 +749,9 @@ plug-in does. Lines are 1-based.
     duplicates, crossing regions (X14), the state diff, "unknown" inner folds under a closed
     one, and the folds a report shows the same on both sides (`agreedAfter`);
   - `StateSnapshotTest`: the fold element, and a short list giving no closed folds.
-- **Lua, `tests/unit/src/test/lua/folds_spec.lua`** (headless Neovim, no Java session):
+- **Lua, in `tests/unit/src/test/lua/`** (headless Neovim, no Java session; one spec per file of the
+  module: `folds_spec.lua` the mirror, `fold_redraw_spec.lua` the redraw trigger, `fold_keys_spec.lua`
+  the fold keys and the table of contexts; `folds_helpers.lua` what they share):
   - `set` makes the right levels for nested folds and folds sharing a first line (X3), closes
     exactly the collapsed ones, inner and outer, on their handle lines (an open inner fold at the
     start, at the end, covering everything), and keeps the cursor and view;

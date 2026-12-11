@@ -681,8 +681,10 @@ plug-in installs (`neovim4eclipse.windows`, `neovim4eclipse.paths`, ...), is a L
 `core/lua/`, with its comments: `core/LuaModules` reads the file from the plug-in's jar and wraps
 it so that Neovim compiles it as a chunk named after the file. An error in one then reads
 `neovim4eclipse/core/lua/paths.lua:42: ...`, the file's own line. A module too large for one
-file is a folder (`core/lua/windows/`): its files are sent as one script, each a chunk of its
-own, and share a table (`windows/init.lua` explains how). Two uses:
+file is a folder (`core/lua/windows/`, `core/lua/folds/`): its files are sent as one script, each a
+chunk of its own, and share a table (`windows/init.lua` explains how). A file per concern keeps a
+change, its spec and its review to one file: the fold module's mirror, keys and redraw trigger
+each have their own (`folds/init.lua` lists them). Two uses:
 
 - **Setup**: options and *autocommands* (`ModeChanged`, `CursorMoved`, `BufEnter`, `TextYankPost`)
   whose callbacks call `vim.rpcnotify(0, 'eclipse_mode', ...)`. Those notifications arrive at the

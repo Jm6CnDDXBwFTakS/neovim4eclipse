@@ -41,7 +41,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
  * {@link TestFoldingEditor}, so that no Java tooling is needed: Neovim's {@code zc} and {@code zo}
  * collapse and expand Eclipse's folds, a fold collapsed in Eclipse is closed in Neovim, {@code j}
  * steps over a closed fold, and an editor that cannot fold turns Neovim's folding off. The parts are
- * tested on their own in {@code FoldRegionsTest}, {@code folds_spec.lua} and {@code FoldMirrorTest}.
+ * tested on their own in {@code FoldRegionsTest}, the fold specs ({@code folds_spec.lua} and beside
+ * it) and {@code FoldMirrorTest}.
  */
 class FoldingEndToEndTest extends EndToEndTestBase {
 

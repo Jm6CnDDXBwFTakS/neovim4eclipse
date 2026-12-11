@@ -52,7 +52,7 @@ How it is run
 core/LuaScriptsInNeovimTest (JUnit, tagged "integration") writes the scripts' current text to a
 Lua module and starts, per test (a script made of a file in core/lua/ is the text the session
 sends, which compiles the file as a chunk named after it: an error reads
-neovim4eclipse/core/lua/folds.lua:120, the file's line):
+neovim4eclipse/core/lua/folds/keys.lua:120, the file's line):
 
   nvim --clean --headless --cmd "let g:neovim4eclipse=1" -l harness.lua <module> <spec> --number <n> [<sha256>]
 

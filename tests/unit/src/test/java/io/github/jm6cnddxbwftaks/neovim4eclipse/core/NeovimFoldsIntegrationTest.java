@@ -30,9 +30,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
 /**
  * Eclipse's folds in a real Neovim through the session (docs/design/FOLDING.md): the opt-out read at
  * start, {@link NeovimSession#setFoldsAsync}, and the closed folds heard after keys sent one at a
- * time, as Eclipse sends them. What the Lua does in detail is {@code folds_spec.lua}; here only what
- * needs the session: the start-up read, the input thread, the snapshot's second flag and the
- * listener. Skipped when no {@code nvim} is found.
+ * time, as Eclipse sends them. What the Lua does in detail is the fold specs
+ * ({@code folds_spec.lua} and beside it); here only what needs the session: the start-up read, the
+ * input thread, the snapshot's second flag and the listener. Skipped when no {@code nvim} is found.
  */
 @Tag("integration")
 class NeovimFoldsIntegrationTest {
@@ -252,7 +252,7 @@ class NeovimFoldsIntegrationTest {
         try (NeovimSession s = start()) {
             documentWithFolds(s);
             List<HandFolds.Command> heard = foldCommands(s);
-            withoutTheMappings(s); // the slow route; the mapping's is in folds_spec.lua
+            withoutTheMappings(s); // the slow route; the mapping's is in fold_keys_spec.lua
             keys(s, "2", "5", "G", "z", "d");
             NeovimBarrier.pass(s);
             assertTrue(heard.isEmpty(), "nothing for Eclipse: " + heard);
@@ -326,7 +326,7 @@ class NeovimFoldsIntegrationTest {
      * A plug-in's {@code :bunload} of the editor's buffer and a read of it later: Neovim loads it
      * empty, Eclipse loads its text again ({@link NeovimSession#reloadDocumentAsync}), and the reload
      * is heard as a push, so the folds go again. The unload drops the buffer's fold list number
-     * (folds.lua's {@code BufUnload} hook), so a report read after it names no list. A reload of a
+     * (folds/mirror.lua's {@code BufUnload} hook), so a report read after it names no list. A reload of a
      * buffer that is not the editor's is not heard: its folds go when its editor is attached again.
      */
     @Test
@@ -441,7 +441,7 @@ class NeovimFoldsIntegrationTest {
     }
 
     // ---- the key watcher: a fold key typed while z is Neovim's own pending command ----
-    // Tested here and not in folds_spec.lua: the watcher reads Neovim's pending command as 'showcmd'
+    // Tested here and not in fold_keys_spec.lua: the watcher reads Neovim's pending command as 'showcmd'
     // shows it, which Neovim keeps only while a UI is attached, and the Lua specs have none.
 
     /**
@@ -473,7 +473,7 @@ class NeovimFoldsIntegrationTest {
     }
 
     /**
-     * The key watcher's half of folds_spec.lua's table ("the fold commands in every context"): each
+     * The key watcher's half of fold_keys_spec.lua's table ("the fold commands in every context"): each
      * fold key typed after Neovim's own pending {@code z}, in the contexts listed (those this route
      * sees: the watcher acts on typed keys only, so no macro or {@code :normal}), checked against
      * the spec's rules: (1) exactly these fold commands reach Eclipse; (2) Neovim's folds (levels
