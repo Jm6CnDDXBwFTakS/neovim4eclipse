@@ -75,59 +75,26 @@
 -- before and is dropped, yet the method stays closed, and `set` returns true so Eclipse collapses
 -- it too. The same holds for a list Neovim skipped (its window showed `q:`) and Eclipse sends again.
 --
--- Folds by hand. In a mirrored buffer Neovim makes and deletes no fold itself: Eclipse holds every
--- fold region, and Neovim's folds are its copy. So `zf{motion}`, `{Visual}zf`, `zF`, `zd`, `zD`,
--- `zE` (normal and visual mode) and `:{range}fold` only name lines to Eclipse, with the notice
--- `eclipse_fold_command(buf, kind, first, last, first_text, last_text)`; `editor/FoldMirror`
--- decides (`util/HandFolds`), and does nothing when its text on those lines is no longer the texts
--- sent (Eclipse changed it meanwhile, `HandFolds.stale`):
--- `zf` adds a fold of its own kind (a `HandFold`), collapsed, which reaches Neovim with the next
--- list as any fold does; `zd`, `zD` and `zE` delete such folds only, and a fold Eclipse made stays,
--- with a message. Kinds: `zf` (also `zF` and `:fold`, as lines), `zd`, `zD` and `zE` at the
--- cursor's line, `vzd` and `vzD` over a visual selection's lines. Lines are 1-based; a closed fold
--- at either end counts whole, as for any command on lines. Example: `zfj` on line 3 sends
--- `zf 3 4`, and Eclipse collapses lines 3-4. Why Eclipse: a fold Neovim made would be gone at
--- Eclipse's next list, and one Eclipse never heard of could not be collapsed with the ruler.
--- Only the first and last line's texts are compared: Eclipse inserting a line above a run of equal
--- lines (blank lines) is not seen, and the fold lands a line off (no text changes). `zd` and `zD`
--- where Neovim's copy shows no fold are Neovim's own: E490 at once, as in Vim, so it
--- stops a macro (`no_fold_here`). The keys reach Neovim in two ways:
---  1. Together (typed quickly, fed by a mapping or by a plug-in that lists what can follow z): a
---     buffer-local mapping of the two keys. `zf` is an operator (`g@`), so its motion, count and
---     text object are Neovim's own.
---  2. Apart: Neovim waits only `'timeoutlen'` for a mapping's second key; after that `z` is
---     Neovim's own pending command, and a slow `zE` would delete every fold in Neovim alone. So a
---     key watcher (`vim.on_key`) drops one of these keys when it is typed while Neovim's pending
---     command, as `'showcmd'` shows it, is `z`, ends that `z`, and does what the mapping does.
---     Example: `z`, two seconds, `E`: the `E` never reaches Neovim, and Eclipse is asked.
--- `z` alone is not mapped, so the user's own mappings that start with `z` work, and a plug-in that
--- lists what can follow `z` (which-key) shows its menu. `'showcmd'` is kept on: the watcher sees
--- nothing without it. `:fold`, which cannot be mapped, goes through LuaScripts.HOST_COMMANDS'
--- `translate` hook, so this script must run after it. Elsewhere (an editor that cannot fold) they
--- are Neovim's. A `:fold` line is caught as the other host commands are (typed, mapped, from a
--- macro or :normal); `:fold` inside another command (`:g/^def/.,/^$/fold`), `vim.cmd.fold()` from Lua, `:normal! zf` and a user's
--- mapping to Neovim's own `zf` make a fold in Neovim alone, which Eclipse never shows and its next
--- list removes. `.` after `zf` repeats the fold (g@ is always repeatable; Vim leaves its own zf
--- out of `.`), unless a user's own 'operatorfunc' was put back (`use_operator`). (Neovim has no `:folddelete`: deleting is `zd` only, and `:foldd` is
--- `:folddoopen`, which opens folds and stays Neovim's.)
+-- Folds by hand (behavior and why: docs/design/FOLDING.md, 3.5 "Folds by hand"; the contexts
+-- they are tested in: folds_spec.lua's table "the fold commands in every context"). In a mirrored
+-- buffer Neovim makes and deletes no fold itself: `zf`, `zF`, `zd`, `zD`, `zE` and `:fold` only
+-- send `eclipse_fold_command(buf, kind, first, last, first_text, last_text)` (`tell`), and
+-- Eclipse decides. Example: `zfj` on line 3 sends `zf 3 4`, and Eclipse collapses lines 3-4. The
+-- code, in the order below:
+--  - `tell`, `whole`: the notice, with the lines a closed fold at either end grows to;
+--  - the operator (`hand_fold_operator`, `use_operator` and the 'operatorfunc' it keeps);
+--  - `no_fold_here`: where Neovim's own zd/zD answer at once (E490);
+--  - `hand_command`, `leave_visual`: what a key names, and leaving visual mode as Vim does;
+--  - 1. `map_hand_keys`: the two keys typed together (buffer-local mappings);
+--  - 2. the key watcher (`vim.on_key`, `pending`, `z_mode`): the keys typed apart, after the
+--    mapping timed out and `z` became Neovim's own pending command;
+--  - the `:fold` hook (LuaScripts.HOST_COMMANDS' `translate`, so this script runs after it).
 --
--- Fold changes without a key. A plug-in's timer, a scheduled callback or a language server's
--- answer can open or close a fold while no key is typed (`vim.defer_fn(function()
--- vim.cmd('6foldclose') end, 50)`); the per-key snapshot would show it only at the next key. A
--- fold change always redraws the window, so a decoration provider (`nvim_set_decoration_provider`)
--- watches the redraws: its `on_win`, called for each window Neovim draws, only notes that the
--- current window, showing a mirrored buffer, was drawn (it may change nothing: Neovim is drawing),
--- and its `on_end` schedules one `poll` of that window for after the redraw. When `poll` finds a
--- list other than the last one reported, Neovim notifies Eclipse (`eclipse_folds_changed`), which
--- reads the state as after a key (LuaScripts.STATE_SNAPSHOT): the folds, then the cursor and the
--- selection that may have moved with them. The notification carries no state: Eclipse acts on
--- what its own read finds. A redraw that changed no fold, or a change a key's snapshot has
--- already reported, finds the same list and sends nothing; a key's change this poll finds first
--- is told, numbered, and the session drops the read when the key's snapshot came after the notice
--- (`poll_after_redraw` below). A list Eclipse sent is told too: the read brings back the cursor
--- that a fold collapsed around it moved (`M.set`). Reading the states costs about
--- 0.07 ms for 200 folds (docs/design/FOLDING.md, X12). Only the current window: it is the one
--- the snapshot reads, and the editor that shows it is the one the user looks at.
+-- Fold changes without a key (FOLDING.md, 3.2 "A second trigger, redraw"): a plug-in's timer can
+-- open or close a fold while no key is typed. A fold change always redraws the window, so a
+-- decoration provider notes a redraw of the current window and schedules one `poll`; a changed
+-- list is told to Eclipse as a numbered `eclipse_folds_changed`, and Eclipse reads the state as
+-- after a key (`poll_after_redraw` below).
 --
 -- The old folds are deleted with `:noautocmd normal! zE`: Eclipse can send folds while Neovim is in
 -- insert mode, and a plain `:normal` passes through normal mode, firing `ModeChanged`, which made

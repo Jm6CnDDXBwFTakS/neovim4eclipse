@@ -8,6 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntFunction;
 
@@ -307,5 +312,35 @@ class HandFoldsTest {
         assertEquals(Kind.DELETE_SELECTED, Kind.of("vzd").orElseThrow());
         assertTrue(Kind.of("zF").isEmpty(), "zF is sent as zf, with its lines");
         assertEquals("zD", Kind.DELETE_SELECTED_NESTED.typed());
+    }
+
+    /**
+     * Every text Neovim shows for a fold command is in the user guide, word for word: the texts
+     * have two homes, this class (what Neovim shows) and docs/USER_GUIDE.md, "Folding" (what users
+     * read); the design notes name the constants instead of copying them. Read by reflection, so a new
+     * message is checked without a change here. Example: {@code ECLIPSE_FOLDS_STAY}, "Eclipse's
+     * folds kept", is in the guide as {@code zE: Eclipse's folds kept}.
+     */
+    @Test
+    void everyMessageIsInTheUserGuideWordForWord() throws Exception {
+        Path dir = Path.of("").toAbsolutePath();
+        while (dir != null && !Files.isRegularFile(dir.resolve("docs/USER_GUIDE.md"))) {
+            dir = dir.getParent();
+        }
+        assertTrue(dir != null, "no docs/USER_GUIDE.md above the working folder");
+        String guide = Files.readString(dir.resolve("docs/USER_GUIDE.md")).replaceAll("\\s+", " ");
+        List<String> missing = new ArrayList<>();
+        int messages = 0;
+        for (Field field : HandFolds.class.getFields()) {
+            if (Modifier.isStatic(field.getModifiers()) && field.getType() == String.class) {
+                messages++;
+                String text = (String) field.get(null);
+                if (!guide.contains(text)) {
+                    missing.add(field.getName() + ": " + text);
+                }
+            }
+        }
+        assertTrue(messages > 0, "HandFolds' messages found by reflection");
+        assertEquals(List.of(), missing, "docs/USER_GUIDE.md, Folding: each message as HandFolds writes it");
     }
 }

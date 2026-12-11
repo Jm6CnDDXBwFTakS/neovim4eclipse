@@ -65,17 +65,15 @@ switches, two editors on one file have their own, and the send on attach finds t
   `init.lua` gives Eclipse's behavior, where any move into folded code opens it. docs/USER_GUIDE.md and
   `docs/KEYBOARD.md` say so.
 - **`zf`, `zF` and `:fold` make a fold in Eclipse too; `zd`, `zD` and `zE` delete only such
-  folds** (3.5). A fold made by hand is an annotation of the plug-in's own beside the editor's,
-  collapsed, which Neovim gets with the next list, closed; the editor's reconciler leaves it alone,
-  so it lasts until `zd`, until its lines are deleted, or until the editor closes (it is not saved,
-  as Vim keeps manual folds only with `:mkview`). A fold the editor made (a method, a class, a
-  region) is never deleted: its next reconcile would bring it back. `zd` on one says
-  `zd: this fold is Eclipse's; only folds made with zf can be deleted`, and `zE` deletes the hand
-  folds and says `zE: Eclipse's folds kept` (as does a `zd` or `zD` that deletes hand folds and
-  leaves some of Eclipse's). `zf` on one line makes no fold, and says
-  `zf: Eclipse cannot fold one line`: Eclipse cannot collapse a fold of one line. Neovim (and Vim) have no `:folddelete`: folds are deleted with `zd`,
-  `zD` and `zE` only, and `:foldd` is `:folddoopen`, which opens folds and stays Neovim's. In editors
-  that cannot fold these commands keep Neovim's meaning, but folding is off there (next point).
+  folds** (how and why: 3.5, "Folds by hand"). A fold made by hand is collapsed, and lasts until
+  `zd`, until its lines are deleted, or until the editor closes (it is not saved, as Vim keeps
+  manual folds only with `:mkview`). A fold the editor made (a method, a class, a region) is never
+  deleted: its next reconcile would bring it back. `zf` on one line makes no fold: Eclipse
+  cannot collapse a fold of one line (its caption line stays). What Neovim says in each case is the user
+  guide's ("Folding"), word for word as `util/HandFolds` writes it. Neovim (and Vim) have no
+  `:folddelete`: folds are deleted with `zd`, `zD` and `zE` only, and `:foldd` is `:folddoopen`,
+  which opens folds and stays Neovim's. In editors that cannot fold these commands keep Neovim's
+  meaning, but folding is off there (next point).
 - **Editors that cannot fold** (the plain Text Editor; any editor with folding turned off) get
   `'nofoldenable'` in Neovim's window while they are shown. Neovim then never hides lines that
   Eclipse shows, whatever the user's `'foldmethod'`. `z` commands give Neovim's usual errors.
@@ -566,13 +564,13 @@ plug-in does. Lines are 1-based.
   a closed fold on the fold's first line), and keeps the selection for `gv`, before the rest of a
   macro runs. Only the class decides what may be deleted, checked again where the annotation
   is removed: a fold the editor made is never deleted, whatever its lines. A message, when there is
-  one (`E490: No fold found`, a fold the editor made, lines Eclipse changed meanwhile, as an
-  error; `Eclipse's folds kept` after deleting hand folds beside the editor's, and
-  `Eclipse cannot fold one line`, as a note), shows in Neovim's line
+  one (as an error: no fold, `HandFolds.NO_FOLD`; a fold the editor made, `ECLIPSE_FOLD`; lines
+  Eclipse changed meanwhile, `TEXT_CHANGED`; as a note: hand folds deleted beside the editor's,
+  `ECLIPSE_FOLDS_STAY`; one line, `ONE_LINE`), shows in Neovim's line
   (`NeovimSession.echoAsync`). The change reaches Neovim as any change of the annotations does (a
   send), and the redraw trigger (3.2) brings Neovim's cursor on the new closed fold back to
   Eclipse's caret. Each command carries its first and last line's text as Neovim read them;
-  Eclipse does nothing, and says `the lines changed in Eclipse meanwhile; nothing done`, when its
+  Eclipse does nothing, and says so (`TEXT_CHANGED`), when its
   own text there differs (`HandFolds.stale`). Only those two lines are compared: Eclipse inserting
   a line above a run of equal lines (blank lines, `}` and a blank) is not seen, and the fold lands
   a line off; no text changes, and `zd` deletes it. Why: Eclipse may change the text (a format on save,
