@@ -584,7 +584,9 @@ plug-in does. Lines are 1-based.
   no fold), and stops a macro or `:normal` as in Vim, which Eclipse's answer, coming after the
   command, could not. Why Eclipse decides: a fold Neovim made would be gone at Eclipse's next list,
   and one Eclipse never heard of could not be collapsed with the ruler. The keys reach Neovim in
-  two ways (section 6 says why two):
+  two ways (section 6 says why two), and each command is tested in the contexts where Neovim's
+  state differs, in two tables, one per way, with the same rules (section 5, "The fold commands in every
+  context"):
   - *Typed together*: buffer-local mappings of the two keys. `zf` in normal mode is an operator
     (`g@`, with `'operatorfunc'` reading `'[` and `']`), so its motion, count and text object are
     Neovim's own. A user's `'operatorfunc'` is put back once the operator ran, or at the next
@@ -771,9 +773,24 @@ plug-in does. Lines are 1-based.
   - the snapshot's element: outermost closed ids only; empty with `zn`; the same ids back with `zi`;
     the right id when two folds start on one line, also after the inner one's last line was
     deleted (their ends far apart: section 7); a fold whose last line was deleted is named when closed, and reopened;
-  - `zf{motion}` (with a count, a text object, from a closed fold), `zF`, `zd`, `zD`, `zE` and
-    their visual forms send their kind and lines and change no fold in Neovim; `:fold`, `:10,12fo`
-    send theirs and run elsewhere, and `:fold` beside another command refuses its line;
+  - **The fold commands in every context**: one table, `CONTEXTS`, of the hand-fold commands
+    (`zf`, `zF`, `zd`, `zD`, `zE`, `:fold`, normal and visual) in each context where Neovim's state
+    differs (plain, a macro, `:normal`, `Ctrl-O` in insert mode, `zn`, a closed fold, a search
+    motion, a user's `'operatorfunc'`, an editor with no fold yet, one that cannot fold; not every
+    pair, each pair that takes another path through the code), every row
+    checked against the same five rules: exactly the commands listed reach Eclipse, and no command
+    for it to run; Neovim's folds stay as they were; Neovim is in the mode the keys leave it in
+    (insert mode after `Ctrl-O`); the user's `'operatorfunc'` is theirs as soon as the keys are done
+    (a macro has no `SafeState` between its keys); E490 at once, before any `SafeState`, only where
+    Neovim's copy shows no fold, in normal mode with folding on. Rows marked `gap` pin the documented limits: there Neovim's folds must change.
+    `NeovimFoldsIntegrationTest.everyFoldKeyAfterAPendingZInEveryContextKeepsTheRules` checks the
+    keys typed apart (the key watcher needs a UI) over the contexts that route sees (no macro or
+    `:normal`: the watcher acts only on typed keys), with the same rules except the parts only
+    the spec can see: no command for Eclipse to run, and `'operatorfunc'` back and E490 given
+    before any `SafeState` (typed keys always end in one). A case found later goes
+    into a table, as a row: the tables are the list of what was thought of, and a review checks
+    them, not the code paths. The other `zf`/`zd` specs check what a row cannot: the cursor after
+    a visual key, `gv`, a macro's later keys, `.`, `:fold` beside another command;
   - `HandFoldsTest` (`tests/unit`): `zf` grows over a fold it would cross and makes none of one
     line; `zd` takes the outermost closed fold, else the innermost, and deletes only a hand fold;
     `zD`, `{Visual}zd` (one level), `{Visual}zD`, `zE` and their messages; `FoldMirrorTest`

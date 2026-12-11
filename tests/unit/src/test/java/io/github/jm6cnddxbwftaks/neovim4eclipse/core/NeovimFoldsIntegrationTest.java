@@ -457,8 +457,157 @@ class NeovimFoldsIntegrationTest {
                 """);
     }
 
+    /**
+     * Each line's fold level, and a {@code c} where a closed fold starts, read with folding on for
+     * the moment: under {@code zn} foldlevel() says 0 everywhere. Turning it on and back changes no
+     * fold's state.
+     */
     private static String foldLevels(NeovimSession s) throws Exception {
-        return String.valueOf(s.lua("local r = {} for l = 1, 30 do r[#r+1] = vim.fn.foldlevel(l) end return table.concat(r)"));
+        return String.valueOf(s.lua("""
+                local on = vim.wo.foldenable
+                vim.api.nvim_set_option_value('foldenable', true, { scope = 'local', win = 0 })
+                local r = {} for l = 1, 30 do r[#r+1] = vim.fn.foldlevel(l) .. (vim.fn.foldclosed(l) == l and 'c' or '') end
+                vim.api.nvim_set_option_value('foldenable', on, { scope = 'local', win = 0 })
+                return table.concat(r)
+                """));
+    }
+
+    /**
+     * The key watcher's half of folds_spec.lua's table ("the fold commands in every context"): each
+     * fold key typed after Neovim's own pending {@code z}, in the contexts listed (those this route
+     * sees: the watcher acts on typed keys only, so no macro or {@code :normal}), checked against
+     * the spec's rules: (1) exactly these fold commands reach Eclipse; (2) Neovim's folds (levels
+     * and closed ones) stay as they were, or, in a row marked a gap, change; (3) Neovim ends in the
+     * mode given (insert after {@code Ctrl-O}); (4) the user's {@code 'operatorfunc'} is theirs
+     * after the keys; (5) E490 where Neovim's copy shows no fold in normal mode with folding on,
+     * else no error. Whether (4) and (5) hold at once, before any SafeState, only the spec can see:
+     * typed keys always end in one. Every failing row is reported, not only the first: a row that throws (a command that
+     * never came) is caught, and the next starts from normal mode. A context found later is a row.
+     */
+    @Test
+    void everyFoldKeyAfterAPendingZInEveryContextKeepsTheRules() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer doc = documentWithFolds(s);
+            withoutTheMappings(s);
+            List<HandFolds.Command> heard = foldCommands(s);
+            /**
+             * setup: Lua run first ("" none); folding: what Eclipse sends first, "" nothing, "none"
+             * an editor that folds and has no fold yet, "cannot" one that cannot fold.
+             */
+            record Row(String name, List<String> keys, List<HandFolds.Command> sent, String mode, String err,
+                    String setup, String folding) {
+                Row(String name, List<String> keys, List<HandFolds.Command> sent, String mode, String err) {
+                    this(name, keys, sent, mode, err, "", "");
+                }
+            }
+            HandFolds.Kind create = HandFolds.Kind.CREATE, delete = HandFolds.Kind.DELETE;
+            HandFolds.Kind all = HandFolds.Kind.DELETE_ALL;
+            List<Row> rows = List.of(
+                    new Row("zf", List.of("25G", "z", "f", "j"), List.of(command(doc, create, 25, 26)), "n", ""),
+                    new Row("zf with a count", List.of("25G", "2z", "f", "j"), List.of(command(doc, create, 25, 27)), "n", ""),
+                    new Row("zf given up", List.of("25G", "z", "f", "<Esc>"), List.of(), "n", ""),
+                    new Row("zf with a search motion", List.of("25G", "z", "f", "/line 28<CR>"), List.of(command(doc, create, 25, 27)), "n", ""),
+                    new Row("zf after Ctrl-O", List.of("25G", "i", "<C-o>", "z", "f", "j"), List.of(command(doc, create, 25, 26)), "i", ""),
+                    new Row("zF with a count", List.of("25G", "3z", "F"), List.of(command(doc, create, 25, 27)), "n", ""),
+                    new Row("zF with a register and counts", List.of("25G", "2\"a3z", "F"), List.of(command(doc, create, 25, 30)), "n", ""),
+                    new Row("zF on a closed fold", List.of("5G", "z", "F"), List.of(command(doc, create, 3, 8)), "n", "",
+                            "vim.cmd('3foldclose')", ""),
+                    new Row("zf from a closed fold", List.of("5G", "z", "f", "j"), List.of(command(doc, create, 3, 9)), "n", "",
+                            "vim.cmd('3foldclose')", ""),
+                    new Row("zf under zn", List.of("25G", "zn", "z", "f", "j"), List.of(command(doc, create, 25, 26)), "n", ""),
+                    new Row("zd on a fold", List.of("4G", "z", "d"), List.of(command(doc, delete, 4, 4)), "n", ""),
+                    new Row("zd on a closed fold", List.of("5G", "z", "d"), List.of(command(doc, delete, 5, 5)), "n", "",
+                            "vim.cmd('3foldclose')", ""),
+                    new Row("zD on a fold", List.of("4G", "z", "D"), List.of(command(doc, HandFolds.Kind.DELETE_NESTED, 4, 4)), "n", ""),
+                    new Row("zd after Ctrl-O", List.of("4G", "i", "<C-o>", "z", "d"), List.of(command(doc, delete, 4, 4)), "i", ""),
+                    new Row("zd where there is no fold", List.of("25G", "z", "d"), List.of(), "n", "E490"),
+                    new Row("zD where there is no fold", List.of("25G", "z", "D"), List.of(), "n", "E490"),
+                    new Row("zd under zn", List.of("4G", "zn", "z", "d"), List.of(command(doc, delete, 4, 4)), "n", ""),
+                    new Row("zd under zn where there is no fold", List.of("25G", "zn", "z", "d"), List.of(command(doc, delete, 25, 25)), "n", ""),
+                    new Row("zE", List.of("25G", "z", "E"), List.of(command(doc, all, 25, 25)), "n", ""),
+                    new Row("zE with a register", List.of("25G", "\"a", "z", "E"), List.of(command(doc, all, 25, 25)), "n", ""),
+                    new Row("visual zf", List.of("25GVj", "z", "f"), List.of(command(doc, create, 25, 26)), "n", ""),
+                    new Row("visual zF", List.of("25GVj", "z", "F"), List.of(command(doc, create, 25, 26)), "n", ""),
+                    new Row("visual zf onto a closed fold", List.of("2GVj", "z", "f"), List.of(command(doc, create, 2, 8)), "n", "",
+                            "vim.cmd('3foldclose')", ""),
+                    new Row("visual zd", List.of("25GVj", "z", "d"), List.of(command(doc, HandFolds.Kind.DELETE_SELECTED, 25, 26)), "n", ""),
+                    new Row("visual zD", List.of("25GVj", "z", "D"), List.of(command(doc, HandFolds.Kind.DELETE_SELECTED_NESTED, 25, 26)), "n", ""),
+                    new Row("visual zE", List.of("25GVj", "z", "E"), List.of(command(doc, all, 25, 26)), "n", ""),
+                    // Last, as they change what Eclipse sent: an editor that cannot fold, where zE is Neovim's
+                    // own (the gap: its folds go), then one that folds and has no fold yet.
+                    new Row("gap: zE in an editor that cannot fold", List.of("25G", "z", "E"), List.of(), "n", "", "", "cannot"),
+                    new Row("zf in an editor with no fold yet", List.of("25G", "z", "f", "j"), List.of(command(doc, create, 25, 26)), "n", "",
+                            "", "none"),
+                    new Row("zd in an editor with no fold yet", List.of("4G", "z", "d"), List.of(), "n", "E490", "", "")); // 4: was a fold
+            List<String> failed = new ArrayList<>();
+            for (Row row : rows) {
+                try {
+                    List<String> broken = keepsTheRules(s, heard, doc, row.name(), row.keys(), row.sent(), row.mode(), row.err(),
+                            row.setup(), row.folding());
+                    if (!broken.isEmpty()) {
+                        failed.add(row.name() + ": " + String.join(", ", broken));
+                    }
+                } catch (Exception | AssertionError e) {
+                    failed.add(row.name() + ": " + e);
+                }
+                s.input("<Esc><Esc>"); // what a row left pending (z in visual mode: two) ends here
+                NeovimBarrier.pass(s);
+            }
+            assertEquals(List.of(), failed, "rows that broke a rule");
+        }
+    }
+
+    /**
+     * One row of {@link #everyFoldKeyAfterAPendingZInEveryContextKeepsTheRules}: the rules it broke,
+     * none if it kept them. {@code folding} "cannot" sends, before the keys, that {@code doc}'s
+     * editor cannot fold: Neovim folds alone there, so its folds must change. "none" sends that it
+     * folds and has no fold yet.
+     */
+    private static List<String> keepsTheRules(NeovimSession s, List<HandFolds.Command> heard, DocumentBuffer doc, String name,
+            List<String> keys, List<HandFolds.Command> sent, String mode, String err, String setup, String folding)
+            throws Exception {
+        boolean cannotFold = folding.equals("cannot");
+        s.lua("vim.cmd('stopinsert') vim.wo.foldenable = true vim.cmd('silent! normal! zR')"
+                + " vim.o.operatorfunc = 'MyOperator' vim.v.errmsg = '' " + setup);
+        if (cannotFold) {
+            s.setFoldsAsync(doc, LIST + 1, false, List.of(), FoldRegions.Kept.NONE, () -> { });
+            waitFor(() -> !mirrored(s), "the editor that cannot fold");
+            s.lua("vim.wo.foldenable = true"); // the user's own folds, there to see Neovim's zE take them
+        } else if (folding.equals("none")) {
+            s.setFoldsAsync(doc, LIST + 2, true, List.of(), FoldRegions.Kept.NONE, () -> { });
+            waitFor(() -> mirrored(s), "the editor with no fold yet");
+        }
+        NeovimBarrier.pass(s);
+        String levels = foldLevels(s);
+        heard.clear();
+        for (String key : keys) {
+            s.input(key);
+        }
+        if (!sent.isEmpty()) {
+            waitFor(() -> heard.size() >= sent.size(), name + " sent");
+        }
+        NeovimBarrier.pass(s);
+        List<String> broken = new ArrayList<>();
+        s.lua("vim.api.nvim_exec_autocmds('SafeState', {})"); // as Neovim does once it waits for a key
+        if (!sent.equals(heard)) {
+            broken.add("(1) sent " + heard);
+        }
+        if (levels.equals(foldLevels(s)) == cannotFold) {
+            broken.add(cannotFold ? "(2) Neovim's own zE deleted nothing" : "(2) Neovim's folds changed");
+        }
+        Object now = s.lua("return vim.api.nvim_get_mode().mode");
+        if (!mode.equals(now)) {
+            broken.add("(3) mode " + now);
+        }
+        Object operatorfunc = s.lua("return vim.o.operatorfunc");
+        if (!"MyOperator".equals(operatorfunc)) {
+            broken.add("(4) operatorfunc " + operatorfunc);
+        }
+        String error = errmsg(s);
+        if (err.isEmpty() ? !error.isEmpty() : !error.startsWith(err)) {
+            broken.add("(5) error '" + error + "'");
+        }
+        return broken;
     }
 
     /** As the mappings do, with a count and a register before the z too; zf starts Neovim's operator. */

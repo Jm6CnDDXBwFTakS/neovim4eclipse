@@ -962,6 +962,166 @@ t.test('Esc after z does nothing, as with Neovim\'s z', function()
   t.eq('', vim.v.errmsg)
 end)
 
+-- ---- the fold commands in every context: one table ----
+
+-- Each hand-fold command (zf, zF, zd, zD, zE, :fold, in normal and visual mode), typed in each
+-- context where Neovim's state differs: plain, in a macro, from :normal, after Ctrl-O in insert
+-- mode, under zn, on a closed fold, with the user's own 'operatorfunc', in an editor with no fold
+-- yet, and in one that cannot fold. Every row checks the same rules, not only its own result:
+--  1. exactly the fold commands listed reach Eclipse (kind and lines), and no command for Eclipse
+--     to run;
+--  2. in a mirrored buffer Neovim's folds stay as they were (Eclipse makes and deletes them);
+--  3. Neovim is in the mode the keys leave it in: normal mode, or insert mode after Ctrl-O (read
+--     before the harness ends insert mode, t.during);
+--  4. the user's 'operatorfunc' is the one they set (here 'MyOperator', never defined: should it
+--     run, its E117 breaks rule 5), as soon as the keys are done, without waiting for SafeState
+--     (none comes inside a macro); only a zf given up puts it back at the next SafeState;
+--  5. E490 comes at once (before any SafeState) where Neovim's copy shows no fold, in normal mode
+--     with folding on, so it
+--     stops a macro as in Vim; elsewhere no error at once (in visual mode and under zn, where Vim
+--     gives E490 at once too, Eclipse answers after the command: a documented difference).
+-- A case found later is a row here: the table is the list of what was thought of. The rows marked
+-- `gap` are documented limits (docs/design/FOLDING.md, "Folds by hand"): Neovim acts alone there,
+-- and the row pins that, so a change to it is seen. The keys typed apart (the mapping timed out)
+-- take the key watcher's route, which needs a UI: NeovimFoldsIntegrationTest's table.
+
+--- Neovim's folds as one value: each line's fold level and the closed folds. Read with folding on
+--- for the moment (under zn foldlevel() says 0 everywhere); turning it on and off changes no state.
+local function fold_shape()
+  local on = vim.wo.foldenable
+  vim.api.nvim_set_option_value('foldenable', true, { scope = 'local', win = 0 })
+  local levels = {}
+  for line = 1, vim.fn.line('$') do
+    levels[line] = vim.fn.foldlevel(line)
+  end
+  local shape = table.concat(levels, ',') .. ' closed ' .. table.concat(shown_closed(), ' ')
+  vim.api.nvim_set_option_value('foldenable', on, { scope = 'local', win = 0 })
+  return shape
+end
+
+-- { name, keys, sent (kind, first, last), options }. Options: folds (default one open fold over
+-- 3-8), folding (false: an editor that cannot fold; nil/true: one that folds), macro (register q's
+-- keys), err (the error expected), gap (Neovim folds alone: rule 2 is turned round, Neovim's folds
+-- must change), given_up (a zf given up: rule 4 waits for SafeState), mode (the mode the keys leave
+-- Neovim in, when not normal mode).
+local OPEN, CLOSED = { { 3, 8, false } }, { { 3, 8, true } }
+local CONTEXTS = {
+  -- zf, the operator
+  { 'zf typed', '10Gzfj', { { 'zf', 10, 11 } } },
+  { 'zf with a count', '10G2zfj', { { 'zf', 10, 12 } } },
+  { 'zf in a macro', '10G@q', { { 'zf', 10, 11 } }, { macro = 'zfj' } },
+  { 'zf from :normal', ':normal 10Gzfj<CR>', { { 'zf', 10, 11 } } },
+  { 'zf after Ctrl-O in insert mode', '10Gi<C-o>zfj', { { 'zf', 10, 11 } }, { mode = 'i' } },
+  { 'zf under zn', '10Gznzfj', { { 'zf', 10, 11 } } },
+  { 'zf from a closed fold', '5Gzfj', { { 'zf', 3, 9 } }, { folds = CLOSED } },
+  { 'zf given up', '10Gzf<Esc>', {}, { given_up = true } },
+  { 'zf with a search motion', '10Gzf/line 13<CR>', { { 'zf', 10, 12 } } },
+  { 'zf in an editor with no fold yet', '10Gzfj', { { 'zf', 10, 11 } }, { folds = {} } },
+  { 'zF with a count', '10G3zF', { { 'zf', 10, 12 } } },
+  { 'zF on a closed fold', '5GzF', { { 'zf', 3, 8 } }, { folds = CLOSED } },
+  -- :fold
+  { ':fold typed', ':10,12fold<CR>', { { 'zf', 10, 12 } } },
+  { ':fold in a macro', '@q', { { 'zf', 10, 12 } }, { macro = ':10,12fold\r' } },
+  { ':fold without a range', '14G:fold<CR>', { { 'zf', 14, 14 } } },
+  { ':fold from :normal', ':exe "normal :10,12fold\\r"<CR>', { { 'zf', 10, 12 } } },
+  { ':fold from a mapping', '<F34>', { { 'zf', 10, 12 } }, { map = ':10,12fold<CR>' } },
+  { ':fold under zn', 'zn:10,12fold<CR>', { { 'zf', 10, 12 } } },
+  -- zd, zD, zE
+  { 'zd on a fold', '5Gzd', { { 'zd', 5, 5 } } },
+  { 'zd on a closed fold', '5Gzd', { { 'zd', 5, 5 } }, { folds = CLOSED } },
+  { 'zd in a macro', '5G@q', { { 'zd', 5, 5 } }, { macro = 'zd' } },
+  { 'zd after Ctrl-O in insert mode', '5Gi<C-o>zd', { { 'zd', 5, 5 } }, { mode = 'i' } },
+  { 'zd where there is no fold', '15Gzd', {}, { err = 'E490' } },
+  { 'zd where there is no fold, in a macro', '15G@q', {}, { macro = 'zd', err = 'E490' } },
+  { 'zd under zn, where Neovim cannot see the fold', '5Gznzd', { { 'zd', 5, 5 } } },
+  { 'zd under zn where there is no fold: Eclipse decides', '15Gznzd', { { 'zd', 15, 15 } } },
+  { 'zd in an editor with no fold yet', '10Gzd', {}, { folds = {}, err = 'E490' } },
+  { 'zD on a fold', '5GzD', { { 'zD', 5, 5 } } },
+  { 'zD where there is no fold', '15GzD', {}, { err = 'E490' } },
+  { 'zE anywhere', '15GzE', { { 'zE', 15, 15 } } },
+  { 'zE in a macro', '@q', { { 'zE', 1, 1 } }, { macro = '1GzE' } },
+  -- visual mode
+  { 'visual zf', '10GVjzf', { { 'zf', 10, 11 } } },
+  { 'visual zf onto a closed fold', '2GVjzf', { { 'zf', 2, 8 } }, { folds = CLOSED } },
+  { 'visual zF', '10GVjzF', { { 'zf', 10, 11 } } },
+  { 'visual zd', '10GVjzd', { { 'vzd', 10, 11 } } },
+  { 'visual zD', '2GVjzD', { { 'vzD', 2, 3 } } },
+  { 'visual zE', '10GVzE', { { 'zE', 10, 10 } } },
+  { 'visual zd in a macro', '10G@q', { { 'vzd', 10, 11 } }, { macro = 'Vjzd' } },
+  { 'visual zd where there is no fold: Eclipse decides', '14GVjzd', { { 'vzd', 14, 15 } } },
+  -- where Neovim folds alone
+  { 'zf in an editor that cannot fold', '10Gzfj', {}, { folds = {}, folding = false, gap = true } },
+  { ':fold in an editor that cannot fold', ':10,12fold<CR>', {}, { folds = {}, folding = false, gap = true } },
+  { 'gap: :normal! zf is Neovim\'s own', ':normal! 10Gzfj<CR>', {}, { gap = true } },
+  { 'gap: :fold inside :g is Neovim\'s own', ':g/line 1[05]$/.,+1fold<CR>', {}, { gap = true } },
+  { 'gap: a user\'s mapping to Neovim\'s own zf', '10G<F34>j', {}, { gap = true, map = 'zf', noremap = true } },
+  { 'gap: vim.cmd.fold() from Lua', ':lua vim.cmd.fold({ range = { 10, 12 } })<CR>', {}, { gap = true } },
+}
+
+t.test('every fold command in every context keeps the rules (the table above)', function()
+  enabled_with_host_commands()
+  local failed = {}
+  for _, row in ipairs(CONTEXTS) do
+    local ok, why = pcall(function()
+      local name, keys, sent, o = row[1], row[2], row[3], row[4] or {}
+      vim.cmd('enew!')
+      local buf = lines(20)
+      local folding = o.folding ~= false
+      set_folds(o.folds or OPEN, nil, folding)
+      if not folding then
+        vim.wo.foldenable = true -- the user's own folding, there to see that Neovim folds alone
+      end
+      vim.fn.setreg('q', o.macro or '')
+      if o.map then -- F34: a key no keyboard sends
+        vim.keymap.set('n', '<F34>', o.map, { buffer = buf, remap = not o.noremap })
+      end
+      vim.o.operatorfunc = 'MyOperator'
+      local before = fold_shape()
+      t.forget()
+      vim.v.errmsg = ''
+      -- What the keys leave, read before any SafeState: from a key after them where the mode must
+      -- outlive them (t.type ends insert mode), else right after them (an error flushes the
+      -- typeahead, and a key after them would never run).
+      local function now()
+        return { mode = vim.api.nvim_get_mode().mode, err = vim.v.errmsg, operatorfunc = vim.o.operatorfunc }
+      end
+      local left
+      if o.mode then
+        left = t.during(keys, now)
+      else
+        pcall(t.type, keys)
+        left = now()
+      end
+      if not o.given_up then
+        t.eq('MyOperator', left.operatorfunc, name .. ': the user\'s operatorfunc, at once (rule 4)')
+      end
+      vim.api.nvim_exec_autocmds('SafeState', {}) -- as Neovim does once it waits for a key again
+      local expected = {}
+      for _, c in ipairs(sent) do
+        expected[#expected + 1] = { buf, c[1], c[2], c[3] }
+      end
+      t.eq(expected, fold_commands(), name .. ': the commands sent (rule 1)')
+      t.eq({}, t.commands(), name .. ': no command for Eclipse to run (rule 1)')
+      if not o.gap then
+        t.eq(before, fold_shape(), name .. ': Neovim\'s folds unchanged (rule 2)')
+      else
+        t.ok(before ~= fold_shape(), name .. ': Neovim folded alone, the documented gap')
+      end
+      t.eq(o.mode or 'n', left.mode, name .. ': the mode (rule 3)')
+      t.eq('MyOperator', vim.o.operatorfunc, name .. ': the user\'s operatorfunc (rule 4)')
+      if o.err then
+        t.eq(o.err, left.err:sub(1, #o.err), name .. ': Neovim\'s own error, at once (rule 5)')
+      else
+        t.eq('', vim.v.errmsg, name .. ': no error (rule 5)')
+      end
+    end)
+    if not ok then
+      failed[#failed + 1] = tostring(why) -- every failing row at once, not only the first
+    end
+  end
+  t.eq({}, failed, 'rows that broke a rule')
+end)
+
 -- ---- folds sent while Neovim is in insert mode ----
 
 t.test('SET_FOLDS in insert mode fires no ModeChanged and replaces the folds', function()
