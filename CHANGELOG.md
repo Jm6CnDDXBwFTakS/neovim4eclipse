@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.3.11] - 2026-12-11
+
 ### Changed
 
 - Each release is now also installed into Eclipse 2026-12 (4.42) before it is published, the newest
