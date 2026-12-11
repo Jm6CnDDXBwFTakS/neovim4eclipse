@@ -194,13 +194,13 @@ t.test("a user's 'cmdheight' 0 stays a wish: Neovim's is 1, Eclipse hears it, me
   local ui2 = start()
   t.eq(1, vim.o.cmdheight, "Neovim's own is 1: a ':' line shrinks no window")
   t.eq(true, sent_overlay())
-  t.eq('msg', ui2.cfg.msg.target, "messages to ui2's message window: the line has no row to stay on")
+  t.eq('msg', ui2.cfg.msg.targets.default, "messages to ui2's message window: the line has no row to stay on")
 end)
 
 t.test("no 'cmdheight' set by the user: the row stays, messages stay on it", function()
   local ui2 = start()
   t.eq(false, sent_overlay())
-  t.eq('cmd', ui2.cfg.msg.target)
+  t.eq('cmd', ui2.cfg.msg.targets.default)
 end)
 
 t.test(':set ch=0 and :set ch=1 later switch both ways, and Neovim goes back to 1 after the 0', function()
@@ -210,11 +210,11 @@ t.test(':set ch=0 and :set ch=1 later switch both ways, and Neovim goes back to 
     return vim.o.cmdheight == 1
   end)
   t.eq(true, sent_overlay())
-  t.eq('msg', ui2.cfg.msg.target)
+  t.eq('msg', ui2.cfg.msg.targets.default)
   t.ok(not vim.api.nvim_win_get_config(ui2.wins.cmd).hide, "ui2's line window shown again at the 1")
   vim.cmd('set cmdheight=1')
   t.eq(false, sent_overlay())
-  t.eq('cmd', ui2.cfg.msg.target, 'moved back')
+  t.eq('cmd', ui2.cfg.msg.targets.default, 'moved back')
 end)
 
 t.test(":set ch=0 then ch=2 in one line ends at 2: the restore is for a 0 still there", function()
@@ -296,8 +296,8 @@ end)
 
 t.test("a config's own message target is kept when 'cmdheight' goes from 0 to 1", function()
   vim.o.cmdheight = 0
-  require('vim._core.ui2').cfg.msg.target = 'msg'
+  require('vim._core.ui2').cfg.msg.targets = 'msg' -- as a config's enable({ msg = { targets = 'msg' } })
   local ui2 = start()
   vim.cmd('set cmdheight=1')
-  t.eq('msg', ui2.cfg.msg.target, "the config's choice, not moved back to 'cmd'")
+  t.eq('msg', ui2.cfg.msg.targets.default, "the config's choice, not moved back to 'cmd'")
 end)

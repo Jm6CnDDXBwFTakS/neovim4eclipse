@@ -100,7 +100,7 @@ command) is not shown then, as in Neovim with 0; the mode and a recording are in
 bar.
 
 ui2's own settings apply too, in `init.lua`. Example:
-`require('vim._core.ui2').enable({ msg = { target = 'msg' } })` puts messages in that window at
+`require('vim._core.ui2').enable({ msg = { targets = 'msg' } })` puts messages in that window at
 the bottom right also with the row there. ui2 is still experimental, so its settings may change
 with a new Neovim.
 

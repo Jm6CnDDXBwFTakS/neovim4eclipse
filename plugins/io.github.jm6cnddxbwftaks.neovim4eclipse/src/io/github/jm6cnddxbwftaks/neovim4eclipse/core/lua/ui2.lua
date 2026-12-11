@@ -97,13 +97,19 @@ end
 -- target is moved: a user's config that chose 'msg' keeps it, and the plug-in puts
 -- back only what it moved. A prompt's list (inputlist(), z=) still stays with its
 -- prompt: ui2 moves it into the prompt's dialog window (NeovimUi2IntegrationTest).
+-- The target moved is the default one, `cfg.msg.targets.default`: ui2 keeps a table of
+-- targets, by message kind, trigger or id, for messages that have one of their own, and the
+-- default for the rest. Example: `enable({ msg = { targets = { default = 'cmd', progress = 'msg' } } })`;
+-- enable() turns a config's single target (`targets = 'msg'`) into `{ default = 'msg' }`. A
+-- kind the config sent elsewhere keeps its target.
 local moved_messages = false
 local function place_messages()
-  if overlay and ui2.cfg.msg.target == 'cmd' then
-    ui2.cfg.msg.target = 'msg'
+  local targets = ui2.cfg.msg.targets
+  if overlay and targets.default == 'cmd' then
+    targets.default = 'msg'
     moved_messages = true
   elseif not overlay and moved_messages then
-    ui2.cfg.msg.target = 'cmd'
+    targets.default = 'cmd'
     moved_messages = false
   end
 end
@@ -179,14 +185,15 @@ messages.msg_show = function(kind, content, ...)
       text[#text + 1] = chunk[2]
     end
     if table.concat(text):find(string.char(10), 1, true) then -- a line break (a backslash escape is Java's too)
-      -- ui2 forgets the previous message only for windows of its target, now 'msg':
-      -- the same output again would count as a repeat and not expand the line.
+      -- ui2 keeps the previous message of each window (`messages.cmd.prev_msg`) and clears
+      -- the line's when the line is cleared, which a collapsed line here is not: the same
+      -- output again (:ls twice) would count as a repeat, "(1)", and not expand the line.
       if not messages.cmd_on_key then
-        messages.prev_msg = ''
+        messages.cmd.prev_msg = ''
       end
-      ui2.cfg.msg.target = 'cmd'
+      ui2.cfg.msg.targets.default = 'cmd'
       local ok, err = pcall(msg_show, kind, content, ...)
-      ui2.cfg.msg.target = 'msg'
+      ui2.cfg.msg.targets.default = 'msg'
       if not ok then
         error(err, 0)
       end

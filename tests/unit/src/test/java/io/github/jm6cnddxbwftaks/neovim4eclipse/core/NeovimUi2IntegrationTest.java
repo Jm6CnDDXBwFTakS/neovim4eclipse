@@ -163,7 +163,7 @@ class NeovimUi2IntegrationTest {
     @Test
     void cmdheightZeroKeepsNeovimsRowAndTellsTheEditor() throws Exception {
         try (NeovimSession s = start("--clean", "--cmd", "set cmdheight=0")) {
-            String target = "return require('vim._core.ui2').cfg.msg.target";
+            String target = "return require('vim._core.ui2').cfg.msg.targets.default";
             waitFor(() -> s.commandLineRows() == 0, "no row for the line");
             assertEquals(1L, number(s, "return vim.o.cmdheight"), "Neovim's own stays 1: no window shrinks");
             assertEquals("msg", s.lua(target), "messages to ui2's message window");
@@ -187,7 +187,7 @@ class NeovimUi2IntegrationTest {
     void onlyAZeroTheUserSetIsTheirWish() throws Exception {
         try (NeovimSession s = start("--clean")) {
             assertEquals(1, s.commandLineRows(), "no config: the row stays");
-            assertEquals("cmd", s.lua("return require('vim._core.ui2').cfg.msg.target"));
+            assertEquals("cmd", s.lua("return require('vim._core.ui2').cfg.msg.targets.default"));
         }
         try (NeovimSession s = start("--clean", "--cmd", "lua vim.o.cmdheight = 0")) {
             waitFor(() -> s.commandLineRows() == 0, "a 0 from the config's Lua");
@@ -198,11 +198,11 @@ class NeovimUi2IntegrationTest {
     @Test
     void aConfigsOwnMessageTargetIsKept() throws Exception {
         try (NeovimSession s = start("--clean", "--cmd", "set cmdheight=0",
-                "--cmd", "lua require('vim._core.ui2').cfg.msg.target = 'msg'")) {
+                "--cmd", "lua require('vim._core.ui2').cfg.msg.targets = 'msg'")) {
             waitFor(() -> s.commandLineRows() == 0, "no row for the line");
             s.lua("vim.o.cmdheight = 1");
             waitFor(() -> s.commandLineRows() == 1, "the row back");
-            assertEquals("msg", s.lua("return require('vim._core.ui2').cfg.msg.target"), "the config's choice, not moved back");
+            assertEquals("msg", s.lua("return require('vim._core.ui2').cfg.msg.targets.default"), "the config's choice, not moved back");
         }
     }
 
@@ -244,7 +244,7 @@ class NeovimUi2IntegrationTest {
             waitFor(() -> s.commandLineRows() == 0 && number(s, "return vim.o.cmdheight") == 1,
                     "the overlay on and Neovim back at 1");
             waitFor(() -> number(s, "return require('vim._core.ui2').cmdheight") == 1, "ui2 heard the 1 too");
-            assertEquals("msg", s.lua("return require('vim._core.ui2').cfg.msg.target"));
+            assertEquals("msg", s.lua("return require('vim._core.ui2').cfg.msg.targets.default"));
         }
     }
 
