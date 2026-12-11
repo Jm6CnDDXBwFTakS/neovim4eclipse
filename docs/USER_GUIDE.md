@@ -237,11 +237,28 @@ the open and closed state the same both ways: a fold collapsed with the ruler's 
 - **What opens a fold is your `'foldopen'`**, as in Vim. By default `j` or `G` into a closed fold leave
   it closed, and a search, `%`, a mark or `u` opens it. Before 0.1.9 any move into folded
   code opened it; `set foldopen=all` in `init.lua` gives that back.
-- **Eclipse decides where the folds are.** `zf`, `zF`, `zd`, `zD`, `zE` and `:fold` show
-  `zf: Eclipse defines the folds in this editor` in these editors, and change no fold: Eclipse's
-  next reconcile would replace any fold made by hand. To add one where
-  Eclipse has none, the Java editor folds between `// region` and `// endregion` comments when
-  *Window → Preferences → Java → Editor → Folding* says so (custom folding regions).
+- **Folds by hand: `zf`, `zF` and `:fold` make one in Eclipse too**, collapsed, as in Vim (`zfap`
+  folds a paragraph, `V` and `zf` the selected lines). It lasts until `zd`, until its lines are
+  deleted, or until the editor closes; it is not saved with the file. `zd`, `zD` and `zE` delete
+  such folds only: a fold the editor made (a method, a class) stays, since Eclipse would make it
+  again, and `zd` on one says `zd: this fold is Eclipse's; only folds made with zf can be deleted`.
+  `zE` deletes your folds and says `zE: Eclipse's folds kept`, as does a `zd` or `zD` that deletes
+  some of yours and leaves some of Eclipse's (`V` over both). `zd` in normal mode where there is no
+  fold at all (with folding on: after `zn`, Eclipse answers) is Neovim's own, and its `E490: No fold found` stops a macro as in Vim (a fold just
+  made with `zf` reaches Neovim a moment later: `zfjzd` in one macro finds none yet). `zf` on one line makes
+  no fold and says `zf: Eclipse cannot fold one line`. If Eclipse changes the lines while the
+  command is on its way (a format on save), nothing is done and Neovim says
+  `zf: the lines changed in Eclipse meanwhile; nothing done` (only the first and last line are
+  compared: a line inserted above a run of blank lines can still put the fold a line off). A fold that crosses one of Eclipse's
+  grows to take it in, as in Vim. Unlike Vim, `.` after `zf` makes another fold (instead of
+  repeating the change before it), unless you had an `'operatorfunc'` of your own: `zf` puts it
+  back (also after `zf<Esc>`; not a lambda set with `let &opfunc = {...}`, which cannot come back),
+  and `.` then runs your operator (Neovim's own `gc` leaves one: after `gcc`, `zfj` then `.`
+  comments two lines). Not caught, and so made in Neovim alone: `:fold` inside
+  another command (`:g/pattern/fold`), and `:normal! zf` or a mapping to `zf` of your own. For a
+  fold kept in the file, the Java editor folds between `// region` and
+  `// endregion` comments when *Window → Preferences → Java → Editor → Folding* says so (custom
+  folding regions).
 - **A fold a plug-in opens or closes by itself** (a timer, a language server's answer) shows in
   Eclipse at once, without waiting for your next key.
 - **`dd` on a closed fold, then `u`**, brings the lines back at once and the fold a moment later,
@@ -1429,10 +1446,10 @@ narrowly as it can, and it is listed here.
   editor that folds, `'foldmethod'` is `manual` and `'foldminlines'` 0, so Neovim's folds are
   exactly Eclipse's ([Folding](#folding-zo-zc-zm)); in one that cannot fold, `'nofoldenable'`.
   Your global values stay as they are. In those buffers `zf`, `zF`, `zd`, `zD` and `zE` also get
-  buffer-local mappings that refuse them; every other `z` command is Neovim's (see
+  buffer-local mappings that send them to Eclipse; every other `z` command is Neovim's (see
   [Known limitations](../README.md#known-limitations), item 6). `'showcmd'` is kept on, globally:
-  the plug-in reads Neovim's pending command through it, to refuse those keys when they are typed
-  slowly; turned off, it is turned on again, with a message the first time. (The plug-in turns
+  the plug-in reads Neovim's pending command through it, to send those keys to Eclipse when they
+  are typed slowly; turned off, it is turned on again, with a message the first time. (The plug-in turns
   `'showcmd'` on at start in any case.) With `vim.g.neovim4eclipse_folds = 0`, none of this is set.
 
 - **`'linebreak'`, `'breakindent'` and `'showbreak'`, window-local, while word wrap is on.** On,

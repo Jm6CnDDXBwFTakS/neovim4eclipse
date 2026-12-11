@@ -55,8 +55,8 @@ switches, two editors on one file have their own, and the send on attach finds t
   comments, `// region` and `// endregion` by default (*Java › Editor › Folding*, custom folding
   regions: Eclipse 2025-06, 4.36, or later, and off by default; section 7). A language server can report such regions too
   (TypeScript's `//#region`). Eclipse turns them into ordinary projection annotations, so the mirror
-  copies them like any other fold. This is also the user's way to add a fold, instead of `zf` (next
-  points).
+  copies them like any other fold. Unlike a fold made with `zf` (next points), such a fold is kept
+  in the file, and Eclipse makes it again whenever the file is opened.
 - **A closed fold shows its caption line in Eclipse,** which is not always the first line: Java
   shows a method's signature, not the Javadoc above it (section 3.3). Neovim's cursor anywhere in a
   closed fold puts Eclipse's caret on that caption line.
@@ -64,12 +64,18 @@ switches, two editors on one file have their own, and the send on attach finds t
   behavior: `j` steps over a closed fold, and a search into one opens it. `set foldopen=all` in
   `init.lua` gives Eclipse's behavior, where any move into folded code opens it. docs/USER_GUIDE.md and
   `docs/KEYBOARD.md` say so.
-- **`zf`, `zF`, `zd`, `zD`, `zE` and `:fold` are not supported** in a mirrored buffer. They show
-  `zf: Eclipse defines the folds in this editor` and change no fold: Eclipse's next reconcile would
-  replace any fold made by hand. Neovim (and Vim) have no `:folddelete`: folds are deleted with
-  `zd`, `zD` and `zE` only, and `:foldd` is `:folddoopen`, which opens folds and stays Neovim's. In
-  editors that cannot fold these commands keep Neovim's meaning, but folding is off there (next
-  point).
+- **`zf`, `zF` and `:fold` make a fold in Eclipse too; `zd`, `zD` and `zE` delete only such
+  folds** (3.5). A fold made by hand is an annotation of the plug-in's own beside the editor's,
+  collapsed, which Neovim gets with the next list, closed; the editor's reconciler leaves it alone,
+  so it lasts until `zd`, until its lines are deleted, or until the editor closes (it is not saved,
+  as Vim keeps manual folds only with `:mkview`). A fold the editor made (a method, a class, a
+  region) is never deleted: its next reconcile would bring it back. `zd` on one says
+  `zd: this fold is Eclipse's; only folds made with zf can be deleted`, and `zE` deletes the hand
+  folds and says `zE: Eclipse's folds kept` (as does a `zd` or `zD` that deletes hand folds and
+  leaves some of Eclipse's). `zf` on one line makes no fold, and says
+  `zf: Eclipse cannot fold one line`: Eclipse cannot collapse a fold of one line. Neovim (and Vim) have no `:folddelete`: folds are deleted with `zd`,
+  `zD` and `zE` only, and `:foldd` is `:folddoopen`, which opens folds and stays Neovim's. In editors
+  that cannot fold these commands keep Neovim's meaning, but folding is off there (next point).
 - **Editors that cannot fold** (the plain Text Editor; any editor with folding turned off) get
   `'nofoldenable'` in Neovim's window while they are shown. Neovim then never hides lines that
   Eclipse shows, whatever the user's `'foldmethod'`. `z` commands give Neovim's usual errors.
@@ -253,8 +259,14 @@ plug-in does. Lines are 1-based.
   6. Sets `b:neovim4eclipse_folds` (the buffer is mirrored) and the buffer-local mappings of
      section 3.5.
 
-  An empty list means the editor cannot fold. `set` then sets window-local `nofoldenable`, clears
-  the marks and `b:neovim4eclipse_folds`, and removes the mapping. All options are set window-local
+  The `folding` argument says whether the editor can fold: an editor that folds but has no fold
+  yet (a plain text in the Generic Editor) sends an empty list with `folding` true and is mirrored
+  with no fold, so its `zf` makes the editor's first fold. With `folding` false (the editor cannot
+  fold) `set` sets window-local `nofoldenable`, clears the marks and `b:neovim4eclipse_folds`, and
+  removes the mappings. A send that changes the closed folds is told back by the redraw trigger
+  (3.2) and read once more: that read brings Neovim's cursor, which a fold collapsed around it
+  moved (`:3,5fold` with the cursor on line 4), and any fold `set` could not close as asked, back
+  to Eclipse. All options are set window-local
   (`:setlocal`), so other windows and the user's global values are untouched.
 
 ### 3.2 Neovim to Eclipse: state
@@ -536,19 +548,73 @@ plug-in does. Lines are 1-based.
 
 - **The user's `'foldmethod'` is replaced** by `manual`, window-local, only while a mirrored buffer
   is shown. An editor that cannot fold gets `nofoldenable`. With the opt-out, nothing is touched.
-- **`zf`, `zF`, `zd`, `zD` and `zE`**, in normal and visual mode, are refused in mirrored
-  buffers, in two places (section 6 says why two). They show the error with
-  `nvim_echo(..., { err = true })`, which Neovim shows on its own line (ui2, since 0.3.0).
-  - *Typed together*: buffer-local mappings of the two keys.
+- **Folds by hand: Neovim names the lines, Eclipse decides.** In a mirrored buffer Neovim makes
+  and deletes no fold itself: `zf{motion}`, `{Visual}zf`, `zF`, `:{range}fold`, `zd`, `zD` and
+  `zE`, in normal and visual mode, only send `eclipse_fold_command(buf, kind, first, last, first_text, last_text)` (kinds
+  `zf`, `zd`, `zD`, `zE` at the cursor's line, `vzd`, `vzD` over a selection; a closed fold at either
+  end counts whole). The editor's fold mirror decides over the annotations it holds, in the pure
+  class `util/HandFolds`, and applies the decision: `zf` adds a `FoldMirror.HandFold` (a
+  `ProjectionAnnotation` subclass), collapsed, grown as Vim grows a fold so that it crosses none
+  (`zf2j` on line 6 with a fold on 3-7 makes 3-8, as Neovim does); `zd` deletes the fold at the
+  cursor (the outermost closed one there, else the innermost) when it is a hand fold, `zD` the hand
+  folds in it; in visual mode they walk the selected lines as Vim does, taking the fold at each line
+  and going on after its end; `zE` deletes every hand fold. In visual mode each of them leaves
+  visual mode with the cursor where the selection starts, as Neovim's own do (`11G6|Vkzf` ends on
+  line 10, column 6; `10GVjzf` on line 10, column 1; a block at its left screen column; a start in
+  a closed fold on the fold's first line), and keeps the selection for `gv`, before the rest of a
+  macro runs. Only the class decides what may be deleted, checked again where the annotation
+  is removed: a fold the editor made is never deleted, whatever its lines. A message, when there is
+  one (`E490: No fold found`, a fold the editor made, lines Eclipse changed meanwhile, as an
+  error; `Eclipse's folds kept` after deleting hand folds beside the editor's, and
+  `Eclipse cannot fold one line`, as a note), shows in Neovim's line
+  (`NeovimSession.echoAsync`). The change reaches Neovim as any change of the annotations does (a
+  send), and the redraw trigger (3.2) brings Neovim's cursor on the new closed fold back to
+  Eclipse's caret. Each command carries its first and last line's text as Neovim read them;
+  Eclipse does nothing, and says `the lines changed in Eclipse meanwhile; nothing done`, when its
+  own text there differs (`HandFolds.stale`). Only those two lines are compared: Eclipse inserting
+  a line above a run of equal lines (blank lines, `}` and a blank) is not seen, and the fold lands
+  a line off; no text changes, and `zd` deletes it. Why: Eclipse may change the text (a format on save,
+  a refactoring) after Neovim read the lines and before Neovim has the change, and the line
+  numbers would then name other lines; the texts are what both sides hold, compared where the
+  command is applied. `zd` and `zD` in normal mode where Neovim's copy of the folds has none at the
+  cursor (`foldlevel('.')` 0, with `'foldenable'` on: under `zn` it is 0 everywhere, and Eclipse
+  decides) are Neovim's own: its `E490` comes at once, changes nothing (there is
+  no fold), and stops a macro or `:normal` as in Vim, which Eclipse's answer, coming after the
+  command, could not. Why Eclipse decides: a fold Neovim made would be gone at Eclipse's next list,
+  and one Eclipse never heard of could not be collapsed with the ruler. The keys reach Neovim in
+  two ways (section 6 says why two):
+  - *Typed together*: buffer-local mappings of the two keys. `zf` in normal mode is an operator
+    (`g@`, with `'operatorfunc'` reading `'[` and `']`), so its motion, count and text object are
+    Neovim's own. A user's `'operatorfunc'` is put back once the operator ran, or at the next
+    `SafeState` outside the command line (SafeState comes on the command line of `zf/pat` too,
+    with the operator still pending) after a `zf` given up (`zf<Esc>`), only over the plug-in's own and never failing
+    the fold (Neovim's own `zf` leaves the option alone, and a mapping may set it once and map
+    `g@`); an empty one is not, so that `.` repeats the fold. A funcref to a lambda
+    (`let &opfunc = {t -> ...}`) cannot be set again once replaced, and is not.
   - *Typed apart*: after `'timeoutlen'` the mapping is given up and `z` is Neovim's own pending
     command. A key watcher (`vim.on_key`) looks at each typed key: one of those keys, in normal or
     visual mode (also the one command `Ctrl-O` gives insert mode, mode `niI`), in a mirrored buffer,
-    while Neovim's pending command is `z`, is dropped (the watcher returns `''`), and an `<Esc>` is
+    while Neovim's pending command is `z`, is dropped (the watcher returns `''`), an `<Esc>` is
     fed to the head of the typeahead, not remapped, to end the `z` (twice in visual mode, to leave
-    it as a refused `zf` does). At the head, so that a key typed right behind the dropped one is not
-    taken as the argument of `z`. What is pending is read as `'showcmd'` shows it
-    (`nvim_eval_statusline('%S')`), without a count and a register before it: `z`, `3z` and
-    `"a2z` are a pending `z`; `"z` is a register waiting for its command.
+    it as `zf` does), and the command is sent as the mapping sends it, with the lines read before
+    the `<Esc>`. `zf` in normal mode starts the operator after the `<Esc>`, with the pending count
+    (after `Ctrl-O`, with another `Ctrl-O` in front, since the `<Esc>` ended that one command). At
+    the head, so that a key typed right behind the dropped one is not taken as the argument of
+    `z`. What is pending is read as `'showcmd'` shows it (`nvim_eval_statusline('%S')`), with any
+    count and without a register before it (a count before the register and one after it
+    multiply, as in Vim): `z`, `3z`, `"a2z` and `2"az` are a pending `z`, `2"a3z` one with a
+    count of 6; `"z` is a register waiting for its command.
+  - `:fold` cannot be mapped: LuaScripts.HOST_COMMANDS' `translate` hook gives Neovim a function to
+    run instead of it, which sends the command's range (no range: the cursor's line, as in Vim).
+    A `:fold` line is caught wherever it comes from: typed, a mapping's `:fold<CR>`, a macro,
+    `:normal`, `feedkeys`. `:fold` inside another command (`:g/^def/.,/^$/fold`, `:windo`),
+    `vim.cmd.fold()` from a plug-in, `:normal! zf` and a user's mapping to
+    Neovim's own `zf` (`nnoremap <leader>f zf`) make a fold in Neovim alone, which Eclipse never
+    shows.
+  - `.` after `zf` repeats the fold (unless a user's own `'operatorfunc'` was put back: `.` then
+    runs the user's operator over `zf`'s motion), not the change before it: `zf` is Neovim's `g@` operator,
+    which `.` always repeats, while Vim's own `zf` is left out of `.`. Neovim offers no way to keep
+    the change before it.
 
   `z` alone is not mapped (it was through 0.2.22, reading the next key with `getcharstr()`): the
   user's mappings that start with `z` run, whatever their length, a plug-in that lists what can
@@ -563,18 +629,19 @@ plug-in does. Lines are 1-based.
   (`NeovimFoldsIntegrationTest`), not in `folds_spec.lua`.
 - **`:fold`** (with its abbreviations and ranges): a built-in command cannot be mapped, but every
   `:` line already passes through `HOST_COMMANDS`' `CmdlineLeavePre`, which parses it with
-  `nvim_parse_cmd`. The refusal is a hook, not a rule in the Java table of host commands: that table
-  lists what Eclipse carries out, and `:fold` is not that; it is refused only in mirrored buffers,
+  `nvim_parse_cmd`. The catch is a hook, not a rule in the Java table of host commands: that table
+  lists the commands Eclipse carries out by name, and `:fold` is caught only in mirrored buffers,
   which only Lua knows. So `HOST_COMMANDS` offers
-  `package.loaded['neovim4eclipse.host_commands'].refuse(name, why)`, and the fold module registers
+  `package.loaded['neovim4eclipse.host_commands'].translate(name, fn)`, and the fold module registers
   `fold` there (so `FOLDS` runs after `HOST_COMMANDS`). In a buffer with `b:neovim4eclipse_folds`
-  a refused line becomes `:Eclipse fold`, and the `Eclipse` user command shows the error itself
-  instead of notifying Eclipse. Being an error, it ends the rest of a `|` chain, as any error does in
-  Vim (`:10,12fold | let x = 1` does not set `x`). Elsewhere (an editor that cannot fold, or the
-  opt-out) the hook does not apply and Neovim runs the command. Like the other host commands this
-  works for typed lines, mappings' `:fold<CR>`, macros and `:normal`, not for `vim.cmd.fold()` from
-  Lua. Catching that too (the snapshot spotting folds that are not Eclipse's and resending
-  Eclipse's set) would let the stray fold flash first and cost code for a rare case.
+  `fn` returns a function (the form `{ run = fn }`), which Neovim runs instead of the command: it
+  sends the range to Eclipse as `zf` does. Like every line the gate takes, `:fold` must stand alone
+  on its line: `:10,12fold | let x = 1` is refused whole, and `x` is not set. Elsewhere (an editor
+  that cannot fold, or the opt-out) `fn` returns nothing and Neovim runs its own command. Like the
+  other host commands this works for typed lines, mappings' `:fold<CR>`, macros and `:normal`, not
+  for `vim.cmd.fold()` from Lua. Catching that too (the snapshot spotting folds that are not
+  Eclipse's and resending Eclipse's set) would let the stray fold flash first and cost code for a
+  rare case.
 - `:foldopen`, `:foldclose`, `:folddoopen` and `:folddoclosed` stay Neovim's: they open, close or
   use folds and need nothing special. `'foldclose'` should work too, but is not tested.
 
@@ -593,7 +660,7 @@ plug-in does. Lines are 1-based.
   - `SET_FOLDS` is never sent, so no window option, fold, extmark, buffer variable or mapping is
     set, and editors that cannot fold do not get `nofoldenable` either;
   - the snapshot's fold flag is `"0"`, so Neovim reads no fold state after a key;
-  - with no fold module, the `fold` refusal is never registered: `:fold` is Neovim's;
+  - with no fold module, the `:fold` hook is never registered: `:fold` is Neovim's;
   - `StyledTextCaret` reveals every hidden offset, since there is no caption lookup.
 
   What remains is one flag test per key on each side.
@@ -613,15 +680,20 @@ plug-in does. Lines are 1-based.
    - `LuaScripts.FOLDS`: the opt-out and the module `package.loaded['neovim4eclipse.folds']`, with
      `set` (3.1, including the handle lines and the `zn` states), `closed`, `reopen`, `watch` and
      `poll` (3.2), the redraw trigger (`poll_after_redraw`, its decoration provider and the
-     notice `eclipse_folds_changed`, 3.2), the `z` mapping and the `fold` refusal (3.5);
+     notice `eclipse_folds_changed`, 3.2), the fold keys' mappings and key watcher and the `:fold`
+     hook, which send `eclipse_fold_command` (3.5);
    - `LuaScripts.SET_FOLDS`, which calls `set` with the list's number, the list before and each
      kept fold's index in it, and
      returns `"set"`, or `"kept"` when a kept state differs from Eclipse's; `LuaScripts.REOPEN_FOLDS`,
      which calls `reopen`; the snapshot's second argument, elements 12 and 15,
      `StateSnapshot.FOLDS` and `FOLDS_LIST`;
-   - the `refuse` hook in `LuaScripts.HOST_COMMANDS`;
+   - the `translate` hook in `LuaScripts.HOST_COMMANDS`, whose function form runs `:fold`'s
+     replacement in Neovim;
+   - `util/HandFolds` (pure, `tests/unit`): what a fold command does over the folds the editor
+     holds (3.5);
    - the port `core/FoldsPort` (`foldsEnabled`, `setFoldsAsync`, `reopenFoldsAsync`,
-     `add/removeFoldStateListener`), as `DiagnosticsPort` is for problems, implemented by
+     `add/removeFoldStateListener`, `add/removeFoldCommandListener` for the fold commands), as
+     `DiagnosticsPort` is for problems, implemented by
      `NeovimSession`; the event `core/FoldState`, published through `SessionEvents` by `StateSync`
      after a key, after a reopen, after a send whose kept state differs from Eclipse's, and after
      the redraw trigger's notice (`NotificationBridge` to `NeovimSession.EventSink.onFoldsChanged`),
@@ -668,7 +740,8 @@ plug-in does. Lines are 1-based.
   - `set` makes the right levels for nested folds and folds sharing a first line (X3), closes
     exactly the collapsed ones, inner and outer, on their handle lines (an open inner fold at the
     start, at the end, covering everything), and keeps the cursor and view;
-  - an empty list sets `nofoldenable` and clears marks, variable and mapping;
+  - an editor that cannot fold (`folding` false) gets `nofoldenable` and its marks, variable and
+    mappings cleared; one that folds but has no fold yet is mirrored, and its `zf` goes to Eclipse;
   - a global `foldmethod=indent` is replaced, window-local;
   - the old folds are deleted without leaving insert mode (`:noautocmd normal! zE`);
   - `watch` calls back, and fires `User Neovim4EclipseFolds`, only when the closed list changes
@@ -696,8 +769,14 @@ plug-in does. Lines are 1-based.
   - the snapshot's element: outermost closed ids only; empty with `zn`; the same ids back with `zi`;
     the right id when two folds start on one line, also after the inner one's last line was
     deleted (their ends far apart: section 7); a fold whose last line was deleted is named when closed, and reopened;
-  - `zf` and `zE` in a mirrored buffer show the error; `:fold` and `:3,5fo` are refused there and
-    run elsewhere, and a refusal ends a `|` chain.
+  - `zf{motion}` (with a count, a text object, from a closed fold), `zF`, `zd`, `zD`, `zE` and
+    their visual forms send their kind and lines and change no fold in Neovim; `:fold`, `:10,12fo`
+    send theirs and run elsewhere, and `:fold` beside another command refuses its line;
+  - `HandFoldsTest` (`tests/unit`): `zf` grows over a fold it would cross and makes none of one
+    line; `zd` takes the outermost closed fold, else the innermost, and deletes only a hand fold;
+    `zD`, `{Visual}zd` (one level), `{Visual}zD`, `zE` and their messages; `FoldMirrorTest`
+    (`tests/swt`): `zf` adds a collapsed `HandFold` that is sent, `zd` and `zE` remove only hand
+    folds, a hand fold whose lines are deleted is no longer sent;
 - **`tests/unit -Pintegration`, `NeovimFoldsIntegrationTest`**: real Neovim through the session,
   keys sent with `nvim_input` (only what needs the session or `nvim_input`'s main-loop behavior):
   - `zc`, `zo`, `za`, `zM`, `zR` change the snapshot's closed list;
@@ -711,7 +790,9 @@ plug-in does. Lines are 1-based.
     `:bunload` is heard for the editor's buffer only, and the unload took the list number;
   - `j` steps over a closed fold; `/` into one opens it; `foldopen=all` makes `j` open it (X5);
   - edits above a fold move it; the folds survive a buffer switch;
-  - a slowly typed `zE` is refused (`aSlowZEIsRefusedToo`), and a pending `z` shows in the status
+  - a slowly typed `zE` goes to Eclipse (`aSlowZEGoesToEclipseToo`); a fold key after Neovim's own
+    pending `z` is sent with its count and lines, in visual mode and after `Ctrl-O` too (`zf`
+    starting its operator there, no `g@` typed as text); and a pending `z` shows in the status
     bar (`aPendingZIsShownInTheStatusBar`);
   - the opt-out: `foldsEnabled()` is false for `0`, `false` and `v:false` and true when unset; with
     it off, a buffer with a global `foldmethod=indent` keeps the user's folds, and the snapshot's
@@ -742,7 +823,8 @@ plug-in does. Lines are 1-based.
   `org.eclipse.ui.edit.text.folding.collapse`) closing in Neovim, `zM` then `zo` showing the
   methods as they were, `Ctrl-E` stepping the top line over a closed fold, a fold a timer closed
   collapsing in Eclipse with no key and a selection that grew when a fold arrived reaching Eclipse
-  with no key (the redraw trigger, 3.2), `zf` showing the error
+  with no key (the redraw trigger, 3.2), `zf` making a fold collapsed in both with the caret on it,
+  `zd` deleting it and refusing the editor's own with its message
   and making no fold, an editor that cannot fold turning Neovim's folding off, and `zM` in a long
   `.txt` file in the Generic Editor collapsing both folds in both, the one far below the screen
   through its paint gate (3.2), `V` onto a closed fold selecting its lines in Eclipse, the fold
@@ -773,7 +855,7 @@ and why", lists them all with the code and the test that holds each.
 - **Mappings of `zf`, `zd`, `zE` are not enough.** Neovim waits only `'timeoutlen'` (1000 ms by
   default, or the user's) for a mapping's second key; typed more slowly, `zE` was Neovim's own and
   deleted every fold, after which `zc` said `E490: No fold found`. Test:
-  `NeovimFoldsIntegrationTest.aSlowZEIsRefusedToo`, which failed with the two-key mappings alone.
+  `NeovimFoldsIntegrationTest.aSlowZEGoesToEclipseToo`, which failed with the two-key mappings alone.
   The first cure was a mapping of `z` alone that read the next key itself, without a time limit.
   It held, but it took `z` away from everything else: a user's mapping of `z` and two more keys
   never ran, and which-key, which leaves a key alone that is mapped already, showed no menu for
@@ -861,5 +943,7 @@ Not checked:
   built, since JDT made no such pair in the probes: on 2024-12 only an anonymous class with more
   members gave two folds on one line, and on 2026-12 none did.
 
-**Not done:** folds the user creates (`zf` making a `ProjectionAnnotation`): the reconciler would
-have to keep them, so `zf` is refused instead (section 1).
+**Folds the user creates** (`zf` making a `ProjectionAnnotation`, 3.5): probed before they were
+built, a hand-added `ProjectionAnnotation` survived the reconciles of the Java editor (2024-12 and
+2026-12), the Generic Editor and LSP4E, mirrored to Neovim, collapsed with `zc`, moved with edits,
+and was gone once its lines were deleted.

@@ -120,8 +120,8 @@ class SearchGalleryTest extends EndToEndTestBase {
             new Picture(WHICH_KEY + "z", "which-key's panel after z",
                     "The real which-key plug-in, in the Java editor, after z: its panel of the keys that can "
                             + "follow lies right above the status line, from the left edge on, and reads in both "
-                            + "themes. The five fold keys Eclipse does not allow say so (\"Delete all folds: not "
-                            + "here, Eclipse defines the folds\"). Icons are whole, not cut at the next cell, "
+                            + "themes. The five fold keys that go to Eclipse say what they do here (\"Delete all "
+                            + "folds made with zf\"). Icons are whole, not cut at the next cell, "
                             + "where the icon font is installed; boxes where it is not."),
             new Picture(WHICH_KEY + "g", "which-key's panel after g",
                     "The same after g: the plug-in's own keys are listed by name (\"Eclipse: Open "

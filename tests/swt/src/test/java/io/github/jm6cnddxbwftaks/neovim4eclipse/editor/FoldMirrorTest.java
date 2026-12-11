@@ -5,6 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -33,6 +34,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions.Fold;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 
 /**
  * {@link FoldMirror} on a real {@link ProjectionViewer}, as the Java editor uses one. The document has
@@ -51,7 +53,7 @@ class FoldMirrorTest {
     /** What each list sent keeps, in full: the list before and each kept fold's index in it. */
     private final List<FoldRegions.Kept> kepts = new ArrayList<>();
     /** Records each list sent (without its number), the folds that keep Neovim's state, and its skip. */
-    private final FoldMirror.Sender send = (list, folds, kept, skipped) -> {
+    private final FoldMirror.Sender send = (list, folding, folds, kept, skipped) -> {
         sends.add(folds);
         keeps.add(kept.previousIndex().keySet());
         kepts.add(kept);
@@ -890,6 +892,130 @@ class FoldMirrorTest {
         assertTrue(caret.moveCaret(line(4) + 1));
         assertFalse(first.isCollapsed());
         assertEquals(line(4) + 1, caret.caretOffset());
+    }
+
+    // ---- folds by hand ----
+
+    private HandFolds.Decision hand(HandFolds.Kind kind, int first, int last) {
+        return mirror.handCommand(new HandFolds.Command(1, kind, first, last));
+    }
+
+    private List<ProjectionAnnotation> handFolds() {
+        List<ProjectionAnnotation> found = new ArrayList<>();
+        model.getAnnotationIterator().forEachRemaining(a -> {
+            if (a instanceof FoldMirror.HandFold fold) {
+                found.add(fold);
+            }
+        });
+        return found;
+    }
+
+    /** zf: a hand fold, collapsed in Eclipse, and sent to Neovim with the others, closed. */
+    @Test
+    void zfAddsACollapsedHandFoldThatIsSent() {
+        HandFolds.Decision decision = hand(HandFolds.Kind.CREATE, 3, 7); // the two methods inside it
+
+        assertTrue(decision.creates());
+        List<ProjectionAnnotation> made = handFolds();
+        assertEquals(1, made.size());
+        assertTrue(made.get(0).isCollapsed(), "collapsed in Eclipse");
+        assertEquals(lines(3, 7), model.getPosition(made.get(0)));
+        assertTrue(last().contains(new Fold(3, 7, true)), "sent closed: " + last());
+    }
+
+    /** Neovim read lines 3-7 as "l3" to "l7"; a line Eclipse inserted since moves them: nothing is made. */
+    @Test
+    void aCommandWhoseLinesEclipseChangedSinceIsDropped() throws Exception {
+        HandFolds.Decision fresh = mirror.handCommand(new HandFolds.Command(1, HandFolds.Kind.CREATE, 3, 7, "l3", "l7"));
+        assertTrue(fresh.creates(), "the texts match: made");
+        hand(HandFolds.Kind.DELETE_ALL, 1, 1);
+        sends.clear();
+        document.replace(0, 0, "inserted\n");
+
+        HandFolds.Decision stale = mirror.handCommand(new HandFolds.Command(1, HandFolds.Kind.CREATE, 3, 7, "l3", "l7"));
+
+        assertFalse(stale.creates());
+        assertEquals("zf: " + HandFolds.TEXT_CHANGED, stale.message());
+        assertTrue(handFolds().isEmpty());
+    }
+
+    /**
+     * A hand fold just made holds the caret at its caption before Neovim has it: Neovim's cursor on
+     * a line inside it (:3,4fold with the cursor on line 4) must not unfold it.
+     */
+    @Test
+    void aHandFoldNotYetSentHoldsTheCaretAtItsCaption() {
+        // Held: Eclipse types, so nothing is sent and the mirror knows no fold Neovim has.
+        FoldMirror held = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> true, (list, indexes, done) -> done.run());
+        try {
+            assertTrue(held.handCommand(new HandFolds.Command(1, HandFolds.Kind.CREATE, 3, 4)).creates());
+            assertEquals(List.of(), held.sentFolds(), "not sent");
+
+            assertEquals(line(3), held.captionOffset(line(4) + 1));
+            assertEquals(line(5), held.afterFoldOffset(line(4)));
+        } finally {
+            held.close();
+        }
+    }
+
+    /** As Vim grows a fold to take in one it would cross: zf over 8-9 with a fold on 2-8 makes 2-9. */
+    @Test
+    void zfOverAFoldItWouldCrossTakesItInWhole() {
+        hand(HandFolds.Kind.CREATE, 8, 9);
+
+        assertEquals(List.of(new Fold(2, 9, true)), last().stream().filter(Fold::collapsed).toList());
+    }
+
+    @Test
+    void zdDeletesTheHandFoldAndItGoesFromNeovim() {
+        hand(HandFolds.Kind.CREATE, 3, 7);
+        sends.clear();
+
+        HandFolds.Decision decision = hand(HandFolds.Kind.DELETE, 5, 5); // inside the outer fold: the hand fold is the innermost
+
+        assertEquals(List.of(), handFolds());
+        assertNull(decision.message());
+        assertEquals(List.of(new Fold(2, 8, false), new Fold(3, 4, false), new Fold(6, 7, false)), last(),
+                "sent without it, the methods open again");
+        assertFalse(model.getPosition(outer) == null, "the editor's folds stay");
+    }
+
+    /** zd on a method: nothing deleted, and the reason to show. The class decides, not the lines. */
+    @Test
+    void zdOnAFoldTheEditorMadeLeavesItAndSaysWhy() {
+        HandFolds.Decision decision = hand(HandFolds.Kind.DELETE, 3, 3);
+
+        assertEquals("zd: " + HandFolds.ECLIPSE_FOLD, decision.message());
+        assertTrue(decision.error());
+        assertFalse(model.getPosition(first) == null, "the method's fold is still there");
+        assertTrue(sends.isEmpty(), "nothing changed, nothing sent");
+    }
+
+    @Test
+    void zEDeletesOnlyTheHandFolds() {
+        hand(HandFolds.Kind.CREATE, 3, 7);
+        hand(HandFolds.Kind.CREATE, 3, 4); // the very lines of the method 3-4: both are kept
+        assertEquals(2, handFolds().size());
+
+        HandFolds.Decision decision = hand(HandFolds.Kind.DELETE_ALL, 1, 1);
+
+        assertEquals(List.of(), handFolds());
+        assertEquals("zE: " + HandFolds.ECLIPSE_FOLDS_STAY, decision.message());
+        for (ProjectionAnnotation annotation : List.of(outer, first, second)) {
+            assertFalse(model.getPosition(annotation) == null, "the editor's folds stay");
+        }
+    }
+
+    /** Its lines deleted, a hand fold is gone from the list (its position deleted with them). */
+    @Test
+    void aHandFoldWhoseLinesAreDeletedIsNoLongerSent() throws Exception {
+        hand(HandFolds.Kind.CREATE, 3, 7);
+        model.expandAll(0, document.getLength());
+
+        document.replace(line(3), line(8) - line(3), ""); // lines 3-7, and the methods with them
+        mirror.send();
+
+        assertEquals(List.of(new Fold(2, 3, false)), last(), "only the outer fold is left, on l2 and l8");
     }
 
     private List<Fold> last() {

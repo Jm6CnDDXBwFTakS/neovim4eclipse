@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 
 /**
  * What mirroring an editor's folds into Neovim needs from the session (docs/design/FOLDING.md):
@@ -29,8 +30,9 @@ public interface FoldsPort {
     boolean foldsEnabled();
 
     /**
-     * Replaces the folds of {@code buffer} in Neovim with {@code folds} ({@link FoldRegions#forNeovim};
-     * an empty list means the editor cannot fold, and folding is turned off in Neovim's window), on
+     * Replaces the folds of {@code buffer} in Neovim with {@code folds} ({@link FoldRegions#forNeovim}),
+     * or, when {@code folding} is false (the editor cannot fold), turns folding off in Neovim's
+     * window; an editor that folds may send no fold (zf is still its to make). On
      * the input thread, after every key and command queued before. Returns at once. Nothing happens
      * when folding is off, when the buffer does not exist or has no text yet, or when it is not the
      * buffer Neovim shows: folds belong to Neovim's window, so they are sent again when Eclipse shows
@@ -44,8 +46,8 @@ public interface FoldsPort {
      * when the folds were not set: the buffer missing or not in the editor's window, or a failure. It does not run when folding is
      * off (nothing reports folds then) or when the session closes first.
      */
-    void setFoldsAsync(DocumentBuffer buffer, long list, List<FoldRegions.Fold> folds, FoldRegions.Kept kept,
-            Runnable skipped);
+    void setFoldsAsync(DocumentBuffer buffer, long list, boolean folding, List<FoldRegions.Fold> folds,
+            FoldRegions.Kept kept, Runnable skipped);
 
     /**
      * Opens, in Neovim, the folds of {@code buffer} at these indexes (0-based, in fold list
@@ -69,6 +71,15 @@ public interface FoldsPort {
     void addFoldStateListener(Consumer<FoldState> listener);
 
     void removeFoldStateListener(Consumer<FoldState> listener);
+
+    /**
+     * Hears a fold-making or fold-deleting command typed in Neovim ({@code zf}, {@code zd},
+     * {@code zE}, {@code :fold}) in a buffer whose folds Eclipse defines, for that buffer's editor to
+     * carry out ({@code util/HandFolds}; on a session thread).
+     */
+    void addFoldCommandListener(Consumer<HandFolds.Command> listener);
+
+    void removeFoldCommandListener(Consumer<HandFolds.Command> listener);
 
     /**
      * Hears that a push of Eclipse's lines changed the lines of the editor's buffer in Neovim (the

@@ -57,9 +57,11 @@ class FoldRegionsTest {
     @Test
     void luaArgsAreTheBufferThenFourPerFold() {
         List<Fold> folds = FoldRegions.forNeovim(List.of(collapsed(2, 5), open(7, 9)));
-        assertEquals(List.of("3", "7", "6", "2", "5", "1", "-1", "7", "9", "0", "4"),
-                FoldRegions.toLuaArgs(3, 7, folds, new FoldRegions.Kept(6, Map.of(1, 4))));
-        assertEquals(List.of("4", "-1", "-1"), FoldRegions.toLuaArgs(4, -1, List.of(), FoldRegions.Kept.NONE));
+        assertEquals(List.of("3", "7", "6", "1", "2", "5", "1", "-1", "7", "9", "0", "4"),
+                FoldRegions.toLuaArgs(3, 7, true, folds, new FoldRegions.Kept(6, Map.of(1, 4))));
+        assertEquals(List.of("4", "-1", "-1", "0"), FoldRegions.toLuaArgs(4, -1, false, List.of(), FoldRegions.Kept.NONE));
+        assertEquals(List.of("4", "8", "-1", "1"), FoldRegions.toLuaArgs(4, 8, true, List.of(), FoldRegions.Kept.NONE),
+                "an editor that folds, with no fold yet");
     }
 
     // ---- agreedAfter ----

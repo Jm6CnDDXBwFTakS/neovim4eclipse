@@ -28,10 +28,16 @@ local lists_sent = 0
 --- editor/FoldMirror numbers its lists (each list a new number; the list before is the one sent
 --- last unless `previous` says otherwise). Returns the number, and what SET_FOLDS returned ('set',
 --- 'kept' or nothing).
-local function set_folds(folds, previous)
+-- An empty list is an editor that cannot fold, as Eclipse sends it; `folding` true sends an empty
+-- one for an editor that folds and has no fold yet.
+local function set_folds(folds, previous, folding)
   local before = previous or lists_sent
   lists_sent = lists_sent + 1
-  local args = { tostring(vim.api.nvim_get_current_buf()), tostring(lists_sent), tostring(before) }
+  if folding == nil then
+    folding = #folds > 0
+  end
+  local args = { tostring(vim.api.nvim_get_current_buf()), tostring(lists_sent), tostring(before),
+    folding and '1' or '0' }
   for _, f in ipairs(folds) do
     vim.list_extend(args, { tostring(f[1]), tostring(f[2]), f[3] and '1' or '0', tostring(f[4] or -1) })
   end
@@ -161,7 +167,7 @@ t.test('a resend replaces the folds', function()
   t.eq(0, vim.fn.foldlevel(3), 'the old fold is gone')
 end)
 
-t.test('an empty list turns folding off in the window and clears the marks and the flag', function()
+t.test('an editor that cannot fold turns folding off in the window and clears the marks and the flag', function()
   enabled()
   local buf = lines(20)
   set_folds({ { 2, 5, true } })
@@ -278,7 +284,7 @@ t.test('a buffer that is not current is left alone', function()
   local other = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_set_lines(other, 0, -1, false, { 'a', 'b', 'c' })
   lines(10)
-  t.eq(nil, t.run('SET_FOLDS', { tostring(other), '1', '0', '1', '3', '1', '-1' }), 'skipped: returns nothing')
+  t.eq(nil, t.run('SET_FOLDS', { tostring(other), '1', '0', '1', '1', '3', '1', '-1' }), 'skipped: returns nothing')
   t.eq('set', select(2, set_folds({ { 1, 3, false } })), 'set: returns \'set\'')
   t.eq(nil, vim.b[other].neovim4eclipse_folds)
 end)
@@ -543,53 +549,246 @@ t.test('the User autocommand fires when the closed folds change', function()
   t.eq({ buf, {} }, seen[2])
 end)
 
--- ---- folds by hand are refused in mirrored buffers ----
+-- ---- folds by hand: the commands name their lines to Eclipse ----
+-- What Eclipse does with them is HandFoldsTest and FoldMirrorTest; here, which command each key or
+-- line sends, and that Neovim makes and deletes no fold itself.
 
---- HOST_COMMANDS first, as the session runs it before FOLDS (the fold module registers its refusals there).
+--- SETUP (the channel the commands go to), then HOST_COMMANDS, as the session runs it before FOLDS
+--- (the fold module registers its :fold hook there).
 local function enabled_with_host_commands()
+  t.setup()
   t.run('HOST_COMMANDS', t.host_rules)
   return enabled()
 end
 
-local REFUSED = 'Eclipse defines the folds in this editor'
-
-t.test('zf, zF, zd, zD and zE show an error and change no fold in a mirrored buffer', function()
-  enabled_with_host_commands()
-  lines(20)
-  set_folds({ { 3, 8, true } })
-  for _, keys in ipairs({ '1Gzfj', '1GzF', '3Gzd', '3GzD', 'zE' }) do
-    vim.v.errmsg = ''
-    t.type(keys)
-    local key = keys:match('z%a$') or keys:match('z%a')
-    t.eq(key .. ': ' .. REFUSED, vim.v.errmsg, keys)
-    t.eq({ '3-8' }, shown_closed(), keys .. ' left the folds alone')
+--- The fold commands sent to Eclipse since the last t.forget(), each as { buf, kind, first, last }.
+-- The fold commands sent, by buffer, kind and lines (the lines' texts, which go along, are checked
+-- in their own test).
+local function fold_commands()
+  local commands = {}
+  for _, c in ipairs(t.sent('eclipse_fold_command')) do
+    commands[#commands + 1] = { c[1], c[2], c[3], c[4] }
   end
-end)
+  return commands
+end
 
-t.test('zf in visual mode shows the error and leaves visual mode', function()
+t.test('zf keeps the user\'s operatorfunc; an empty one is kept as the plug-in\'s, for .', function()
   enabled_with_host_commands()
   lines(20)
   set_folds({ { 3, 8, false } })
-  vim.v.errmsg = ''
-  t.type('10GVjzf')
-  t.eq('zf: ' .. REFUSED, vim.v.errmsg)
-  t.eq('n', vim.api.nvim_get_mode().mode)
-  t.eq(0, vim.fn.foldlevel(10), 'no fold made')
+  vim.o.operatorfunc = 'MyOperator'
+  t.type('10Gzfj')
+  t.eq('MyOperator', vim.o.operatorfunc, 'put back once zf ran')
+  vim.o.operatorfunc = ''
+  t.forget()
+  t.type('10Gzfj')
+  t.forget()
+  t.type('12G.')
+  t.eq(1, #fold_commands(), '. makes another fold')
 end)
 
-t.test(':fold is refused there, with a range and abbreviated', function()
+t.test('zf given up puts the user\'s operatorfunc back; a lambda funcref does not break zf', function()
   enabled_with_host_commands()
   lines(20)
+  set_folds({ { 3, 8, false } })
+  vim.o.operatorfunc = 'MyOperator'
+  t.type('10Gzf\27')
+  vim.api.nvim_exec_autocmds('SafeState', {}) -- as Neovim does once it waits for a key
+  t.eq('MyOperator', vim.o.operatorfunc, 'back after zf<Esc>')
+  vim.cmd('let &operatorfunc = {t -> 0}')
+  t.forget()
+  t.type('10Gzfj')
+  t.type('12Gzfj')
+  t.eq({ { vim.api.nvim_get_current_buf(), 'zf', 10, 11 }, { vim.api.nvim_get_current_buf(), 'zf', 12, 13 } },
+    fold_commands(), 'zf still works')
+end)
+
+t.test('zf with a search motion folds: the user\'s operatorfunc waits while the operator is pending', function()
+  enabled_with_host_commands()
+  local buf = lines(20)
+  vim.api.nvim_buf_set_lines(buf, 12, 13, false, { 'target' })
+  set_folds({ { 3, 8, false } })
+  vim.o.operatorfunc = 'MyOperator'
+  t.forget()
+  vim.api.nvim_create_autocmd('CmdlineEnter', { once = true, callback = function()
+    vim.api.nvim_exec_autocmds('SafeState', {}) -- as Neovim does on the search's command line
+  end })
+  t.type('10Gzf/target\r')
+  -- 10-12: an exclusive motion that ends at a line's start leaves that line out (:h exclusive-linewise)
+  t.eq({ { buf, 'zf', 10, 12 } }, fold_commands())
+  t.eq('MyOperator', vim.o.operatorfunc)
+end)
+
+t.test('under zn, zd goes to Eclipse: Neovim\'s own would delete its copy of the fold', function()
+  enabled_with_host_commands()
+  local buf = lines(20)
+  set_folds({ { 3, 8, false } })
+  t.forget()
+  t.type('5Gznzd')
+  t.eq({ { buf, 'zd', 5, 5 } }, fold_commands())
+  vim.cmd('normal! zN')
+  t.eq(1, vim.fn.foldlevel(5), 'the fold is still there in Neovim')
+end)
+
+t.test('zd where Neovim shows no fold is Neovim\'s own: E490 stops a macro, nothing is sent', function()
+  enabled_with_host_commands()
+  lines(20)
+  set_folds({ { 3, 8, false } })
+  vim.fn.setreg('q', 'zddd')
+  t.forget()
+  vim.v.errmsg = ''
+  pcall(t.type, '15G@q')
+  t.eq({}, fold_commands())
+  t.eq(20, vim.fn.line('$'), 'the macro stopped at the error: dd did not run')
+  t.eq('E490', vim.v.errmsg:sub(1, 4))
+end)
+
+t.test('Eclipse\'s own list is told back after the redraw: the read brings the cursor back', function()
+  enabled()
+  lines(20)
+  set_folds({ { 3, 8, false } })
+  package.loaded['neovim4eclipse.folds'].poll_after_redraw()
+  set_folds({ { 3, 8, true } }) -- Eclipse collapsed it, maybe around Neovim's cursor
+  t.eq(true, package.loaded['neovim4eclipse.folds'].poll_after_redraw())
+  t.eq(false, package.loaded['neovim4eclipse.folds'].poll_after_redraw(), 'once')
+end)
+
+t.test('a fold command carries its first and last line\'s text, a NUL as Eclipse has it', function()
+  enabled_with_host_commands()
+  local buf = lines(20)
+  set_folds({ { 3, 8, false } })
+  vim.api.nvim_buf_set_lines(buf, 9, 11, false, { 'ten\0with a NUL', 'eleven' })
+  t.forget()
+  t.type('10Gzfj')
+  t.eq({ { buf, 'zf', 10, 11, 'ten\0with a NUL', 'eleven' } }, t.sent('eclipse_fold_command'))
+end)
+
+t.test('zf, zF, zd, zD and zE name their lines to Eclipse and change no fold in Neovim', function()
+  enabled_with_host_commands()
+  local buf = lines(20)
   set_folds({ { 3, 8, true } })
-  for _, line in ipairs({ ':10,12fold<CR>', ':10,12fo<CR>', ':fold<CR>' }) do
-    vim.v.errmsg = ''
-    t.type(line)
-    -- Neovim puts its own words in front of an error a Lua command raises (host_commands' fail).
-    t.eq('Lua :command callback: fold: ' .. REFUSED, vim.v.errmsg, line)
-    t.eq({ '3-8' }, shown_closed(), line)
-    t.eq(0, vim.fn.foldlevel(11), line .. ' made no fold')
+  for _, case in ipairs({
+    { '10Gzfj', 'zf', 10, 11 },
+    { '10G2zfj', 'zf', 10, 12 }, -- the count goes to the motion, as in Vim
+    { '10Gzfip', 'zf', 1, 20 }, -- a text object: the paragraph is every line
+    { '3Gzfj', 'zf', 3, 9 }, -- from a closed fold: j steps over it, and the fold counts whole
+    { '10GzF', 'zf', 10, 10 }, -- one line: Eclipse makes no fold of it
+    { '10G3zF', 'zf', 10, 12 },
+    { '3GzF', 'zf', 3, 8 }, -- on a closed fold: the fold's lines
+    { '3Gzd', 'zd', 3, 3 },
+    { '3GzD', 'zD', 3, 3 },
+    { '1GzE', 'zE', 1, 1 },
+  }) do
+    t.forget()
+    t.type(case[1])
+    t.eq({ { buf, case[2], case[3], case[4] } }, fold_commands(), case[1])
+    t.eq({ '3-8' }, shown_closed(), case[1] .. ' changed no fold in Neovim')
+    t.eq(0, vim.fn.foldlevel(11), case[1] .. ' made no fold in Neovim')
   end
-  t.eq({}, t.commands(), 'nothing reaches Eclipse')
+end)
+
+t.test('in visual mode they name the selected lines and leave visual mode', function()
+  enabled_with_host_commands()
+  local buf = lines(20)
+  set_folds({ { 3, 8, true } })
+  for _, case in ipairs({
+    { '10GVjzf', 'zf', 10, 11 },
+    { '11GVkzF', 'zf', 10, 11 }, -- zF in visual mode is zf; a selection made upwards
+    { '10GVjzd', 'vzd', 10, 11 },
+    { '10GVjzD', 'vzD', 10, 11 },
+    { '10GVzE', 'zE', 10, 10 },
+    { '2GVjzf', 'zf', 2, 8 }, -- onto a closed fold: all of it
+  }) do
+    t.forget()
+    t.type(case[1])
+    t.eq({ { buf, case[2], case[3], case[4] } }, fold_commands(), case[1])
+    t.eq('n', vim.api.nvim_get_mode().mode, case[1] .. ' left visual mode')
+    t.eq({ '3-8' }, shown_closed(), case[1])
+  end
+end)
+
+t.test('in a macro, the keys after a visual zf run in normal mode, as after Vim\'s zf', function()
+  enabled_with_host_commands()
+  local buf = lines(20)
+  set_folds({ { 3, 8, false } })
+  vim.fn.setreg('q', 'Vjzfjdd')
+  t.forget()
+  t.type('10G@q')
+  t.eq({ { buf, 'zf', 10, 11 } }, fold_commands())
+  t.eq(19, vim.fn.line('$'), 'dd deleted one line, not a selection')
+  t.eq({ 'line 10', 'line 12' }, vim.api.nvim_buf_get_lines(0, 9, 11, false),
+    'zf put the cursor on line 10, where the selection starts; j, then dd: line 11 is gone')
+end)
+
+t.test('the fold keys in visual mode leave the cursor where the selection starts, as Vim\'s do', function()
+  enabled_with_host_commands()
+  lines(20)
+  set_folds({ { 3, 8, false } })
+  -- Probed with Neovim's own zf in a buffer of its own: { keys, cursor after }.
+  for _, case in ipairs({
+    { '10G4|Vjzf', { 10, 0 } },
+    { '11G6|Vkzf', { 10, 5 } },
+    { '10G4|V6|zf', { 10, 0 } },
+    { '10G4|vjzf', { 10, 3 } },
+    { '11G6|vkzf', { 10, 5 } },
+    { '10G6|<C-v>j2|zf', { 10, 1 } },
+    { '11G6|Vkzd', { 10, 5 } },
+  }) do
+    t.type(case[1])
+    t.eq('n', vim.api.nvim_get_mode().mode, case[1])
+    t.eq(case[2], vim.api.nvim_win_get_cursor(0), case[1])
+  end
+end)
+
+t.test('after a visual fold key the selection is kept for gv, and a block starts at its screen column', function()
+  enabled_with_host_commands()
+  local buf = lines(20)
+  set_folds({ { 3, 6, true } })
+  t.type('10G4|Vjzf')
+  t.eq({ 10, 11 }, { vim.fn.line("'<"), vim.fn.line("'>") }, 'both lines, as Neovim\'s own zf keeps them')
+  -- Probed with Neovim's own zf: { keys, cursor after }. A tab and multibyte characters before the
+  -- block's left edge, `$`, and a start inside the closed fold 3-6.
+  vim.api.nvim_buf_set_lines(buf, 10, 15, false, { '\tabc def', 'aé€bcdefghij', 'xy', '\t\tfoo bar baz', 'abcdefghijklmnop' })
+  for _, case in ipairs({
+    { '12G$<C-v>kzf', { 11, 4 } },
+    { '15G10|<C-v>kkkzf', { 12, 12 } },
+    { '12G6|<C-v>j$zf', { 12, 3 } },
+    { '5GVjzf', { 3, 0 } },
+  }) do
+    t.type(case[1])
+    t.eq(case[2], vim.api.nvim_win_get_cursor(0), case[1])
+  end
+end)
+
+t.test('. after zf in a buffer Eclipse does not fold makes Neovim\'s own fold there', function()
+  enabled_with_host_commands()
+  lines(20)
+  set_folds({ { 3, 8, false } })
+  t.type('10Gzfj')
+  local other = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_lines(other, 0, -1, false, { 'a', 'b', 'c', 'd' })
+  vim.api.nvim_win_set_buf(0, other)
+  vim.wo.foldmethod = 'manual'
+  t.forget()
+  t.type('2G.')
+  t.eq({}, fold_commands(), 'nothing for Eclipse')
+  t.eq(2, vim.fn.foldclosed(2), 'Neovim folded lines 2-3 itself')
+  t.eq(3, vim.fn.foldclosedend(2))
+end)
+
+t.test(':fold names its lines to Eclipse as zf does, with a range, abbreviated or none', function()
+  enabled_with_host_commands()
+  local buf = lines(20)
+  set_folds({ { 3, 8, true } })
+  for _, case in ipairs({ { ':10,12fold<CR>', 10, 12 }, { ':10,12fo<CR>', 10, 12 }, { '14G:fold<CR>', 14, 14 } }) do
+    t.forget()
+    vim.v.errmsg = ''
+    t.type(case[1])
+    t.eq({ { buf, 'zf', case[2], case[3] } }, fold_commands(), case[1])
+    t.eq('', vim.v.errmsg, case[1])
+    t.eq(0, vim.fn.foldlevel(11), case[1] .. ' made no fold in Neovim')
+  end
+  t.eq({}, t.commands(), 'no command for Eclipse to run: only the fold command')
 end)
 
 t.test(':fold beside another command on a line refuses the whole line, as any command for Eclipse', function()
@@ -629,7 +828,7 @@ t.test('in a buffer whose editor cannot fold, zf and :fold are Neovim\'s', funct
   t.eq(1, vim.fn.foldlevel(6), ':fold made one')
 end)
 
-t.test('the refusing mappings go when the editor stops folding, and z alone is never mapped', function()
+t.test('the mappings go when the editor stops folding, and z alone is never mapped', function()
   enabled_with_host_commands()
   local buf = lines(20)
   set_folds({ { 3, 8, false } })
@@ -640,12 +839,12 @@ t.test('the refusing mappings go when the editor stops folding, and z alone is n
     t.ok(vim.fn.maparg('z' .. key, 'x', false, true).buffer == 1, 'z' .. key .. ' in visual mode too')
   end
   t.eq({}, vim.fn.maparg('z', 'n', false, true), 'z alone is free: for the user\'s mappings, and a menu of z keys')
-  -- What such a menu shows for each key: the command, and that it is off here.
-  t.eq('Create fold: not here, Eclipse defines the folds', vim.fn.maparg('zf', 'n', false, true).desc)
-  t.eq('Create fold for lines: not here, Eclipse defines the folds', vim.fn.maparg('zF', 'n', false, true).desc)
-  t.eq('Delete fold: not here, Eclipse defines the folds', vim.fn.maparg('zd', 'n', false, true).desc)
-  t.eq('Delete folds, nested too: not here, Eclipse defines the folds', vim.fn.maparg('zD', 'x', false, true).desc)
-  t.eq('Delete all folds: not here, Eclipse defines the folds', vim.fn.maparg('zE', 'n', false, true).desc)
+  -- What such a menu shows for each key: what it does here.
+  t.eq('Create fold (in Eclipse too)', vim.fn.maparg('zf', 'n', false, true).desc)
+  t.eq('Create fold for lines (in Eclipse too)', vim.fn.maparg('zF', 'n', false, true).desc)
+  t.eq('Delete fold made with zf', vim.fn.maparg('zd', 'n', false, true).desc)
+  t.eq('Delete folds made with zf, nested too', vim.fn.maparg('zD', 'x', false, true).desc)
+  t.eq('Delete all folds made with zf', vim.fn.maparg('zE', 'n', false, true).desc)
   set_folds({})
   t.eq({}, vim.fn.maparg('zE', 'n', false, true), 'unmapped in buffer ' .. buf)
   t.eq({}, vim.fn.maparg('zf', 'x', false, true))
@@ -655,6 +854,19 @@ end)
 -- the key watcher's, which reads Neovim's pending command as 'showcmd' shows it. Neovim keeps that
 -- text only while a UI is attached, and these specs run without one: NeovimFoldsIntegrationTest
 -- covers the watcher, through a session.
+
+t.test('an editor that folds but has no fold yet is mirrored: zf goes to Eclipse, Neovim folds nothing', function()
+  enabled_with_host_commands()
+  local buf = lines(20)
+  set_folds({}, nil, true)
+  t.eq(true, vim.b.neovim4eclipse_folds, 'mirrored')
+  t.eq(true, vim.wo.foldenable)
+  t.eq('manual', vim.wo.foldmethod)
+  t.forget()
+  t.type('3Gzfj')
+  t.eq({ { buf, 'zf', 3, 4 } }, fold_commands())
+  t.eq(0, vim.fn.foldlevel(3), 'no fold in Neovim: Eclipse makes it')
+end)
 
 t.test('in a buffer that is not mirrored zE is Neovim\'s again', function()
   enabled_with_host_commands()
@@ -690,20 +902,6 @@ t.test('showcmd is turned on again when it is turned off: the key watcher reads 
     said = said + 1
   end
   t.eq(1, said, 'the reason is given once')
-end)
-
-t.test('zE and zF in visual mode show the error, leave visual mode and change no fold', function()
-  enabled_with_host_commands()
-  lines(20)
-  set_folds({ { 3, 8, true } })
-  for _, keys in ipairs({ '10GVjzF', '10GVzE' }) do
-    vim.v.errmsg = ''
-    t.type(keys)
-    t.eq('z' .. keys:sub(-1) .. ': ' .. REFUSED, vim.v.errmsg, keys)
-    t.eq('n', vim.api.nvim_get_mode().mode, keys)
-    t.eq({ '3-8' }, shown_closed(), keys .. ' left the folds alone')
-    t.eq(0, vim.fn.foldlevel(10), keys .. ' made no fold')
-  end
 end)
 
 t.test('other z commands pass through, with their count', function()

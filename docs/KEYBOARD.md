@@ -202,12 +202,12 @@ Word Completion stays on `Alt+/`.
   such as `F3` (Open Declaration) and most `Ctrl+Shift+...` and `Alt+Shift+...` shortcuts.
 - The `z` fold commands (`zo`, `zc`, `zM`, ...) are Neovim's like any normal-mode key. In an editor
   that folds they act on Eclipse's folds, which are mirrored into Neovim. There `zf`, `zF`, `zd`,
-  `zD` and `zE` and `:fold` show `zf: Eclipse defines the folds in this editor` instead, since
-  Eclipse decides where folds are (docs/USER_GUIDE.md, "Folding"). The keys are caught by buffer-local
-  mappings of the two keys, and, when they are typed too slowly for a mapping, by a key watcher
-  that drops the second key while Neovim's pending command is `z` (docs/design/FOLDING.md, 3.5);
-  `:fold` is refused when its line runs, like the host
-  commands. In an editor that cannot fold they are Neovim's own.
+  `zD`, `zE` and `:fold` go to Eclipse, which holds the folds: `zf` makes a fold in Eclipse (and so
+  in Neovim), and `zd`, `zD` and `zE` delete only such folds (docs/USER_GUIDE.md, "Folding"). The
+  keys are caught by buffer-local mappings of the two keys, and, when they are typed too slowly for
+  a mapping, by a key watcher that drops the second key while Neovim's pending command is `z` and
+  does what the mapping does (docs/design/FOLDING.md, 3.5); `:fold` is caught when its line runs,
+  like the host commands. In an editor that cannot fold they are Neovim's own.
 - Keys Eclipse has no binding for reach Neovim in normal and visual mode: `Alt+letter` as `<A-x>`
   (`Alt+Shift+A` as `<A-A>`, `Alt+1` as `<A-1>`, `Alt+<` as `<A-lt>`), `Ctrl` with a character that
   is no Vim Ctrl key as `<C-2>` or `<C-lt>`, arrows, `Home`, `End`, unbound function keys as `<F5>`

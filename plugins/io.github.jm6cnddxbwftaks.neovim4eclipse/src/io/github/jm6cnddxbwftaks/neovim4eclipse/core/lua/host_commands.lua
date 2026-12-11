@@ -78,14 +78,14 @@
 --    `nvim_parse_cmd()` gives it, or `nil` for an `:Eclipse name` typed or mapped as such. Such a
 --    line shows `name: reason` as an error, runs none of the command and tells Eclipse
 --    nothing. A built-in command cannot be mapped, so this is the only way to stop one. Example:
---    LuaScripts.FOLDS refuses `:fold` in buffers whose folds are Eclipse's, so `:3,5fold` shows
---    `fold: Eclipse defines the folds in this editor`; LuaScripts.WINDOW_COMMANDS refuses
---    `:tabonly!` (`:tabonly` it translates: step 5).
+--    LuaScripts.WINDOW_COMMANDS refuses `:tabonly!` (`:tabonly` it translates: step 5).
 -- 5. Translated commands. `translate(name, fn)`: a built-in command that Eclipse carries out in a
 --    form of its own. `fn(p)` returns the words Eclipse carries out instead (the command's name,
---    then its arguments), or `nil` and why the command may not run, or nothing for the usual
---    handling (the table's command of that name, else Neovim). Example: LuaScripts.WINDOW_COMMANDS
---    turns `:vsplit` into `window split left same`, having read `'splitright'`. The words go to
+--    then its arguments), or `nil` and why the command may not run, or a function that Neovim
+--    calls instead of the command (nothing of it reaches Eclipse as a command), or nothing for the
+--    usual handling (the table's command of that name, else Neovim). Example: LuaScripts.WINDOW_COMMANDS
+--    turns `:vsplit` into `window split left same`, having read `'splitright'`. LuaScripts.FOLDS turns `:3,5fold`, in a
+--    buffer whose folds are Eclipse's, into a function that names lines 3-5 to Eclipse. The words go to
 --    Eclipse as they are: never written into a line, never expanded again.
 --    `file_name(args)` reads a file argument as `:e` reads its name, for such a script.
 -- 6. Commands Neovim owns here. `neovim_owns(name, p)` is the one rule for when a command that is
@@ -745,6 +745,8 @@ vim.api.nvim_create_user_command('Eclipse', function(o)
       ran, err = pcall(vim.api.nvim_command, text)
     elseif form.neovim then
       ran, err = pcall(vim.api.nvim_command, form.neovim)
+    elseif form.run then
+      ran, err = pcall(form.run)
     elseif form.refuse then
       ran, err = pcall(fail, form.refuse)
     else
@@ -1001,6 +1003,8 @@ end
 -- - { neovim = text }: Neovim runs `text` instead (`buffer 3` for :e of a file another editor
 --   has open);
 -- - { refuse = message }: it may not run, and none of it does (:2tabclose, a hook's refusal).
+-- - { run = fn }: Neovim calls `fn` instead (a `translate` hook's function: `:3,5fold` in a buffer
+--   whose folds are Eclipse's names lines 3-5 to Eclipse, LuaScripts.FOLDS);
 -- With `dry`, at Enter, only whether the command may be Eclipse's (true or nil), from its name and
 -- the shape of its arguments: nothing that may change before it runs is read then (no file name
 -- expanded, no translation asked, no buffer looked up), and :Eclipse ++run decides it for real
@@ -1022,6 +1026,9 @@ function eclipse_form(p, dry)
   end
   if translations[p.cmd] then
     local words, why = translations[p.cmd](p)
+    if type(words) == 'function' then
+      return { run = words } -- Neovim runs the function instead (:fold in a mirrored buffer)
+    end
     for _, word in ipairs(words or {}) do
       -- Eclipse cannot show a name with a line break (a buffer named after a cloned
       -- repository's file with one in it), as for :e (file_words).

@@ -131,18 +131,21 @@ public final class FoldRegions {
 
     /**
      * {@code SET_FOLDS}' arguments: the buffer number, the list's number (which Neovim reports back
-     * with the folds' state, editor/FoldMirror), the number of the list before ({@link Kept}), then
-     * four per fold: first line, last line, {@code "1"} if collapsed (else {@code "0"}), and its
-     * index in the list before if it keeps Neovim's state (else {@code "-1"}). Example: buffer 3 with
-     * a collapsed fold over lines 2-5 and one over 7-9 that was fold 4 of list 6, sent as list 7,
-     * gives {@code ["3", "7", "6", "2", "5", "1", "-1", "7", "9", "0", "4"]}. An empty list gives the
-     * first three alone, which tells Neovim the editor cannot fold.
+     * with the folds' state, editor/FoldMirror), the number of the list before ({@link Kept}),
+     * {@code "1"} if the editor folds (else {@code "0"}), then four per fold: first line, last line,
+     * {@code "1"} if collapsed (else {@code "0"}), and its index in the list before if it keeps
+     * Neovim's state (else {@code "-1"}). Example: buffer 3 with a collapsed fold over lines 2-5 and
+     * one over 7-9 that was fold 4 of list 6, sent as list 7, gives
+     * {@code ["3", "7", "6", "1", "2", "5", "1", "-1", "7", "9", "0", "4"]}. Whether the editor
+     * folds is apart from the list: an editor that folds may have no fold yet (a plain text in the
+     * Generic Editor), and there {@code zf} is still the editor's to make.
      */
-    public static List<String> toLuaArgs(int bufnr, long list, List<Fold> folds, Kept kept) {
-        List<String> args = new ArrayList<>(3 + LUA_ARGS_PER_FOLD * folds.size());
+    public static List<String> toLuaArgs(int bufnr, long list, boolean folding, List<Fold> folds, Kept kept) {
+        List<String> args = new ArrayList<>(4 + LUA_ARGS_PER_FOLD * folds.size());
         args.add(String.valueOf(bufnr));
         args.add(String.valueOf(list));
         args.add(String.valueOf(kept.previousList()));
+        args.add(folding ? "1" : "0");
         for (int i = 0; i < folds.size(); i++) {
             Fold fold = folds.get(i);
             args.add(String.valueOf(fold.firstLine()));

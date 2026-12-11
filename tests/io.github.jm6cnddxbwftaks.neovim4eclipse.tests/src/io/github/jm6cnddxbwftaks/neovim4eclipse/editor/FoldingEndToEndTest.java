@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 
 /**
  * Folding with Neovim's {@code z} commands in an editor that folds (docs/design/FOLDING.md), here
@@ -482,13 +483,56 @@ class FoldingEndToEndTest extends EndToEndTestBase {
         assertEquals(2, ((Number) SessionProbe.lua(session, "return vim.fn.foldlevel(7)")).intValue(), "n is there too");
     }
 
+    /** Whether a fold made by hand starts on {@code line1}. */
+    private boolean handFoldOn(int line1) {
+        try {
+            return foldOn(line1) instanceof FoldMirror.HandFold;
+        } catch (AssertionError none) {
+            return false;
+        }
+    }
+
+    /**
+     * {@code zf} makes a fold in Eclipse, collapsed, which Neovim closes too, with Eclipse's caret on
+     * it; {@code zd} deletes it in both; {@code zd} on a fold the editor made deletes nothing and says
+     * why in Neovim's line (docs/design/FOLDING.md, 3.5).
+     */
     @Test
-    void zfShowsAnErrorInNeovimsLineAndMakesNoFold() {
-        typeSlowly(foldWidget, "Gzf");
-        waitUntil("the error in Neovim's line", TIMEOUT_MS,
-                () -> shownText().contains("zf: Eclipse defines the folds in this editor"),
-                () -> "; Neovim shows " + shownText());
-        assertEquals(0, ((Number) SessionProbe.lua(session, "return vim.fn.foldlevel(10)")).intValue());
+    void zfMakesAFoldInBothAndZdDeletesItButNotTheEditorsOwn() {
+        typeSlowly(foldWidget, "3Gzfj"); // "one" and "two", inside m
+        waitUntil("a hand fold on lines 3-4, collapsed in Eclipse and closed in Neovim", TIMEOUT_MS,
+                () -> handFoldOn(3) && foldOn(3).isCollapsed() && closedInNeovim(3),
+                () -> "; Eclipse: " + (handFoldOn(3) ? "a hand fold" : "none") + ", Neovim: "
+                        + SessionProbe.lua(session, "return vim.fn.foldclosed(3) .. '-' .. vim.fn.foldclosedend(3)"));
+        assertEquals(4, ((Number) SessionProbe.lua(session, "return vim.fn.foldclosedend(3)")).intValue());
+        waitUntil("Eclipse's caret on the fold's line", TIMEOUT_MS, () -> caretLine() == 3, () -> "; caret on " + caretLine());
+
+        typeSlowly(foldWidget, "zd");
+        waitUntil("the hand fold gone from both", TIMEOUT_MS,
+                () -> !handFoldOn(3) && ((Number) SessionProbe.lua(session, "return vim.fn.foldlevel(3)")).intValue() == 2,
+                () -> "; Neovim's level on line 3: " + SessionProbe.lua(session, "return vim.fn.foldlevel(3)"));
+
+        typeSlowly(foldWidget, "2Gzd");
+        waitUntil("the reason in Neovim's line", TIMEOUT_MS,
+                () -> shownText().contains("zd: " + HandFolds.ECLIPSE_FOLD), () -> "; Neovim shows " + shownText());
+        assertEquals(2, ((Number) SessionProbe.lua(session, "return vim.fn.foldlevel(3)")).intValue(), "m is still a fold");
+    }
+
+    /**
+     * A hand fold collapsed around Neovim's cursor: the cursor's line is hidden in both, and Eclipse's
+     * caret comes to the fold's line, as Neovim shows its cursor there. The redraw after the fold
+     * arrives in Neovim tells Eclipse, whose read brings the cursor (docs/design/FOLDING.md, 3.1).
+     */
+    @Test
+    void aHandFoldAroundTheCursorPutsTheCaretOnItsLine() {
+        typeSlowly(foldWidget, "4G:3,4fold\r");
+        waitUntil("a hand fold on lines 3-4, collapsed in Eclipse and closed in Neovim", TIMEOUT_MS,
+                () -> handFoldOn(3) && foldOn(3).isCollapsed() && closedInNeovim(3),
+                () -> "; Eclipse: " + (handFoldOn(3) ? "hand fold, collapsed " + foldOn(3).isCollapsed() : "none")
+                        + ", caret " + caretLine() + "; Neovim: " + SessionProbe.lua(session, "return vim.fn.foldclosed(3) .. ' ' .. vim.v.errmsg .. ' | '"
+                        + " .. vim.fn.execute('messages') .. ' | ' .. vim.fn.histget(':', -1)"));
+        waitUntil("Eclipse's caret on the fold's line", TIMEOUT_MS, () -> caretLine() == 3, () -> "; caret on " + caretLine());
+        assertEquals(4, ((Number) SessionProbe.lua(session, "return vim.fn.line('.')")).intValue(), "Neovim's cursor stays");
     }
 
     @Test

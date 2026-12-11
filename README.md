@@ -240,7 +240,7 @@ where the table says otherwise. `0` or `false` turns a part off:
 | Name | What it does |
 |------|--------------|
 | `vim.g.neovim4eclipse_ide_keys = 0` | Keeps Neovim's own `gd`, `Ctrl-]`, `K`, `grn`, `gra`, `grr`, `gri`, `grt`, `gO`, `gt`, `gT` instead of Eclipse's Open Declaration, Rename and the others; `ZZ` and `ZQ` stay Eclipse's ([docs/KEYBOARD.md](docs/KEYBOARD.md)) |
-| `vim.g.neovim4eclipse_folds = 0` | Leaves Neovim's folding alone: Eclipse's folds are not copied, and no `z` key is refused ([Folding](docs/USER_GUIDE.md#folding-zo-zc-zm)) |
+| `vim.g.neovim4eclipse_folds = 0` | Leaves Neovim's folding alone: Eclipse's folds are not copied, and no `z` key goes to Eclipse ([Folding](docs/USER_GUIDE.md#folding-zo-zc-zm)) |
 | `vim.g.neovim4eclipse_problems = 0` | Eclipse's errors and warnings are not sent to Neovim, so `]d` and `[d` are Neovim's own ([Problems](docs/USER_GUIDE.md#problems-d-d)) |
 | `vim.g.neovim4eclipse_search_highlight = 0` | The editor does not highlight search matches; search itself works as before ([Command line](docs/USER_GUIDE.md#command-line---)) |
 | `vim.g.neovim4eclipse_highlights = 0` | The editor does not show the flash after a yank, your `:match` highlights or a jump plug-in's labels ([Command line](docs/USER_GUIDE.md#command-line---)) |
@@ -372,13 +372,15 @@ gets in your way:
    though, and keeps showing `-- NORMAL --` whatever Neovim's mode is. Turn Vrapper off with its
    toolbar button, or uninstall it, to avoid the second display. Other Vim emulations have not
    been tried.
-6. **`zf`, `zF`, `zd`, `zD` and `zE` are refused in editors that fold**, since Eclipse defines the
-   folds there, however slowly the two keys are typed. Every other `z` command is Neovim's, your
-   own mappings that start with `z` run, and a plug-in that lists what can follow `z` (which-key)
-   shows its menu. For this the plug-in keeps Neovim's `'showcmd'` on: it reads Neovim's pending
-   command through it, and turns it on again if it is turned off. Not covered: `:normal! zE` or a
-   `nnoremap` to `zE` still reach Neovim's own `zE`, and so does a key that `'langmap'` turns into
-   one of the five when it is typed slowly after `z`. Other buffers are not affected, and
+6. **`zf`, `zF`, `zd`, `zD`, `zE` and `:fold` go to Eclipse in editors that fold**, since Eclipse defines the
+   folds there, however slowly the two keys are typed: `zf` makes a fold in Eclipse, kept until
+   `zd`, until its lines are deleted or until the editor closes, and `zd`, `zD` and `zE` delete
+   only such folds, never one the editor made. Every other `z` command is Neovim's, your own mappings that start with `z` run, and
+   a plug-in that lists what can follow `z` (which-key) shows its menu. For this the plug-in keeps
+   Neovim's `'showcmd'` on: it reads Neovim's pending command through it, and turns it on again if
+   it is turned off. Not covered: `:normal! zE` or a `nnoremap` to `zE` still reach Neovim's own
+   `zE`, and so does a key that `'langmap'` turns into one of the five when it is typed slowly
+   after `z`. Other buffers are not affected, and
    `vim.g.neovim4eclipse_folds = 0` leaves these keys alone everywhere.
 7. **Neovim plug-ins that draw: floating windows work, IDE-like plug-ins are best effort.**
    Eclipse draws the editor, not Neovim, so it shows only some of what plug-ins draw.

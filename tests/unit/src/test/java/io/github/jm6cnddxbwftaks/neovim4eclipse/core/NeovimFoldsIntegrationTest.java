@@ -22,6 +22,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions.Region;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
 
 /**
@@ -75,7 +76,7 @@ class NeovimFoldsIntegrationTest {
         }
         s.setBufferLines(lines);
         AtomicBoolean skipped = new AtomicBoolean();
-        s.setFoldsAsync(doc, LIST, CLASS, FoldRegions.Kept.NONE, () -> skipped.set(true));
+        s.setFoldsAsync(doc, LIST, true, CLASS, FoldRegions.Kept.NONE, () -> skipped.set(true));
         waitFor(() -> mirrored(s), "the folds to arrive");
         NeovimBarrier.pass(s);
         assertFalse(skipped.get(), "set: no skip heard");
@@ -116,7 +117,7 @@ class NeovimFoldsIntegrationTest {
                     throw new IllegalStateException(e);
                 }
             });
-            s.setFoldsAsync(doc, LIST, FoldRegions.forNeovim(List.of(new Region(2, 3, true))), FoldRegions.Kept.NONE, () -> { });
+            s.setFoldsAsync(doc, LIST, true, FoldRegions.forNeovim(List.of(new Region(2, 3, true))), FoldRegions.Kept.NONE, () -> { });
             waitFor(() -> mirrored(s), "the folds to arrive");
             assertEquals(2, ((Number) s.lua("return vim.fn.foldclosed(3)")).intValue());
         }
@@ -166,7 +167,7 @@ class NeovimFoldsIntegrationTest {
             s.showBuffer(other);
             s.setBufferLines(List.of("a", "b", "c"));
             AtomicBoolean skipped = new AtomicBoolean();
-            s.setFoldsAsync(doc, LIST + 1, CLASS, FoldRegions.Kept.NONE, () -> skipped.set(true));
+            s.setFoldsAsync(doc, LIST + 1, true, CLASS, FoldRegions.Kept.NONE, () -> skipped.set(true));
             waitFor(skipped::get, "the skip heard");
             assertEquals(LIST, ((Number) s.lua("return vim.b[" + doc.bufnr() + "].neovim4eclipse_folds_list")).longValue(),
                     "Neovim keeps the list before");
@@ -189,15 +190,29 @@ class NeovimFoldsIntegrationTest {
             keys(s, "3", "G", "z", "c");
             heard.clear();
 
-            s.setFoldsAsync(doc, LIST + 1, CLASS, new FoldRegions.Kept(LIST, Map.of(0, 0, 1, 1, 2, 2)), () -> { });
+            s.setFoldsAsync(doc, LIST + 1, true, CLASS, new FoldRegions.Kept(LIST, Map.of(0, 0, 1, 1, 2, 2)), () -> { });
             waitFor(() -> heard.contains(new FoldState(doc.bufnr(), LIST + 1, List.of(1))), "the kept state to be heard");
 
             heard.clear();
-            s.setFoldsAsync(doc, LIST + 2, CLASS, new FoldRegions.Kept(LIST + 1, Map.of(0, 0, 2, 2)), () -> { }); // Eclipse expanded the method
+            s.setFoldsAsync(doc, LIST + 2, true, CLASS, new FoldRegions.Kept(LIST + 1, Map.of(0, 0, 2, 2)), () -> { }); // Eclipse expanded the method
             NeovimBarrier.pass(s);
             assertEquals(-1, ((Number) s.lua("return vim.fn.foldclosed(3)")).intValue(), "Eclipse's state");
             assertTrue(heard.stream().allMatch(f -> f.list() != LIST + 2 || f.closed().isEmpty()),
                     "as Eclipse has it: nothing else to hear; heard " + heard);
+        }
+    }
+
+    /** zd where Neovim shows no fold is Neovim's own: E490 at once, nothing sent, nothing changed. */
+    @Test
+    void zdWhereThereIsNoFoldIsNeovimsOwnError() throws Exception {
+        try (NeovimSession s = start()) {
+            documentWithFolds(s);
+            List<HandFolds.Command> heard = foldCommands(s);
+            withoutTheMappings(s); // the slow route; the mapping's is in folds_spec.lua
+            keys(s, "2", "5", "G", "z", "d");
+            NeovimBarrier.pass(s);
+            assertTrue(heard.isEmpty(), "nothing for Eclipse: " + heard);
+            assertTrue(String.valueOf(s.lua("return vim.v.errmsg")).startsWith("E490"), "Neovim's own error");
         }
     }
 
@@ -315,25 +330,69 @@ class NeovimFoldsIntegrationTest {
         }
     }
 
+    /** The fold commands Neovim sends (zf, zd, zE, :fold), as the session hears them. */
+    /**
+     * The fold commands heard, by kind and lines; the lines' texts are checked once
+     * ({@code aFoldCommandCarriesTheTextOfItsFirstAndLastLine}) and left out here.
+     */
+    private static List<HandFolds.Command> foldCommands(NeovimSession s) {
+        List<HandFolds.Command> heard = new CopyOnWriteArrayList<>();
+        s.addFoldCommandListener(c -> heard.add(new HandFolds.Command(c.bufnr(), c.kind(), c.first(), c.last())));
+        return heard;
+    }
+
+    @Test
+    void aFoldCommandCarriesTheTextOfItsFirstAndLastLine() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer doc = documentWithFolds(s);
+            List<HandFolds.Command> heard = new CopyOnWriteArrayList<>();
+            s.addFoldCommandListener(heard::add);
+            s.lua("vim.api.nvim_buf_set_lines(0, 24, 26, false, { 'first\\0with a NUL', 'last' })");
+            keys(s, "2", "5", "G", "z", "f", "j");
+            waitFor(() -> !heard.isEmpty(), "zfj sent");
+            assertEquals(List.of(new HandFolds.Command(doc.bufnr(), HandFolds.Kind.CREATE, 25, 26, "first\0with a NUL", "last")),
+                    heard, "a NUL as Eclipse has it");
+        }
+    }
+
+    /** Types {@code typed} and checks that exactly {@code expected} was sent, and no fold changed in Neovim. */
+    private static void sends(NeovimSession s, List<HandFolds.Command> heard, String typed, HandFolds.Command expected)
+            throws Exception {
+        String levels = foldLevels(s);
+        heard.clear();
+        keys(s, typed.split(""));
+        waitFor(() -> !heard.isEmpty(), typed + " sent");
+        NeovimBarrier.pass(s);
+        assertEquals(List.of(expected), heard, typed);
+        assertEquals(levels, foldLevels(s), typed + " changed no fold in Neovim: Eclipse decides");
+        assertEquals("n", s.lua("return vim.api.nvim_get_mode().mode"), typed);
+    }
+
+    private static HandFolds.Command command(DocumentBuffer doc, HandFolds.Kind kind, int first, int last) {
+        return new HandFolds.Command(doc.bufnr(), kind, first, last);
+    }
+
     /**
      * A person pausing between {@code z} and {@code E} longer than {@code 'timeoutlen'} (the
-     * Neovim's default, 1000 ms): with mappings of the two keys, Neovim gave up waiting, ran its own
-     * {@code zE} and deleted every fold. After the pause {@code z} is Neovim's own pending command,
-     * and the key watcher drops the {@code E} typed then. The pause is the point of this test, so it
-     * sleeps: it is not a wait for an outcome (AGENTS.md, "Rules the code depends on").
+     * Neovim's default, 1000 ms): with only mappings of the two keys, Neovim gave up waiting, ran its
+     * own {@code zE} and deleted every fold. After the pause {@code z} is Neovim's own pending
+     * command, and the key watcher drops the {@code E} typed then and sends the command to Eclipse,
+     * as the mapping does. The pause is the point of this test, so it sleeps: it is not a wait for an
+     * outcome (AGENTS.md, "Rules the code depends on").
      */
     @Test
-    void aSlowZEIsRefusedToo() throws Exception {
+    void aSlowZEGoesToEclipseToo() throws Exception {
         try (NeovimSession s = start()) {
-            documentWithFolds(s);
-            Object levels = s.lua("local r = {} for l = 1, 16 do r[#r+1] = vim.fn.foldlevel(l) end return table.concat(r)");
+            DocumentBuffer doc = documentWithFolds(s);
+            List<HandFolds.Command> heard = foldCommands(s);
+            String levels = foldLevels(s);
             long pause = ((Number) s.lua("return vim.o.timeoutlen")).longValue() + 200;
             keys(s, "3", "G", "z");
             Thread.sleep(pause);
             keys(s, "E");
-            assertEquals(levels, s.lua("local r = {} for l = 1, 16 do r[#r+1] = vim.fn.foldlevel(l) end return table.concat(r)"),
-                    "every fold is still there");
-            waitFor(() -> "zE: Eclipse defines the folds in this editor".equals(errmsg(s)), "the refusal said");
+            waitFor(() -> !heard.isEmpty(), "zE sent");
+            assertEquals(List.of(new HandFolds.Command(doc.bufnr(), HandFolds.Kind.DELETE_ALL, 3, 3)), heard);
+            assertEquals(levels, foldLevels(s), "every fold is still there");
         }
     }
 
@@ -358,42 +417,58 @@ class NeovimFoldsIntegrationTest {
         return String.valueOf(s.lua("local r = {} for l = 1, 30 do r[#r+1] = vim.fn.foldlevel(l) end return table.concat(r)"));
     }
 
+    /** As the mappings do, with a count and a register before the z too; zf starts Neovim's operator. */
     @Test
-    void aFoldKeyAfterNeovimsOwnPendingZIsDroppedWithACountAndARegisterToo() throws Exception {
+    void aFoldKeyAfterNeovimsOwnPendingZIsSentWithACountAndARegisterToo() throws Exception {
         try (NeovimSession s = start()) {
-            documentWithFolds(s);
+            DocumentBuffer doc = documentWithFolds(s);
             withoutTheMappings(s);
-            String levels = foldLevels(s);
-            for (String typed : List.of("zE", "3Gzd", "3GzD", "25Gzfj", "25G2zF", "\"azE", "\"a3zE")) {
-                s.lua("vim.v.errmsg = ''");
-                keys(s, typed.split(""));
-                String key = typed.replaceAll(".*z(.).*", "$1");
-                waitFor(() -> ("z" + key + ": Eclipse defines the folds in this editor").equals(errmsg(s)),
-                        typed + " refused; v:errmsg is " + errmsg(s));
-                assertEquals(levels, foldLevels(s), typed + " left every fold as it was");
-                assertEquals("n", s.lua("return vim.api.nvim_get_mode().mode"), typed);
-            }
+            List<HandFolds.Command> heard = foldCommands(s);
+            sends(s, heard, "zE", command(doc, HandFolds.Kind.DELETE_ALL, 1, 1));
+            sends(s, heard, "3Gzd", command(doc, HandFolds.Kind.DELETE, 3, 3));
+            sends(s, heard, "3GzD", command(doc, HandFolds.Kind.DELETE_NESTED, 3, 3));
+            sends(s, heard, "25Gzfj", command(doc, HandFolds.Kind.CREATE, 25, 26));
+            sends(s, heard, "25G2zfj", command(doc, HandFolds.Kind.CREATE, 25, 27));
+            sends(s, heard, "25G2zF", command(doc, HandFolds.Kind.CREATE, 25, 26));
+            sends(s, heard, "\"azE", command(doc, HandFolds.Kind.DELETE_ALL, 25, 25));
+            sends(s, heard, "\"a3zE", command(doc, HandFolds.Kind.DELETE_ALL, 25, 25));
+            sends(s, heard, "25G2\"azF", command(doc, HandFolds.Kind.CREATE, 25, 26)); // a count before the register
+            sends(s, heard, "25G2\"a3zF", command(doc, HandFolds.Kind.CREATE, 25, 30)); // both counts, multiplied
+        }
+    }
+
+    /**
+     * The line is read when the fold key comes, before keys typed right behind it run: {@code z},
+     * then {@code d} and {@code jj} together name line 11 (in the fold 10-15), where the cursor
+     * was, not 13.
+     */
+    @Test
+    void aSlowFoldKeyNamesTheLineItWasTypedOnNotOneLaterKeysMovedTo() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer doc = documentWithFolds(s);
+            withoutTheMappings(s);
+            List<HandFolds.Command> heard = foldCommands(s);
+            keys(s, "1", "1", "G", "z");
+            s.input("djj");
+            waitFor(() -> !heard.isEmpty(), "zd sent");
+            assertEquals(List.of(command(doc, HandFolds.Kind.DELETE, 11, 11)), heard);
+            assertEquals(13, ((Number) s.lua("return vim.fn.line('.')")).intValue(), "jj ran after it");
         }
     }
 
     @Test
-    void inVisualModeTheKeyIsDroppedAndVisualModeLeftAndOtherKeysAfterZAreNeovims() throws Exception {
+    void inVisualModeTheSelectionIsSentAndVisualModeLeftAndOtherKeysAfterZAreNeovims() throws Exception {
         try (NeovimSession s = start()) {
-            documentWithFolds(s);
+            DocumentBuffer doc = documentWithFolds(s);
             withoutTheMappings(s);
-            String levels = foldLevels(s);
-            keys(s, "2", "5", "G", "V", "j", "z", "f");
-            waitFor(() -> "zf: Eclipse defines the folds in this editor".equals(errmsg(s)), "zf refused in visual mode");
-            assertEquals(levels, foldLevels(s), "no fold made");
-            assertEquals("n", s.lua("return vim.api.nvim_get_mode().mode"), "visual mode left, as a refused zf does");
-            for (String key : List.of("E", "F", "d", "D")) {
-                s.lua("vim.v.errmsg = ''");
-                keys(s, "3", "G", "V", "j", "z", key);
-                waitFor(() -> ("z" + key + ": Eclipse defines the folds in this editor").equals(errmsg(s)),
-                        "z" + key + " refused in visual mode");
-                assertEquals(levels, foldLevels(s), "z" + key + " changed no fold");
-                assertEquals("n", s.lua("return vim.api.nvim_get_mode().mode"), "z" + key);
-            }
+            List<HandFolds.Command> heard = foldCommands(s);
+            sends(s, heard, "25GVjzf", command(doc, HandFolds.Kind.CREATE, 25, 26));
+            sends(s, heard, "26GVkzf", command(doc, HandFolds.Kind.CREATE, 25, 26));
+            assertEquals(25, cursorLine(s), "the cursor where the selection starts, as after Vim's zf");
+            sends(s, heard, "3GVjzF", command(doc, HandFolds.Kind.CREATE, 3, 4));
+            sends(s, heard, "3GVjzd", command(doc, HandFolds.Kind.DELETE_SELECTED, 3, 4));
+            sends(s, heard, "3GVjzD", command(doc, HandFolds.Kind.DELETE_SELECTED_NESTED, 3, 4));
+            sends(s, heard, "3GVjzE", command(doc, HandFolds.Kind.DELETE_ALL, 3, 4));
             keys(s, "3", "G", "z", "c");
             assertEquals(3, ((Number) s.lua("return vim.fn.foldclosed(3)")).intValue(), "zc is Neovim's");
             keys(s, "z", "o");
@@ -423,17 +498,27 @@ class NeovimFoldsIntegrationTest {
 
     /**
      * One command from insert mode ({@code Ctrl-O}) is normal mode to Neovim (mode {@code niI}):
-     * a fold key after its pending {@code z} is dropped there too, and insert mode goes on.
+     * a fold key after its pending {@code z} is dropped and sent there too, and insert mode goes
+     * on. {@code zf} starts its operator as one more command from insert mode: its motion is a
+     * motion, not typed text.
      */
     @Test
-    void afterCtrlOInInsertModeTheKeyIsDroppedTooAndInsertModeGoesOn() throws Exception {
+    void afterCtrlOInInsertModeTheKeyIsSentTooAndInsertModeGoesOn() throws Exception {
         try (NeovimSession s = start()) {
-            documentWithFolds(s);
+            DocumentBuffer doc = documentWithFolds(s);
             withoutTheMappings(s);
+            List<HandFolds.Command> heard = foldCommands(s);
             String levels = foldLevels(s);
             keys(s, "2", "5", "G", "i", "<C-o>", "z", "E");
-            waitFor(() -> "zE: Eclipse defines the folds in this editor".equals(errmsg(s)), "zE refused after Ctrl-O");
+            waitFor(() -> !heard.isEmpty(), "zE sent after Ctrl-O");
+            assertEquals(List.of(command(doc, HandFolds.Kind.DELETE_ALL, 25, 25)), heard);
             assertEquals(levels, foldLevels(s), "every fold is still there");
+            assertEquals("i", s.lua("return vim.api.nvim_get_mode().mode"));
+            heard.clear();
+            keys(s, "<C-o>", "z", "f", "j");
+            waitFor(() -> !heard.isEmpty(), "zfj sent after Ctrl-O");
+            assertEquals(List.of(command(doc, HandFolds.Kind.CREATE, 25, 26)), heard);
+            assertEquals("line 25", s.lua("return vim.fn.getline(25)"), "no g@ typed into the text");
             assertEquals("i", s.lua("return vim.api.nvim_get_mode().mode"));
             keys(s, "<Esc>");
         }
@@ -468,7 +553,7 @@ class NeovimFoldsIntegrationTest {
             // All three through the session's one input thread, as the editor sends them, so the
             // order is fixed: z, the folds, j. (A key sent from this thread would race the folds.)
             s.inputAsync("z");
-            s.setFoldsAsync(doc, LIST + 1, FoldRegions.forNeovim(List.of(new Region(1, 20, false))), FoldRegions.Kept.NONE, () -> { }); // the two methods are gone
+            s.setFoldsAsync(doc, LIST + 1, true, FoldRegions.forNeovim(List.of(new Region(1, 20, false))), FoldRegions.Kept.NONE, () -> { }); // the two methods are gone
             s.inputAsync("j");
             waitFor(() -> "0".equals(String.valueOf(luaOrNull(s, "return vim.fn.foldlevel(5) - 1"))), "the new folds applied");
             log.assertNotLoggedAtOrAbove(Level.FINE, "folds for");
@@ -501,7 +586,7 @@ class NeovimFoldsIntegrationTest {
             s.setBufferLines(List.of("class A {", "    int x;", "    int y;", "}"));
             List<FoldState> heard = new CopyOnWriteArrayList<>();
             s.addFoldStateListener(heard::add);
-            s.setFoldsAsync(doc, LIST, CLASS, FoldRegions.Kept.NONE, () -> { }); // ignored
+            s.setFoldsAsync(doc, LIST, true, CLASS, FoldRegions.Kept.NONE, () -> { }); // ignored
             keys(s, "j");
             NeovimBarrier.pass(s);
 

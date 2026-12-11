@@ -201,7 +201,7 @@ abstract class EndToEndTestBase {
      *
      * <p>Longer than any test wait, so that no test can come to depend on the wait running out: one
      * that did would time out first. The one test about {@code 'timeoutlen'} itself
-     * ({@code NeovimFoldsIntegrationTest.aSlowZEIsRefusedToo}) has a Neovim of its own. Set before
+     * ({@code NeovimFoldsIntegrationTest.aSlowZEGoesToEclipseToo}) has a Neovim of its own. Set before
      * every test, as a restarted Neovim starts with the default again.
      */
     private static void waitForTheRestOfAMapping(NeovimSession session) {

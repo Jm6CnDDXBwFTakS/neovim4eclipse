@@ -38,6 +38,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.MouseOption;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Grids;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
@@ -1823,8 +1824,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     @Override
-    public void setFoldsAsync(DocumentBuffer buffer, long list, List<FoldRegions.Fold> folds, FoldRegions.Kept kept,
-            Runnable skipped) {
+    public void setFoldsAsync(DocumentBuffer buffer, long list, boolean folding, List<FoldRegions.Fold> folds,
+            FoldRegions.Kept kept, Runnable skipped) {
         if (!foldsEnabled) {
             return;
         }
@@ -1845,7 +1846,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
                     return;
                 }
                 Object answer = await(api.execLua(LuaScripts.SET_FOLDS,
-                        List.of(FoldRegions.toLuaArgs(buffer.bufnr, list, copy, kept))));
+                        List.of(FoldRegions.toLuaArgs(buffer.bufnr, list, folding, copy, kept))));
                 set = "set".equals(answer) || "kept".equals(answer);
                 if ("kept".equals(answer)) {
                     // A state Neovim kept differs from Eclipse's (its report named the list before
@@ -2185,6 +2186,16 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     @Override
     public void removeFoldStateListener(Consumer<FoldState> listener) {
         events.removeFoldListener(listener);
+    }
+
+    @Override
+    public void addFoldCommandListener(Consumer<HandFolds.Command> listener) {
+        events.addFoldCommandListener(listener);
+    }
+
+    @Override
+    public void removeFoldCommandListener(Consumer<HandFolds.Command> listener) {
+        events.removeFoldCommandListener(listener);
     }
 
     @Override
@@ -2942,6 +2953,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             CompletableFuture<Void> wait = safeStateWaits.remove(token);
             if (wait != null) {
                 wait.complete(null);
+            }
+        }
+
+        @Override
+        public void onFoldCommand(HandFolds.Command command) {
+            if (!closed && foldsEnabled) {
+                events.foldCommand(command);
             }
         }
 

@@ -14,6 +14,13 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Changed
 
+- `zf`, `zF` and `:fold` make a fold in editors that fold (the Java editor, the Generic Editor),
+  in Eclipse and Neovim alike, collapsed; before, they were refused. `zd`, `zD` and `zE` delete
+  such folds, and leave the ones the editor made, saying so. A fold made this way lasts until
+  `zd`, until its lines are deleted, or until the editor closes. Also in a file with no fold yet
+  (a `.txt` in the Generic Editor). Your own `'operatorfunc'` is kept (not a lambda set with
+  `let &opfunc = {...}`).
+
 - A fold a plug-in opens or closes by itself in Neovim (a timer, a language server's answer)
   now opens or closes in Eclipse at once; before, Eclipse followed at your next key. A visual
   selection that grew over a fold collapsed in Eclipse at that moment follows at once too.

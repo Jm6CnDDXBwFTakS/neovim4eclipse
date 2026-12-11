@@ -11,6 +11,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
 
 /**
@@ -32,6 +33,7 @@ final class SessionEvents implements StateSync.Listeners {
     private final ListenerList<CursorPos> cursorListeners = new ListenerList<>("cursor", Level.WARNING);
     private final ListenerList<VisualSelection> selectionListeners = new ListenerList<>("selection", Level.WARNING);
     private final ListenerList<FoldState> foldListeners = new ListenerList<>("folds", Level.WARNING);
+    private final ListenerList<HandFolds.Command> foldCommandListeners = new ListenerList<>("fold command", Level.WARNING);
     private final ListenerList<Integer> linesPushedListeners = new ListenerList<>("lines pushed", Level.WARNING);
     private final ListenerList<IdeAction> ideActionListeners = new ListenerList<>("IDE action", Level.WARNING);
     private final ListenerList<HostCommand> hostCommandListeners = new ListenerList<>("host command", Level.WARNING);
@@ -76,6 +78,11 @@ final class SessionEvents implements StateSync.Listeners {
     @Override
     public void folds(FoldState folds) {
         foldListeners.fire(folds);
+    }
+
+    /** A fold command typed in Neovim (see {@link FoldsPort#addFoldCommandListener}). */
+    void foldCommand(HandFolds.Command command) {
+        foldCommandListeners.fire(command);
     }
 
     /** A push of Eclipse's lines changed buffer {@code bufnr} (see {@link FoldsPort#addLinesPushedListener}). */
@@ -212,6 +219,14 @@ final class SessionEvents implements StateSync.Listeners {
 
     void removeFoldListener(Consumer<FoldState> listener) {
         foldListeners.remove(listener);
+    }
+
+    void addFoldCommandListener(Consumer<HandFolds.Command> listener) {
+        foldCommandListeners.add(listener);
+    }
+
+    void removeFoldCommandListener(Consumer<HandFolds.Command> listener) {
+        foldCommandListeners.remove(listener);
     }
 
     void addLinesPushedListener(Consumer<Integer> listener) {

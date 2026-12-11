@@ -5,6 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -15,6 +16,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PageBuffer;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewContent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewText;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.QuickfixEntries;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
@@ -124,6 +126,13 @@ final class NotificationBridge implements Incoming {
          * without a key"). It carries no state; the session reads it as after a key.
          */
         void onFoldsChanged();
+
+        /**
+         * A fold-making or fold-deleting command typed in a buffer whose folds Eclipse defines
+         * ({@code zf}, {@code zd}, {@code zE}, {@code :fold}; {@link LuaScripts#FOLDS}, "Folds by
+         * hand"): its kind and lines, for that buffer's editor to decide ({@code util/HandFolds}).
+         */
+        void onFoldCommand(HandFolds.Command command);
 
         /**
          * The ids of ui2's windows ({@link LuaScripts#UI2}): the command line, messages, pager and
@@ -354,6 +363,7 @@ final class NotificationBridge implements Incoming {
             case "eclipse_window_closed" -> onWindowClosed(args);
             case "eclipse_safe_state" -> onSafeState(args);
             case "eclipse_folds_changed" -> sink.onFoldsChanged();
+            case "eclipse_fold_command" -> onFoldCommand(args);
             case "eclipse_ui2_windows" -> onUi2Windows(args);
             case "eclipse_status_rows" -> sink.onStatusRows(
                     !args.isEmpty() && args.get(0) instanceof Number rows && rows.intValue() == 0 ? 0 : 1);
@@ -510,6 +520,26 @@ final class NotificationBridge implements Incoming {
     private void onSafeState(List<?> args) {
         if (!args.isEmpty() && args.get(0) instanceof Number token) {
             sink.onSafeState(token.intValue());
+        }
+    }
+
+    /**
+     * Payload: {@code [bufnr, kind, first, last, firstText, lastText]}, e.g.
+     * {@code [3, "zf", 10, 12, "int a;", "}"]} after {@code zf2j} on line 10. A kind no command has,
+     * or a part missing or of the wrong type, drops it: the editor acts only on a command it knows,
+     * with lines it can check.
+     */
+    private void onFoldCommand(List<?> args) {
+        if (args.size() < 6 || !(args.get(1) instanceof String word) || !(args.get(4) instanceof String firstText)
+                || !(args.get(5) instanceof String lastText)) {
+            return; // the lines' texts too: without them Eclipse could not tell its text changed since
+        }
+        Integer buf = toInt(args.get(0));
+        Integer first = toInt(args.get(2));
+        Integer last = toInt(args.get(3));
+        Optional<HandFolds.Kind> kind = HandFolds.Kind.of(word);
+        if (buf != null && first != null && last != null && kind.isPresent()) {
+            sink.onFoldCommand(new HandFolds.Command(buf, kind.get(), first, last, firstText, lastText));
         }
     }
 

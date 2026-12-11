@@ -1090,7 +1090,8 @@ final class LuaScripts {
 
     /**
      * Replaces the folds of the window showing a buffer with Eclipse's (argument: one list, of the
-     * buffer number, the list's number, the number of the list before, then per fold first line,
+     * buffer number, the list's number, the number of the list before, {@code "1"} if the editor
+     * folds, then per fold first line,
      * last line, {@code "1"} if collapsed, and its index in the list before if Neovim keeps its own
      * state for it (else {@code -1}); from {@code util/FoldRegions.toLuaArgs}). The list's number is kept with the folds and read back by
      * {@link #STATE_SNAPSHOT} and {@link #REOPEN_FOLDS}. Done only when that buffer is in the
@@ -1098,17 +1099,18 @@ final class LuaScripts {
      * plug-in's float Neovim is in): folds belong to a window. Returns {@code "set"}, or
      * {@code "kept"} when a state Neovim kept differs from Eclipse's (the session then tells Eclipse,
      * as after a key), and nothing when it skipped them; editor/FoldMirror sends a skipped list
-     * again. With the first three arguments alone the editor cannot fold, and folding is turned off
-     * in the window. How: {@link #FOLDS}' {@code set}. Sent only when folding is on, so the module is
+     * again. With {@code "0"} for folding the editor cannot fold, and folding is turned off in the
+     * window; with {@code "1"} and no fold, the buffer is mirrored with none (zf is Eclipse's). How: {@link #FOLDS}' {@code set}. Sent only when folding is on, so the module is
      * always there.
      *
-     * <p>Example: {@code { 3, 7, 6, 1, 20, 0, 0, 10, 15, 1, -1 }} gives buffer 3, as list 7, a fold
+     * <p>Example: {@code { 3, 7, 6, 1, 1, 20, 0, 0, 10, 15, 1, -1 }} gives buffer 3, as list 7, a fold
      * over lines 1-20, open unless Neovim has fold 0 of list 6 closed, with a closed one over lines
      * 10-15 inside it; {@code zj} from line 1 then goes to line 10.
      */
     static final String SET_FOLDS = """
             local args = ...
             local buf, number, previous = tonumber(args[1]), tonumber(args[2]), tonumber(args[3])
+            local folding = args[4] == '1'
             local folds = package.loaded['neovim4eclipse.folds']
             local windows = package.loaded['neovim4eclipse.windows']
             local win = windows and windows.editor_window() or vim.api.nvim_get_current_win()
@@ -1116,10 +1118,10 @@ final class LuaScripts {
               return
             end
             local list = {}
-            for i = 4, #args - 3, 4 do
+            for i = 5, #args - 3, 4 do
               list[#list + 1] = { tonumber(args[i]), tonumber(args[i + 1]), args[i + 2] == '1', tonumber(args[i + 3]) }
             end
-            local differs = vim.api.nvim_win_call(win, function() return folds.set(buf, list, number, previous) end)
+            local differs = vim.api.nvim_win_call(win, function() return folds.set(buf, list, number, previous, folding) end)
             return differs and 'kept' or 'set'
             """;
 

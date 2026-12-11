@@ -50,6 +50,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimCtrlKeys;
@@ -211,6 +212,7 @@ public final class NeovimEditorController implements AutoCloseable {
      */
     private final Listener endCompletionListener = e -> endCompletion();
     private final Consumer<FoldState> foldListener = this::onFolds;
+    private final Consumer<HandFolds.Command> foldCommandListener = this::onFoldCommand;
     private final Consumer<Integer> linesPushedListener = this::onLinesPushed;
     private final Consumer<ViewportPort.WrapChange> wrapListener = this::onNeovimWrap;
     private final Consumer<ViewportPort.TopLine> topLineListener = this::onNeovimTopLine;
@@ -237,7 +239,7 @@ public final class NeovimEditorController implements AutoCloseable {
         this.offsets = new WidgetOffsets(styledText, viewerOf(editor));
         this.buffer = buffer;
         this.foldMirror = session.foldsEnabled() && viewerOf(editor) instanceof ProjectionViewer projection
-                ? new FoldMirror(projection, SwtUiExecutor.INSTANCE, (list, folds, keep, skipped) -> session.setFoldsAsync(buffer, list, folds, keep, skipped),
+                ? new FoldMirror(projection, SwtUiExecutor.INSTANCE, (list, folding, folds, keep, skipped) -> session.setFoldsAsync(buffer, list, folding, folds, keep, skipped),
                         session::isTypingMode, // held while Eclipse types: Neovim lacks those lines until Esc
                         (list, indexes, done) -> session.reopenFoldsAsync(buffer, list, indexes, done))
                 : null;
@@ -405,6 +407,7 @@ public final class NeovimEditorController implements AutoCloseable {
         onFloatingWindows(session.floatingWindows());
         if (foldMirror != null) {
             session.addFoldStateListener(foldListener);
+            session.addFoldCommandListener(foldCommandListener);
             session.addLinesPushedListener(linesPushedListener);
         }
         session.addWrapListener(wrapListener);
@@ -476,7 +479,7 @@ public final class NeovimEditorController implements AutoCloseable {
         if (foldMirror != null) {
             foldMirror.send();
         } else if (session.foldsEnabled()) {
-            session.setFoldsAsync(buffer, -1, List.of(), FoldRegions.Kept.NONE, () -> { }); // no mirror: nothing reads the number
+            session.setFoldsAsync(buffer, -1, false, List.of(), FoldRegions.Kept.NONE, () -> { }); // no mirror: nothing reads the number
         }
     }
 
@@ -507,6 +510,28 @@ public final class NeovimEditorController implements AutoCloseable {
                 // line after it, where zo found no fold. The cursor that follows puts the caret on
                 // the fold's caption line.
                 caretSync.runAsFromNeovim(() -> foldMirror.applyNeovimState(folds.list(), folds.closed()));
+            }
+        });
+    }
+
+    /**
+     * A fold command typed in Neovim ({@code zf}, {@code zd}, {@code zE}, {@code :fold}) in this
+     * editor's buffer: the fold mirror carries it out ({@code util/HandFolds}), and its message, if
+     * any, shows in Neovim as Neovim's own would. As from Neovim: collapsing a new fold that holds the
+     * caret moves the caret out of its lines, and that move must not reach Neovim as the user's (the
+     * redraw that closes the fold in Neovim brings Neovim's cursor back to Eclipse). Session thread.
+     */
+    private void onFoldCommand(HandFolds.Command command) {
+        if (closed || !neovimModeActive || command.bufnr() != buffer.bufnr()) {
+            return;
+        }
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
+            if (!closed && !styledText.isDisposed()) {
+                HandFolds.Decision[] decision = new HandFolds.Decision[1];
+                caretSync.runAsFromNeovim(() -> decision[0] = foldMirror.handCommand(command));
+                if (decision[0] != null && decision[0].message() != null) {
+                    session.echoAsync(decision[0].message(), decision[0].error());
+                }
             }
         });
     }
@@ -1526,6 +1551,7 @@ public final class NeovimEditorController implements AutoCloseable {
             session.removeCursorListener(cursorListener);
             session.removeSelectionListener(selectionListener);
             session.removeFoldStateListener(foldListener);
+            session.removeFoldCommandListener(foldCommandListener);
             session.removeLinesPushedListener(linesPushedListener);
             session.removeWrapListener(wrapListener);
             session.removeTopLineListener(topLineListener);

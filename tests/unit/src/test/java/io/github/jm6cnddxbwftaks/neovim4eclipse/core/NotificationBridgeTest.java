@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.logging.Level;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHighlight;
@@ -60,6 +61,7 @@ class NotificationBridgeTest {
             @Override public void onWindowClosed(int winid) { events.add("winclosed:" + winid); }
             @Override public void onSafeState(int token) { events.add("safe:" + token); }
             @Override public void onFoldsChanged() { events.add("folds changed"); }
+            @Override public void onFoldCommand(HandFolds.Command command) { events.add("fold " + command); }
             @Override public void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay, int commandRows) {
                 events.add("ui2:" + wins + (overlay ? " overlay" : "") + (cmd != wins.stream().findFirst().orElse(-1) ? " cmd " + cmd : "")
                         + (commandRows != (overlay ? 0 : 1) ? " rows " + commandRows : ""));
@@ -384,6 +386,22 @@ class NotificationBridgeTest {
         notify("eclipse_folds_changed", 3);
         notify("eclipse_folds_changed");
         assertEquals(List.of("folds changed", "folds changed"), events);
+    }
+
+    /**
+     * The fold module's fold commands: a kind HandFolds knows, three numbers and the two lines'
+     * texts, or nothing (without the texts Eclipse could not tell its text changed since).
+     */
+    @Test
+    void aFoldCommandCarriesItsKindLinesAndTheirTexts() {
+        notify("eclipse_fold_command", 3, "zf", 10, 12, "int a;", "}");
+        notify("eclipse_fold_command", 3, "vzD", 2, 9, "", "x");
+        notify("eclipse_fold_command", 3, "zx", 10, 12, "a", "b"); // no such kind
+        notify("eclipse_fold_command", 3, "zd", "ten", 10, "a", "b");
+        notify("eclipse_fold_command", 3, "zd", 10, 10); // no texts
+        notify("eclipse_fold_command", 3, "zd", 10, 10, "a", 7);
+        assertEquals(List.of("fold " + new HandFolds.Command(3, HandFolds.Kind.CREATE, 10, 12, "int a;", "}"),
+                "fold " + new HandFolds.Command(3, HandFolds.Kind.DELETE_SELECTED_NESTED, 2, 9, "", "x")), events);
     }
 
     /** LuaScripts.UI2's window ids: cmd, msg, pager, dialog; one ui2 has not made (-1) or not a number is left out. */

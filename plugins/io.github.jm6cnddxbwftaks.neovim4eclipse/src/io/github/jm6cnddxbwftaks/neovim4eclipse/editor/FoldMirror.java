@@ -36,6 +36,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions.Fold;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FoldRegions.Region;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 
 /**
  * Keeps one editor's folds and Neovim's the same (docs/design/FOLDING.md): Eclipse's fold regions go
@@ -114,7 +115,8 @@ final class FoldMirror implements AutoCloseable {
     private final Sender sender;
 
     /**
-     * Sends a fold list to Neovim with its number ({@code FoldsPort.setFoldsAsync}); Neovim keeps the
+     * Sends a fold list to Neovim with its number ({@code FoldsPort.setFoldsAsync}), and whether the
+     * viewer folds now (projection on: an empty list then still makes zf the editor's); Neovim keeps the
      * number beside the folds and reports it with their state. {@code skipped} runs, on any thread,
      * when the list did not reach Neovim's window (its window showed another buffer, as with the
      * command-line window {@code q:} open). The folds named in {@code kept} keep Neovim's state (see
@@ -122,7 +124,7 @@ final class FoldMirror implements AutoCloseable {
      */
     @FunctionalInterface
     interface Sender {
-        void send(long list, List<Fold> folds, FoldRegions.Kept kept, Runnable skipped);
+        void send(long list, boolean folding, List<Fold> folds, FoldRegions.Kept kept, Runnable skipped);
     }
     /**
      * Opens folds in Neovim by their index in {@link #sent} ({@code FoldsPort.reopenFoldsAsync}): the
@@ -325,7 +327,7 @@ final class FoldMirror implements AutoCloseable {
             annotationsByIndex = List.of();
             agreed.clear();
             told.clear();
-            sendNumbered(List.of(), FoldRegions.Kept.NONE);
+            sendNumbered(false, List.of(), FoldRegions.Kept.NONE);
             return;
         }
         // The lines of each annotation, and the annotations behind each range (see annotationsByIndex).
@@ -375,19 +377,33 @@ final class FoldMirror implements AutoCloseable {
         told.keySet().retainAll(present);
         sent = folds;
         annotationsByIndex = annotations;
-        sendNumbered(folds, new FoldRegions.Kept(list, keep));
+        sendNumbered(true, folds, new FoldRegions.Kept(list, keep));
     }
 
     /** Sends {@code folds} under a new number, noting it if Neovim skips it. UI thread. */
-    private void sendNumbered(List<Fold> folds, FoldRegions.Kept keep) {
+    private void sendNumbered(boolean folding, List<Fold> folds, FoldRegions.Kept keep) {
         long number = LISTS.incrementAndGet();
         list = number;
         skippedList = -1;
-        sender.send(number, folds, keep, () -> ui.asyncExec(() -> {
+        sender.send(number, folding, folds, keep, () -> ui.asyncExec(() -> {
             if (list == number) { // a newer list replaces it anyway
                 skippedList = number;
             }
         }));
+    }
+
+    /** A 1-based line's text without its line break, or {@code null} outside the document. */
+    private static String lineText(IDocument document, int line) {
+        if (line < 1 || line > document.getNumberOfLines()) {
+            return null;
+        }
+        try {
+            int offset = document.getLineOffset(line - 1);
+            String delimiter = document.getLineDelimiter(line - 1);
+            return document.get(offset, document.getLineLength(line - 1) - (delimiter == null ? 0 : delimiter.length()));
+        } catch (BadLocationException e) {
+            return null;
+        }
     }
 
     /**
@@ -641,13 +657,85 @@ final class FoldMirror implements AutoCloseable {
                 .toList();
     }
 
+    // ---- folds by hand ----
+
+    /**
+     * A fold made by hand ({@code zf}, {@code zF}, {@code :fold}; docs/design/FOLDING.md, 3.5): an
+     * annotation of the plug-in's own beside the editor's, which {@code zd}, {@code zD} and
+     * {@code zE} may delete. Its class is the mark: {@link HandFolds} deletes only folds made with it,
+     * so a fold the editor made is never deleted, whatever the lines. The editor's reconciler leaves
+     * an annotation it did not make alone (Java editor, Generic Editor, LSP4E), so it lasts until
+     * {@code zd}, until its lines are deleted (its position is then deleted, and the next send leaves
+     * it out), or until the editor closes; it is not saved, as Vim keeps manual folds only with
+     * {@code :mkview}.
+     */
+    static final class HandFold extends ProjectionAnnotation {
+    }
+
+    /**
+     * Carries out a fold command typed in Neovim ({@code zf}, {@code zd}, {@code zD}, {@code zE},
+     * {@code :fold}) as {@link HandFolds} decides it over the folds the editor holds now: adds a
+     * collapsed {@link HandFold}, or removes hand folds. The change reaches Neovim as any change of
+     * the annotations does (a send), so Neovim's folds stay Eclipse's copy. Returns the decision, for
+     * its message; {@code null} when the editor does not fold. Collapsing a new fold moves the caret
+     * out of its lines: the caller runs this as from Neovim. UI thread.
+     *
+     * <p>Example: {@code zfj} on line 3, outside the editor's folds, adds a hand fold on lines 3-4,
+     * collapsed; Neovim gets a list with that fold, closed.
+     */
+    HandFolds.Decision handCommand(HandFolds.Command command) {
+        IDocument document = viewer.getDocument();
+        if (closed || !folding() || document == null) {
+            return null;
+        }
+        List<ProjectionAnnotation> annotations = new ArrayList<>();
+        List<HandFolds.Fold> folds = new ArrayList<>();
+        for (Iterator<Annotation> it = model.getAnnotationIterator(); it.hasNext();) {
+            if (it.next() instanceof ProjectionAnnotation annotation && !annotation.isMarkedDeleted()) {
+                Region region = regionOf(document, model.getPosition(annotation), annotation.isCollapsed());
+                if (region != null) {
+                    annotations.add(annotation);
+                    folds.add(new HandFolds.Fold(region.firstLine(), region.lastLine(), region.collapsed(),
+                            annotation instanceof HandFold));
+                }
+            }
+        }
+        if (HandFolds.stale(command, line -> lineText(document, line))) {
+            return HandFolds.staleDecision(command);
+        }
+        HandFolds.Decision decision = HandFolds.decide(folds, command, document.getNumberOfLines());
+        try {
+            if (decision.creates()) {
+                int start = document.getLineOffset(decision.createFirst() - 1);
+                int end = decision.createLast() < document.getNumberOfLines()
+                        ? document.getLineOffset(decision.createLast())
+                        : document.getLength();
+                // Added open, then collapsed: the collapse is the viewer's to apply (it hides the lines).
+                // A plain ProjectionAnnotation always takes it; the paint gate is for the Generic
+                // Editor's own annotations, which wait until the ruler drew them (FoldPaintGate).
+                HandFold fold = new HandFold();
+                model.addAnnotation(fold, new Position(start, end - start));
+                model.collapse(fold);
+            }
+        } catch (BadLocationException e) {
+            LOG.log(Level.FINE, "hand fold outside the document", e);
+        }
+        for (int index : decision.delete()) {
+            if (annotations.get(index) instanceof HandFold fold) { // the class decides, again: never one of the editor's
+                model.removeAnnotation(fold);
+            }
+        }
+        return decision;
+    }
+
     // ---- the caret ----
 
     /**
      * Where the caret goes for a document offset hidden in a collapsed fold that Neovim has closed
      * too: the start of that fold's caption line, so that Eclipse does not unfold what Neovim keeps
-     * closed. Returns -1 when the offset is not inside a mirrored collapsed fold (then the caller
-     * reveals it, as before folds were mirrored). Of nested collapsed folds, the outermost wins: it
+     * closed. Returns -1 when the offset is not inside a mirrored collapsed fold or a hand fold
+     * (which the send after {@link #handCommand} closes in Neovim; then the caller reveals it, as
+     * before folds were mirrored). Of nested collapsed folds, the outermost wins: it
      * is the one the widget shows.
      *
      * <p>Example: a collapsed position on lines 10-20 whose caption is line 14 (an
@@ -663,7 +751,7 @@ final class FoldMirror implements AutoCloseable {
      * the line after that fold (the document's end when the fold is its last line), so that Eclipse's
      * selection takes in every line of the fold, as Neovim's does, and its commands (Toggle Comment,
      * Copy, Shift Right) act on them all. Returns -1 when the offset is not inside a mirrored
-     * collapsed fold. Of nested collapsed folds, the outermost wins. The offset returned may itself be
+     * collapsed fold or a hand fold. Of nested collapsed folds, the outermost wins. The offset returned may itself be
      * hidden, the first line of the next collapsed fold (a Javadoc's {@code /**} line): the caller
      * shows it at that fold's caption, and Eclipse's selection still ends before the hidden line.
      *
@@ -679,23 +767,31 @@ final class FoldMirror implements AutoCloseable {
      * {@code place} of the outermost mirrored collapsed fold that holds {@code modelOffset}, or -1.
      */
     private int outermostCollapsed(int modelOffset, Place place) {
-        if (closed || !folding() || annotationsByIndex.isEmpty()) {
+        if (closed || !folding()) {
             return -1;
+        }
+        // The folds Neovim has, and the hand folds: one just made is collapsed here before the send
+        // that closes it in Neovim, and Neovim's cursor may already be inside it (:3,5fold with the
+        // cursor on line 4). Unfolding it for that cursor would undo the command.
+        List<ProjectionAnnotation> candidates = new ArrayList<>();
+        annotationsByIndex.forEach(candidates::addAll);
+        for (Iterator<Annotation> it = model.getAnnotationIterator(); it.hasNext();) {
+            if (it.next() instanceof HandFold fold) {
+                candidates.add(fold);
+            }
         }
         IDocument document = viewer.getDocument();
         int best = -1;
         int bestLength = -1;
-        for (List<ProjectionAnnotation> annotations : annotationsByIndex) {
-            for (ProjectionAnnotation annotation : annotations) {
-                Position position = model.getPosition(annotation);
-                if (!annotation.isCollapsed() || position == null || position.isDeleted()
-                        || modelOffset < position.getOffset() || modelOffset >= position.getOffset() + position.getLength()) {
-                    continue;
-                }
-                if (position.getLength() > bestLength) {
-                    bestLength = position.getLength();
-                    best = place.of(document, position);
-                }
+        for (ProjectionAnnotation annotation : candidates) {
+            Position position = model.getPosition(annotation);
+            if (!annotation.isCollapsed() || position == null || position.isDeleted()
+                    || modelOffset < position.getOffset() || modelOffset >= position.getOffset() + position.getLength()) {
+                continue;
+            }
+            if (position.getLength() > bestLength) {
+                bestLength = position.getLength();
+                best = place.of(document, position);
             }
         }
         return best;
