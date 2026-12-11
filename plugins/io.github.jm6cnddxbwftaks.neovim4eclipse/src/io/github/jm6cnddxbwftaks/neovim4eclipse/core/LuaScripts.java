@@ -116,15 +116,16 @@ final class LuaScripts {
                 block[#block + 1] = line[2][3] -- its last byte
               end
             end
-            local folds, folds_list = {}, -1
+            local folds, folds_list, fold_notices = {}, -1, 0
             local fold_module = package.loaded['neovim4eclipse.folds']
             if want_folds and fold_module then
               folds = fold_module.poll(vim.api.nvim_get_current_win())
               folds_list = fold_module.list(vim.api.nvim_get_current_buf())
+              fold_notices = fold_module.notices()
             end
             return { c[1], c[2], s[2], s[3], e[2], e[3], mode, vim.fn.reg_recording(), statusline,
                      vim.api.nvim_get_current_buf(), block, vim.api.nvim_get_mode().mode, folds,
-                     vim.api.nvim_get_current_win(), stamp, folds_list }
+                     vim.api.nvim_get_current_win(), stamp, folds_list, fold_notices }
             """;
 
     /**

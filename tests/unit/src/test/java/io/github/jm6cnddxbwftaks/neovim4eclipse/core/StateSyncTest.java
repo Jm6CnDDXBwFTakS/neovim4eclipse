@@ -115,7 +115,7 @@ class StateSyncTest {
      * {@code line1:col0} in buffer {@code bufnr} and no visual selection.
      */
     private static List<Object> snapshot(int line1, int col0, int bufnr) {
-        Object[] raw = new Object[StateSnapshot.BUFNR + 1];
+        Object[] raw = new Object[StateSnapshot.FOLD_NOTICES + 1];
         Arrays.fill(raw, "");
         raw[StateSnapshot.CURSOR_LINE] = line1;
         raw[StateSnapshot.CURSOR_COL] = col0;
@@ -138,44 +138,61 @@ class StateSyncTest {
     // ---- syncModeAndCursor / publishState ----
 
     /**
-     * Fold notices: one that arrived before a snapshot was sent is covered by it, and its read is
-     * dropped; one that arrived while the snapshot was out is read again. Example: zc's redraw
-     * notice comes before the key's snapshot request; that snapshot already holds the closed fold.
+     * Fold notices: a notice up to the number a published snapshot says Neovim had sent when it read
+     * it is covered by it, and its read is dropped; a later one is read. Example: zc's redraw notice
+     * 2 comes before the key's snapshot is read, which says 2; that snapshot holds the closed fold.
      */
     @Test
     void aFoldNoticeASnapshotAlreadyCoversIsNotReadAgain() {
-        long first = state.foldsNoticed();
-        long second = state.foldsNoticed(); // a burst: both before the key's snapshot
+        state.setFoldsEnabled(true);
+        List<Object> raw = foldSnapshot(List.of(0L));
+        raw.set(StateSnapshot.FOLD_NOTICES, 2L);
+        nvim.snapshot = raw;
         state.publishState();
         nvim.snapshotFlags = null;
 
-        state.syncAfterFoldsNotice(first);
-        state.syncAfterFoldsNotice(second);
+        state.syncAfterFoldsNotice(1);
+        state.syncAfterFoldsNotice(2); // a burst: both sent before the snapshot was read
 
-        assertNull(nvim.snapshotFlags, "both notices came before the snapshot was sent");
+        assertNull(nvim.snapshotFlags, "both notices came before the snapshot was read");
     }
 
     @Test
-    void aFoldNoticeThatArrivedWhileASnapshotWasOutIsRead() {
-        long[] late = new long[1];
-        nvim.whileAnswering = () -> {
-            if (late[0] == 0) {
-                late[0] = state.foldsNoticed();
-            }
-        };
+    void aFoldNoticeSentAfterTheSnapshotWasReadIsRead() {
+        state.setFoldsEnabled(true);
+        List<Object> raw = foldSnapshot(List.of(0L));
+        raw.set(StateSnapshot.FOLD_NOTICES, 2L);
+        nvim.snapshot = raw;
         state.publishState();
         nvim.snapshotFlags = null;
 
-        state.syncAfterFoldsNotice(late[0]);
+        state.syncAfterFoldsNotice(3);
 
-        assertEquals(List.of(true, false), nvim.snapshotFlags, "the notice may hold a change the snapshot missed");
+        assertEquals(List.of(true, true), nvim.snapshotFlags, "the notice may hold a change the snapshot missed");
+    }
+
+    /**
+     * A snapshot of a window no editor shows (a picker's float took the keyboard) publishes no
+     * folds: the notices it saw are still read, once the editor's window is current again.
+     */
+    @Test
+    void aFoldNoticeASnapshotOfAnotherWindowSawIsStillRead() {
+        state.setFoldsEnabled(true);
+        List<Object> raw = foldSnapshot(List.of(0L));
+        raw.set(StateSnapshot.BUFNR, ATTACHED + 1);
+        raw.set(StateSnapshot.FOLD_NOTICES, 2L);
+        nvim.snapshot = raw;
+        state.publishState();
+        nvim.snapshotFlags = null;
+
+        state.syncAfterFoldsNotice(2);
+
+        assertEquals(List.of(true, true), nvim.snapshotFlags);
     }
 
     @Test
     void aFoldNoticeWithNoSnapshotSinceIsRead() {
-        long notice = state.foldsNoticed();
-
-        state.syncAfterFoldsNotice(notice);
+        state.syncAfterFoldsNotice(1);
 
         assertEquals(List.of(true, false), nvim.snapshotFlags);
     }

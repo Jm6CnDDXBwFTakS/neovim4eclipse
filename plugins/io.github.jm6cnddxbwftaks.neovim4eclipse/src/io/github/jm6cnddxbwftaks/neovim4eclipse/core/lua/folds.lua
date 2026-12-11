@@ -123,8 +123,9 @@
 -- selection that may have moved with them. The notification carries no state: Eclipse acts on
 -- what its own read finds. A redraw that changed no fold, or a change a key's snapshot has
 -- already reported, finds the same list and sends nothing; a key's change this poll finds first
--- is told, and the session drops the read when the key's snapshot came after the notice
--- (`poll_after_redraw` below). Reading the states costs about
+-- is told, numbered, and the session drops the read when the key's snapshot came after the notice
+-- (`poll_after_redraw` below). A list Eclipse sent is told too: the read brings back the cursor
+-- that a fold collapsed around it moved (`M.set`). Reading the states costs about
 -- 0.07 ms for 200 folds (docs/design/FOLDING.md, X12). Only the current window: it is the one
 -- the snapshot reads, and the editor that shows it is the one the user looks at.
 --
@@ -642,9 +643,20 @@ local drawn, scheduled = false, false
 -- the next key's snapshot reads the folds as ever.
 --
 -- A key's own fold change usually comes here first: Neovim redraws as soon as the key is handled,
--- and the scheduled poll runs before the session's snapshot request arrives. So Eclipse gets the
--- notice and then the snapshot, which reads the same change; the session drops the read the notice
--- asks for when a snapshot sent after the notice arrived was published (StateSync, "fold notices").
+-- and the scheduled poll may run before the session's snapshot request is handled. So Eclipse gets
+-- the notice and then the snapshot, which reads the same change. Each notice carries its number
+-- (`notices`), and each snapshot the number of the last notice sent before it was read
+-- (`M.notices`, LuaScripts.STATE_SNAPSHOT): the session drops the read a notice asks for when a
+-- snapshot it already has was read after it (StateSync, "fold notices"). Neovim's own count, read
+-- with the state: no guess from when a message arrived. Example: zc, its notice 4, then the key's
+-- snapshot, which says 4: the notice's read is dropped. A notice 5 sent after that snapshot is read.
+local notices = 0
+
+-- The number of the last fold notice sent (0: none yet), for the state snapshot.
+function M.notices()
+  return notices
+end
+
 function M.poll_after_redraw()
   scheduled = false
   local ok, told = pcall(function()
@@ -659,7 +671,8 @@ function M.poll_after_redraw()
     end
     local chan = vim.g.neovim4eclipse_channel
     if chan then
-      vim.rpcnotify(chan, 'eclipse_folds_changed', buf)
+      notices = notices + 1
+      vim.rpcnotify(chan, 'eclipse_folds_changed', buf, notices)
     end
     return true
   end)

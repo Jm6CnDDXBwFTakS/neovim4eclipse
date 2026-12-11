@@ -60,7 +60,7 @@ class NotificationBridgeTest {
             @Override public void onBufferReload(int bufnr, boolean kept) { events.add("reload:" + bufnr + (kept ? " kept" : "")); }
             @Override public void onWindowClosed(int winid) { events.add("winclosed:" + winid); }
             @Override public void onSafeState(int token) { events.add("safe:" + token); }
-            @Override public void onFoldsChanged() { events.add("folds changed"); }
+            @Override public void onFoldsChanged(long notice) { events.add("folds changed " + notice); }
             @Override public void onFoldCommand(HandFolds.Command command) { events.add("fold " + command); }
             @Override public void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay, int commandRows) {
                 events.add("ui2:" + wins + (overlay ? " overlay" : "") + (cmd != wins.stream().findFirst().orElse(-1) ? " cmd " + cmd : "")
@@ -383,9 +383,11 @@ class NotificationBridgeTest {
     /** The fold module's redraw trigger: a bare notice, whatever arguments it has (Neovim sends the buffer; nothing reads it). */
     @Test
     void aFoldsChangedNoticeAsksForTheState() {
-        notify("eclipse_folds_changed", 3);
+        notify("eclipse_folds_changed", 3, 4);
+        notify("eclipse_folds_changed", 3); // no number: read whatever was read before
         notify("eclipse_folds_changed");
-        assertEquals(List.of("folds changed", "folds changed"), events);
+        assertEquals(List.of("folds changed 4", "folds changed " + Long.MAX_VALUE, "folds changed " + Long.MAX_VALUE),
+                events);
     }
 
     /**

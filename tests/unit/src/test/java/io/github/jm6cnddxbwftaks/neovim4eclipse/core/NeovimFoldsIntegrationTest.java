@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.function.BooleanSupplier;
@@ -199,6 +201,48 @@ class NeovimFoldsIntegrationTest {
             assertEquals(-1, ((Number) s.lua("return vim.fn.foldclosed(3)")).intValue(), "Eclipse's state");
             assertTrue(heard.stream().allMatch(f -> f.list() != LIST + 2 || f.closed().isEmpty()),
                     "as Eclipse has it: nothing else to hear; heard " + heard);
+        }
+    }
+
+    /** The redraw trigger: a fold a timer closes is heard without a key, and once. */
+    @Test
+    void aFoldClosedWithoutAKeyIsHeardOnce() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer doc = documentWithFolds(s);
+            List<FoldState> heard = new CopyOnWriteArrayList<>();
+            s.addFoldStateListener(heard::add);
+            FoldState closed = new FoldState(doc.bufnr(), LIST, List.of(1));
+
+            s.lua("vim.schedule(function() vim.cmd('3foldclose') end)"); // after this request: no key
+            waitFor(() -> heard.contains(closed), "the closed fold heard without a key");
+            NeovimBarrier.pass(s);
+            assertEquals(1, heard.stream().filter(closed::equals).count(), "heard once: " + heard);
+        }
+    }
+
+    /**
+     * A key's fold change is read once, though the redraw after the key tells Eclipse too. The keys
+     * go through the input thread, as an editor's do (keys() types them on the test's thread, beside
+     * the notice's read).
+     */
+    @Test
+    void aKeysFoldChangeIsReadOnce() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer doc = documentWithFolds(s);
+            List<FoldState> heard = new CopyOnWriteArrayList<>();
+            s.addFoldStateListener(heard::add);
+            FoldState closed = new FoldState(doc.bufnr(), LIST, List.of(1));
+
+            for (String key : List.of("3", "G", "z", "c")) {
+                s.inputAsync(key);
+            }
+            waitFor(() -> heard.contains(closed), "zc heard");
+            NeovimBarrier.pass(s);
+            CountDownLatch inputThread = new CountDownLatch(1);
+            s.runAsync("test", inputThread::countDown); // behind the notice's read, if one was queued
+            assertTrue(inputThread.await(TestWait.millis(), TimeUnit.MILLISECONDS));
+            assertEquals(1, heard.stream().filter(closed::equals).count(),
+                    "heard " + heard + "; notices sent " + s.lua("return package.loaded['neovim4eclipse.folds'].notices()"));
         }
     }
 

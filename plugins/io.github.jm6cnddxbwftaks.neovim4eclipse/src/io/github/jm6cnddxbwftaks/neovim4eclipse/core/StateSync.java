@@ -4,7 +4,6 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -151,17 +150,15 @@ final class StateSync {
      */
     private volatile boolean foldsEnabled;
     /**
-     * Fold notices: the fold module's {@code eclipse_folds_changed}, counted as they arrive (reader
-     * thread), and the count read just before the last snapshot request that was answered. A notice
-     * counted before a request was sent was sent by Neovim before it ran that request, so the
-     * snapshot holds its change, and the read the notice asks for is dropped
-     * ({@link #syncAfterFoldsNotice}). Why: a key's own fold change usually reaches the redraw
-     * trigger before the key's snapshot (Neovim redraws as soon as it has handled the key), so
-     * every {@code zc} would otherwise be read twice. A notice still on its way when a request was
-     * sent is read again: at worst a second read, never a missed one. The same counting settles a
-     * mode read ({@link #settleRead}).
+     * Fold notices: the fold module numbers each {@code eclipse_folds_changed} it sends, and each
+     * snapshot says the number of the last one sent before Neovim read it
+     * ({@link StateSnapshot#foldNotices}). This is the highest such number of the snapshots
+     * published. A notice up to it is covered by a snapshot already published, and the read it asks
+     * for is dropped ({@link #syncAfterFoldsNotice}). Why: a key's own fold change usually reaches
+     * the redraw trigger before the key's snapshot (Neovim redraws as soon as it has handled the
+     * key), so every {@code zc} would otherwise be read twice. Neovim's count, read in the same
+     * request as the folds, decides: when a message arrived here does not.
      */
-    private final AtomicLong foldNotices = new AtomicLong();
     private volatile long foldNoticesRead;
 
     /**
@@ -328,14 +325,9 @@ final class StateSync {
         publishState();
     }
 
-    /** Counts a fold notice as it arrives (reader thread); the number to pass to {@link #syncAfterFoldsNotice}. */
-    long foldsNoticed() {
-        return foldNotices.incrementAndGet();
-    }
-
     /**
-     * The read fold notice {@code notice} asks for, unless a snapshot sent after it arrived was
-     * answered (see {@link #foldNotices}); a burst of notices then costs one read. Input thread.
+     * The read fold notice number {@code notice} asks for, unless a snapshot Neovim read after it was
+     * published (see {@link #foldNoticesRead}); a burst of notices then costs one read. Input thread.
      */
     void syncAfterFoldsNotice(long notice) {
         if (foldNoticesRead >= notice) {
@@ -356,9 +348,7 @@ final class StateSync {
         try {
             boolean folds = foldsEnabled;
             long reportsBefore = modeReportsSoFar();
-            long noticesBefore = foldNotices.get();
             Object raw = nvim.stateSnapshot(true, folds);
-            foldNoticesRead = Math.max(foldNoticesRead, noticesBefore);
             // The mode in the answer, not one read before the request, unless a report came while it
             // was out. Example: Eclipse runs :w, the plug-in closes Neovim's command line with Esc and
             // publishes. The mode read before was "c"; Neovim's ModeChanged notice "n" can arrive
@@ -380,6 +370,9 @@ final class StateSync {
                 List<Integer> closed = folds ? StateSnapshot.closedFolds(raw) : null;
                 if (closed != null) {
                     listeners.folds(new FoldState(StateSnapshot.buffer(raw), StateSnapshot.foldsList(raw), closed));
+                    // Only now: a snapshot of a window not attached (a picker's float) published no
+                    // folds, and the notices it saw must still be read.
+                    foldNoticesRead = Math.max(foldNoticesRead, StateSnapshot.foldNotices(raw));
                 }
                 CursorPos cursor = StateSnapshot.cursor(raw);
                 if (cursor != null) {

@@ -43,6 +43,8 @@ final class StateSnapshot {
     static final int STATUSLINE_STAMP = 14;
     /** The number of the fold list the current buffer has; see {@link #foldsList}. */
     static final int FOLDS_LIST = 15;
+    /** The number of the last fold notice Neovim sent before this snapshot; see {@link #foldNotices}. */
+    static final int FOLD_NOTICES = 16;
 
     private StateSnapshot() {
     }
@@ -107,6 +109,18 @@ final class StateSnapshot {
     static long foldsList(Object raw) {
         if (!(raw instanceof List<?> list) || list.size() <= FOLDS_LIST || !(list.get(FOLDS_LIST) instanceof Number n)) {
             return -1;
+        }
+        return n.longValue();
+    }
+
+    /**
+     * The number of the last fold notice ({@code eclipse_folds_changed}) Neovim sent before it read
+     * this snapshot's folds, or 0 if none, the folds were not read, or missing or malformed. A notice
+     * up to that number is covered by this snapshot (StateSync, "fold notices").
+     */
+    static long foldNotices(Object raw) {
+        if (!(raw instanceof List<?> list) || list.size() <= FOLD_NOTICES || !(list.get(FOLD_NOTICES) instanceof Number n)) {
+            return 0;
         }
         return n.longValue();
     }

@@ -434,11 +434,13 @@ plug-in does. Lines are 1-based.
   A redraw that changed no fold, or a change a key's snapshot already reported, finds the same list
   (`poll` keeps the last one per window and buffer) and sends nothing. A key's own change usually
   reaches the trigger first (Neovim redraws as soon as it has handled the key, before the session's
-  snapshot request arrives), so the notice and then the key's snapshot both carry it. `StateSync`
-  counts the notices as they arrive and drops the read a notice asks for when a snapshot sent after
-  that notice arrived was answered: Neovim sent the notice before it ran that request, so the
-  snapshot holds the change. A notice still on its way when a request went out is read again: at
-  worst a second read, never a missed one; a burst of notices costs one read. Reading costs about
+  snapshot request is handled), so the notice and then the key's snapshot both carry it. Neovim
+  numbers its notices, and each snapshot says the number of the last notice sent before Neovim read
+  it (`StateSnapshot.FOLD_NOTICES`). `StateSync` drops the read a notice asks for when a snapshot
+  it published says that number or a later one: that snapshot holds the change. Neovim's count,
+  read with the folds, decides, not when a message arrived in Eclipse; a burst of notices costs one
+  read. Example: `zc`, its notice 4, then the key's snapshot, which says 4: the notice's read is
+  dropped. Reading costs about
   0.07 ms per redraw for 200 folds (X12); a file of 4,000 folds took about 3-4 ms, which with
   `'cursorline'` (every key redraws the window) comes on top of each key. Only the current window is watched: it is the one the
   snapshot reads. A fold a timer changes in another editor's window takes Eclipse's state when
@@ -782,7 +784,8 @@ plug-in does. Lines are 1-based.
   - `zc`, `zo`, `za`, `zM`, `zR` change the snapshot's closed list;
   - folds for a buffer the window does not show are reported skipped, and Neovim keeps its list;
   - a kept state that differs from Eclipse's is heard at once, with the new list's number, and no
-    report contradicts Eclipse's state when one agrees;
+    report contradicts Eclipse's state when one agrees; a fold closed without a key is heard once,
+    and so is a key's fold change (the notice and the key's snapshot read it once);
   - a reopen opens one level, the closed folds it shows are heard (with the list's number) before
     its callback runs, and a reopen into another list or for a buffer Neovim does not have changes
     nothing and still runs the callback;

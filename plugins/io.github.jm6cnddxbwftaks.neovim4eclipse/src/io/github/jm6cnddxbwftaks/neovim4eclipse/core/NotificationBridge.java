@@ -123,9 +123,10 @@ final class NotificationBridge implements Incoming {
         /**
          * The current window's closed folds changed without a key (a plug-in's timer, a scheduled
          * callback): the fold module's redraw trigger ({@link LuaScripts#FOLDS}, "Fold changes
-         * without a key"). It carries no state; the session reads it as after a key.
+         * without a key"). It carries no state, only its number ({@code notice}; Long.MAX_VALUE: none),
+         * which tells whether a snapshot already read covers it; the session reads it as after a key.
          */
-        void onFoldsChanged();
+        void onFoldsChanged(long notice);
 
         /**
          * A fold-making or fold-deleting command typed in a buffer whose folds Eclipse defines
@@ -362,7 +363,7 @@ final class NotificationBridge implements Incoming {
             case "eclipse_highlights" -> onHighlights(args);
             case "eclipse_window_closed" -> onWindowClosed(args);
             case "eclipse_safe_state" -> onSafeState(args);
-            case "eclipse_folds_changed" -> sink.onFoldsChanged();
+            case "eclipse_folds_changed" -> onFoldsChanged(args);
             case "eclipse_fold_command" -> onFoldCommand(args);
             case "eclipse_ui2_windows" -> onUi2Windows(args);
             case "eclipse_status_rows" -> sink.onStatusRows(
@@ -521,6 +522,15 @@ final class NotificationBridge implements Incoming {
         if (!args.isEmpty() && args.get(0) instanceof Number token) {
             sink.onSafeState(token.intValue());
         }
+    }
+
+    /**
+     * The fold module's notice that closed folds changed without a key: its buffer, then its number
+     * (StateSync, "fold notices"). A notice without a number is read whatever was read before.
+     */
+    private void onFoldsChanged(List<?> args) {
+        Integer notice = args.size() > 1 ? toInt(args.get(1)) : null;
+        sink.onFoldsChanged(notice == null ? Long.MAX_VALUE : notice.longValue());
     }
 
     /**

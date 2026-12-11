@@ -423,10 +423,17 @@ t.test('a fold closed without a key is told to Eclipse once, with no state in th
   t.forget()
   vim.cmd('10foldclose') -- as a plug-in's timer does it
   t.eq(true, after_redraw())
-  t.eq({ { buf } }, t.sent('eclipse_folds_changed'))
+  local told = t.sent('eclipse_folds_changed')
+  t.eq(1, #told)
+  t.eq(buf, told[1][1])
+  local number = told[1][2]
+  t.eq(package.loaded['neovim4eclipse.folds'].notices(), number, 'numbered: the snapshot says the last one')
   t.eq(false, after_redraw(), 'the same list again: nothing more')
   t.eq(1, #t.sent('eclipse_folds_changed'))
   t.eq({ 1 }, snapshot_folds(), 'Eclipse reads the state itself')
+  vim.cmd('10foldopen')
+  after_redraw()
+  t.eq(number + 1, t.sent('eclipse_folds_changed')[2][2], 'the next notice, the next number')
 end)
 
 t.test('a change a key\'s snapshot already reported is not told again', function()
