@@ -251,14 +251,16 @@ the open and closed state the same both ways: a fold collapsed with the ruler's 
   changes the lines while the command is on its way (a format on save), nothing is done and Neovim
   says `zf: the lines changed in Eclipse meanwhile; nothing done` (only the first and last line are
   compared: a line inserted above a run of blank lines can still put the fold a line off). A fold
-  that crosses one of Eclipse's grows to take it in, as in Vim. Unlike Vim, `.` after `zf` makes
-  another fold (instead of repeating the change before it), unless you had an `'operatorfunc'` of
-  your own: `zf` puts it back (also after `zf<Esc>`; not a lambda set with `let &opfunc = {...}`,
-  which cannot come back), and `.` then runs your operator (Neovim's own `gc` leaves one: after
-  `gcc`, `zfj` then `.` comments two lines). Not caught, and so made in Neovim alone: `:fold` inside
-  another command (`:g/pattern/fold`), and `:normal! zf` or a mapping to `zf` of your own. For a
-  fold kept in the file, the Java editor folds between `// region` and `// endregion` comments when
-  *Window → Preferences → Java → Editor → Folding* says so (custom folding regions).
+  that crosses one of Eclipse's grows to take it in, as in Vim. After `zn`, `zf` turns folding back
+  on, as in Vim, and `:fold` leaves it off, its fold showing open until `zi`. Unlike Vim, `.` after
+  `zf` makes another fold (instead of repeating the change before it), unless you had an
+  `'operatorfunc'` of your own: `zf` puts it back (also after `zf<Esc>`; not a lambda set with `let
+  &opfunc = {...}`, which cannot come back), and `.` then runs your operator (Neovim's own `gc`
+  leaves one: after `gcc`, `zfj` then `.` comments two lines). Not caught, and so made in Neovim
+  alone: `:fold` inside another command (`:g/pattern/fold`), and `:normal! zf` or a mapping to `zf`
+  of your own. For a fold kept in the file, the Java editor folds between `// region` and `//
+  endregion` comments when *Window → Preferences → Java → Editor → Folding* says so (custom folding
+  regions).
 - **A fold a plug-in opens or closes by itself** (a timer, a language server's answer) shows in
   Eclipse at once, without waiting for your next key.
 - **`dd` on a closed fold, then `u`**, brings the lines back at once and the fold a moment later,

@@ -450,7 +450,12 @@ plug-in does. Lines are 1-based.
   length of the call (nothing is redrawn inside one call), opens the outermost closed folds level by
   level, noting each range, and then uses those states for the folds whose range is unchanged; new
   folds take Eclipse's. `'nofoldenable'` is set again at the end, and `zi` restores the user's
-  closed folds.
+  closed folds. During `zn` Eclipse must show every fold expanded, as Neovim does, so a fold it
+  sends collapsed makes `set` report back (as for a kept state that differs), and the read that
+  follows expands it in Eclipse. One check, where `set` keeps `zn`, for every route: a new fold
+  made with `:fold` (3.5), which Neovim closes all the same, for `zi`; a ruler click, whose
+  collapse Neovim does not keep. Probed: without the report, Eclipse hid the fold's lines while
+  Neovim showed them.
 
 ### 3.3 The cursor in a closed fold
 
@@ -581,7 +586,13 @@ plug-in does. Lines are 1-based.
   decides) are Neovim's own: its `E490` comes at once, changes nothing (there is
   no fold), and stops a macro or `:normal` as in Vim, which Eclipse's answer, coming after the
   command, could not. Why Eclipse decides: a fold Neovim made would be gone at Eclipse's next list,
-  and one Eclipse never heard of could not be collapsed with the ruler. The keys reach Neovim in
+  and one Eclipse never heard of could not be collapsed with the ruler. During `zn`, as in Vim,
+  `zf` and `zF` turn folding back on at the key, before their lines are read (`'foldenable'`,
+  `:h zf`): `5Gzfj` with 3-8 closed before `zn` takes in that fold (3-9), and `zf<Esc>` leaves
+  folding on. `{Visual}zf` turns it on too and takes the selected lines as they are, as Vim's does.
+  The new fold and the folds closed before `zn` show closed; `:fold` leaves folding
+  off, as Vim's does, and its fold shows open in both until `zi` (3.2, "`zn`, then a resend"). The
+  delete commands leave it off too. The keys reach Neovim in
   two ways (section 6 says why two), and each command is tested in the contexts where Neovim's
   state differs, in two tables, one per way, with the same rules (section 5, "The fold commands in every
   context"):
@@ -748,7 +759,10 @@ plug-in does. Lines are 1-based.
   - the old folds are deleted without leaving insert mode (`:noautocmd normal! zE`);
   - `watch` calls back, and fires `User Neovim4EclipseFolds`, only when the closed list changes
     (two keys that change nothing: no call);
-  - `zn`, a resend, then `zi`: the same folds closed as before (3.2);
+  - `zn`, a resend, then `zi`: the same folds closed as before (3.2); a fold sent collapsed during
+    `zn` is told back, a new one closed for `zi`; after `zn`, `zf`, `zF` and `{Visual}zf` turn folding on,
+    `:fold`, `zd` and `zE` do not (also through the key watcher, `NeovimFoldsIntegrationTest`;
+    in Eclipse, `FoldingEndToEndTest`);
   - the redraw trigger (`poll_after_redraw`, called as its scheduled callback runs: headless Neovim
     draws nothing): a fold closed without a key is told once, with the buffer and no state; a
     change a key's snapshot reported is not told again; a buffer whose folds are not mirrored

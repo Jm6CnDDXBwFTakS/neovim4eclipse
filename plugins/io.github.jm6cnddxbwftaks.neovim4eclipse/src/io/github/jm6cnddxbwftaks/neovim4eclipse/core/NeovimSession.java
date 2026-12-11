@@ -1850,7 +1850,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
                 set = "set".equals(answer) || "kept".equals(answer);
                 if ("kept".equals(answer)) {
                     // A state Neovim kept differs from Eclipse's (its report named the list before
-                    // and was dropped): tell the editor, as after a key, so it shows it.
+                    // and was dropped), or during zn Eclipse sent a fold collapsed that Neovim shows
+                    // open: tell the editor, as after a key, so it shows Neovim's.
                     state.syncModeAndCursor();
                 }
             } finally {

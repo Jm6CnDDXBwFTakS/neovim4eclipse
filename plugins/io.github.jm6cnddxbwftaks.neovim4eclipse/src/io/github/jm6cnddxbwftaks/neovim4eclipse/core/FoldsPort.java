@@ -41,8 +41,8 @@ public interface FoldsPort {
      * list can be told apart. The folds named in {@code kept} keep Neovim's open or closed state
      * instead of {@code folds}', read from the fold each was in the list before
      * ({@link FoldRegions.Kept}: the folds Eclipse has not changed since Neovim's last report,
-     * editor/FoldMirror); when a kept state differs from Eclipse's, the state is published as after
-     * a key. {@code skipped} runs, on the session's thread (or at once, when nothing was queued),
+     * editor/FoldMirror); when a kept state differs from Eclipse's, or during {@code zn} a fold is
+     * sent collapsed (Neovim shows every fold open), the state is published as after a key. {@code skipped} runs, on the session's thread (or at once, when nothing was queued),
      * when the folds were not set: the buffer missing or not in the editor's window, or a failure. It does not run when folding is
      * off (nothing reports folds then) or when the session closes first.
      */

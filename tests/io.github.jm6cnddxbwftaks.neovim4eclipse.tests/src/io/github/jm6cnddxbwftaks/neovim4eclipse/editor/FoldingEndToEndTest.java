@@ -5,6 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -533,6 +534,58 @@ class FoldingEndToEndTest extends EndToEndTestBase {
                         + " .. vim.fn.execute('messages') .. ' | ' .. vim.fn.histget(':', -1)"));
         waitUntil("Eclipse's caret on the fold's line", TIMEOUT_MS, () -> caretLine() == 3, () -> "; caret on " + caretLine());
         assertEquals(4, ((Number) SessionProbe.lua(session, "return vim.fn.line('.')")).intValue(), "Neovim's cursor stays");
+    }
+
+    /**
+     * {@code :fold} during {@code zn} keeps folding off, as Vim's does: the new fold shows open in
+     * Eclipse too (Eclipse makes it collapsed, and Neovim's answer expands it), and {@code zi} shows
+     * it closed in both, with the fold closed before {@code zn} (docs/design/FOLDING.md, 3.5).
+     */
+    @Test
+    void aFoldMadeWithColonFoldDuringZnShowsOpenUntilZi() {
+        typeSlowly(foldWidget, "6Gzc");
+        waitUntil("n collapsed", TIMEOUT_MS, () -> foldOn(6).isCollapsed());
+        typeSlowly(foldWidget, "zn");
+        waitUntil("every fold expanded in Eclipse", TIMEOUT_MS, () -> !foldOn(6).isCollapsed());
+        typeSlowly(foldWidget, ":3,4fold\r");
+        // Made collapsed, so a hand fold seen expanded is one Neovim's answer expanded.
+        waitUntil("the hand fold, expanded in Eclipse as Neovim shows it", TIMEOUT_MS,
+                () -> handFoldOn(3) && !foldOn(3).isCollapsed(), () -> "; hand fold " + handFoldOn(3));
+        assertEquals(false, SessionProbe.lua(session, "return vim.wo.foldenable"), "zn stays");
+        typeSlowly(foldWidget, "zi");
+        waitUntil("the hand fold and n collapsed in Eclipse and closed in Neovim", TIMEOUT_MS,
+                () -> foldOn(3).isCollapsed() && foldOn(6).isCollapsed() && closedInNeovim(3) && closedInNeovim(6));
+    }
+
+    /**
+     * During {@code zn} Eclipse shows every fold expanded, as Neovim does: a fold collapsed with the
+     * ruler is expanded again, and Neovim, which keeps its own state, shows it open after {@code zi}.
+     */
+    @Test
+    void aRulerCollapseDuringZnIsUndone() {
+        typeSlowly(foldWidget, "zn");
+        waitUntil("zn in Neovim", TIMEOUT_MS, () -> Boolean.FALSE.equals(SessionProbe.lua(session, "return vim.wo.foldenable")));
+        model().collapse(foldOn(2)); // as the ruler's minus does
+        waitUntil("m expanded again in Eclipse", TIMEOUT_MS, () -> !foldOn(2).isCollapsed());
+        typeSlowly(foldWidget, "zi");
+        waitUntil("zi in Neovim", TIMEOUT_MS, () -> Boolean.TRUE.equals(SessionProbe.lua(session, "return vim.wo.foldenable")));
+        settle();
+        assertFalse(foldOn(2).isCollapsed(), "m open after zi");
+        assertFalse(closedInNeovim(2), "m open in Neovim");
+    }
+
+    /** {@code zf} during {@code zn} turns folding on, as Vim's does: the new fold and n are collapsed in both. */
+    @Test
+    void zfDuringZnTurnsFoldingOnAsInVim() {
+        typeSlowly(foldWidget, "6Gzc");
+        waitUntil("n collapsed", TIMEOUT_MS, () -> foldOn(6).isCollapsed());
+        typeSlowly(foldWidget, "zn");
+        waitUntil("every fold expanded in Eclipse", TIMEOUT_MS, () -> !foldOn(6).isCollapsed());
+        typeSlowly(foldWidget, "3Gzfj");
+        waitUntil("folding on: the hand fold and n collapsed in Eclipse and closed in Neovim", TIMEOUT_MS,
+                () -> handFoldOn(3) && foldOn(3).isCollapsed() && foldOn(6).isCollapsed() && closedInNeovim(3)
+                        && closedInNeovim(6),
+                () -> "; Neovim foldenable " + SessionProbe.lua(session, "return vim.wo.foldenable"));
     }
 
     @Test

@@ -19,7 +19,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   such folds, and leave the ones the editor made, saying so. A fold made this way lasts until
   `zd`, until its lines are deleted, or until the editor closes. Also in a file with no fold yet
   (a `.txt` in the Generic Editor). Your own `'operatorfunc'` is kept (not a lambda set with
-  `let &opfunc = {...}`).
+  `let &opfunc = {...}`). After `zn`, `zf` turns folding back on and `:fold` leaves it off, as in
+  Vim.
 
 - A fold a plug-in opens or closes by itself in Neovim (a timer, a language server's answer)
   now opens or closes in Eclipse at once; before, Eclipse followed at your next key. A visual

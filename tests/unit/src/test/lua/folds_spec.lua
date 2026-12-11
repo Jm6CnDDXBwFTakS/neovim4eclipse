@@ -279,6 +279,39 @@ t.test('during zn a kept state is not reported as differing: Eclipse shows every
   t.eq({ '3-8' }, shown_closed(), 'kept for zi')
 end)
 
+t.test('during zn a fold Eclipse sends collapsed is told, shown open, and closed for zi', function()
+  enabled()
+  lines(20)
+  set_folds({ { 3, 8, false } })
+  t.type('zn')
+  -- A fold made with :fold during zn: Eclipse collapsed it, Neovim shows every fold open.
+  local _, answer = set_folds({ { 3, 8, false, 0 }, { 10, 12, true } })
+  t.eq('kept', answer, 'told: the read that follows expands it in Eclipse')
+  t.eq(false, vim.wo.foldenable, 'still zn')
+  t.type('zi')
+  t.eq({ '10-12' }, shown_closed(), 'closed for zi, as Vim\'s :fold makes it')
+end)
+
+t.test('during zn a fold Eclipse collapses (a ruler click) is told, and Neovim keeps it open', function()
+  enabled()
+  lines(20)
+  set_folds({ { 3, 8, false } })
+  t.type('zn')
+  local _, answer = set_folds({ { 3, 8, true, 0 } })
+  t.eq('kept', answer, 'told: the read that follows expands it in Eclipse')
+  t.type('zi')
+  t.eq({}, shown_closed(), 'Neovim kept its own state, open')
+end)
+
+t.test('during zn a resend with every fold open tells nothing', function()
+  enabled()
+  lines(20)
+  set_folds({ { 3, 8, true } })
+  t.type('zn')
+  local _, answer = set_folds({ { 3, 8, false }, { 10, 12, false } })
+  t.eq('set', answer)
+end)
+
 t.test('a buffer that is not current is left alone', function()
   enabled()
   local other = vim.api.nvim_create_buf(true, false)
@@ -960,6 +993,38 @@ t.test('Esc after z does nothing, as with Neovim\'s z', function()
   t.eq('n', vim.api.nvim_get_mode().mode)
   t.eq({ '3-8' }, shown_closed())
   t.eq('', vim.v.errmsg)
+end)
+
+t.test('after zn, zf, zF and visual zf turn folding on, as Vim\'s zf does; :fold and zd do not', function()
+  enabled_with_host_commands()
+  for _, case in ipairs({ { '10Gznzfj', true }, { '10Gzn3zF', true }, { '10GznVjzf', true },
+    { 'zn:10,12fold<CR>', false }, { '5Gznzd', false }, { '5GznzD', false }, { '1GznzE', false } }) do
+    vim.cmd('enew!')
+    lines(20)
+    set_folds({ { 3, 8, true } })
+    t.type(case[1])
+    t.eq(case[2], vim.wo.foldenable, case[1])
+    if case[2] then
+      t.eq({ '3-8' }, shown_closed(), case[1] .. ': the fold closed before zn is closed again')
+    end
+  end
+end)
+
+t.test('after zn, zf and zF turn folding on before their lines are read, as Vim\'s do', function()
+  enabled_with_host_commands()
+  -- Lines 3-8 closed before zn: Vim's zf turns folding on at the key, so its motion from line 5
+  -- starts in the closed fold and takes it in whole. zf<Esc> makes no fold and leaves folding on.
+  -- 5G2zF names lines 5-6, grown over the closed fold to 3-8 only once folding is on.
+  for _, case in ipairs({ { '5Gznzfj', { 3, 9 } }, { '5Gzn2zF', { 3, 8 } }, { '5Gznzf<Esc>', nil } }) do
+    vim.cmd('enew!')
+    local buf = vim.api.nvim_get_current_buf()
+    lines(20)
+    set_folds({ { 3, 8, true } })
+    t.forget()
+    t.type(case[1])
+    t.eq(true, vim.wo.foldenable, case[1])
+    t.eq(case[2] and { { buf, 'zf', case[2][1], case[2][2] } } or {}, fold_commands(), case[1])
+  end
 end)
 
 -- ---- the fold commands in every context: one table ----

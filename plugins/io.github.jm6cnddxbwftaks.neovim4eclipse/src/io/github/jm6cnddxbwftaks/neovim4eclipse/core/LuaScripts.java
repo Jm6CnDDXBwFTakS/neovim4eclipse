@@ -1098,8 +1098,9 @@ final class LuaScripts {
      * {@link #STATE_SNAPSHOT} and {@link #REOPEN_FOLDS}. Done only when that buffer is in the
      * editor's window ({@link #WINDOWS}' {@code editor_window}: the current one, or the one under a
      * plug-in's float Neovim is in): folds belong to a window. Returns {@code "set"}, or
-     * {@code "kept"} when a state Neovim kept differs from Eclipse's (the session then tells Eclipse,
-     * as after a key), and nothing when it skipped them; editor/FoldMirror sends a skipped list
+     * {@code "kept"} when a state Neovim kept differs from Eclipse's, or when during
+     * {@code zn} Eclipse sent a fold collapsed, which Neovim shows open (the session then tells
+     * Eclipse, as after a key), and nothing when it skipped them; editor/FoldMirror sends a skipped list
      * again. With {@code "0"} for folding the editor cannot fold, and folding is turned off in the
      * window; with {@code "1"} and no fold, the buffer is mirrored with none (zf is Eclipse's). How: {@link #FOLDS}' {@code set}. Sent only when folding is on, so the module is
      * always there.

@@ -610,6 +610,36 @@ class NeovimFoldsIntegrationTest {
         return broken;
     }
 
+    /**
+     * After {@code zn}, a fold key typed after Neovim's own pending {@code z} turns folding on as Vim's
+     * {@code zf} does, before its lines are read: {@code zF} from inside the key watcher
+     * ({@code vim.on_key}), {@code zf} before the operator it starts: from line 5 both take in the
+     * fold 3-8 closed before {@code zn} ({@code zF} 3-8, {@code zfj} 3-9). {@code zd} leaves folding off.
+     */
+    @Test
+    void aSlowZfOrZFAfterZnTurnsFoldingOnFirstAndZdDoesNot() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer doc = documentWithFolds(s);
+            withoutTheMappings(s);
+            List<HandFolds.Command> heard = foldCommands(s);
+            record Row(List<String> keys, HandFolds.Command sent) {
+            }
+            for (Row row : List.of(new Row(List.of("5G", "zc", "zn", "z", "F"), new HandFolds.Command(doc.bufnr(), HandFolds.Kind.CREATE, 3, 8)),
+                    new Row(List.of("5G", "zc", "zn", "z", "f", "j"), new HandFolds.Command(doc.bufnr(), HandFolds.Kind.CREATE, 3, 9)),
+                    new Row(List.of("4G", "zn", "z", "d"), null))) {
+                heard.clear();
+                keys(s, row.keys().toArray(String[]::new));
+                NeovimBarrier.pass(s);
+                String name = String.join("", row.keys());
+                assertEquals(row.sent() != null, s.lua("return vim.wo.foldenable"), name);
+                if (row.sent() != null) {
+                    assertEquals(List.of(row.sent()), heard, name);
+                }
+                keys(s, "<Esc>", "z", "N", "z", "R"); // folding on, every fold open, for the next
+            }
+        }
+    }
+
     /** As the mappings do, with a count and a register before the z too; zf starts Neovim's operator. */
     @Test
     void aFoldKeyAfterNeovimsOwnPendingZIsSentWithACountAndARegisterToo() throws Exception {

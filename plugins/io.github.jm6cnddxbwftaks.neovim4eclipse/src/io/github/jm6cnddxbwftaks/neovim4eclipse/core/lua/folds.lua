@@ -18,8 +18,8 @@
 --   off in the window instead). `folds` is a list of `{first, last, collapsed, was}` (1-based lines); `number` is the
 --   list's number from Eclipse (`editor/FoldMirror`), kept in `b:neovim4eclipse_folds_list`. A fold
 --   whose `was` is not -1 takes Neovim's state, read from the fold that had index `was` in list
---   `previous` (below). Returns true when such a kept state differs from Eclipse's, so that Eclipse
---   is told.
+--   `previous` (below). Returns true when such a kept state differs from Eclipse's, or when during
+--   `zn` Eclipse sent a fold collapsed (Neovim shows it open), so that Eclipse is told.
 -- - `list(buf)`: that number, or -1; LuaScripts.STATE_SNAPSHOT returns it beside the closed folds,
 --   so Eclipse knows which list the indexes point into, and drops a report about an older one.
 -- - `closed(win)`: the indexes (0-based) of the window's outermost closed folds. A fold inside a
@@ -148,6 +148,28 @@ local function tell(buf, kind, first, last)
   end
 end
 
+-- `tell` for the fold keys. A fold made with keys (`zf`, `zF`, `{Visual}zf`) turns folding back on
+-- first, as Vim's `zf` sets 'foldenable' (`:h zf`): after `zn`, `zfj` shows the new fold closed and
+-- the folds closed before `zn` closed again. `:fold` does not (Vim's leaves 'foldenable' off): its
+-- fold shows open until `zi` (`M.set`, "during zn"). FOLDING.md, 3.5 "Folds by hand".
+local function tell_from_keys(buf, kind, first, last)
+  if kind == 'zf' then
+    setlocal('foldenable', true)
+  end
+  tell(buf, kind, first, last)
+end
+
+-- Vim turns folding on at the `zf` or `zF` key itself, before the motion runs (nv_fold): after
+-- `zn`, with lines 3-8 closed before it, `5Gzfj` takes in the closed fold (3-9) and `zf<Esc>`
+-- leaves folding on. So the plug-in turns it on before `g@` or `hand_command` reads the lines
+-- (`whole` grows a range only over a fold closed while folding is on). A visual `zf` takes the
+-- selected lines as they are, in Vim too: tell_from_keys turns folding on for it, after.
+local function normal_fold_key(mode, key)
+  if mode == 'n' and (key == 'f' or key == 'F') then
+    setlocal('foldenable', true)
+  end
+end
+
 -- first..last, grown to take in a closed fold at either end whole (as an operator takes it).
 local function whole(first, last)
   if first > last then
@@ -178,7 +200,7 @@ function M.hand_fold_operator()
     return
   end
   local first, last = whole(vim.fn.line("'["), vim.fn.line("']"))
-  tell(buf, 'zf', first, last)
+  tell_from_keys(buf, 'zf', first, last)
 end
 -- 'operatorfunc' holds text, not a Lua function: a Vim lambda that reads the module from
 -- package.loaded, as every script of the plug-in does (`v:lua.require'...'` would search the
@@ -303,6 +325,7 @@ local function map_hand_keys(buf, on)
         pcall(vim.keymap.del, mode, 'z' .. key, { buffer = buf })
       elseif mode == 'n' and key == 'f' then
         vim.keymap.set(mode, 'zf', function()
+          normal_fold_key(mode, 'f')
           use_operator()
           return 'g@'
         end, { buffer = buf, expr = true, desc = WHAT.f })
@@ -312,7 +335,8 @@ local function map_hand_keys(buf, on)
             vim.api.nvim_feedkeys('z' .. key, 'ni', false) -- Neovim's own: E490
             return
           end
-          tell(vim.api.nvim_get_current_buf(), hand_command(mode, key, vim.v.count))
+          normal_fold_key(mode, key)
+          tell_from_keys(vim.api.nvim_get_current_buf(), hand_command(mode, key, vim.v.count))
           if mode == 'x' then
             leave_visual(1)
           end
@@ -392,6 +416,7 @@ vim.on_key(function(_, typed)
     if no_fold_here(mode, typed) then
       return false -- Neovim's own z{typed}: E490
     end
+    normal_fold_key(mode, typed)
     if mode == 'n' and typed == 'f' then
       use_operator()
       -- After Ctrl-O (mode "niI"), the Esc ends that one command and insert mode goes on: a
@@ -401,7 +426,7 @@ vim.on_key(function(_, typed)
       vim.api.nvim_feedkeys(ESC, 'ni', false) -- in front of the g@: it ends the z first
       return true
     end
-    tell(vim.api.nvim_get_current_buf(), hand_command(mode, typed, count))
+    tell_from_keys(vim.api.nvim_get_current_buf(), hand_command(mode, typed, count))
     if mode == 'x' then
       leave_visual(2)
     else
@@ -752,6 +777,7 @@ function M.set(buf, folds, number, previous, folding)
   delete_all_folds()
   local count = vim.api.nvim_buf_line_count(buf)
   local closed = {}
+  local sent_collapsed = false -- a fold Eclipse sent collapsed (below, "zn stays")
   for i, f in ipairs(folds) do
     local first, last = f[1], math.min(f[2], count)
     closed[i] = f[3]
@@ -766,6 +792,7 @@ function M.set(buf, folds, number, previous, folding)
       -- With 'nofoldenable' Eclipse shows every fold open whatever Neovim keeps: nothing to tell.
       differs = differs or (not was_off and neovims ~= f[3])
     end
+    sent_collapsed = sent_collapsed or (f[3] and first < last)
     if first < last then
       vim.cmd(first .. ',' .. last .. 'fold')
       vim.cmd(first .. 'foldopen')
@@ -786,6 +813,11 @@ function M.set(buf, folds, number, previous, folding)
   vim.b[buf].neovim4eclipse_folds_list = number
   if mirrored and was_off then -- zn stays (states_kept turned folding on to read)
     setlocal('foldenable', false)
+    -- During zn Neovim shows every fold open, and so must Eclipse: a fold Eclipse sent collapsed
+    -- (one made with `:fold`, which keeps zn as in Vim; a ruler click) is told, and the read that
+    -- follows expands it there. Neovim closes a new one all the same: `zi` shows it closed, as
+    -- Vim's `:fold` leaves it. FOLDING.md, 3.2 "`zn`, then a resend".
+    differs = differs or sent_collapsed
   end
   vim.fn.winrestview(view)
   -- No poll here: the redraw after this set tells Eclipse when the closed folds changed, and the
