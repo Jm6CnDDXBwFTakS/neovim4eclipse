@@ -229,6 +229,14 @@ final class FoldMirror implements AutoCloseable {
     /**
      * The annotations behind each sent fold, by index. Usually one; two annotations over the same
      * lines become one fold ({@link FoldRegions#forNeovim}) and are collapsed and expanded together.
+     *
+     * <p>Only a key, from Neovim's indexes to Eclipse's annotations: never a copy of their state. A
+     * check reads that from the annotation at the moment it runs ({@code isCollapsed()}), and one
+     * about every fold Eclipse shows walks the annotation model itself ({@link #handCommand}, the
+     * hand folds in {@code outermostCollapsed}). An annotation the model dropped since the send (a
+     * reconcile while Eclipse types holds the send back) stays here until the next one; Neovim's
+     * report may still name it, and applying it to an annotation no longer shown changes nothing
+     * Eclipse draws ({@code FoldMirrorTest.aFoldRemovedWhileItsSendIsHeldIsNotReopened}).
      */
     private List<List<ProjectionAnnotation>> annotationsByIndex = List.of();
     /**

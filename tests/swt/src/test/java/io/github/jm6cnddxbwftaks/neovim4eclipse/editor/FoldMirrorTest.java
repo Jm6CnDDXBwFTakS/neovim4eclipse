@@ -277,6 +277,33 @@ class FoldMirrorTest {
         assertEquals(1, reopened.size(), "nothing more was held");
     }
 
+    /**
+     * A fold Eclipse removed while its send waits (Eclipse types; a reconcile dropped it) is still in
+     * the list Neovim has: a report naming it closed changes no annotation Eclipse shows, asks no
+     * reopen for it, and the held send at resume carries the folds Eclipse has now.
+     */
+    @Test
+    void aFoldRemovedWhileItsSendIsHeldIsNotReopened() {
+        boolean[] typing = { false };
+        List<List<Integer>> reopened = new ArrayList<>();
+        mirror.close();
+        mirror = new FoldMirror(viewer, UiExecutor.IMMEDIATE, send, () -> typing[0], reopens(reopened));
+        mirror.send();
+        sends.clear();
+
+        typing[0] = true;
+        model.removeAnnotation(first); // a reconcile while Eclipse types: the send waits
+        mirror.send();
+        assertEquals(List.of(), sends, "held");
+        apply(List.of(1)); // zc on 3-4 in Neovim, which still has it
+        assertFalse(second.isCollapsed(), "only index 1's annotation, which Eclipse no longer shows");
+        assertFalse(outer.isCollapsed());
+        typing[0] = false;
+        mirror.resume();
+        assertEquals(List.of(), reopened, "no reopen for a fold Eclipse removed");
+        assertEquals(List.of(new Fold(2, 8, false), new Fold(6, 7, false)), last(), "the held send, without it");
+    }
+
     /** A send held too carries Eclipse's states: it goes at resume, and no reopen besides. */
     @Test
     void aHeldSendTakesThePlaceOfAHeldReopen() {
