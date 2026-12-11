@@ -811,12 +811,17 @@ plug-in does. Lines are 1-based.
     (`tests/swt`): `zf` adds a collapsed `HandFold` that is sent, `zd` and `zE` remove only hand
     folds, a hand fold whose lines are deleted is no longer sent;
 - **`tests/unit -Pintegration`, `HandFoldsVimIntegrationTest`**: Vim as the reference for
-  `HandFolds.decide`. 300 random cases (a fixed seed, so a failure repeats), each a nested set of
-  hand folds, all open or one closed, and one command (`:fold`, `zd`, `zD`, `zE`, `{Visual}zd`,
-  `{Visual}zD`) run in plain Neovim: the folds Neovim has after it, and whether it gave E490, must be
-  what `decide` leaves. It answers "does this match Vim?" for the cases no one listed (a fold grown
-  over several it crosses, the fold `zd` takes beside a closed one). Eclipse's own folds and folds
-  of one line, the deliberate differences, are left to `HandFoldsTest`;
+  `HandFolds.decide`. 3,000 random cases (ten fixed seeds, so a failure repeats), each a nested set
+  of hand folds, opened one by one as `set` opens them, all open or one closed, and one command
+  (`:fold`, `zd`, `zD`, `zE`, `{Visual}zd`, `{Visual}zD`) run in Neovim's own code: the folds Neovim
+  has after it, and whether it gave E490, must be what `decide` leaves. It answers "does this match
+  Vim?" for the cases no one listed (a fold grown over several it crosses, the fold `zd` takes
+  beside a closed one, a visual walk over nested folds). Left out, as deliberate differences: two
+  folds over the same lines (Neovim nests them; Eclipse shows them as one fold, which `zd` deletes
+  whole); and folds that follow `'foldlevel'` after `zR` or `zM`, where Neovim's delete walk does not
+  reset the depth it counts from one fold to the next, so that a visual `zd` over two folds side by
+  side inside a third takes the outer one for the second (fold.c, `deleteFold`). Eclipse's own folds
+  and folds of one line are left to `HandFoldsTest`;
 - **`tests/unit -Pintegration`, `NeovimFoldsIntegrationTest`**: real Neovim through the session,
   keys sent with `nvim_input` (only what needs the session or `nvim_input`'s main-loop behavior):
   - `zc`, `zo`, `za`, `zM`, `zR` change the snapshot's closed list;

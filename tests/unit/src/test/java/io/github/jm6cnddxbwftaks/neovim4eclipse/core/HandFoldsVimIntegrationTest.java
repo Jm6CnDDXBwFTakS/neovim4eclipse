@@ -6,11 +6,10 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.TreeSet;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -34,17 +33,24 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
  *
  * <p>Each case starts from the folds Neovim made of the random ranges (Neovim grows a range that
  * crosses another, so both sides start from the same nested set), all open, or with one closed:
- * which fold {@code zd} takes depends on it. A new fold is made only with every fold open, as
+ * which fold {@code zd} takes depends on it. They are opened with {@code :foldopen}, as the plug-in's
+ * {@code set} opens them, not with {@code zR}: after {@code zR} or {@code zM} Neovim's folds follow
+ * {@code 'foldlevel'}, and its delete walk ({@code deleteFold} in fold.c) does not reset the depth it
+ * counts from one fold to the next, so a visual {@code zd} over two folds side by side inside a third
+ * takes the outer one for the second. That quirk is left out ({@link HandFolds} walks as Vim does with
+ * folds opened or closed one by one), and so are two folds over the same lines, which Eclipse shows
+ * as one. A new fold is made only with every fold open, as
  * Neovim's {@code :fold} grows a range over a closed fold before {@code decide} sees it (the
  * plug-in sends lines already grown, {@code core/lua/folds/keys.lua}, {@code whole}).
  *
- * <p>The cases come from a fixed seed, so a failure repeats: the message names each case that broke
+ * <p>The cases come from fixed seeds, so a failure repeats: the message names each case that broke
  * (the folds, the command, what Neovim and {@code decide} left).
  */
 @Tag("integration")
 class HandFoldsVimIntegrationTest {
 
-    private static final long SEED = 7;
+    /** Ten seeds of 300 cases each: a few seconds, and more ground than one seed covers. */
+    private static final int SEEDS = 10;
     private static final int CASES = 300;
     private static final int LINES = 30;
 
@@ -52,9 +58,11 @@ class HandFoldsVimIntegrationTest {
      * Makes the folds in a fresh scratch buffer, reads them back, optionally closes one, runs the
      * command, and reads the folds again. Argument: one JSON object {@code {folds, close, kind,
      * first, last}}. Answers {@code {start, closed, after, err}}: folds as {@code {first, last}}
-     * pairs, {@code closed} the closed fold or nil, {@code err} whether Neovim gave E490.
-     * The folds are read by closing them one level at a time with {@code zc} on every line, which
-     * names each fold the line is in, inner to outer; two folds over the same lines read as one.
+     * pairs, {@code closed} the closed fold or nil, {@code err} whether Neovim gave E490, and
+     * {@code first}, {@code last} the command's lines as the plug-in sends them. The folds are read
+     * by closing them one level at a time with {@code zc} on every line, which names each fold the
+     * line is in, inner to outer; two folds over the same lines (Neovim nests a second {@code :fold}
+     * of a fold's lines inside it) name the same lines twice, so they are counted, not merged.
      */
     private static final String ORACLE = """
             local c = vim.json.decode(...)
@@ -69,25 +77,32 @@ class HandFoldsVimIntegrationTest {
             vim.wo.foldenable = true
             vim.wo.foldminlines = 0
             local function read()
-              local seen, out = {}, {}
+              local most, out = {}, {}
               for l = 1, c.lines do
-                vim.cmd('silent! normal! zR')
+                vim.cmd('silent! %foldopen!')
+                local here = {}
                 for _ = 1, vim.fn.foldlevel(l) do
                   vim.api.nvim_win_set_cursor(0, { l, 0 })
                   vim.cmd('silent! normal! zc')
-                  local a, b = vim.fn.foldclosed(l), vim.fn.foldclosedend(l)
-                  if a > 0 and not seen[a .. ':' .. b] then
-                    seen[a .. ':' .. b] = true
-                    out[#out + 1] = { a, b }
-                  end
+                  local key = vim.fn.foldclosed(l) .. ':' .. vim.fn.foldclosedend(l)
+                  here[key] = (here[key] or 0) + 1
+                end
+                for key, n in pairs(here) do
+                  most[key] = math.max(most[key] or 0, n)
                 end
               end
-              vim.cmd('silent! normal! zR')
+              vim.cmd('silent! %foldopen!')
+              for key, n in pairs(most) do
+                local a, b = key:match('^(%d+):(%d+)$')
+                for _ = 1, n do
+                  out[#out + 1] = { tonumber(a), tonumber(b) }
+                end
+              end
               return out
             end
             for _, f in ipairs(c.folds) do
               vim.cmd(f[1] .. ',' .. f[2] .. 'fold')
-              vim.cmd('silent! normal! zR') -- a range over a closed fold would grow over it
+              vim.cmd('silent! %foldopen!') -- a range over a closed fold would grow over it
             end
             local start = read()
             local closed = vim.NIL
@@ -97,6 +112,13 @@ class HandFoldsVimIntegrationTest {
               if a > 0 then
                 closed = { a, vim.fn.foldclosedend(c.close) }
               end
+            end
+            -- The lines the plug-in sends for a selection: grown over a closed fold at either end, as
+            -- Neovim's own selection takes it in (core/lua/folds/keys.lua, whole).
+            local first, last = c.first, c.last
+            if c.kind == 'vzd' or c.kind == 'vzD' then
+              first = vim.fn.foldclosed(first) > 0 and vim.fn.foldclosed(first) or first
+              last = vim.fn.foldclosedend(last) > 0 and vim.fn.foldclosedend(last) or last
             end
             vim.v.errmsg = ''
             vim.api.nvim_win_set_cursor(0, { c.first, 0 })
@@ -108,35 +130,37 @@ class HandFoldsVimIntegrationTest {
               vim.cmd('silent! normal! ' .. c.kind)
             end
             local err = vim.v.errmsg:find('E490', 1, true) ~= nil
-            return { start = start, closed = closed, after = read(), err = err }
+            return { start = start, closed = closed, after = read(), err = err, first = first, last = last }
             """;
 
     @Test
     void decideLeavesTheFoldsVimLeaves() throws Exception {
-        Random random = new Random(SEED);
         List<String> broken = new ArrayList<>();
         try (NeovimSession s = start()) {
-            for (int i = 0; i < CASES; i++) {
-                Kind kind = Kind.values()[random.nextInt(Kind.values().length)];
-                List<int[]> ranges = new ArrayList<>();
-                for (int n = random.nextInt(7); n > 0; n--) {
+            for (int seed = 1; seed <= SEEDS; seed++) {
+                Random random = new Random(seed);
+                for (int i = 0; i < CASES; i++) {
+                    Kind kind = Kind.values()[random.nextInt(Kind.values().length)];
+                    List<int[]> ranges = new ArrayList<>();
+                    for (int n = random.nextInt(7); n > 0; n--) {
+                        int first = 1 + random.nextInt(LINES - 1);
+                        ranges.add(new int[] { first, Math.min(LINES, first + 1 + random.nextInt(12)) });
+                    }
                     int first = 1 + random.nextInt(LINES - 1);
-                    ranges.add(new int[] { first, Math.min(LINES, first + 1 + random.nextInt(12)) });
-                }
-                int first = 1 + random.nextInt(LINES - 1);
-                int last = kind == Kind.CREATE || kind == Kind.DELETE_SELECTED || kind == Kind.DELETE_SELECTED_NESTED
-                        ? Math.min(LINES, first + 1 + random.nextInt(10))
-                        : first;
-                // A closed fold only for the deletes: a new fold is made with every fold open (above).
-                int close = kind != Kind.CREATE && random.nextBoolean() ? 1 + random.nextInt(LINES) : 0;
-                String why = compare(s, ranges, close, kind, first, last);
-                if (why != null) {
-                    broken.add("case " + i + ": " + why);
+                    int last = kind == Kind.CREATE || kind == Kind.DELETE_SELECTED || kind == Kind.DELETE_SELECTED_NESTED
+                            ? Math.min(LINES, first + 1 + random.nextInt(10))
+                            : first;
+                    // A closed fold only for the deletes: a new fold is made with every fold open (above).
+                    int close = kind != Kind.CREATE && random.nextBoolean() ? 1 + random.nextInt(LINES) : 0;
+                    String why = compare(s, ranges, close, kind, first, last);
+                    if (why != null) {
+                        broken.add("seed " + seed + ", case " + i + ": " + why);
+                    }
                 }
             }
         }
         assertEquals(List.of(), broken.subList(0, Math.min(10, broken.size())),
-                broken.size() + " of " + CASES + " cases differ from Vim (seed " + SEED + "; the first 10 shown)");
+                broken.size() + " of " + SEEDS * CASES + " cases differ from Vim (the first 10 shown)");
     }
 
     /** Runs one case on both sides; null when they agree, else what each left. */
@@ -152,13 +176,19 @@ class HandFoldsVimIntegrationTest {
         List<int[]> start = pairs(vim.get("start"));
         int[] closed = vim.get("closed") instanceof List<?> c ? new int[] { num(c.get(0)), num(c.get(1)) } : null;
 
+        // Two folds over the same lines: Neovim nests them, Eclipse shows them as one fold (FOLDING.md,
+        // 3.5), which zd deletes whole. A deliberate difference, so such a case is not compared.
+        if (start.stream().map(f -> f[0] + "-" + f[1]).distinct().count() < start.size()) {
+            return null;
+        }
         List<HandFolds.Fold> before = new ArrayList<>();
         for (int[] f : start) {
             boolean collapsed = closed != null && closed[0] == f[0] && closed[1] == f[1];
             before.add(new HandFolds.Fold(f[0], f[1], collapsed, true));
         }
-        HandFolds.Decision decision = HandFolds.decide(before, new HandFolds.Command(1, kind, first, last), LINES);
-        TreeSet<String> ours = new TreeSet<>(Comparator.naturalOrder());
+        HandFolds.Command command = new HandFolds.Command(1, kind, num(vim.get("first")), num(vim.get("last")));
+        HandFolds.Decision decision = HandFolds.decide(before, command, LINES);
+        List<String> ours = new ArrayList<>();
         for (int i = 0; i < before.size(); i++) {
             if (!decision.delete().contains(i)) {
                 ours.add(before.get(i).first() + "-" + before.get(i).last());
@@ -167,10 +197,12 @@ class HandFoldsVimIntegrationTest {
         if (decision.creates()) {
             ours.add(decision.createFirst() + "-" + decision.createLast());
         }
-        TreeSet<String> theirs = new TreeSet<>();
+        List<String> theirs = new ArrayList<>();
         for (int[] f : pairs(vim.get("after"))) {
             theirs.add(f[0] + "-" + f[1]);
         }
+        Collections.sort(ours);
+        Collections.sort(theirs);
         boolean vimError = Boolean.TRUE.equals(vim.get("err"));
         boolean ourError = decision.error() && decision.message() != null && decision.message().contains(HandFolds.NO_FOLD);
         if (ours.equals(theirs) && vimError == ourError) {
