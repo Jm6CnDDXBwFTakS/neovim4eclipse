@@ -1223,7 +1223,7 @@ NeovimEditorController ── UI thread ──▶ editor/NeovimWindowPanel (Over
                                           └─ editor/GridCanvas   cells, colors, cursor
 keys in the panel ── NeovimSession.inputAsync ──▶ Neovim (every mode; Eclipse never types there)
 left button, wheel ── GridCanvas.cellAt ── commandWindowMouseAsync ── nvim_input_mouse(grid) ──▶ Neovim
-focus elsewhere ── closeCommandWindowAsync ── <C-\><C-N><C-\><C-N> ──▶ Neovim (nothing runs)
+focus elsewhere ── closeCommandWindowAsync ── <C-\><C-N> twice, then cmdwin.close() ──▶ Neovim (nothing runs)
 ```
 
 - **Whose cells are kept** (`util/Grids.wantsLines`): the drawn window's grid's, and a new grid's
@@ -1236,20 +1236,20 @@ focus elsewhere ── closeCommandWindowAsync ── <C-\><C-N><C-\><C-N> ─�
   `CmdwinEnter` marks it, so `LuaScripts.SETUP` reports it as any window's; the session's way back
   to the editor's window asks Neovim first and leaves it in the command-line window
   (`LuaScripts.STAYS_AFTER_ENTER`). Later `BufEnter`s in it are not reported.
-- **Closed by its type** (`NeovimSession.closeCommandWindowAsync`): `Ctrl-\ Ctrl-N` twice ends
-  whatever is half typed, then the window that `win_gettype()` calls `command` is closed, wherever
-  the cursor is: a window like any other, the user can leave it with `Ctrl-W`.
+- **Closed by its type** (`NeovimSession.closeCommandWindowAsync`, `LuaScripts.CLOSE_COMMAND_WINDOW_KEYS`):
+  `Ctrl-\ Ctrl-N` twice ends whatever is half typed (a command such as `r` or `d`, a `:` line
+  typed in the window, Insert or Visual mode; in Normal mode it does nothing), then
+  `neovim4eclipse.cmdwin`'s `close()` closes the window that `win_gettype()` calls `command`,
+  wherever the cursor is (a window like any other, the user can leave it with `Ctrl-W`), with its
+  buffer, its line dropped. Keys, not a Lua call: while Neovim waits for a command's next key it
+  answers no call. Not `<C-c>`: in that window `Ctrl-C` goes back to the command line with the
+  line under the cursor.
 - **The screen keeps its size** while it is open: `NeovimSession.resizeGrid` waits (`gridPending`),
   since Neovim's editor window is shorter by the window's rows and the overhead would count them.
 - **`Ctrl-F` on the `:` line:** Neovim closes its line and opens the window; the panel takes the
   keyboard at `eclipse_cmdwin` (sent at `CmdwinEnter`). A `:` typed in the window opens ui2's line
   as anywhere; when that line ends, the controller gives the keyboard back to the panel
   (`onCmdlineType`).
-- **Closing it from Eclipse** types `<C-\><C-N>` twice (`NeovimSession.CLOSE_COMMAND_WINDOW_KEYS`):
-  it ends a half-typed command or Insert mode, and in the window's Normal mode closes the window,
-  its line dropped. Keys, not a Lua call: while Neovim waits for a command's next key (`r`, `d`) it
-  answers no call. Not `<C-c>`: in that window `Ctrl-C` goes back to the command line with the
-  line under the cursor.
 - **The mouse** (left button and wheel, every mode): `GridCanvas.cellAt` turns a point into the
   window's cell, and `NeovimSession.commandWindowMouseAsync` sends it with `nvim_input_mouse` on the
   window's own grid (`util/Grids.drawnGrid`, kept with each drawn view). Neovim counts double

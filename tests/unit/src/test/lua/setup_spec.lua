@@ -317,7 +317,7 @@ end)
 
 -- File-by-file security review of 0.2.1: Neovim 0.12.6's R Markdown syntax ran a crafted chunk
 -- header's backticks in a shell (Vim advisory GHSA-x2w5-pj55-7hpc), so SETUP turned the chunk
--- language guessing off. Neovim 0.12.7, the oldest the plug-in runs, has the fix (its
+-- language guessing off. Neovim 0.12.7 has the fix, and so has every Neovim the plug-in runs since (its
 -- syntax/rmd.vim keeps only the word characters of a chunk's language), so SETUP leaves the
 -- setting to Neovim, and this checks the pinned Neovim itself, guessing on: a later pin that lost
 -- the fix fails here.

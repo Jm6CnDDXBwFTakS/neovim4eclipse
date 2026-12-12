@@ -121,8 +121,9 @@
 -- gives the history the line as typed. No other key runs a line (Ctrl-C, Ctrl-\ Ctrl-N, Backspace
 -- on the empty one). It fires for `:` typed by a mapping, a macro, `:normal` and `feedkeys()` as
 -- well, each line on its own, but not for `<Cmd>`, for the commands `:bufdo`, `:windo`, `:tabdo`, `:g` or `:exe`
--- run (`:windo q`, `:exe "q"`), for Lua, or for a `:normal` command that is no `:` line (`:normal
--- ZZ`): those reach Neovim. For the ones that close
+-- run (`:windo q`, `:exe "q"`), for Lua, for a `:normal` command that is no `:` line (`:normal
+-- ZZ`), or for a line Ex mode runs (`1q:`, `:exmode`: Neovim 0.13 runs each line itself, with
+-- `nvim_exec2`, not through the command line): those reach Neovim. For the ones that close
 -- something there are safety nets, which tell Eclipse but cannot stop Neovim: `QuitPre` here (a
 -- `:quit` Neovim runs, told once the window closed or Neovim ends; on its last window Neovim
 -- ends), and `BufDelete` / `BufWipeout` on each
