@@ -17,7 +17,7 @@
 -- What this adds to ui2:
 -- - `'cmdheight'` 1, or the user's 2 or more, set after ui2 is on. ui2 leaves it at 0 and grows it
 --   to the line's height while a `:` line is open; the window above then shrinks a row, and with
---   the cursor on its last row Neovim scrolls (0.12) or moves the cursor (0.13). At 1 the window
+--   the cursor on its last row Neovim moves the cursor. At 1 the window
 --   keeps its height: the screen is one row taller than the editor's text, and ui2's line lives in
 --   that row. A user's 2 or more is kept as in a terminal, and the editor keeps that many rows
 --   under the status line: the last value sent to Eclipse (`rows`, the sixth of

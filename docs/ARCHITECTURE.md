@@ -952,8 +952,8 @@ ui2 has four windows, each a float with its own buffer, whose `'filetype'` names
 What the plug-in adds, all in `LuaScripts.UI2`, the one place it talks to ui2:
 
 - **`'cmdheight'` 1**, set after ui2 is on. ui2 leaves it 0 and grows it while a `:` line is open;
-  the window above then shrinks a row, and with the cursor on its last row Neovim scrolls the text
-  (0.12) or moves the cursor (0.13). At 1 nothing moves: Neovim's screen is one row taller than the
+  the window above then shrinks a row, and with the cursor on its last row Neovim moves the
+  cursor. At 1 nothing moves: Neovim's screen is one row taller than the
   editor's window (decision 9, [design/VIEWPORT.md](design/VIEWPORT.md)), and ui2's line lives in
   that row, which the editor keeps under its status line (`editor/StatusLineRow`). A user's 2 or
   more is kept, in `init.lua` or by `:set`, and the editor keeps that many rows (`rows`, the sixth
