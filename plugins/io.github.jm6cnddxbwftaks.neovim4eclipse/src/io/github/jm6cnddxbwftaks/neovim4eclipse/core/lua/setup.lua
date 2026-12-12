@@ -363,6 +363,12 @@ for key, command in pairs({ ZZ = { 'xit', false }, ZQ = { 'quit', true } }) do
     end
   end, { desc = 'Eclipse: ' .. (key == 'ZZ' and 'save and close the editor' or 'close the editor') })
 end
+-- ZR (Neovim 0.13, :help ZR) is :restart, which would quit the embedded Neovim and leave a new one
+-- that no editor follows: here it is Neovim > Restart Neovim..., which asks first, as :restart is on
+-- the : line (HostCommand.Kind.RESTART). Also in a floating window: there is one Neovim to restart.
+vim.keymap.set('n', 'ZR', function()
+  package.loaded['neovim4eclipse.host_commands'].tell('restart', false, {})
+end, { desc = 'Eclipse: Restart Neovim' })
 -- Eclipse's problems arrive as diagnostics in the namespace 'neovim4eclipse' (SET_DIAGNOSTICS),
 -- for Neovim's own ]d [d ]D [D. Nothing of them is drawn: Eclipse already underlines them
 -- and marks the ruler, and Neovim's window is never seen anyway. Other namespaces (a

@@ -79,6 +79,9 @@ public final class HostCommandRunner {
          *                names it; "" when only a shell was asked for
          */
         void openTerminal(String command);
+
+        /** {@code :restart}, {@code ZR}: <i>Neovim &gt; Restart Neovim...</i>, which asks first. */
+        void restartNeovim();
     }
 
     private final Ide ide;
@@ -124,6 +127,7 @@ public final class HostCommandRunner {
             case TAB_LAST -> onUi.accept(() -> ide.goToTab(TabNavigation.Action.LAST, 0));
             case WINDOW -> onUi.accept(() -> ide.window(cmd.window()));
             case TERMINAL -> onUi.accept(() -> ide.openTerminal(EclipseTerminal.command(cmd.args())));
+            case RESTART -> onUi.accept(ide::restartNeovim);
         }
     }
 }

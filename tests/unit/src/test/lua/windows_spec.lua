@@ -2273,6 +2273,7 @@ local IN_A_FLOAT = {
   tabnext = { line = 'tabn' }, tabprevious = { line = 'tabp' }, tabNext = { line = 'tabN' },
   tabfirst = { line = 'tabfir' }, tabrewind = { line = 'tabr' }, tablast = { line = 'tabl' },
   terminal = { line = 'terminal true' },
+  restart = { line = 'restart' }, -- one Neovim serves every editor
   window = { skip = 'no command of its own: WINDOW_COMMANDS turns :split and its like into it' },
 }
 local FLOAT_ROUTES = {

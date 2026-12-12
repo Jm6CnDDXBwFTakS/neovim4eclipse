@@ -96,6 +96,9 @@ local ROWS = {
   file = { line = 'file renamed.txt', beyond = 'refused', because = 'Eclipse names this buffer after its file' },
   -- Neovim refuses the quit (the changed buffer, or the one with no name): no net, since the
   -- editor stays (the net tells Eclipse only once the window closed or Neovim ends).
+  -- Past the gate Neovim's own :restart runs: it quits this Neovim (QuitPre tells Eclipse, as for
+  -- :qa) and starts another that nothing follows. Not run here: it would end the test's Neovim.
+  restart = { skip = 'past the gate it quits the Neovim the test runs in' },
   qall = { line = 'qa', beyond = 'neovim', errors = { 'E162', 'E37' }, ran = refused_quit },
   quit = { line = 'q', beyond = 'net', quits = true },
   quitall = { line = 'quitall', beyond = 'neovim', errors = { 'E162', 'E37' }, ran = refused_quit },

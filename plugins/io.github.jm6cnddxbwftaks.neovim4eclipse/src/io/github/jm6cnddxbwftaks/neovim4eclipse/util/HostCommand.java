@@ -42,6 +42,7 @@ import java.util.TreeMap;
  *       (Eclipse's Rename or Move); {@code :file} alone stays Neovim's</td></tr>
  *   <tr><td>{@code tabnext}, {@code tabprevious}, ...</td><td>{@code TAB_*}</td><td>switch editor tabs</td></tr>
  *   <tr><td>{@code terminal [cmd]}</td><td>{@link Kind#TERMINAL}</td><td>open Eclipse's Terminal view with a shell ({@link EclipseTerminal})</td></tr>
+ *   <tr><td>{@code restart} (and the key {@code ZR})</td><td>{@link Kind#RESTART}</td><td><i>Neovim &gt; Restart Neovim...</i>, which asks first</td></tr>
  *   <tr><td>{@code window ...} (from {@code :split}, {@code :only}, {@code Ctrl-W l}, ...)</td><td>{@link Kind#WINDOW}</td><td>split, move between and size the editors ({@link WindowCommand})</td></tr>
  * </table>
  *
@@ -165,7 +166,19 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
          * Neovim; a terminal started another way ({@code <Cmd>}, Lua, a plug-in's
          * {@code jobstart({term = true})}) does, and {@code LuaScripts.TERMINALS} tells about it.
          */
-        TERMINAL
+        TERMINAL,
+        /**
+         * {@code :restart}, {@code :restart!}, and the key {@code ZR} (Neovim 0.13, {@code :help ZR}):
+         * <i>Neovim &gt; Restart Neovim...</i>, which asks first. Neovim's own restart quits this
+         * Neovim and starts a new server that only a UI handling its {@code restart} event follows;
+         * the plug-in starts its Neovims itself, so the editors would lose theirs, and the new one
+         * would run on with nothing attached ({@code :help :restart}: "a dangling process"). The
+         * plug-in's restart keeps what Neovim's does (the text of each editor, unsaved changes
+         * included; ShaDa's registers and marks). What may follow it ({@code :restart +cmd},
+         * {@code :restart echo 1}, the {@code !} that skips the check for changes) is not run: the
+         * question says what a restart keeps.
+         */
+        RESTART
     }
 
     /**
@@ -456,6 +469,8 @@ public record HostCommand(Kind kind, boolean force, List<String> args, boolean w
         table.put("window", new Entry(Kind.WINDOW, Arguments.ANY));
         // Its arguments are a command line (:terminal make -j4), kept only for the message.
         table.put("terminal", new Entry(Kind.TERMINAL, Arguments.ANY));
+        // Any arguments: a :restart +cmd left to Neovim would restart it as Kind.RESTART says.
+        table.put("restart", new Entry(Kind.RESTART, Arguments.ANY));
         return Map.copyOf(table);
     }
 }

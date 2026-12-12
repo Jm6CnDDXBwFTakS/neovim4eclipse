@@ -25,7 +25,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  *   <tr><td>{@code Ctrl-W h j k l w p}, {@code :only}, sizes, {@code :new}, {@code :vsplit b.txt},
  *       {@code :tabnew}, {@code gt}</td><td>{@link Action#FROM_PAGE}</td></tr>
  *   <tr><td>{@code :e b.txt}, {@code :enew}</td><td>{@link Action#IN_CODE_GROUP}</td></tr>
- *   <tr><td>{@code :wa}, {@code :qa}, {@code :wqa}, {@code :bd 3}, {@code :terminal}</td><td>{@link Action#AS_FROM_CODE}</td></tr>
+ *   <tr><td>{@code :wa}, {@code :qa}, {@code :wqa}, {@code :bd 3}, {@code :terminal}, {@code :restart}</td><td>{@link Action#AS_FROM_CODE}</td></tr>
  *   <tr><td>{@code :wq}, {@code :e}, {@code :e!}</td><td>{@link Action#REFUSE}, with Vim's error</td></tr>
  * </table>
  */
@@ -90,7 +90,7 @@ public final class PageCommands {
                     : Decision.of(Action.IN_CODE_GROUP);
             case NEW_UNTITLED -> Decision.of(Action.IN_CODE_GROUP);
             case RENAME -> new Decision(Action.REFUSE, NO_FILE_TO_RENAME);
-            case WRITE_ALL, QUIT_ALL, WRITE_QUIT_ALL, BUFFER_DELETE, TERMINAL -> Decision.of(Action.AS_FROM_CODE);
+            case WRITE_ALL, QUIT_ALL, WRITE_QUIT_ALL, BUFFER_DELETE, TERMINAL, RESTART -> Decision.of(Action.AS_FROM_CODE);
             case TAB_NEXT, TAB_PREVIOUS, TAB_FIRST, TAB_LAST -> Decision.of(Action.FROM_PAGE);
             case WINDOW -> window(command.window());
         };

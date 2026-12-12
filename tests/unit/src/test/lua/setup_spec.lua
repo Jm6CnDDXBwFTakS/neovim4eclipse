@@ -66,6 +66,21 @@ t.test('ZZ and ZQ close the editor even with the IDE keys off; fZ is Neovim\'s',
   t.eq(vim.api.nvim_get_current_buf(), t.sent('eclipse_command')[1][5])
 end)
 
+-- ZR (Neovim 0.13) and :restart would quit the embedded Neovim and start one no editor follows:
+-- both reach Eclipse as `restart` (HostCommand.Kind.RESTART, Neovim > Restart Neovim...), and Neovim
+-- itself goes on, whatever follows on the line.
+t.test('ZR and :restart reach Eclipse as its Restart Neovim, and Neovim does not quit', function()
+  t.setup()
+  t.run('HOST_COMMANDS', t.host_rules)
+  local left = false
+  vim.api.nvim_create_autocmd('VimLeavePre', { callback = function() left = true end })
+  t.type('ZR')
+  t.type(':restart<CR>')
+  t.type(':restart! +qall<CR>')
+  t.eq({ { 'restart', false, {} }, { 'restart', false, {} }, { 'restart', true, { '+qall' } } }, t.commands())
+  t.eq(false, left, 'Neovim did not begin to quit')
+end)
+
 -- ZZ in a document is Neovim's :x, then Eclipse's :q (HOST_COMMANDS' write_quit): a write Eclipse
 -- refuses keeps the editor, and its reason is shown as an error (raised from the key's callback
 -- it would show no text).

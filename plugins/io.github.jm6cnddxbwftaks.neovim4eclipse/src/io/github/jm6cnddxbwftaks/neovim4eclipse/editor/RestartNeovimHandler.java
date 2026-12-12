@@ -60,12 +60,19 @@ public final class RestartNeovimHandler extends AbstractHandler {
 
     @Override
     public Object execute(ExecutionEvent event) {
-        Shell shell = HandlerUtil.getActiveShell(event);
+        askAndRestart(HandlerUtil.getActiveShell(event));
+        return null;
+    }
+
+    /**
+     * Asks the question, and restarts Neovim on <em>Restart</em>. Also for {@code :restart} and
+     * {@code ZR} ({@code util/HostCommand.Kind.RESTART}). UI thread.
+     */
+    static void askAndRestart(Shell shell) {
         MessageDialog dialog = new HeadedMessageDialog(shell, TITLE, MessageDialog.QUESTION, QUESTION,
                 1, "&Restart", "Cancel"); // Cancel is the default button: Enter does not lose state
         if (dialog.open() == 0) {
             Activator.getDefault().restartNeovim();
         }
-        return null;
     }
 }

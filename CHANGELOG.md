@@ -30,6 +30,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
     leaves the window open, `:vi` closes it. `gQ` no longer enters Ex mode, and the status bar's
     `EX` label is gone.
   - The `:checkhealth` page opens at once and fills in as the checks finish.
+  - `ZR` and `:restart`, new in Neovim 0.13, run *Neovim → Restart Neovim...*, which asks
+    first: Neovim's own restart would leave every editor without a Neovim.
   - Settings in your `init.lua` that Neovim 0.13 renames: ui2's `msg.target` is `msg.targets`, and
     `vim.hl.on_yank` is `vim.hl.hl_op` (`:help news`).
 

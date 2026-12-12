@@ -212,6 +212,11 @@ public final class HostCommands {
         public void openTerminal(String command) {
             EclipseTerminals.open(editor, command);
         }
+
+        @Override
+        public void restartNeovim() {
+            RestartNeovimHandler.askAndRestart(editor.getSite().getShell());
+        }
     }
 
     /**

@@ -75,6 +75,11 @@ class HostCommandRunnerTest {
         public void openTerminal(String command) {
             calls.add("terminal [" + command + "]");
         }
+
+        @Override
+        public void restartNeovim() {
+            calls.add("restart");
+        }
     }
 
     private final FakeIde ide = new FakeIde();
@@ -107,6 +112,13 @@ class HostCommandRunnerTest {
         run("terminal");
         run("terminal make -j4");
         assertEquals(List.of("terminal []", "terminal [make -j4]", "terminal [++close ls]"), run("terminal ++close ls"));
+    }
+
+    /** {@code :restart}, {@code :restart!} and {@code ZR} are Eclipse's Restart Neovim; nothing after them runs. */
+    @Test
+    void restartIsEclipsesRestartNeovim() {
+        run("restart");
+        assertEquals(List.of("restart", "restart"), run("restart! +qall"));
     }
 
     // ---- writing and quitting ----

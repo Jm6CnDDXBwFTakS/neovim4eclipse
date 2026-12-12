@@ -396,7 +396,8 @@ A name that is no buffer's, or more than one's, refuses the whole command there 
 backslash separates folders and escapes, so a name with one is a buffer's only when each backslash is
 one of the name's separators or one Neovim's `fnameescape()` writes there, or when it is the path of
 its file with every backslash a separator (`buffer_written`): read as a pattern, `a[1]\'s.txt` was
-`a1's.txt`. `ZZ` and `ZQ` are the host commands `:x` and `:q!`.
+`a1's.txt`. `ZZ` and `ZQ` are the host commands `:x` and `:q!`, and `ZR` is `:restart` (`RESTART`:
+*Restart Neovim*; Neovim's own would quit and leave a Neovim no editor follows).
 
 A `:` line that opens or switches editors (`:e name`, `:enew`, splits, `:tabnext`) waits in Neovim until
 Eclipse has carried it out and Neovim is in the editor in front (`LuaScripts.HOST_COMMANDS`, "The wait";

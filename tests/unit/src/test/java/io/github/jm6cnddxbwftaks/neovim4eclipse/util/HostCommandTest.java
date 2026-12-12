@@ -52,6 +52,8 @@ class HostCommandTest {
         assertEquals(Kind.TAB_LAST, kind("tablast"));
         assertEquals(Kind.TERMINAL, kind("terminal"));
         assertEquals(Kind.TERMINAL, kind("terminal", "make", "|", "tee", "log"), "a | is part of :terminal's command");
+        assertEquals(Kind.RESTART, kind("restart"));
+        assertEquals(Kind.RESTART, kind("restart", "+qall"), "what follows :restart is Eclipse's to drop, not Neovim's to run");
     }
 
     /** {@code :bd} and its relatives close the editor, like {@code :q}; with buffers, those editors. */

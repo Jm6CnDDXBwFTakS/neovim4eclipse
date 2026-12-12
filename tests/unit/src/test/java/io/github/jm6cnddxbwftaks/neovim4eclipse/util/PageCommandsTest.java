@@ -62,6 +62,7 @@ class PageCommandsTest {
         assertEquals(Action.AS_FROM_CODE, action("wqall"));
         assertEquals(Action.AS_FROM_CODE, action("bdelete", "3"), "another buffer, named");
         assertEquals(Action.AS_FROM_CODE, action("terminal"));
+        assertEquals(Action.AS_FROM_CODE, action("restart"), "one Neovim serves every editor and page");
     }
 
     @Test
