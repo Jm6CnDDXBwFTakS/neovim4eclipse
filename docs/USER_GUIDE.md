@@ -1264,6 +1264,22 @@ The first three lines are written when Neovim mode turns on in an editor, not wh
 
 FINE lines appear only with `-Dneovim4eclipse.logLevel=FINE`: see [The plug-in's log](#the-plug-ins-log).
 
+## Multiple cursors (`Q`): not supported
+
+Neovim's multiple cursors (`:help multicursor`: `Q`, `Q` on a Visual selection, `zq` and a
+motion, `gQ`) are not supported in an editor. `Q` no longer replays the last macro: that is
+Neovim's own change (`:help news` shows how to map it back). What you get when you make them
+anyway:
+
+- **The cursors are not drawn.** Only the main cursor shows.
+- **Normal-mode commands act at every cursor**, as in a terminal: `Q` on line 1, `j`, `x`
+  deletes the first character of both lines. The editor shows Neovim's changes. `Ctrl-L` clears
+  the cursors; `gQ` brings back the last ones.
+- **An insert clears them as it begins** (`i`, `A`, `I`, `c`, `R`, a count such as `3A`): what
+  you type lands at the main cursor only, where the editor's caret is. Why: Eclipse types an
+  insert at its one caret, and an insert Neovim repeated at the other cursors would leave its text
+  and the editor's different.
+
 ## Preferences
 
 *Window → Preferences → Neovim* (also *Neovim → Preferences...*, which opens it with its sub-pages

@@ -30,6 +30,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
     leaves the window open, `:vi` closes it. `gQ` no longer enters Ex mode, and the status bar's
     `EX` label is gone.
   - The `:checkhealth` page opens at once and fills in as the checks finish.
+  - Neovim 0.13's multiple cursors (`Q`, `zq`) are not supported: they are not drawn, and an
+    insert clears them as it begins, so what you type lands at the main cursor only, in the editor
+    and in Neovim alike. Normal-mode commands still act at every cursor (User Guide, "Multiple
+    cursors").
   - `ZR` and `:restart`, new in Neovim 0.13, run *Neovim → Restart Neovim...*, which asks
     first: Neovim's own restart would leave every editor without a Neovim.
   - Settings in your `init.lua` that Neovim 0.13 renames: ui2's `msg.target` is `msg.targets`, and

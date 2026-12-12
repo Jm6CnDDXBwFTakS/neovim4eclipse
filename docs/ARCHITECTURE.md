@@ -1425,8 +1425,12 @@ the same handshake hands typing back to Eclipse (`KeyInput.handBackToEclipse`); 
 the editor applies the sync if a key was queued meanwhile, and the next key tries again. An insert from
 blockwise visual, while recording, or begun in a plug-in's focused floating window (a picker's
 prompt, whose buffer is no document) stays Neovim's to Esc, or until leaving the editor moves
-Neovim out of the float. So does the rest of an insert after a completion key (`Ctrl-N`, `Ctrl-P`,
-`Ctrl-X ...`) that an Insert-mode mapping takes (`KeyInput.mappedInInsert`, asked with
+Neovim out of the float. No insert runs with Neovim 0.13's multiple cursors (`:help multicursor`,
+not supported): `setup.lua` clears them in `InsertEnter`, the one place every insert passes,
+since Neovim repeats an insert at the other cursors only in its own buffer, live or at Esc (a
+count, `R`), and Eclipse's text would then differ from it. Normal-mode commands at the cursors are
+Neovim's own changes, which the editor follows as any other. The rest of an insert after a completion key (`Ctrl-N`, `Ctrl-P`,
+`Ctrl-X ...`) that an Insert-mode mapping takes stays Neovim's too (`KeyInput.mappedInInsert`, asked with
 `LuaScripts.INSERT_KEY_MAPPED` right before the key is sent): a completion plug-in may put its match
 in after the key's answer (nvim-cmp about 150 ms later), and with Eclipse typing again by then its
 cursor report was dropped and the next letters landed inside the word. Only those keys are asked

@@ -479,3 +479,34 @@ t.test('the search options stay as init.lua set them', function()
   t.eq({ false, false, false, false, false },
     { vim.o.hlsearch, vim.o.ignorecase, vim.o.smartcase, vim.o.wrapscan, vim.o.incsearch })
 end)
+
+-- Neovim 0.13's multiple cursors are cleared as an insert begins (setup.lua, before the
+-- CursorMoved report): Eclipse types an insert at one caret, so an insert Neovim repeated at
+-- the other cursors would leave the two copies of the text different.
+t.test('an insert begun with multicursors clears them and lands at the main cursor only', function()
+  t.setup()
+  local ns = vim.api.nvim_create_namespace('nvim.multicursor')
+  local function marks()
+    return #vim.api.nvim_buf_get_extmarks(0, ns, 0, -1, {})
+  end
+  for _, case in ipairs({
+    { 'ggQjA!<Esc>', { 'alpha', 'beta!', 'gamma' } },
+    { 'ggVjQI#<Esc>', { 'alpha', '#beta', 'gamma' } },
+    { 'ggQj3A!<Esc>', { 'alpha', 'beta!!!', 'gamma' } },
+    { 'ggQjRxy<Esc>', { 'alpha', 'xyta', 'gamma' } },
+    { 'ggzqjcwX<Esc>', { 'X', 'beta', 'gamma' } },
+  }) do
+    vim.api.nvim_buf_set_lines(0, 0, -1, true, { 'alpha', 'beta', 'gamma' })
+    vim.api.nvim_buf_clear_namespace(0, ns, 0, -1)
+    vim.api.nvim_win_set_cursor(0, { 1, 0 }) -- gg keeps the column ('startofline' is off)
+    local keys = case[1]:gsub('<Esc>$', '')
+    t.eq(true, t.during(keys, marks) == 0, case[1] .. ': no cursor left while the insert runs')
+    t.type('<Esc>')
+    t.eq(case[2], vim.api.nvim_buf_get_lines(0, 0, -1, true), case[1])
+  end
+  -- Normal-mode commands still act at every cursor (MulticursorEndToEndTest: Neovim repeats them
+  -- for keys that arrive as input, not for feedkeys); the insert leaves the cursors made after it.
+  vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  t.type('Qj')
+  t.eq(1, marks(), 'a cursor made in Normal mode stays')
+end)

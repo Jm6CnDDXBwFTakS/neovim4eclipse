@@ -88,6 +88,24 @@ vim.api.nvim_create_autocmd({ 'ModeChanged', 'SafeState' }, {
       windows ~= nil and windows.focused_float(0))
   end
 })
+-- Neovim 0.13's multiple cursors (`Q`, `v_Q`, `zq`, `:help multicursor`) are cleared as an
+-- insert begins, so no insert ever runs with them. Why: Neovim repeats an insert at every
+-- cursor only when Neovim itself types it (live, or at Esc for `3A`, `R` and a block), but in
+-- an editor Eclipse types the insert at its one caret and hands the text to Neovim at Esc;
+-- Neovim then put it at the other cursors in its buffer only, Eclipse's text and Neovim's
+-- differed, and the repair that follows took the extra cursors' text away again. Example:
+-- `Q` on line 1, `j`, `A!`, Esc: without this, Neovim has "alpha!" and "beta!" where Eclipse
+-- has only "beta!"; with it, both have "beta!" alone, as with no cursors. One check, in the
+-- one place every insert passes (InsertEnter, also for `R`, `gR`, `c` and an insert a plug-in
+-- begins), rather than a mapping per key that makes cursors. Normal-mode commands (`x`,
+-- `dw`, `.`) still act at every cursor: those are Neovim's own changes, which Eclipse follows.
+-- The marks' namespace is Neovim's (:help dev-multicursor); the gQ snapshot (`.last`) is left,
+-- so gQ can bring the cursors back after the insert.
+vim.api.nvim_create_autocmd('InsertEnter', {
+  callback = function(ev)
+    vim.api.nvim_buf_clear_namespace(ev.buf, vim.api.nvim_create_namespace('nvim.multicursor'), 0, -1)
+  end
+})
 -- The window's top line and its leftcol (how far it is scrolled sideways) come along: Neovim
 -- has already scrolled when CursorMoved fires, so the editor can scroll first and then place
 -- the caret (docs/design/VIEWPORT.md, 3.2 and 3.5). Example: `90|` on a long line in a window
