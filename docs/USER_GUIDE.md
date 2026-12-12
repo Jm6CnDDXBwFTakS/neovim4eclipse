@@ -1195,7 +1195,7 @@ another line than the end of what you typed (Java's `{` and Enter, with Eclipse'
 after), a count's copies go at the caret, where mini.pairs would drop the count; when Home, End or
 a click moved the caret out of the text on its line, the copies go at the caret too, where Vim would
 drop the count; and arrow keys that moved the caret back inside the text on its last line count as
-such a move, where Vim's own arrow keys would start a new insert.
+such a move, which `.` repeats with the text, as Neovim's own arrow keys are (`:help ins-repeat`).
 
 This applies when the insert was a plain insertion at one spot. It is **not** recorded (the text stays
 correct, but `.` repeats only the command without the text, and a count copies none of it) when you

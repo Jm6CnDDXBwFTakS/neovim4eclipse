@@ -18,9 +18,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WheelScroll;
  * owns it: its state goes with the canvas.
  *
  * <p><b>Never a press or a wheel with Ctrl or Cmd held</b>, on any of them, as in the editor's text
- * ({@link NeovimMouse}): those are Eclipse's hyperlink keys. Sent, Ctrl+click would be Vim's raw tag
- * jump ({@code <C-LeftMouse>}), past the mapping that gives {@code Ctrl-]} to Open Declaration, on a
- * {@code tags} file a cloned repository may hold.
+ * ({@link NeovimMouse}): those are Eclipse's hyperlink keys. Sent, Ctrl+click would be Neovim's
+ * {@code <C-LeftMouse>}, which in Neovim 0.13 toggles a multicursor ({@code :help mcursor-mouse}),
+ * where the editor's text gives it to Eclipse.
  *
  * <p>Example: a click on row 2, column 5 sends {@code ("left", "press", "", 2, 5)} and
  * {@code ("left", "release", "", 2, 5)}; one notch of the wheel away from the user sends

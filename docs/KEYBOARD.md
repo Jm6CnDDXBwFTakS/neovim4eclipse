@@ -130,8 +130,8 @@ By default these ten go to Neovim in insert mode on Windows and Linux:
 | `Ctrl+J`, `Ctrl+M` | Enter | Incremental Find, Maximize |
 
 `Ctrl+A`, `Ctrl+C` and `Ctrl+V` stay Eclipse's (select all, copy, paste): every program has them
-there, and Vim's meanings for two of them have other keys (`Esc` for `Ctrl+C`, which also makes a
-count's copies; `Ctrl+Q` for `Ctrl+V`). So do the letters that mean nothing in Vim's insert mode: `Ctrl+S`, `Ctrl+Z`, `Ctrl+F`
+there, and Vim's meanings for two of them have other keys (`Esc` for `Ctrl+C`; `Ctrl+Q` for
+`Ctrl+V`). So do the letters that mean nothing in Vim's insert mode: `Ctrl+S`, `Ctrl+Z`, `Ctrl+F`
 (save, undo, find), `Ctrl+B` and `Ctrl+L`. Each box can be ticked or cleared on the *Ctrl Keys*
 page. On macOS, where Eclipse's shortcuts use Command, every letter with a Vim insert-mode meaning
 goes to Neovim, `Ctrl+A`, `Ctrl+C` and `Ctrl+V` included.

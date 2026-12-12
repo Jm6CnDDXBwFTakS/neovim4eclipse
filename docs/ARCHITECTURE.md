@@ -1351,8 +1351,8 @@ NeovimEditorController ── UI thread ──▶ editor/FloatingWindows
   `NeovimWheel.sidewaysNotch` for the sideways wheel and Shift+wheel, as `util/WheelScroll.throughFloat` decides) or the page's grid, and
   the press decides where, so its drag and release follow. All of it under the gate of a click in the text
   (`NeovimEditorController.neovimHandlesMouse`), not in an insert Eclipse types, and only while the
-  editor has the keyboard. Ctrl+click and Cmd+click are left out, as in the text (`<C-LeftMouse>` is
-  Vim's raw tag jump). `'mouse'` is honored before the send, for floats, `q:` and pages in one place
+  editor has the keyboard. Ctrl+click and Cmd+click are left out, as in the text (`<C-LeftMouse>`
+  toggles a multicursor in Neovim 0.13, `:help mcursor-mouse`). `'mouse'` is honored before the send, for floats, `q:` and pages in one place
   (`NeovimSession.gridMouse`, `util/MouseOption`): `nvim_get_mode` is answered even while Neovim
   waits for a key, and the option is a copy `LuaScripts.WINDOWS` reports at each change and looks
   at again at each mode change and at every `SafeState`, as Neovim is about to wait for a key:
@@ -1501,7 +1501,8 @@ move, which stays inside the insert, so a count and `.` repeat it. Example: `3i`
 Neovim. It stops matching where the caret is on another line than the typed text's end (Java's `{`,
 Enter, Eclipse's `}` on the line after): there is no move, and a count's copies go at the caret, where
 mini.pairs leaves the insert (`<C-o>O`) and drops the count. Eclipse's arrow keys inside the typed text's
-last line become the same move, where Vim's own arrow keys would start a new insert; a caret moved out
+last line become the same move, which Neovim keeps in the insert (`:help ins-repeat`), since Neovim
+never sees Eclipse's arrow keys; a caret moved out
 of the typed text on its own line (Home, End, a click) gets no move, and the copies go there. Details:
 docs/design/INSERT_CTRL_KEYS.md, section 2, "The closing bracket".
 

@@ -138,8 +138,8 @@ letter), and only within the typed text's last line. Where it stops matching min
   put on the line after): no move. Neovim's cursor is put on the caret, and a count's copies go
   there. mini.pairs leaves the insert there (`<C-o>O`), which drops the count.
 - **Arrow keys** that moved Eclipse's caret back inside the typed text, on its last line, become
-  the same move. Vim's own arrow keys start a new insert, so a count would copy only what came
-  after them; Neovim never sees Eclipse's arrow keys.
+  the same move, which Neovim keeps in the insert, as its own arrow keys (`:help ins-repeat`);
+  Neovim never sees Eclipse's arrow keys.
 - **The caret moved out of the typed text on its own line** (Home, End, a click): no move, and a
   count's copies go at the caret, where Vim would drop the count. Example: `3i`, `hi`, Home, `Esc`
   puts `hihi` at the start of the line.
