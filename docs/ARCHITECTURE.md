@@ -1628,6 +1628,13 @@ the `--cmd` Neovim is started with, before any config): netrw, the `http://` rea
 and `tar.vim` each check an "already loaded" variable in their first lines. With them, `gf` on a
 URL in a file's text made a network request to the host the file names, and the fetched text got
 filetype plug-ins; their buffers are no files, so no Eclipse editor could show them anyway.
+A `file://` link, which netrw used to read, is turned into its path instead and that path edited
+(`project_files.lua`, a `BufReadCmd` for `file://*` in any case, and `file_url_path`), so it takes every check
+a typed path does (a typed `:e` of one, which Eclipse runs, reads it the same way in
+`host_commands`' `expand`). The link's own buffer is unloaded and unlisted, not wiped, since a
+quickfix list may hold its number. A link naming a host is a UNC path on Windows, as `gf` on
+`\\server\share\x` is, and refused elsewhere, where `//server/x` would be a local path; the check
+is on the decoded path (`file:////server`, `%2F`), so decoding cannot make one up.
 
 **A buffer named `term://...` starts no program** (`LuaScripts.NO_TERMINAL_URLS`): Neovim's
 defaults read such a name by running it in a terminal, so `gf` on `term://./build.sh` in a file's

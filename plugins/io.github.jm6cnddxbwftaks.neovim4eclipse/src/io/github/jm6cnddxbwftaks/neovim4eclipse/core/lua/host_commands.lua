@@ -835,6 +835,16 @@ local function expand(raw)
   if ok and raw == '%' and vim.b.neovim4eclipse_file then
     expanded = vim.api.nvim_buf_get_name(0)
   end
+  -- A file:// link names the path it decodes to, as gf on it opens (project_files.file_url_path):
+  -- `:e file:///ws/a\%20b.txt` is /ws/a b.txt (`%` and `#` escaped, since the : line reads them as
+  -- the current and the alternate file, as in Vim). Here, so that both readers of the name take the
+  -- path: open_document_edited (`:e` of a file another editor shows is a :buffer jump, as for the
+  -- plain path) and file_words. A link it refuses is an error, with its reason.
+  local files = package.loaded['neovim4eclipse.project_files']
+  if ok and files and expanded:find('^[Ff][Ii][Ll][Ee]://') then
+    local path, why = files.file_url_path(expanded, vim.fn.has('win32') == 1)
+    ok, expanded = path ~= nil, path or why
+  end
   if expansions then
     expansions[raw] = { ok, expanded }
   end

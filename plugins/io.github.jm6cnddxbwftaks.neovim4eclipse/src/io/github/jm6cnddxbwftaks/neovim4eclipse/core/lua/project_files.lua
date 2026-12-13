@@ -55,9 +55,30 @@
 -- LuaScripts.DOCUMENT_BUFFER_MODULE gives every document's buffer, inside a project or not, a
 -- `BufReadCmd` of its own, which asks Eclipse for the text instead.
 --
+-- A `file://` link (`gf` on `file:///ws/app/notes%20old.txt` in a README, `:e file:///...`) opens
+-- the file its path names, as `gf` on the plain path would: a `BufReadCmd` for `file://*` turns the
+-- link into the path (`file_url_path`) and edits that, so the path takes every check a typed one
+-- does (`eclipse_reads` above, Eclipse's editor). Why here: every way into a buffer named
+-- `file://...` (gf, :e, :sp, Ctrl-W f, a quickfix entry) reads it through this one autocommand, so
+-- one rule covers them all; a `:e` typed on the `:` line, which Eclipse runs, reads its name with
+-- the same `file_url_path` (host_commands' `file_words`). Without it the buffer stayed empty under
+-- the link's name: netrw, which used to read such links, is off (NvimExecutable.READERS_OFF), and
+-- the name has a scheme, so `eclipse_reads` leaves it alone.
+-- The link's own buffer is unloaded and unlisted, not wiped: a quickfix list or a plug-in may
+-- hold its number, and the next jump to it reads the link again, to the same file. Not read
+-- while loaded without a window of its own (`bufload()`, a picker's preview), whose caller reads
+-- that buffer, and which an :edit would leave for another: it stays empty, marked, and the first
+-- time a window enters it (a quickfix jump after the preview) it opens the file then.
+-- A link that names a host (`file://server/share/x`) is a UNC path on Windows,
+-- `\\server\share\x`, which `gf` on that plain path opens too; Windows then reaches the
+-- server as it does for any program. Elsewhere it would turn into a local path of the same
+-- letters (`//server/share/x` is `/server/share/x` on Linux and macOS), a different file from
+-- the one the link means, so it is not opened there. `localhost` is no host: the local machine.
+--
 -- Functions: `set_folders(list)`; `file_of(buf)`, the buffer's file name when the hook is on it and
 -- the buffer is a plain one (`'buftype'` empty), else `""` (sent with `eclipse_buf_enter`,
--- LuaScripts.SETUP); `eclipse_reads(name)`; `is_help(name)`; `inside(path)`.
+-- LuaScripts.SETUP); `eclipse_reads(name)`; `is_help(name)`; `inside(path)`;
+-- `file_url_path(url, windows)`, the path a `file://` link names, or nil and why.
 --
 -- Sent as LuaScripts.PROJECT_FILES (core/LuaModules runs this file as a chunk of its own).
 
@@ -202,6 +223,62 @@ function M.eclipse_reads(name)
     or name:find('^[/\\][/\\]') ~= nil
 end
 
+--- The path a `file://` link names, or nil and a message saying why it is not opened. `windows`:
+--- whether paths are Windows paths (a parameter, so the specs try both). The link is read as RFC
+--- 8089 writes it: `file://<host><path>`, `%xx` escapes decoded (`%20` a space, `%23` a `#`), and
+--- what follows a `?` or `#` left out, since that is the link's query or fragment
+--- (`file:///x.txt#L10` is x.txt), never part of the name. Examples, on Linux:
+--- `file:///ws/a%20b.txt` -> `/ws/a b.txt`; `file://localhost/ws/a.txt` -> `/ws/a.txt`;
+--- `file://server/share/x` -> nil (a host). On Windows: `file:///C:/ws/a.txt` -> `C:/ws/a.txt`;
+--- `file://server/share/x` -> `//server/share/x`, the UNC path `\\server\share\x`.
+--- Not opened either: a path that decodes to a control character (`%0A`, a line break, would
+--- end the :edit command early and start another; `%00` would cut the name short), a link
+--- whose host is not a plain machine name (`file://%2Fserver/`), and one without a host whose
+--- path begins with two separators (`file:////server/x`, `file:///%2Fserver/x`,
+--- `file:///%5C%5Cserver`): checked on the decoded path, where it ends, so that decoding never
+--- makes up a host, which would be a network path on Windows and the local `/server/x` elsewhere.
+--- Cost: the four-slash spelling of a UNC link, which some programs write, is refused too.
+function M.file_url_path(url, windows)
+  local rest = url:match('^[Ff][Ii][Ll][Ee]://(.*)$')
+  if not rest then
+    return nil, 'not a file:// link: ' .. url
+  end
+  rest = rest:gsub('[?#].*$', '')
+  local host, path = rest:match('^([^/]*)(.*)$')
+  if host:lower() == 'localhost' then
+    host = ''
+  end
+  if host ~= '' and not host:find('^[%w][%w.-]*$') then
+    return nil, 'Neovim for Eclipse does not open a file:// link with this host: ' .. url
+  end
+  if host ~= '' and not windows then
+    return nil, 'Neovim for Eclipse opens a file:// link that names a host only on Windows,'
+      .. ' where it is a network path: ' .. url
+  end
+  path = vim.uri_decode(path)
+  if path:find('%c') then
+    return nil, 'Neovim for Eclipse does not open a file:// link whose path has a control character: '
+      .. vim.inspect(url)
+  end
+  if host == '' and path:find('^[/\\][/\\]') then
+    return nil, 'Neovim for Eclipse does not open a file:// link whose path begins with two slashes: ' .. url
+  end
+  if host ~= '' then
+    if path == '' then
+      return nil, 'Neovim for Eclipse does not open a file:// link that names only a host: ' .. url
+    end
+    return '//' .. host .. path
+  end
+  if path == '' then
+    return nil, 'Neovim for Eclipse does not open a file:// link without a path: ' .. url
+  end
+  -- file:///C:/x is C:/x on Windows: the path's first slash only separates it from the empty host.
+  if windows and path:find('^/%a:') then
+    path = path:sub(2)
+  end
+  return path
+end
+
 -- Whether name is a help file, as Neovim finds them: a .txt in a doc folder that has a
 -- tags file (doc/help.txt beside doc/tags), or a translated one (doc/usr_01.jax beside
 -- doc/tags-ja). Neovim reads those itself: :help readies the buffer for them (concealed
@@ -256,6 +333,43 @@ vim.api.nvim_create_autocmd('BufAdd', { group = group, callback = function(ev)
   local buf = ev.buf
   if checked[buf] ~= vim.api.nvim_buf_get_name(buf) then
     check(buf)
+  end
+end })
+
+-- A file:// link opens the file it names (the header says why). `nested`: the :edit below must
+-- fire BufNew, BufReadCmd and BufEnter for the path's buffer, so that this module's hook reads it
+-- and Eclipse opens its editor, as after `:e path`. `keepalt`: the alternate file stays the one
+-- the link was in, not the link's buffer, which is unloaded and unlisted once the path's buffer
+-- is current. The pattern takes the scheme in any case (`File:///x`), as file_url_path does. In
+-- bufload()'s autocommand window the buffer is left empty and marked, and opened by BufEnter.
+local function open_link(ev)
+  local path, why = M.file_url_path(ev.match, vim.fn.has('win32') == 1)
+  if not path then
+    vim.api.nvim_echo({ { why, 'ErrorMsg' } }, true, {})
+    return
+  end
+  local ok, err = pcall(vim.cmd, 'keepalt edit ' .. vim.fn.fnameescape(path))
+  if not ok then
+    vim.api.nvim_echo({ { tostring(err), 'ErrorMsg' } }, true, {})
+    return
+  end
+  if ev.buf ~= vim.api.nvim_get_current_buf() and vim.api.nvim_buf_is_valid(ev.buf) then
+    vim.bo[ev.buf].buflisted = false
+    pcall(vim.api.nvim_buf_delete, ev.buf, { unload = true, force = true })
+  end
+end
+local LINK = '[Ff][Ii][Ll][Ee]://*'
+vim.api.nvim_create_autocmd('BufReadCmd', { group = group, pattern = LINK, nested = true, callback = function(ev)
+  if vim.fn.win_gettype() == 'autocmd' then
+    vim.b[ev.buf].neovim4eclipse_link_unread = true -- bufload(): opened when a window enters it
+    return
+  end
+  open_link(ev)
+end })
+vim.api.nvim_create_autocmd('BufEnter', { group = group, pattern = LINK, nested = true, callback = function(ev)
+  if vim.b[ev.buf].neovim4eclipse_link_unread and vim.fn.win_gettype() == '' then
+    vim.b[ev.buf].neovim4eclipse_link_unread = nil
+    open_link(ev)
   end
 end })
 

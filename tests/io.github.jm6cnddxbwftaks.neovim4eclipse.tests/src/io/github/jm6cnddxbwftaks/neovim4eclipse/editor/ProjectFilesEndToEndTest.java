@@ -180,6 +180,41 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code gf} on a {@code file://} link (a README's, a generated page's) opens the file it names
+     * as {@code gf} on its path does: the project file's editor, read by the plug-in (no filetype),
+     * the link's own buffer unloaded and unlisted, and {@code Ctrl-O} goes back. Example: a.txt holds
+     * {@code file:///ws/project/c%20d.txt#L2}; the {@code %20} is decoded and the fragment left out
+     * ({@code core/lua/project_files.lua}, {@code file_url_path}; its cases are in the Lua specs).
+     */
+    @Test
+    void gfOnAFileLinkOpensTheFilesEditorAndUnloadsTheLinksBuffer() throws Exception {
+        IFile c = createFile("c d.txt", "one\ntwo\n");
+        String link = c.getLocation().toFile().toPath().toUri().toString() + "#L2";
+        assertTrue(link.startsWith("file:///") && link.contains("%20"), link);
+        ITextEditor a = open(createFile("a.txt", "see " + link + "\n"));
+        try {
+            session.inputAsync("0ff");
+            settle();
+            session.inputAsync("gf");
+            ITextEditor opened = waitForFollowInto("c d.txt");
+            expectText(opened, "one\ntwo\n");
+            assertEquals("", bufferOption("filetype"), "Neovim did not read it: no filetype");
+            assertEquals("acwrite", bufferOption("buftype"), "a document's buffer now");
+            assertEquals("", filetypesSeen(), "no FileType event, so no language server either");
+            assertEquals(0, ((Number) SessionProbe.lua(session, "return #vim.tbl_filter(function(b)"
+                    + " return vim.api.nvim_buf_get_name(b):find('^file://') ~= nil"
+                    + " and (vim.bo[b].buflisted or vim.api.nvim_buf_is_loaded(b)) end, vim.api.nvim_list_bufs())"))
+                    .intValue(), "the link's buffer is neither listed nor loaded");
+
+            session.inputAsync("<C-o>");
+            waitForAttach(a, "a.txt after Ctrl-O");
+            assertEquals(a, page().getActiveEditor());
+        } finally {
+            closeAllBut(null);
+        }
+    }
+
+    /**
      * {@code :b N} of a file whose editor was closed opens its editor again, with the same buffer
      * number and the caret where it was left (Vim's {@code :b} of a buffer {@code :bd} kept); then
      * {@code Ctrl-^} goes back and forth.

@@ -510,6 +510,34 @@ t.test(':e name, ./name and ../name are relative to the window\'s folder, as in 
   }, t.commands())
 end)
 
+-- A typed :e reaches Eclipse, which takes its name as a path: a file:// link is turned into the
+-- one it names first (project_files.file_url_path), as gf on it opens. `%` must be escaped on
+-- the : line, as in Vim, where it stands for the current file. A link it refuses says why.
+t.test('a typed :e of a file:// link sends Eclipse the path it names', function()
+  local app = editing_main_in_a_project()
+  t.run('PROJECT_FILES')
+  local target = app .. '/a b.txt'
+  local url = 'file://' .. (target:find('^%a:') and '/' or '') .. target:gsub(' ', '\\%%20')
+  t.type(':e ' .. url .. '<CR>')
+  t.eq({ { 'edit', false, { sent_path(target) } } }, t.commands())
+  t.type(':e file:///x\\%0Ay<CR>')
+  t.eq({ { 'edit', false, { sent_path(target) } } }, t.commands(), 'a refused link reaches nobody')
+  t.ok(vim.fn.execute('messages'):find('control character', 1, true), 'it says why')
+end)
+
+-- :e of a file another editor shows is a :buffer jump in Neovim (open_document_edited), for its
+-- link as for its path: Eclipse is not asked.
+t.test('a typed :e of a file:// link to an open document jumps to its buffer, as its path does', function()
+  start()
+  t.run('PROJECT_FILES')
+  local b = t.document('b.txt', { 'b' })
+  t.document('a.txt', { 'a' })
+  local name = vim.api.nvim_buf_get_name(b):gsub('\\', '/')
+  t.type(':e file://' .. (name:find('^%a:') and '/' or '') .. name .. '<CR>')
+  t.eq(b, vim.api.nvim_get_current_buf())
+  t.eq({}, t.commands())
+end)
+
 -- Completing a cloned repository's file named x|lua=... into :e escapes the | (x\|lua=...).
 -- nvim_parse_cmd took that backslash away, so the :Eclipse line ran the rest as a command of its
 -- own (0.2.1 security review). Now the name reaches Eclipse whole, and nothing runs.

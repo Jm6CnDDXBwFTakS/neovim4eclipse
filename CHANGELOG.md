@@ -12,6 +12,13 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Added
+
+- `gf` on a `file://` link (`file:///home/you/notes%20old.txt`), and `:e` of one, opens the file it
+  names in its Eclipse editor, as `gf` on its path does; before, it left an empty buffer named
+  after the link. A link that names a machine (`file://server/share/x`) opens only on Windows, as
+  the network path `\\server\share\x`.
+
 ## [0.3.11] - 2026-12-11
 
 ### Changed

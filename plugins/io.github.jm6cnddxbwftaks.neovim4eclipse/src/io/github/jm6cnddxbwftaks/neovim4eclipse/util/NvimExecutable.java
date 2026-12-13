@@ -200,7 +200,9 @@ public final class NvimExecutable {
      * network request to a host the file names, and the text that came back got filetype
      * plug-ins; {@code gf} on an archive unpacked it with {@code unzip} or {@code tar}. Their
      * buffers are no files, so Eclipse has no editor to show them in: what they would offer
-     * cannot be used here. Without them such a {@code gf} fetches and unpacks nothing.
+     * cannot be used here. Without them such a {@code gf} fetches and unpacks nothing. A
+     * {@code file://} link still opens its file: the plug-in's own reader turns it into the path it
+     * names ({@code core/lua/project_files.lua}, {@code file_url_path}), and Eclipse opens that.
      *
      * <p>Each plug-in checks its variable in its first lines ({@code runtime/plugin/}); set here,
      * the readers are off whatever route would reach them, and none needs a rule of its own. A

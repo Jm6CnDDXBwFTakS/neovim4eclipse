@@ -404,3 +404,174 @@ for _, kind in ipairs(ENDLESS) do
     ]])
   end)
 end
+
+--- A file:// link to path, as a README or a generated page writes one: `/` separators, a slash
+--- before a Windows drive (file:///C:/x), a space as %20. Example: /ws/a b.txt -> file:///ws/a%20b.txt.
+local function link(path)
+  path = path:gsub('\\', '/')
+  if path:find('^%a:') then
+    path = '/' .. path
+  end
+  return 'file://' .. path:gsub(' ', '%%20')
+end
+
+--- netrw off, as NvimExecutable.READERS_OFF has it in a session: these specs start Neovim without
+--- that start command, and netrw's own file:// reader (group Network) would run first.
+local function netrw_off()
+  pcall(vim.api.nvim_del_augroup_by_name, 'Network')
+end
+
+--- The names of the buffers named like a file:// link that are listed or loaded: none, once one
+--- opened its file (its buffer stays, unloaded and unlisted, for a quickfix list that holds it).
+local function link_buffers()
+  return vim.tbl_map(vim.api.nvim_buf_get_name, vim.tbl_filter(function(b)
+    return vim.api.nvim_buf_get_name(b):lower():find('^file://') ~= nil
+      and (vim.bo[b].buflisted or vim.api.nvim_buf_is_loaded(b))
+  end, vim.api.nvim_list_bufs()))
+end
+
+-- How a link becomes a path (RFC 8089), on both kinds of system: decoded, without its query or
+-- fragment, localhost as no host. A host is a UNC path on Windows and no path elsewhere, where
+-- //server/x would be the local /server/x. Control characters and a made-up host are refused.
+t.test('a file:// link names the path it decodes to, and a host only on Windows', function()
+  project()
+  local files = package.loaded['neovim4eclipse.project_files']
+  local function path(url, windows)
+    return (files.file_url_path(url, windows))
+  end
+  t.eq('/ws/a b.txt', path('file:///ws/a%20b.txt', false))
+  t.eq('/ws/a.txt', path('file://localhost/ws/a.txt', false))
+  t.eq('/ws/a.txt', path('FILE://LOCALHOST/ws/a.txt', false), 'scheme and localhost in any case')
+  t.eq('/ws/x.txt', path('file:///ws/x.txt#L10', false), 'a fragment is no part of the name')
+  t.eq('/ws/x.txt', path('file:///ws/x.txt?raw=1', false), 'nor is a query')
+  t.eq('/ws/a#1.txt', path('file:///ws/a%231.txt', false), 'an escaped # is')
+  t.eq('C:/ws/a.txt', path('file:///C:/ws/a.txt', true))
+  t.eq('/ws/a.txt', path('file:///ws/a.txt', true))
+  t.eq('//server/share/x.txt', path('file://server/share/x.txt', true), 'the UNC path \\\\server\\share\\x.txt')
+  t.eq(nil, path('file://server/share/x.txt', false), 'elsewhere not the local /server/share/x.txt')
+  local _, why = files.file_url_path('file://server/share/x.txt', false)
+  t.ok(why:find('only on Windows', 1, true), why)
+  t.eq(nil, path('file:///ws/x%0Alua=vim.g.pwned=1', false), 'a line break')
+  t.eq(nil, path('file:///ws/x%00.txt', true), 'a NUL')
+  t.eq(nil, path('file://%2F%2Fserver/share/x', true), 'a host made by decoding')
+  for _, windows in ipairs({ false, true }) do
+    t.eq(nil, path('file:////server/share/x', windows), 'two slashes before the path: a host after all')
+    t.eq(nil, path('file:///%2Fserver/share/x', windows), 'the same made by decoding')
+    t.eq(nil, path('file:///%5C%5Cserver%5Cshare', windows), 'and with backslashes')
+  end
+  t.eq(nil, path('file://server', true), 'a host without a path')
+  t.eq(nil, path('file://', false), 'no path')
+  t.eq(nil, path('https://example.com/x', false), 'not a file:// link')
+end)
+
+t.test('gf on a file:// link opens its file as gf on the path would, and unloads the link\'s buffer', function()
+  netrw_off()
+  local root = project()
+  vim.fn.writefile({ 'class C {}' }, file(root, 'src', 'C D.java'))
+  vim.fn.writefile({ 'see ' .. link(file(root, 'src', 'C D.java')) .. '#L1' }, file(root, 'src', 'A.java'))
+  local seen = reads()
+  vim.cmd.edit(vim.fn.fnameescape(file(root, 'src', 'A.java')))
+  local start = vim.api.nvim_get_current_buf()
+  t.forget()
+  vim.api.nvim_win_set_cursor(0, { 1, 6 })
+  t.type('gf')
+  local b = vim.api.nvim_get_current_buf()
+  t.same_file(file(root, 'src', 'C D.java'), vim.api.nvim_buf_get_name(b))
+  t.eq({ 'class C {}' }, vim.api.nvim_buf_get_lines(b, 0, -1, false), 'read')
+  t.eq({}, seen, 'by the hook: no filetype plug-in or language server')
+  t.eq(vim.api.nvim_buf_get_name(b), package.loaded['neovim4eclipse.project_files'].file_of(b))
+  t.eq({}, link_buffers(), "the link's buffer is neither listed nor loaded")
+  t.eq(start, vim.fn.bufnr('#'), 'the alternate file is the one the link was in')
+  local entered = t.sent('eclipse_buf_enter')
+  t.eq(b, entered[#entered][1])
+  t.eq(vim.api.nvim_buf_get_name(b), entered[#entered][4], 'the file, for Eclipse to open its editor')
+end)
+
+t.test('a file:// link in any case opens its file, and a quickfix entry on one opens it every time', function()
+  netrw_off()
+  local root = project()
+  local b_java = file(root, 'src', 'B.java')
+  vim.cmd.edit(vim.fn.fnameescape((link(b_java):gsub('^file', 'File'))))
+  t.same_file(b_java, vim.api.nvim_buf_get_name(0), 'File:/// as file:///')
+  vim.cmd.edit(vim.fn.fnameescape(file(root, 'src', 'A.java')))
+  vim.fn.setqflist({ { filename = link(b_java), lnum = 2 } })
+  for round = 1, 2 do
+    vim.cmd('cfirst')
+    t.same_file(b_java, vim.api.nvim_buf_get_name(0), 'jump ' .. round)
+    t.eq({}, link_buffers())
+    vim.cmd.edit(vim.fn.fnameescape(file(root, 'src', 'A.java')))
+  end
+end)
+
+-- bufload() (a picker's preview) reads into the buffer its caller holds, in an autocommand window:
+-- an :edit there would read the file into another buffer and leave the caller's number to nothing.
+t.test('bufload() of a file:// buffer leaves it the caller\'s, empty; a jump into it later opens the file', function()
+  netrw_off()
+  local root = project()
+  local b_java = file(root, 'src', 'B.java')
+  local b = vim.fn.bufadd(link(b_java))
+  vim.fn.bufload(b)
+  t.eq(true, vim.api.nvim_buf_is_valid(b), "the caller's buffer is still there")
+  t.eq({ '' }, vim.api.nvim_buf_get_lines(b, 0, -1, false))
+  vim.fn.setqflist({ { bufnr = b, lnum = 2 } }) -- a preview loaded it first (nvim-bqf, Trouble)
+  vim.cmd('cfirst')
+  t.same_file(b_java, vim.api.nvim_buf_get_name(0))
+  t.eq({}, link_buffers())
+end)
+
+t.test(':e of a file:// link reaches a file that has a buffer already: that buffer, not a second one', function()
+  netrw_off()
+  local root = project()
+  local path = file(root, 'src', 'B.java')
+  vim.cmd.edit(vim.fn.fnameescape(path))
+  local b = vim.api.nvim_get_current_buf()
+  vim.cmd.edit(vim.fn.fnameescape(file(root, 'src', 'A.java')))
+  vim.cmd.edit(vim.fn.fnameescape((link(path):gsub('^file://', 'file://localhost'))))
+  t.eq(b, vim.api.nvim_get_current_buf())
+  t.eq({}, link_buffers())
+end)
+
+-- Decoded, %0A is a line break, which would end the :edit command and start another: the link is
+-- refused before any command is built from it, and says why.
+t.test('a file:// link whose path decodes to a line break opens nothing, and nothing in it runs', function()
+  netrw_off()
+  local root = project()
+  vim.g.pwned = nil
+  pcall(vim.cmd, 'edit ' .. vim.fn.fnameescape(link(file(root, 'src')) .. '/x%0Alua=vim.g.pwned=1'))
+  t.eq(nil, vim.g.pwned, 'the Lua in the link did not run')
+  t.eq({ '' }, vim.api.nvim_buf_get_lines(0, 0, -1, false), 'nothing read')
+  t.ok(vim.fn.execute('messages'):find('control character', 1, true), 'it says why')
+end)
+
+t.test('a file:// link that names a host opens nothing outside Windows, and says why', function()
+  if vim.fn.has('win32') == 1 then
+    t.skip('on Windows such a link is a UNC path, which needs a server to open')
+  end
+  netrw_off()
+  project()
+  pcall(vim.cmd, 'edit file://server/share/x.txt')
+  t.eq('file://server/share/x.txt', vim.api.nvim_buf_get_name(0), 'no local /server/share/x.txt')
+  t.eq({ '' }, vim.api.nvim_buf_get_lines(0, 0, -1, false), 'nothing read')
+  t.ok(vim.fn.execute('messages'):find('only on Windows', 1, true), 'it says why')
+end)
+
+-- On Windows a link that names a host is the UNC path, read as gf on \\host\share\x reads it. The
+-- host here is this machine, through its administrative share (C$), which a runner may not offer:
+-- then the test is skipped.
+t.test('on Windows a file:// link that names a host opens the UNC path', function()
+  if vim.fn.has('win32') == 0 then
+    t.skip('a UNC path is Windows\'s')
+  end
+  netrw_off()
+  local root = project()
+  local local_path = file(root, 'src', 'B.java'):gsub('\\', '/')
+  local drive, rest = local_path:match('^(%a):(/.*)$')
+  local unc = '//127.0.0.1/' .. drive .. '$' .. rest
+  if vim.fn.filereadable(unc) == 0 then
+    t.skip('no administrative share here: ' .. unc)
+  end
+  vim.cmd.edit(vim.fn.fnameescape('file://127.0.0.1/' .. drive .. '$' .. rest))
+  t.same_file(unc, vim.api.nvim_buf_get_name(0))
+  t.eq({ 'class B {', '\tint x;', '}' }, vim.api.nvim_buf_get_lines(0, 0, -1, false))
+  t.eq({}, link_buffers())
+end)

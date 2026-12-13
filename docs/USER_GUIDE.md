@@ -1105,7 +1105,19 @@ To have one back, unset its variable in `init.lua`
 (`vim.g.loaded_netrwPlugin = nil` and `vim.g.loaded_netrw = nil`, `vim.g.loaded_nvim_net_plugin`,
 `vim.g.loaded_zipPlugin`, `vim.g.loaded_tarPlugin`).
 
-A buffer named `term://...` starts no program either (`gf` on such a name in a file would
+`gf` on a `file://` link (`file:///home/you/notes%20old.txt`, as a README or a generated page writes
+one) opens the file it names, as `gf` on that path does: in its Eclipse editor, `%20` and the other
+escapes decoded, a `#L10` or `?x` at its end left out. So does `:e file:///...` (with `%` and `#`
+escaped, below). A link that names
+a machine (`file://server/share/notes.txt`) opens only on Windows, as the network path
+`\\server\share\notes.txt`, the same as `gf` on that path; on Linux and macOS it opens nothing
+and says why, since there it would become a local path of the same letters, not the file the link
+means. `file://localhost/...` is a local file. A link whose path decodes to a control character
+(a line break), or that names a machine after four slashes (`file:////server/share`), opens nothing.
+On the `:` line `%` and `#` stand for the current and the alternate file, as in Vim: type
+`:e file:///a\%20b.txt` and `\#L10`.
+
+A buffer named `term://...` starts no program (`gf` on such a name in a file would
 otherwise run it). `:terminal` opens Eclipse's *Terminal* view instead, and Neovim starts nothing
 for it (see the `:` commands table). A terminal started where the `:` line is not read (a `<Cmd>`
 mapping, `:execute`, Lua, a plug-in's `jobstart({term = true})` such as toggleterm) still starts
