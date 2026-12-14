@@ -410,6 +410,16 @@ final class LuaScripts {
     static final String WINDOW_COMMANDS = LuaModules.script("window_commands.lua");
 
     /**
+     * Neovim 0.13's Ex mode ({@code 1q:}, {@code :exmode}) with Eclipse's commands carried out by
+     * Eclipse: each line Ex mode runs passes {@link #HOST_COMMANDS}' gate, as a {@code :} line
+     * does. Returns whether Ex mode is on: off on a Neovim whose Ex mode the plug-in does not know
+     * (a fingerprint of its code). Sent after {@link #HOST_COMMANDS}, whose gate it uses. The code
+     * and its comments: {@code core/lua/ex_mode/}, two files: {@code neovim.lua}, the one place
+     * that knows Neovim's Ex mode inside, and {@code init.lua}, what the plug-in does with it.
+     */
+    static final String EX_MODE = LuaModules.script("ex_mode/neovim.lua", "ex_mode/init.lua");
+
+    /**
      * Eclipse's <i>Toggle Split Editor</i> in an editor Neovim drives (argument: "1" for side by
      * side, "0" for one above the other): Neovim sends the split back as {@code :vsplit} or
      * {@code :split} would, so {@code 'splitright'} and {@code 'splitbelow'} decide the side

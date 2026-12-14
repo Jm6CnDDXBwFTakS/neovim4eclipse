@@ -28,7 +28,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
     terminal: `3ihi` and `Ctrl+C` leave `hihihi`, and `InsertLeave` runs. Before, it left one `hi`.
   - Ex mode is `1q:` or `:exmode`, a command-line window drawn as `q:`'s is: Enter runs a line and
     leaves the window open, `:vi` closes it. `gQ` no longer enters Ex mode, and the status bar's
-    `EX` label is gone.
+    `EX` label is gone. Its lines go through the same rules as the `:` line's: `:e`, `:wa`, `:tabn`,
+    `:q`, `:qa!` are carried out by Eclipse (Neovim 0.13 runs Ex mode's lines itself, and left alone
+    `:qa!` there would end the embedded Neovim), a line or block with one among other commands is
+    refused, and after `:e` or `:tabn` Ex mode opens again in the editor Eclipse brings to the
+    front. Ex mode is on only with Neovim 0.13.0, the Neovim the plug-in was checked against;
+    with another one, `1q:` says it is off (User Guide, "Command line").
   - The `:checkhealth` page opens at once and fills in as the checks finish.
   - Neovim 0.13's multiple cursors (`Q`, `zq`) are not supported: they are not drawn, and an
     insert clears them as it begins, so what you type lands at the main cursor only, in the editor

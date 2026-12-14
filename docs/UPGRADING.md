@@ -512,7 +512,18 @@ put back as it was. It needs a JDK of release 22 or newer, as the Release tool d
    `NeovimUi2IntegrationTest` (`-Pintegration`: a real UI attached, the typed line and the pager
    drawn as floats). ui2 draws the plug-in's command line, prompts, pager and messages, and there is
    no fallback to switch to (docs/ARCHITECTURE.md, "Messages and output"), so a failure here blocks
-   the move.
+   the move. And `tests/unit/src/test/lua/ex_mode_spec.lua`'s first test, *this Neovim's Ex mode is
+   one the plug-in was checked against*: it fails when the new Neovim's Ex mode (`vim._core.exmode`,
+   `vim._core.cmdwin`) is built differently, even for a patch release, and prints the new
+   fingerprint. That failure does not block the move: Ex mode is then off in the plug-in (`1q:`
+   says so) until it is checked. To check it, read what changed in `exmode.lua` and `cmdwin.lua`
+   against the five routes listed at the top of `core/lua/ex_mode/neovim.lua` (how a line reaches
+   `nvim_exec2`, `vim.cmd` or `ex_docmd`, the Enter maps, `_cleanup`); fix the adapter there if a
+   route moved;
+   run `ex_mode_spec.lua` and `ExModeTest` (`-Pui`); then add the printed fingerprint to
+   `KNOWN` in that file, beside the old one or in its place once the old Neovim is no longer the
+   minimum. Example: 0.13.1 changes `run` to keep `local exec2 = api.nvim_exec2`: the spec fails,
+   and the adapter needs another way to see the line before adding the fingerprint.
 
 What stays yours: read the release notes (`:help news`, and each patch release's changelog on
 GitHub) for changes to what the plug-in uses (the API calls in `core/rpc`, the Lua in `core/lua/` and `LuaScripts`,

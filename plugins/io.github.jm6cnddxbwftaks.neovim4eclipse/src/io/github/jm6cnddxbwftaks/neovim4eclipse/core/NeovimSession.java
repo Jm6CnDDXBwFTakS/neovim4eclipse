@@ -581,6 +581,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             await(api.execLua(LuaScripts.PROJECT_FILES, List.of(EditPath.KERNEL_FOLDERS)));
             await(api.execLua(LuaScripts.HOST_COMMANDS, List.of(HostCommand.rulesForNeovim())));
             await(api.execLua(LuaScripts.WINDOW_COMMANDS, List.of())); // after HOST_COMMANDS: its refuse hook
+            // Ex mode's lines through the same gate as the : line's (after HOST_COMMANDS: its gate).
+            Object exMode = await(api.execLua(LuaScripts.EX_MODE, List.of()));
+            if (!Boolean.TRUE.equals(exMode)) { // the script's reason, as 1q: shows it
+                LOG.warning(() -> "Ex mode is off: " + exMode);
+            }
             await(api.execLua(LuaScripts.QUICKFIX, List.of())); // :Eproblems, :Etasks; :copen through WINDOWS
             // Once, here: the opt-out then costs nothing per key (docs/design/FOLDING.md, 3.6).
             session.foldsEnabled = Boolean.TRUE.equals(await(api.execLua(LuaScripts.FOLDS, List.of())));

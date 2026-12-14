@@ -122,8 +122,9 @@
 -- on the empty one). It fires for `:` typed by a mapping, a macro, `:normal` and `feedkeys()` as
 -- well, each line on its own, but not for `<Cmd>`, for the commands `:bufdo`, `:windo`, `:tabdo`, `:g` or `:exe`
 -- run (`:windo q`, `:exe "q"`), for Lua, for a `:normal` command that is no `:` line (`:normal
--- ZZ`), or for a line Ex mode runs (`1q:`, `:exmode`: Neovim 0.13 runs each line itself, with
--- `nvim_exec2`, not through the command line): those reach Neovim. For the ones that close
+-- ZZ`): those reach Neovim. A line Ex mode runs (`1q:`, `:exmode`) does not fire it either (Neovim
+-- 0.13 runs each line itself, with `nvim_exec2`), but passes this gate all the same, through
+-- LuaScripts.EX_MODE. For the ones that close
 -- something there are safety nets, which tell Eclipse but cannot stop Neovim: `QuitPre` here (a
 -- `:quit` Neovim runs, told once the window closed or Neovim ends; on its last window Neovim
 -- ends), and `BufDelete` / `BufWipeout` on each
@@ -360,6 +361,12 @@ local running_line = false -- while :Eclipse ++run runs its command
 local waiting = nil -- the id of the command that waits now; one at a time (may_wait)
 local last_id = 0
 local answer = nil -- { error, go_on } of the command that waits
+-- How many waits ended with Eclipse's answer that Neovim is in the editor in front: for Ex mode,
+-- which opens again only then (`answers()`, LuaScripts.EX_MODE).
+local answers = 0
+package.loaded['neovim4eclipse.host_commands'].answers = function()
+  return answers
+end
 package.loaded['neovim4eclipse.host_commands'].answered = function(id, err, go_on)
   if id == waiting then -- one that has given up is gone
     answer = { err, go_on }
@@ -391,6 +398,9 @@ local function wait_for_answer()
     fail(how == -2 and 'Interrupted' or NO_ANSWER)
   elseif err ~= '' then
     fail(err)
+  end
+  if go_on then
+    answers = answers + 1
   end
 end
 -- Whether the current buffer is a file's: a document's, or one Eclipse opens an editor for
@@ -1153,7 +1163,15 @@ local function gate(line)
   end
   return nil
 end
-package.loaded['neovim4eclipse.host_commands'].gate = gate -- for the specs (host_commands_spec.lua)
+package.loaded['neovim4eclipse.host_commands'].gate = gate -- for Ex mode (LuaScripts.EX_MODE) and the specs
+--- Whether `cmd`, a line the gate gave, is an Eclipse command to carry out (`Eclipse ++run ...`),
+--- not a refusal (`Eclipse ++alone`). For Ex mode, which runs the first later, the second at once.
+package.loaded['neovim4eclipse.host_commands'].is_run = function(cmd)
+  return type(cmd) == 'string' and vim.startswith(cmd, 'Eclipse ' .. RUN .. ' ')
+end
+package.loaded['neovim4eclipse.host_commands'].error_text = error_text -- for Ex mode's messages
+-- The gate's refusal, for a block Ex mode refuses on its own rule (a line continued with `\`).
+package.loaded['neovim4eclipse.host_commands'].refusal = 'Eclipse ' .. ALONE
 
 -- Safety net: a :quit that Neovim runs itself (<Cmd>q, vim.cmd.quit(), :exe "q") closes the
 -- editor too. It cannot stop the quit (on the last window Neovim ends anyway). Not for the

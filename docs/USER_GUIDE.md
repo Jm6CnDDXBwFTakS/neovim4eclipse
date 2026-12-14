@@ -554,7 +554,23 @@ does nothing). The right and middle buttons do nothing there. An input method's 
 
 Ex mode (`1q:` or `:exmode`) is Neovim's command-line window too, and opens the same way: Enter
 runs the line in the editor and leaves the window open for the next one, until `:vi` (or a click
-elsewhere) closes it. `gQ` no longer enters Ex mode in Neovim.
+elsewhere) closes it. `gQ` no longer enters Ex mode in Neovim. Its lines follow the rules of the
+`:` line below: a file or tab command is carried out by Eclipse, and a line that has one among
+other commands is refused (in Ex mode, a block such as `if`, `q`, `endif` is one line, so a block
+whose `:append` text or heredoc holds a line like `q` is refused too). After a command that brings
+another editor to the front (`:e other.txt`, `:tabn`), Ex mode opens again in that editor and its
+lines run there; its transcript starts over, its history stays. `:b` is Neovim's own: Ex mode stays
+open, its lines then running in the buffer jumped to. After `:q`, `:wq` or `:x` it stays closed, as
+in Neovim, and after Eclipse's other commands too (`:wa`, `:bd`, `:close`, `:qa`, and `:e` of a
+file another editor shows), which Eclipse carries out after the line: type `1q:` again. Ex mode
+also ends whenever Neovim moves to another window by itself (`:exe "e other.txt"`), so that the
+next keys are not typed into that file. Errors of Eclipse's commands (`E37`) show on the message
+line, not in Ex mode's window.
+
+Ex mode is on only with the Neovim the plug-in was checked against (Neovim offers no API for it,
+so the plug-in reaches into how it is built, and checks that first): with another one (a newer
+Neovim named with `-Dneovim4eclipse.nvim`), `1q:` says that Ex mode is off, and the `:` line and
+`q:` work as always.
 
 File and tab commands are carried out by Eclipse, everything else by Neovim.
 
