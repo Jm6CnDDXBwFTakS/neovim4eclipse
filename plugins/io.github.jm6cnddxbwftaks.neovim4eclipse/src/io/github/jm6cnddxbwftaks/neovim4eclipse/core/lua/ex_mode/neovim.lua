@@ -9,9 +9,9 @@
 --    replaced by a wrapper, so the plug-in sees each Ex mode that opens.
 -- 2. The Enter maps (`<CR>`, `<NL>`, in Normal and Insert mode) that `open` sets on the Ex window's
 --    buffer, each a Lua function (exmode.lua's `run`): replaced by wrappers that call it.
--- 3. `run` reaching `vim.api.nvim_exec2` and `vim.cmd` by name when it runs, from a chunk named
---    `@vim/_core/exmode`: while a wrapper of 2 runs, both are swapped for checked versions, and a
---    call whose caller is that chunk (not the commands it runs, nor their autocommands) goes
+-- 3. `run` reaching `vim.api.nvim_exec2` and `vim.cmd` by name when it runs: while a wrapper of
+--    2 runs, both are swapped for checked versions, and a call not made from inside another
+--    (`depth` 0, see wrap_lines; not the commands it runs, nor their autocommands) goes
 --    through the policy's check first. Example: Enter on `tabn 3` calls
 --    `nvim_exec2('tabn 3', { output = true })`; the check turns it into Eclipse's `:tabnext 3`.
 -- 4. `vim._core.cmdwin`'s `_cleanup`, which ends a command-line window (Ex mode is one): the
@@ -40,11 +40,16 @@
 -- it leaves out, on purpose: line numbers and names, so a comment or a blank line moved in
 -- exmode.lua keeps the fingerprint. The walk gives the same text on Linux arm64, macOS arm64 and
 -- Windows arm64 and x64 (LuaJIT's bytecode does not depend on the machine); ex_mode_spec.lua
--- checks the fingerprint on each system the tests run on.
+-- checks the fingerprint on each system the tests run on. Read at Neovim's start, before Ex mode
+-- ran: LuaJIT rewrites a function's instructions once the function or one of its loops turned
+-- hot (`FUNCF` becomes `JFUNCF`, or `IFUNCF` when it cannot be compiled; `LOOP` becomes `JLOOP`
+-- and the trace's number), so the same code read later may differ. A function that takes `...`
+-- (`N_`) is never compiled, and keeps its instructions.
 --
 -- When Neovim moves on (docs/UPGRADING.md, "Neovim release"): `ex_mode_spec.lua` fails on the
--- new Neovim's fingerprint. Read what changed in exmode.lua and cmdwin.lua, check the five routes
--- above against it, run the Ex mode tests, then add the fingerprint the spec printed to KNOWN.
+-- new Neovim's fingerprint. Read what changed in exmode.lua and cmdwin.lua, and in each Lua
+-- function they hold as an upvalue (today `N_`, the function `vim.fn.gettext` gives, made in
+-- vim/_core/editor.lua for every `vim.fn` name), check the five routes above against it, run the Ex mode tests, then add the fingerprint the spec printed to KNOWN.
 --
 -- The interface the policy uses (init.lua), nothing else:
 -- - `supported()`: true, or false and why Ex mode is off here.
@@ -64,7 +69,7 @@ local N = {}
 --- The fingerprints of the Ex modes the plug-in was checked against, and the Neovim each was
 --- measured in. The one list: the spec reads it, the refusal names the versions.
 N.KNOWN = {
-  ['600500c98bb98bc20cc2f40683cb221f6e75153d0df4d68a7f59a9cb3081845d'] = '0.13.0',
+  ['672f4defc8887511103506d805236204aba28db74a0cb4df2a4e970d975338c5'] = '0.13.0',
 }
 
 -- A module built into Neovim, or nil: from `package.loaded`, else from `package.preload`, where
@@ -138,22 +143,15 @@ local function name_set(t)
   return true
 end
 
--- Writes function f's code into out: its shape, each instruction, each constant, and the code of
--- the functions it holds (closures it makes, `run` inside `open`) and of the functions of the same
--- file it reaches as upvalues (`block_complete`, `fill_history`). Each function once. Of its other
--- upvalues: a set of names is written (`exit_cmds`, the commands Ex mode ends at), and whether
--- one is `vim.api` itself (`local api = vim.api`: what route 3 swaps nvim_exec2 in). A copy of
--- it, or a table holding a captured nvim_exec2, would give another fingerprint.
-local function walk(f, source, out, seen)
-  if seen[f] then
-    out[#out + 1] = 'SEEN\n'
-    return
-  end
-  seen[f] = true
+-- The code of function or prototype f alone: its shape, each instruction, each constant; a
+-- prototype it holds (a closure it makes) written PROTO. No name or line number: so the same
+-- code gives the same text whatever its chunk is named (`@vim/_core/exmode` on Linux, `?` on
+-- Windows, whose Neovim builds its own modules without names) and wherever a comment moved it.
+local function code(f)
   local ju = builtin('jit.util')
   local fi = ju.funcinfo(f)
-  out[#out + 1] = ('F p%d s%d u%d v%s k%d g%d\n'):format(fi.params, fi.stackslots, fi.upvalues,
-    tostring(fi.isvararg), fi.nconsts, fi.gcconsts)
+  local out = { ('F p%d s%d u%d v%s k%d g%d\n'):format(fi.params, fi.stackslots, fi.upvalues,
+    tostring(fi.isvararg), fi.nconsts, fi.gcconsts) }
   local pc = 0
   while true do
     local ins, m = ju.funcbc(f, pc)
@@ -170,12 +168,41 @@ local function walk(f, source, out, seen)
   for i = -1, -fi.gcconsts, -1 do
     local k = ju.funck(f, i)
     if type(k) == 'proto' then
-      walk(k, source, out, seen)
+      out[#out + 1] = 'PROTO'
     else
       serialize(k, out)
     end
   end
+  return table.concat(out)
+end
+
+-- Whether v is a function written in Lua, whose code `code` can read (not one of C's).
+local function lua_function(v)
+  return type(v) == 'function' and debug.getinfo(v, 'S').what ~= 'C'
+end
+
+-- Writes into out the code of function f and of all it reaches: the prototypes it holds (`run`
+-- inside `open`), and every Lua function it holds as an upvalue (`block_complete`,
+-- `fill_history`, and `N_`, Neovim's gettext), each once. Of its other upvalues: a set of names
+-- is written (`exit_cmds`, the commands Ex mode ends at), and whether one is `vim.api` itself
+-- (`local api = vim.api`: what route 3 swaps nvim_exec2 in). A copy of it, or a table holding a
+-- captured nvim_exec2, would give another fingerprint. Every Lua upvalue, not only those of the
+-- same file: a chunk's name cannot tell the files apart where all are named `?`.
+local function walk(f, out, seen)
+  if seen[f] then
+    out[#out + 1] = 'SEEN\n'
+    return
+  end
+  seen[f] = true
+  out[#out + 1] = code(f)
   out[#out + 1] = '\n'
+  local ju = builtin('jit.util')
+  for i = -1, -ju.funcinfo(f).gcconsts, -1 do
+    local k = ju.funck(f, i)
+    if type(k) == 'proto' then
+      walk(k, out, seen)
+    end
+  end
   if type(f) == 'function' then
     local i = 1
     while true do
@@ -183,8 +210,8 @@ local function walk(f, source, out, seen)
       if not name then
         break
       end
-      if type(v) == 'function' and debug.getinfo(v, 'S').source == source then
-        walk(v, source, out, seen)
+      if lua_function(v) then
+        walk(v, out, seen)
       elseif rawequal(v, vim.api) then
         out[#out + 1] = 'U vim.api\n'
       elseif type(v) == 'table' and name_set(v) then
@@ -197,8 +224,8 @@ local function walk(f, source, out, seen)
   end
 end
 
--- Ex mode's `open` as Neovim made it, kept when the policy wraps it: the fingerprint and the
--- chunk name are read from it, never from the wrapper.
+-- Ex mode's `open` as Neovim made it, kept when the policy wraps it: the fingerprint is read
+-- from it, never from the wrapper.
 local neovim_open
 
 --- The fingerprint of this Neovim's Ex mode: the SHA-256 of the walk of every function the routes
@@ -217,7 +244,7 @@ function N.fingerprint()
   end
   local out = {}
   for _, f in ipairs({ open, cw.open, cw._cleanup }) do
-    walk(f, debug.getinfo(f, 'S').source, out, {})
+    walk(f, out, {})
   end
   return vim.fn.sha256(table.concat(out))
 end
@@ -258,25 +285,22 @@ function N.ex_window(caller)
   return vim.api.nvim_get_current_buf()
 end
 
--- Whether the code that called the swapped function (above this file's wrapper, past Lua's pcall
--- and Neovim's C functions) is Ex mode's own chunk: its `run`, or the function it hands to
--- nvim_win_call. A command it runs that calls vim.cmd itself (an autocommand, a user command) is
--- not, and is left alone, so the check sees each line once.
-local function from_ex_mode(source)
-  for level = 3, 8 do
-    local info = debug.getinfo(level, 'S')
-    if not info then
-      return false
-    end
-    if info.what ~= 'C' then
-      return info.source == source
-    end
-  end
-  return false
-end
-
+-- Which calls are Ex mode's own lines, while its Enter map runs: every call of a swapped
+-- function (routes 3 and 5) that is not made from inside another one, `depth` 0. Ex mode makes
+-- its own calls from there (`run`, the function it hands to nvim_win_call, `block_complete`);
+-- what a line runs in turn (`vim.cmd`'s own nvim_exec2, an autocommand, a user command) is one
+-- level deeper, and passes as it is, so the check sees each line once. Not by which code made the
+-- call: a chunk's name says nothing on Windows (all are `?`), and a function's instructions
+-- change once LuaJIT compiles one of its loops, which it does when a loop turns hot, at no
+-- moment one can tell. Example: Enter on `tabn 3` calls nvim_exec2 at depth 0, Enter on `qa!`
+-- calls vim.cmd at depth 0, both checked; Enter on `w`, Neovim's own, runs it at depth 1, where a
+-- BufWritePre that calls vim.cmd is left alone. What else runs at depth 0 during the map is
+-- checked too: refused, or sent to Eclipse as if typed, never run past the check. That is the
+-- autocommands Ex mode's own closing fires before an exit command (`_cleanup`: CmdwinLeave,
+-- WinClosed, the caller window's WinEnter and BufEnter; `:quit`'s QuitPre), and a plug-in's
+-- callback on the transcript's lines. Example: a BufEnter that runs `vim.cmd('edit')` after `q`
+-- in Ex mode reloads the file through Eclipse, not in Neovim.
 function N.wrap_lines(buf, check, after)
-  local source = debug.getinfo(neovim_open, 'S').source -- '@vim/_core/exmode'
   local wrapped = 0
   for _, mode in ipairs({ 'n', 'i' }) do
     for _, lhs in ipairs({ '<CR>', '<NL>' }) do
@@ -287,20 +311,34 @@ function N.wrap_lines(buf, check, after)
         vim.keymap.set(mode, lhs, function()
           local exec2, cmd, docmd = vim.api.nvim_exec2, vim.cmd, vim._core.ex_docmd
           local later
+          local depth = 0
+          -- Calls fn(...) one level deeper, and returns what it returns, or raises its error.
+          local function back(ok, ...)
+            depth = depth - 1
+            if not ok then
+              error((...), 0)
+            end
+            return ...
+          end
+          local function deeper(fn, ...)
+            depth = depth + 1
+            return back(pcall(fn, ...))
+          end
           -- What `run` runs through nvim_exec2: every command but the ones Ex mode ends before.
           -- In the window Ex mode runs in (nvim_win_call): an Eclipse command is not run there but
           -- after (`later`), once Ex mode is closed, so that Eclipse's switch of editors is not
-          -- undone by nvim_win_call putting the Ex window back.
+          -- undone by nvim_win_call putting the Ex window back. One Eclipse command per Enter (a
+          -- line holds at most one): a second one is dropped, never run in Neovim.
           vim.api.nvim_exec2 = function(src, ...)
-            if type(src) == 'string' and from_ex_mode(source) then
+            if depth == 0 and type(src) == 'string' then
               local instead = check(src, false)
               if type(instead) == 'table' then
-                later = { cmd = instead.later, win = vim.api.nvim_get_current_win() }
+                later = later or { cmd = instead.later, win = vim.api.nvim_get_current_win() }
                 return { output = '' }
               end
               src = instead or src
             end
-            return exec2(src, ...)
+            return deeper(exec2, src, ...)
           end
           -- What `run` runs through vim.cmd: a command Ex mode ends before (`:q`, `:wq`), run
           -- once Ex mode closed, in the window it ran in. `vim.cmd.stopinsert()` and the like
@@ -308,14 +346,14 @@ function N.wrap_lines(buf, check, after)
           vim.cmd = setmetatable({}, {
             __index = cmd,
             __call = function(_, src, ...)
-              if type(src) == 'string' and from_ex_mode(source) then
+              if depth == 0 and type(src) == 'string' then
                 local instead = check(src, true)
                 if type(instead) == 'table' then
                   instead = instead.later
                 end
                 src = instead or src
               end
-              return cmd(src, ...)
+              return deeper(cmd, src, ...)
             end,
           })
           -- Route 5: the lines `block_complete` hands to ex_docmd to skip, which a line that ends
@@ -324,7 +362,7 @@ function N.wrap_lines(buf, check, after)
           -- `if 1`, `endif|qa!` is probed as `if 1`, `"`; it then runs whole through route 3,
           -- whose check refuses it.
           vim._core.ex_docmd = function(getline, ...)
-            if type(getline) == 'function' and from_ex_mode(source) then
+            if depth == 0 and type(getline) == 'function' then
               local lines = getline
               getline = function(...)
                 local line = lines(...)
@@ -334,7 +372,7 @@ function N.wrap_lines(buf, check, after)
                 return line
               end
             end
-            return docmd(getline, ...)
+            return deeper(docmd, getline, ...)
           end
           local ok, err = pcall(run)
           vim.api.nvim_exec2, vim.cmd, vim._core.ex_docmd = exec2, cmd, docmd

@@ -516,8 +516,9 @@ put back as it was. It needs a JDK of release 22 or newer, as the Release tool d
    one the plug-in was checked against*: it fails when the new Neovim's Ex mode (`vim._core.exmode`,
    `vim._core.cmdwin`) is built differently, even for a patch release, and prints the new
    fingerprint. That failure does not block the move: Ex mode is then off in the plug-in (`1q:`
-   says so) until it is checked. To check it, read what changed in `exmode.lua` and `cmdwin.lua`
-   against the five routes listed at the top of `core/lua/ex_mode/neovim.lua` (how a line reaches
+   says so) until it is checked. To check it, read what changed in `exmode.lua` and `cmdwin.lua`,
+   and in each Lua function they hold as an upvalue (today `N_`, the function `vim.fn` gives each
+   name, made in `vim/_core/editor.lua`), against the five routes listed at the top of `core/lua/ex_mode/neovim.lua` (how a line reaches
    `nvim_exec2`, `vim.cmd` or `ex_docmd`, the Enter maps, `_cleanup`); fix the adapter there if a
    route moved;
    run `ex_mode_spec.lua` and `ExModeTest` (`-Pui`); then add the printed fingerprint to

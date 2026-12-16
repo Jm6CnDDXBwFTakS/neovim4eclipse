@@ -65,13 +65,18 @@ t.test('a fingerprint ignores comments, and changes when Ex mode runs a line ano
   local source = (table.concat(vim.fn.readfile(file, 'b'), '\n'):gsub('\r', ''))
   -- The fingerprint of Ex mode made from `text`: the script again, whose adapter reads anew
   -- the module it finds (the first one keeps Neovim's own open, once it wrapped it).
-  local function fingerprint_of(text)
-    package.loaded['vim._core.exmode'] = assert(loadstring(text, '@vim/_core/exmode'))()
+  local function fingerprint_of(text, chunk)
+    package.loaded['vim._core.exmode'] = assert(loadstring(text, chunk or '@vim/_core/exmode'))()
     t.run('EX_MODE')
     return package.loaded['neovim4eclipse.ex_mode.neovim'].fingerprint()
   end
   local known = N.fingerprint()
   t.eq(known, fingerprint_of(source), 'the file as it is')
+  -- Neovim for Windows names every chunk of its own `?`: there exmode.lua's chunk has the name of
+  -- the function it takes from vim.fn (N_, Neovim's gettext), and the walk must not change.
+  local shared = debug.getinfo(vim.fn.gettext, 'S').source
+  t.ok(shared ~= '@vim/_core/exmode', shared)
+  t.eq(known, fingerprint_of(source, shared), 'every chunk under one name, as on Windows')
   t.eq(known, fingerprint_of('-- a comment\n\n' .. (source:gsub('\n', '\n-- note\n', 3))), 'comments added')
   local captured, n = source:gsub('api%.nvim_exec2%(line', 'exec2(line', 1)
   t.eq(1, n)
@@ -164,6 +169,44 @@ t.test('a command Ex mode ends at goes to Eclipse, and Ex mode stays closed', fu
   t.eq(false, open)
   exmode('qa!<CR>') -- qall is no command Ex mode ends at: Eclipse's, Neovim stays
   t.eq({ 'qall', true, {} }, t.commands()[2])
+end)
+
+t.test('an Eclipse command is still caught after Ex mode ran long enough for LuaJIT to compile it', function()
+  -- LuaJIT rewrites a function's instructions once it has run it often (`FUNCF` becomes `JFUNCF`
+  -- or, when its trace cannot be compiled, `IFUNCF`; loops alike): a check that knew Ex mode by
+  -- its code lost it after enough lines, and Neovim then ran `qa!` and ended.
+  start()
+  t.document('a.txt', { 'one' })
+  for _ = 1, 10 do -- Ex mode opened anew each round: its window closes when the keys run out
+    exmode(('let g:n = get(g:, "n", 0) + 1<CR>'):rep(30))
+  end
+  t.eq(300, vim.g.n, 'every line ran')
+  exmode('qa!<CR>')
+  t.eq({ { 'qall', true, {} } }, t.commands(), 'qa! went to Eclipse, Neovim stays')
+end)
+
+t.test('what a line runs in turn is not checked again: an autocommand\'s :edit stays Neovim\'s', function()
+  -- Ex mode's own line goes through the check; a command it starts (here an autocommand calling
+  -- vim.cmd and nvim_exec2) runs as without the plug-in. The gate alone would send both :edit
+  -- and :tabnext to Eclipse.
+  start()
+  local doc = t.document('a.txt', { 'one' })
+  vim.api.nvim_create_autocmd('User', {
+    pattern = 'Probe',
+    callback = function()
+      local ok, err = pcall(vim.cmd, 'edit')
+      vim.g.edit = ok or tostring(err)
+      vim.g.tab = vim.api.nvim_exec2('tabnext', { output = true }).output
+    end,
+  })
+  local seen = exmode_during('doautocmd User Probe<CR>', ex_open)
+  t.eq({}, t.commands(), 'nothing to Eclipse')
+  -- :edit ran in Neovim, which refuses it on a changed buffer (E37); through Eclipse it would
+  -- have been an :Eclipse command, with no such error.
+  t.ok(tostring(vim.g.edit):find('Vim(edit):E37', 1, true) ~= nil, tostring(vim.g.edit))
+  t.eq('', vim.g.tab, ':tabnext ran in Neovim')
+  t.eq(true, seen, 'Ex mode stays')
+  t.ok(vim.api.nvim_buf_is_valid(doc))
 end)
 
 t.test('a line with an Eclipse command among others, or a block with one, is refused whole', function()
