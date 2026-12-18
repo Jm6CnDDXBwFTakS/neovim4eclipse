@@ -2016,8 +2016,9 @@ final class LuaScripts {
     /**
      * Moves Neovim out of folder argument 1 and everything under it, before Eclipse deletes or
      * closes the project there, and returns how many working folders it moved (0 when none was in
-     * it). Each working folder inside it, the global one ({@code :cd}), a tab page's ({@code :tcd})
-     * and a window's ({@code :lcd}), becomes the folder's parent; the others stay as they are.
+     * it). Each working folder inside it, the global one ({@code :cd}), a tab page's ({@code :tcd}),
+     * a window's ({@code :lcd}) and a buffer's ({@code :bcd}, Neovim 0.13), becomes the folder's
+     * parent; the others stay as they are.
      *
      * <p>Why: Neovim's process works in the current window's folder, the attached editor's project
      * (set when its window opens, {@link #OPEN_WINDOW}), and Windows does not delete a folder a process works in: deleting
@@ -2026,7 +2027,9 @@ final class LuaScripts {
      *
      * <p>How: each scope's folder is read first and set again afterward where it changed, because
      * setting the global or a tab page's folder also drops the current window's own one
-     * ({@code chdir(dir, 'global')} acts as {@code :cd}). A folder outside is left alone when it
+     * ({@code chdir(dir, 'global')} acts as {@code :cd}). A buffer's folder is never dropped that
+     * way, so only one inside is set, last: it is the current folder wherever its buffer is shown,
+     * hidden or not ({@code nvim_buf_call} sets it without showing the buffer). A folder outside is left alone when it
      * did not change: it may be gone already (a project deleted earlier), and {@code :lcd} to it
      * would fail with E344. {@code nvim_win_call} sets another window's folder without entering it.
      * Paths are compared by {@link #PATHS}'s rule: on Windows {@code C:\Work\app} and
@@ -2077,7 +2080,16 @@ final class LuaScripts {
               set(vim.api.nvim_tabpage_get_win(t[1]), 'tcd', function() return vim.fn.getcwd(-1, 0) end, t[2])
             end
             for _, w in ipairs(wins) do
-              set(w[1], 'lcd', function() return vim.fn.haslocaldir() == 1 and vim.fn.getcwd() or '' end, w[2])
+              -- getcwd(0): the window's own, never its buffer's (:bcd), which getcwd() would answer.
+              set(w[1], 'lcd', function() return vim.fn.haslocaldir() == 1 and vim.fn.getcwd(0) or '' end, w[2])
+            end
+            for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+              if vim.fn.haslocaldir(-1, -1, buf) == 1 and inside(vim.fn.getcwd(-1, -1, buf)) then
+                moved = moved + 1
+                vim.api.nvim_buf_call(buf, function()
+                  pcall(vim.fn.chdir, refuge, 'buffer')
+                end)
+              end
             end
             return moved
             """;

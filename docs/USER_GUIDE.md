@@ -506,7 +506,10 @@ Text File*) gets the root of the project selected in the Project Explorer or Pac
 one you right-clicked to make it), so `:w notes.txt` saves it there; with none selected, the folder
 of the editor that was active before it, or your home folder if none was. One made with `:enew`
 gets the folder of the editor you typed it in, a `:lcd` there included, as a Vim window keeps its folder. With `'autochdir'` set in your `init.lua`, Neovim moves each window to its file's folder
-instead.
+instead. A buffer's own folder (`:bcd`, as a project plug-in may set it) comes before
+the window's, as in Neovim. Before Eclipse deletes or closes a project, Neovim leaves every folder
+inside it, a buffer's too, for the project's parent folder (Windows cannot delete a folder a program
+works in).
 
 While you type a search, the editor follows Neovim's match (`'incsearch'`); Esc goes back to where
 you were. The matches are highlighted as in Neovim: every match of what you type, then of the last

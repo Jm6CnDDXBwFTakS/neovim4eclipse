@@ -1146,8 +1146,9 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   fallback for a name that arrives relative.
   Neovim's process then works in that folder, and Windows refuses to delete a folder a process works
   in. So before Eclipse deletes or closes a project, `editor/ProjectFolderExit` (a workspace listener
-  for `PRE_DELETE` and `PRE_CLOSE`) has Neovim move every working folder inside it, global, tab page's
-  and window's, to the folder's parent (`LuaScripts.LEAVE_FOLDER`), and waits for the answer at most
+  for `PRE_DELETE` and `PRE_CLOSE`) has Neovim move every working folder inside it, global, tab page's,
+  window's and buffer's (`:bcd`, Neovim 0.13, hidden buffers too: shown again, one would enter its
+  folder), to the folder's parent (`LuaScripts.LEAVE_FOLDER`), and waits for the answer at most
   1 s, on whatever thread deletes the project, the UI thread included: the delete must not start
   before Neovim has moved, and the bound keeps a busy Neovim (one waiting for the character after `f`,
   say) from hanging Eclipse. Past it, the delete goes on and may fail on Windows, as before. The

@@ -41,6 +41,27 @@ t.test('leaving a folder moves every working folder inside it to its parent, and
   t.eq(0, t.run('LEAVE_FOLDER', root .. '/app'), 'nothing left inside')
 end)
 
+-- Neovim 0.13's :bcd: a buffer's folder, which :cd and :lcd never drop, and which is the current
+-- folder wherever its buffer is shown. A hidden buffer's too: shown later, it would enter the folder.
+t.test('buffer folders inside are moved to the parent, shown or hidden, and only those', function()
+  local src, root = folder('app', 'src')
+  local other = folder('other')
+  local shown = vim.api.nvim_get_current_buf()
+  vim.cmd.bcd(src)
+  local hidden = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_call(hidden, function() vim.cmd.bcd(src) end)
+  local outside = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_call(outside, function() vim.cmd.bcd(other) end)
+
+  t.eq(2, t.run('LEAVE_FOLDER', root .. '/app'), 'the shown and the hidden buffer')
+  t.same_file(root, cwd(-1, -1, shown), 'the shown buffer\'s folder')
+  t.same_file(root, cwd(-1, -1, hidden), 'the hidden buffer\'s folder')
+  t.same_file(other, cwd(-1, -1, outside), 'a buffer elsewhere keeps its folder')
+  t.eq(1, vim.fn.haslocaldir(-1, -1, shown), 'still its own (:bcd)')
+  t.same_file(root, vim.uv.cwd(), 'the process\'s folder, the one Windows checks')
+  t.eq(0, t.run('LEAVE_FOLDER', root .. '/app'), 'nothing left inside')
+end)
+
 t.test('a window in a folder that is gone does not stop the leaving', function()
   local project, root = folder('app')
   local gone = vim.fs.joinpath(root, 'gone')
