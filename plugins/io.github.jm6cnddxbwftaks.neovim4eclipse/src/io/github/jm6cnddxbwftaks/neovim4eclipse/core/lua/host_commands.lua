@@ -257,6 +257,17 @@ package.loaded['neovim4eclipse.host_commands'] = {
 local function refused(name, p)
   return refusals[name] and refusals[name](p) or nil
 end
+-- :detach and :connect (Neovim 0.13) close the channel of the UI they run in, here Eclipse's,
+-- and keep Neovim running for a terminal to attach to later (`:connect` attaches to another
+-- Neovim first): the editors would be left without one. Refused on the : line, with or without
+-- `!` and a range. One run past it (a <Cmd> mapping, vim.cmd) ends the session instead, and the
+-- next editor starts a new Neovim (NeovimConnection's end of the channel).
+refusals.detach = function()
+  return "Eclipse's editors need their Neovim; to start a new one, use Neovim > Restart Neovim"
+end
+refusals.connect = function()
+  return "Eclipse's editors stay on their own Neovim; another one can be reached from a terminal"
+end
 local canonical = package.loaded['neovim4eclipse.paths'].canonical -- PATHS: case, links, separators
 local full = package.loaded['neovim4eclipse.paths'].full -- absolute, a leading ~ kept
 -- Runs the +cmd of :e +cmd name as Vim does: + alone goes to the last line, +10 to line

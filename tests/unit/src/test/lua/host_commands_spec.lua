@@ -105,6 +105,17 @@ local function eclipse_saves(err)
   return asked
 end
 
+t.test(':detach and :connect are refused: Eclipse keeps its channel to Neovim', function()
+  start()
+  for _, line in ipairs({ 'detach', 'detach!', '%detach', 'connect', 'connect ssh://example.org' }) do
+    vim.v.errmsg = ''
+    pcall(t.type, ':' .. line .. '<CR>')
+    local name = line:match('%a+') -- Neovim's own errors start E5768, E6102
+    t.ok(vim.v.errmsg:find(name .. ": Eclipse's editors", 1, true), line .. ': ' .. vim.v.errmsg)
+    t.eq({}, t.commands(), line .. ': nothing to Eclipse')
+  end
+end)
+
 t.test('a command for Eclipse beside another on a line refuses the whole line: :w | q writes nothing', function()
   start()
   vim.cmd('vsplit') -- if q were Neovim's, it would close a window (on the last one, end Neovim)
