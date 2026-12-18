@@ -4,11 +4,14 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.util.Objects;
 
 import org.eclipse.swt.custom.StyleRange;
+import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -31,16 +34,28 @@ class NeovimHighlightsEndToEndTest extends EndToEndTestBase {
         settle();
     }
 
+    /** A flash kept until the test takes it away ({@link #theFlashOfAYankIsPaintedAndGoesWithIt}). */
+    private static final String FLASH = ":lua vim.api.nvim_create_autocmd('TextYankPost', { group = vim.api.nvim_create_augroup('flash_test', {}),"
+            + " callback = function() vim.hl.hl_op({ higroup = 'Mine', timeout = 600000 }) end })<CR>";
+
     private Color backgroundAt(int offset) {
-        StyleRange range = widget.getStyleRangeAtOffset(offset);
+        return backgroundAt(widget, offset);
+    }
+
+    private static Color backgroundAt(StyledText in, int offset) {
+        StyleRange range = in.getStyleRangeAtOffset(offset);
         return range == null ? null : range.background;
     }
 
     private void waitForColors(int offset, Color background, Color foreground) {
+        waitForColors(widget, offset, background, foreground);
+    }
+
+    private static void waitForColors(StyledText in, int offset, Color background, Color foreground) {
         waitUntil("offset " + offset + " in " + background, TIMEOUT_MS, () -> {
-            StyleRange range = widget.getStyleRangeAtOffset(offset);
+            StyleRange range = in.getStyleRangeAtOffset(offset);
             return range != null && Objects.equals(background, range.background) && Objects.equals(foreground, range.foreground);
-        }, () -> "; style " + widget.getStyleRangeAtOffset(offset));
+        }, () -> "; style " + in.getStyleRangeAtOffset(offset));
     }
 
     /**
@@ -71,8 +86,7 @@ class NeovimHighlightsEndToEndTest extends EndToEndTestBase {
      */
     @Test
     void theFlashOfAYankIsPaintedAndGoesWithIt() {
-        session.inputAsync(GROUP + ":lua vim.api.nvim_create_autocmd('TextYankPost', { group = vim.api.nvim_create_augroup('flash_test', {}),"
-                + " callback = function() vim.hl.hl_op({ higroup = 'Mine', timeout = 600000 }) end })<CR>");
+        session.inputAsync(GROUP + FLASH);
         session.inputAsync("ggjyy"); // beta, offsets 6 to 9
         settle();
         waitForColors(6, BACKGROUND, FOREGROUND);
@@ -81,5 +95,34 @@ class NeovimHighlightsEndToEndTest extends EndToEndTestBase {
         session.inputAsync(":lua vim.api.nvim_buf_clear_namespace(0, vim.api.nvim_create_namespace('nvim.hl.events'), 0, -1)<CR>");
         settle();
         waitForNone(6);
+    }
+
+    /**
+     * Two editors on one file ({@code :vsplit}), two Neovim windows on one buffer: an editor paints
+     * only the highlights of its own window, while it is the attached one. The flash painted in the
+     * first goes when the second takes Neovim over, though Neovim still shows it, and a yank in the
+     * second is painted there, not in the first.
+     */
+    @Test
+    void eachEditorOfAFilePaintsOnlyItsOwnWindowsHighlights() {
+        session.inputAsync(GROUP + FLASH);
+        session.inputAsync("ggjyy"); // beta, offsets 6 to 9
+        settle();
+        waitForColors(6, BACKGROUND, FOREGROUND);
+        session.commandAsync("vsplit");
+        settle();
+        waitUntil("the second editor on test.txt", TIMEOUT_MS, () -> page().getActiveEditor() != editor
+                && page().getActiveEditor() instanceof ITextEditor);
+        ITextEditor second = (ITextEditor) page().getActiveEditor();
+        try {
+            waitForAttach(second, "the second editor");
+            waitForNone(6); // the first editor's flash, gone with its attach
+            session.inputAsync("ggjjyy"); // gamma, offsets 12 to 16
+            settle();
+            waitForColors(widgetOf(second), 12, BACKGROUND, FOREGROUND);
+            assertNotEquals(BACKGROUND, backgroundAt(12), "the second editor's flash, not painted in the first");
+        } finally {
+            page().closeEditor(second, false);
+        }
     }
 }
