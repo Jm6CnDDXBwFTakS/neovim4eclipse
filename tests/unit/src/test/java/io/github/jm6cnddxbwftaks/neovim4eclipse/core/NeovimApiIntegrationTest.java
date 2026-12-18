@@ -28,6 +28,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.NeovimApi;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.RpcChannel;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.WinCursor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
 
 /**
@@ -188,7 +189,9 @@ class NeovimApiIntegrationTest {
         Handle buffer = await(api.createBuf(true, true));
         String name = dir.toRealPath().resolve("contract-test.txt").toString();
         await(api.bufSetName(buffer, name));
-        assertEquals(name, lua("return vim.api.nvim_buf_get_name(" + buffer.id() + ")"));
+        // The same file, not the same text: Neovim 0.13 on Windows gives the name back with / for \.
+        String got = (String) lua("return vim.api.nvim_buf_get_name(" + buffer.id() + ")");
+        assertTrue(FilePaths.same(Path.of(name), Path.of(got)), () -> name + " named " + got);
     }
 
     @Test

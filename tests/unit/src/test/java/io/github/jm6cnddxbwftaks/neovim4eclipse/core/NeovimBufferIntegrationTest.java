@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Diagnostic;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.QuickfixEntries;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
@@ -380,7 +381,9 @@ class NeovimBufferIntegrationTest {
             DocumentBuffer a = new DocumentBuffer(name);
             s.showBuffer(a);
             int buf = a.bufnr();
-            assertEquals(name, s.lua("return vim.api.nvim_buf_get_name(" + buf + ")"));
+            // The same file, not the same text: Neovim 0.13 on Windows gives the name back with / for \.
+            String got = (String) s.lua("return vim.api.nvim_buf_get_name(" + buf + ")");
+            assertTrue(FilePaths.same(Path.of(name), Path.of(got)), () -> name + " named " + got);
             assertEquals("acwrite", s.lua("return vim.bo[" + buf + "].buftype"), "written only through Eclipse");
             assertEquals("", s.lua("return vim.bo[" + buf + "].filetype"));
             assertEquals(Boolean.TRUE, s.lua("return vim.bo[" + buf + "].buflisted"));

@@ -273,22 +273,25 @@ local function own_in_every_folder(file, buf, a, b, asked)
 end
 
 for _, how in ipairs({ 'sav', 'reopened' }) do
-  -- sub/: a name with a folder in it, shown with a / on Windows too (with a backslash: below).
+  -- sub/: a name with a folder in it, shown with a / on Windows too (with 'shellslash' off: below).
   for _, file in ipairs({ 'other.txt', 'a b.txt', '~x', 'sub/other.txt' }) do
     t.test(how .. ' ' .. file .. ': the editor\'s own write is its own in every folder, never a copy', function()
       own_in_every_folder(file, short_named(how, file))
     end)
   end
 
-  -- Here the name shown holds a backslash, while the hook's ev.match (<b>/sub/other.txt) never does.
-  t.test(how .. ' sub/other.txt, shown with a backslash: the own write is its own', function()
+  -- 'shellslash' turned off after the name was made. Neovim before 0.13 turned the names it holds
+  -- around then (sub\other.txt); 0.13 keeps a buffer's name with / on Windows whatever 'shellslash'
+  -- says, as the hook's ev.match (<b>/sub/other.txt) has it. Should a backslash come back, the
+  -- name check below fails, a sign to check the own write with a backslash name again.
+  t.test(how .. ' sub/other.txt, shellslash turned off after: the own write is its own', function()
     if vim.fn.has('win32') == 0 then
       t.skip('only Windows has a backslash for a separator')
     end
     vim.o.shellslash = true
     local buf, a, b, asked = short_named(how, 'sub/other.txt')
-    vim.o.shellslash = false -- Neovim turns the names it holds around
-    t.eq('sub\\other.txt', vim.fn.bufname(buf), 'the name shown')
+    vim.o.shellslash = false
+    t.eq('sub/other.txt', vim.fn.bufname(buf), 'the name shown')
     own_in_every_folder('sub/other.txt', buf, a, b, asked)
   end)
 
@@ -361,7 +364,8 @@ for _, shellslash in ipairs({ false, true }) do
     end
     vim.o.shellslash = shellslash
     local buf, a, b, asked = short_named('sav', 'sub/other.txt', 'sub\\other.txt')
-    t.eq('sub\\other.txt', vim.fn.bufname(buf), 'the name shown')
+    -- Neovim 0.13 names the buffer with / on Windows, whatever was typed and 'shellslash' says.
+    t.eq('sub/other.txt', vim.fn.bufname(buf), 'the name shown')
     own_in_every_folder('sub/other.txt', buf, a, b, asked)
   end)
 end
