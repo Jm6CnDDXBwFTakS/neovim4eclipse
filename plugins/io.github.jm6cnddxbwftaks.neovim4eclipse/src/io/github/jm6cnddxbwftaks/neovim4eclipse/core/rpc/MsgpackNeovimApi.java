@@ -63,6 +63,11 @@ public final class MsgpackNeovimApi implements NeovimApi {
     }
 
     @Override
+    public CompletableFuture<Void> setChannelDetach(boolean detach) {
+        return call(MsgpackNeovimApi::nothing, "nvim_chan_set", 0, Map.of("detach", detach));
+    }
+
+    @Override
     public CompletableFuture<Void> uiAttach(int width, int height, Map<String, Object> options) {
         return call(MsgpackNeovimApi::nothing, "nvim_ui_attach", width, height, options);
     }

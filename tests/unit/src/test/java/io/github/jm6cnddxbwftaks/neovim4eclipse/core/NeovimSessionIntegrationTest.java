@@ -980,6 +980,55 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
+     * {@code :detach} (here through {@code <Cmd>}, which no : line check sees) closes Eclipse's
+     * channel and leaves Neovim running, as a background server for a terminal to attach to. Here
+     * nothing could reach it: the session ends, and Neovim's process with it, so that the next
+     * editor starts a new Neovim instead of attaching to one that drops every key.
+     */
+    @Test
+    void neovimLeftRunningByADetachIsEndedWithItsSession() throws Exception {
+        try (ExpectedLog channelLog = ExpectedLog.of(RpcChannel.class); // "Neovim exited unexpectedly"
+                ExpectedLog log = ExpectedLog.of(NeovimConnection.class);
+                NeovimSession s = start()) {
+            long pid = ((Number) s.lua("return vim.fn.getpid()")).longValue();
+            s.inputAsync("<Cmd>detach<CR>");
+            waitFor(() -> !s.isAlive(), "the session to end");
+            ProcessHandle nvim = ProcessHandle.of(pid).orElse(null);
+            if (nvim != null) {
+                try { // the process Neovim ran on in is ended, not waited for
+                    nvim.onExit().get(WAIT_MS, TimeUnit.MILLISECONDS);
+                } finally {
+                    nvim.destroyForcibly(); // no Neovim left running if it was not
+                }
+            }
+            log.assertLogged(Level.WARNING, "Neovim closed its connection to Eclipse and ran on");
+        }
+    }
+
+    /**
+     * A {@code silent detach!} in the configuration marks Eclipse's channel detachable: Neovim
+     * would run on when Eclipse ends without closing it (killed, crashed). The plug-in turns that
+     * off once the configuration has run.
+     */
+    @Test
+    void aConfigurationsDetachIsTurnedOffForEclipsesChannel(@TempDir Path dir) throws Exception {
+        Path init = dir.resolve("init.lua");
+        Files.writeString(init, """
+                vim.cmd('silent detach!')
+                vim.g.detachable = vim.api.nvim_list_chans()[1].detach
+                """);
+        try (NeovimSession s = start(List.of("-u", init.toString()))) {
+            assertEquals(true, s.lua("return vim.g.detachable"), "the configuration's detach! took");
+            assertEquals(false, s.lua("""
+                    for _, chan in ipairs(vim.api.nvim_list_chans()) do
+                      if chan.stream == 'stdio' then
+                        return chan.detach
+                      end
+                    end"""), "Eclipse's channel");
+        }
+    }
+
+    /**
      * Neovim's stderr is kept apart from the MessagePack on stdout: a line written there is logged,
      * and the session goes on (merged into stdout, it would have broken the stream).
      *

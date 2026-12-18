@@ -32,6 +32,18 @@ Neovim's (an editor tab is no tab page).
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
+**When the session ends.** A session lives as long as both Neovim's process and its channel to
+Eclipse (`NeovimConnection.isAlive`): the next editor after either ends starts a new Neovim. The two
+can end apart. Neovim exits (`:qa!` past the `:` line, a crash, a kill): the channel ends with it.
+Or the channel closes and Neovim runs on: `:detach` and `:connect`, run past the `:` line (a `<Cmd>`
+mapping, `vim.cmd`), close the UI's channel and keep the server for a terminal to attach to later.
+Here nothing could reach that server, so when the channel ends without Eclipse closing it, the
+connection ends the process too (`RpcChannel.onUnexpectedEnd`): one check where every route to a
+closed channel ends, whichever command closed it. The other way round, a `silent detach!` in the
+user's `init.lua` would keep Neovim running once Eclipse's channel closes, after Eclipse was killed
+say: once the configuration has run, the plug-in sets the channel back to `detach = false`
+(`nvim_chan_set`), so that Neovim exits with it.
+
 ## Key design decisions
 
 ### 1. Neovim owns the buffer (except while typing)

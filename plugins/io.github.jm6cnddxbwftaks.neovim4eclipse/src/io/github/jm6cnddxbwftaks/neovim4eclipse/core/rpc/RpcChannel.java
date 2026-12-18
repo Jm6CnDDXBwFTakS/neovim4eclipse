@@ -58,6 +58,9 @@ import org.msgpack.core.MessageUnpacker;
  * {@link #closing()} (we asked Neovim to exit) that end is expected and logged at FINE only;
  * before it, it is logged once at WARNING ("Neovim exited unexpectedly"). An {@link Error} on
  * the reader thread ends the connection the same way, logged at SEVERE (see {@link #readLoop}).
+ * An unexpected end also runs the channel's owner's {@link #onUnexpectedEnd} handler, last: the
+ * input can end while Neovim still runs ({@code :detach} closes the channel and leaves Neovim
+ * running), and only the owner of the process can end it.
  *
  * <p>Logging: {@code java.util.logging}; at FINEST every message in and out is traced, which is the
  * way to study the traffic ({@code docs/LEARNING.md}).
@@ -92,6 +95,8 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
     private volatile boolean closing;
     /** Set when the connection has ended; no message is sent after it. */
     private volatile boolean closed;
+    /** Run on the reader thread when the input ends before {@link #closing()}; see {@link #onUnexpectedEnd}. */
+    private volatile Runnable unexpectedEnd = () -> { };
 
     /**
      * @param in         Neovim's output (the process's stdout)
@@ -182,6 +187,21 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
     }
 
     /**
+     * What to run, on the reader thread, once the input has ended before {@link #closing()} was
+     * called, after every waiting request failed. Example: {@code NeovimConnection} ends Neovim's
+     * process there, which {@code :detach} leaves running. Set it before {@link #start()}. An
+     * exception it throws is logged, not passed on.
+     */
+    public void onUnexpectedEnd(Runnable handler) {
+        unexpectedEnd = handler;
+    }
+
+    /** Whether the connection has ended: no message is sent any more, and none is read. */
+    public boolean isClosed() {
+        return closed;
+    }
+
+    /**
      * From now on the end of Neovim's output is expected: call it just before asking Neovim to
      * exit, so that the end is not reported as a crash.
      */
@@ -269,6 +289,13 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
                 LOG.log(Level.WARNING, "Neovim exited unexpectedly", failure);
             }
             failPending();
+            if (!closing) {
+                try {
+                    unexpectedEnd.run();
+                } catch (RuntimeException e) {
+                    LOG.log(Level.WARNING, "Ending the session after the connection ended failed", e);
+                }
+            }
         }
         if (failure instanceof VirtualMachineError fatal) {
             throw fatal;

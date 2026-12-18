@@ -146,6 +146,24 @@ final class NeovimConnection implements AutoCloseable {
         this.channel = new RpcChannel(process.getInputStream(), process.getOutputStream(), early,
                 "neovim4eclipse-rpc");
         this.api = new MsgpackNeovimApi(channel);
+        this.channel.onUnexpectedEnd(this::endAfterChannel);
+    }
+
+    /**
+     * The channel ended without Eclipse closing it. Neovim normally exited (it crashed, or was
+     * killed), but it may run on: {@code :detach} and {@code :connect} close the channel of the UI
+     * they run in and leave the server running, as a background process for a terminal to attach
+     * to later. Here that is an orphan no editor can reach, and the session would look alive
+     * (keys dropped, new editors attached to it). So the process is ended too, and the session
+     * ends with it ({@link #isAlive}); the next editor starts a new Neovim. One check where every
+     * route to a closed channel ends, whichever command, mapping or plug-in closed it.
+     */
+    private void endAfterChannel() {
+        if (process.isAlive()) {
+            LOG.warning(() -> "Neovim closed its connection to Eclipse and ran on (:detach or :connect?);"
+                    + " its process " + process.pid() + " is ended, and the next editor starts a new Neovim");
+            destroyProcess();
+        }
     }
 
     /**
@@ -184,6 +202,7 @@ final class NeovimConnection implements AutoCloseable {
             // Without a UI attached, nvim_input is not processed reliably under --embed.
             await(connection.api.uiAttach(ui.width(), ui.height(), ui.options()));
             connection.startupErrors = connection.waitForStartup();
+            connection.selfExitOnClose();
         } catch (Exception e) {
             connection.close();
             throw e;
@@ -283,6 +302,17 @@ final class NeovimConnection implements AutoCloseable {
         return text;
     }
 
+    /**
+     * Makes Neovim exit when Eclipse's channel closes, whatever the user's configuration said: a
+     * {@code silent detach!} in {@code init.lua} (or {@code nvim_chan_set(0, {detach = true})})
+     * keeps Neovim running when its UI goes, to attach to it again later. Here it would outlive an
+     * Eclipse that ended without closing it (killed, crashed): an orphan {@code nvim} per run.
+     * Run after the configuration, which sets it then.
+     */
+    private void selfExitOnClose() throws Exception {
+        await(api.setChannelDetach(false));
+    }
+
     /** The start-up messages if an error was reported ({@code v:errmsg}), else "". */
     private static final String STARTUP_ERRORS = """
             if vim.v.errmsg == '' then
@@ -363,8 +393,9 @@ final class NeovimConnection implements AutoCloseable {
         return program;
     }
 
+    /** Whether Neovim runs and its channel to Eclipse is open: both, or the session is over. */
     boolean isAlive() {
-        return process != null && process.isAlive();
+        return process.isAlive() && !channel.isClosed();
     }
 
     /**
@@ -385,7 +416,7 @@ final class NeovimConnection implements AutoCloseable {
     void requestQuit() {
         channel.closing();
         if (!isAlive()) {
-            return;
+            return; // nothing to send it over; close() ends a process still running
         }
         try {
             BoundedSend.start("neovim4eclipse-quit", () -> {
@@ -431,7 +462,7 @@ final class NeovimConnection implements AutoCloseable {
     }
 
     private void destroyProcess() {
-        if (!isAlive()) {
+        if (!process.isAlive()) {
             return;
         }
         process.destroy();

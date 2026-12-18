@@ -82,6 +82,14 @@ public interface NeovimApi {
             Map<String, Object> methods, Map<String, Object> attributes);
 
     /**
+     * {@code nvim_chan_set(0, {detach = detach})} (Neovim 0.13): whether Neovim runs on when this
+     * channel closes ({@code true}) or exits ({@code false}, as when the last such channel closes).
+     * Channel 0 is this channel, the one the request comes over; a Lua script run through
+     * {@code nvim_exec_lua} has no such channel, so this is a request of its own.
+     */
+    CompletableFuture<Void> setChannelDetach(boolean detach);
+
+    /**
      * {@code nvim_ui_attach(width, height, options)}: registers this channel as a UI, which makes
      * Neovim send {@code redraw} notifications (ignored here). Needed under {@code --embed}: without
      * a UI, Neovim does not process {@code nvim_input} reliably.

@@ -41,6 +41,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
     cursors").
   - `ZR` and `:restart`, new in Neovim 0.13, run *Neovim → Restart Neovim...*, which asks
     first: Neovim's own restart would leave every editor without a Neovim.
+  - A `:detach` or `:connect` run from a mapping or a plug-in leaves Neovim running in the
+    background and closes its connection to Eclipse: the plug-in then ends that Neovim, and the
+    next editor starts a new one. Before, the editors stayed on it and every key was lost until
+    *Restart Neovim*. A `silent detach!` in `init.lua` no longer keeps Neovim running after an
+    Eclipse that ended without closing it.
   - Settings in your `init.lua` that Neovim 0.13 renames: ui2's `msg.target` is `msg.targets`, and
     `vim.hl.on_yank` is `vim.hl.hl_op` (`:help news`).
 - On Windows with Neovim 0.13, harpoon keeps a file by its whole path rather than its path from the
