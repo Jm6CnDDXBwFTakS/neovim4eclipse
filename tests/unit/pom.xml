@@ -195,7 +195,9 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
-          <excludedGroups>integration</excludedGroups>
+          <!-- Neither the tests with a real Neovim nor those that measure time (a unit test can be
+               tagged timeoutReliant too: NeovimConnectionCloseTest's wait for a process). -->
+          <excludedGroups>integration,timeoutReliant</excludedGroups>
           <systemPropertyVariables>
             <nvim.path>${nvim.path}</nvim.path>
             <!-- How long a test waits; see testing/TestWait (the UI test fragment's shared/). -->

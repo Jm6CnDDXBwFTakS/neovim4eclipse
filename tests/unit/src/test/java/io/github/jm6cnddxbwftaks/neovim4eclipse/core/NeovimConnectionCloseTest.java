@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -17,8 +18,10 @@ import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.RpcChannel;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
@@ -36,6 +39,21 @@ class NeovimConnectionCloseTest {
     public static final class Sleeper {
         public static void main(String[] args) throws InterruptedException {
             Thread.sleep(TimeUnit.MINUTES.toMillis(5));
+        }
+    }
+
+    /**
+     * The child process: closes its output, as a Neovim that exits by itself closes its channel
+     * before its last steps (removing its swap files), then takes a moment and exits with its own
+     * code.
+     */
+    public static final class LateExit {
+        public static final int CODE = 7;
+
+        public static void main(String[] args) throws InterruptedException {
+            System.out.close();
+            Thread.sleep(200);
+            System.exit(CODE);
         }
     }
 
@@ -78,6 +96,29 @@ class NeovimConnectionCloseTest {
         assertInstanceOf(RuntimeException.class, failed.getCause());
         writer.join(TestWait.millis());
         assertFalse(writer.isAlive(), "the writer ended");
+    }
+
+    /**
+     * A shutdown that finds the channel already closed (Eclipse's Restart after a {@code :restart}
+     * past the {@code :} line, whose notice comes as Neovim exits) waits for the process as after
+     * {@code :qa!}, rather than ending it mid-exit. Tagged: the child must exit within
+     * {@code QUIT_TIMEOUT_MS}, which a very loaded machine may miss.
+     */
+    @Test
+    @Tag("timeoutReliant")
+    void aShutdownAfterTheChannelClosedLetsTheProcessFinishItsExit() throws Exception {
+        process = new ProcessBuilder(javaProgram(), "-cp", System.getProperty("java.class.path"),
+                LateExit.class.getName()).start();
+        try (ExpectedLog log = ExpectedLog.of(RpcChannel.class)) { // the end comes before Eclipse closes
+            NeovimConnection connection = NeovimConnection.over(process, "late exit");
+            TestWait.until("the channel to close", () -> !connection.isAlive(), () -> "still open");
+
+            connection.requestQuit();
+            connection.close();
+            log.assertLogged(Level.WARNING, "Neovim exited unexpectedly");
+        }
+
+        assertEquals(LateExit.CODE, process.exitValue(), "the process exited by itself, not ended by close()");
     }
 
     /** The stuck writer's thread, once it is inside the channel's write (where it then stays). */

@@ -120,7 +120,7 @@ final class NeovimConnection implements AutoCloseable {
      * plug-in manager can take a few seconds, the first time especially.
      */
     private static final long STARTUP_TIMEOUT_SEC = 10;
-    /** How long {@link #requestQuit} waits for Neovim to exit after {@code :qa!} (it takes milliseconds). */
+    /** How long {@link #requestQuit} waits for Neovim to exit, after {@code :qa!} or by itself (it takes milliseconds). */
     private static final long QUIT_TIMEOUT_MS = 1500;
     /**
      * How long {@link #requestQuit} waits for {@code :qa!} to be written (it takes microseconds,
@@ -426,7 +426,13 @@ final class NeovimConnection implements AutoCloseable {
     void requestQuit() {
         channel.closing();
         if (!isAlive()) {
-            return; // nothing to send it over; close() ends a process still running
+            // Nothing to send it over. A Neovim whose channel is closed may still be exiting by
+            // itself (a :restart past the : line, whose notice brings Eclipse here at once):
+            // it gets the same wait as after :qa!, so that close() does not end it before it
+            // removed its swap files. One gone already returns at once; one that runs on
+            // (:detach) is ended by close() after the wait.
+            waitForExit();
+            return;
         }
         try {
             BoundedSend.start("neovim4eclipse-quit", () -> {
@@ -439,14 +445,20 @@ final class NeovimConnection implements AutoCloseable {
             return;
         } catch (ExecutionException e) {
             LOG.log(Level.FINE, "Could not send :qa! (Neovim already gone?); close() ends the process", e.getCause());
+            waitForExit(); // the channel closed meanwhile: Neovim may be exiting by itself, as above
             return;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return;
         }
+        waitForExit();
+    }
+
+    /** Waits at most {@value #QUIT_TIMEOUT_MS} ms for the process to exit; {@link #close()} ends it if not. */
+    private void waitForExit() {
         try {
             if (!process.waitFor(QUIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-                LOG.fine("Neovim did not exit after :qa!; close() ends the process");
+                LOG.fine("Neovim did not exit in time; close() ends the process");
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
