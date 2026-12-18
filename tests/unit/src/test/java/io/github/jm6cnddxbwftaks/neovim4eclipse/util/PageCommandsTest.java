@@ -62,7 +62,12 @@ class PageCommandsTest {
         assertEquals(Action.AS_FROM_CODE, action("wqall"));
         assertEquals(Action.AS_FROM_CODE, action("bdelete", "3"), "another buffer, named");
         assertEquals(Action.AS_FROM_CODE, action("terminal"));
-        assertEquals(Action.AS_FROM_CODE, action("restart"), "one Neovim serves every editor and page");
+    }
+
+    /** One Neovim serves every editor and page: a page restarts it as the menu does, code editor or not. */
+    @Test
+    void restartIsRestartNeovim() {
+        assertEquals(Action.RESTART_NEOVIM, action("restart"));
     }
 
     @Test

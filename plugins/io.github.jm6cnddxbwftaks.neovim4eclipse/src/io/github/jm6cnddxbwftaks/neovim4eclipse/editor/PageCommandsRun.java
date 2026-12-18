@@ -34,6 +34,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WindowCommand;
  *       ({@link EditorSplits.Origin}).</li>
  *   <li>{@code :e b.txt}, {@code :wa}, {@code :qa}, {@code :terminal}: as typed in the code editor
  *       the page came from (the attached one): a file opens in the code's tab group.</li>
+ *   <li>{@code :restart}, {@code ZR}: <i>Restart Neovim</i>, which asks first, also with no code
+ *       editor open.</li>
  *   <li>{@code :wq}, {@code :e}: refused, with Vim's error over the page.</li>
  * </ul>
  */
@@ -63,6 +65,7 @@ final class PageCommandsRun {
                     HostCommands.run(command, code);
                 }
             }
+            case RESTART_NEOVIM -> RestartNeovimHandler.askAndRestart(page.getSite().getShell());
             case REFUSE -> error(page, decision.error());
         }
     }

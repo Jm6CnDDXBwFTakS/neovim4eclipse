@@ -1020,6 +1020,8 @@ window is an Eclipse editor, and it is a window of your own Neovim, the one behi
   file in an editor, in the tab group of the code you came from: the page editor keeps its page.
   `gf` on a path in a page does the same. `:e b.txt` typed in it means the same `b.txt` as typed in
   the code you came from: the page editor takes the code's folder each time it gets the keyboard.
+- **`:restart` and `ZR`** are *Neovim → Restart Neovim...*, as from your code, also with no code
+  editor open. The page editor closes with the Neovim it belonged to.
 - **It cannot be changed or written:** the messages and the report are scratch buffers that no
   file has, a help page is a read-only help file, and every write from a page editor is refused
   with Neovim's E382, `:w`, `:w!`, `:w x`, `:1w x` and `:w >> x` included. `:wq` is refused the same

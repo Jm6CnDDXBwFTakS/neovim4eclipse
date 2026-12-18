@@ -442,8 +442,9 @@ focus takes only its own window's commands, a text editor every command not from
 and one without an origin goes to the focus as before. So a `:q` typed in a page and read after a
 click back into the code is dropped instead of closing the code. What a page does with a command
 from its own window is `util/PageCommands`: `:q` closes the page, `:split` makes a second view of
-it, `:e file` opens the file in the code's tab group, `:wa` is done as from the code, `:wq` is
-refused with Vim's E382. A page's window is drawn from its grid (`NeovimSession.drawPageWindow`,
+it, `:e file` opens the file in the code's tab group, `:wa` is done as from the code, `:restart`
+is *Restart Neovim* (no code editor needed: one Neovim serves them all), `:wq` is refused with
+Vim's E382. A page's window is drawn from its grid (`NeovimSession.drawPageWindow`,
 `util/Grids.pagesIfChanged`, one snapshot per page to the page grid listeners, its clicks through
 `pageMouseAsync` on that grid); a page in a tabpage that is not current gets no redraws from
 Neovim and keeps its last cells, so it changes only while it has the focus. The overlays a text

@@ -379,6 +379,38 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code ZR} in the help editor with no code editor open is <em>Restart Neovim</em>, as from the
+     * menu: it asks, and Restart starts a new Neovim (before, the page said "No code editor to run
+     * this from"). The help editor closes with the Neovim it belonged to.
+     */
+    @Test
+    void zrInAPageWithNoCodeEditorRestartsNeovim() throws Exception {
+        colon("help help-context");
+        NeovimPageEditor help = pageShowing("help-context");
+        page().closeEditor(editor, false);
+        waitUntil("no code editor open", TIMEOUT_MS, () -> {
+            settle();
+            return EditorAttachManager.getInstance().getActiveController() == null;
+        });
+        page().activate(help);
+        UiTestSupport.requireKeyboardFocus(help.canvasForTests(), TIMEOUT_MS);
+        boolean[] pressed = { false };
+        // The workbench window's shell, from the help editor: the code editor's widget is disposed.
+        Runnable stopLooking = pressInTheNextDialog(help.getSite().getShell(), "&Restart", pressed);
+        try {
+            key(help.canvasForTests(), 'z', 'Z', SWT.SHIFT); // keyCode lowercase, as SWT reports a letter
+            key(help.canvasForTests(), 'r', 'R', SWT.SHIFT);
+            waitUntil("the question answered", TIMEOUT_MS, () -> pressed[0]);
+        } finally {
+            stopLooking.run();
+        }
+        waitUntil("a new Neovim, the help editor gone with the old one", TIMEOUT_MS, () -> {
+            settle();
+            return pages().isEmpty() && !session.isAlive();
+        }, () -> "; pages open: " + pages().size() + ", old Neovim alive: " + session.isAlive());
+    }
+
+    /**
      * Presses the button labeled {@code label} in the next modal dialog that opens over
      * {@code owner}, from inside that dialog's own event loop (a timer keeps running there), and
      * sets {@code pressed}. Gives up after the test's wait ({@code TestWait}), closing any such

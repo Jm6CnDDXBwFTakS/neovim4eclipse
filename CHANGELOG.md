@@ -42,7 +42,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   - `ZR` and `:restart`, new in Neovim 0.13, run *Neovim → Restart Neovim...*, which asks
     first: Neovim's own restart would leave every editor without a Neovim. A `:restart` run from
     a mapping or a plug-in quits Neovim anyway: the plug-in then starts a new one for the editors,
-    and ends the Neovim the restart started, which would have run on unseen.
+    and ends the Neovim the restart started, which would have run on unseen. In a help, messages
+    or health page with no code editor open, `:restart` and `ZR` restart Neovim too, rather than
+    saying "No code editor to run this from".
   - `:detach` and `:connect` are refused on the `:` line: they would leave the editors without a
     Neovim. One run from a mapping or a plug-in leaves Neovim running in the background and
     closes its connection to Eclipse: the plug-in then ends that Neovim, and the next editor starts
