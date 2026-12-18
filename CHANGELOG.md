@@ -40,7 +40,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
     and in Neovim alike. Normal-mode commands still act at every cursor (User Guide, "Multiple
     cursors").
   - `ZR` and `:restart`, new in Neovim 0.13, run *Neovim → Restart Neovim...*, which asks
-    first: Neovim's own restart would leave every editor without a Neovim.
+    first: Neovim's own restart would leave every editor without a Neovim. A `:restart` run from
+    a mapping or a plug-in quits Neovim anyway: the plug-in then starts a new one for the editors,
+    and ends the Neovim the restart started, which would have run on unseen.
   - `:detach` and `:connect` are refused on the `:` line: they would leave the editors without a
     Neovim. One run from a mapping or a plug-in leaves Neovim running in the background and
     closes its connection to Eclipse: the plug-in then ends that Neovim, and the next editor starts

@@ -284,6 +284,13 @@ final class NotificationBridge implements Incoming {
         void onShowView(QuickfixEntries.Kind kind);
 
         /**
+         * Neovim is ending for a {@code :restart} that ran past the {@code :} line, having ended the
+         * new server the restart started ({@link LuaScripts#SETUP}): Eclipse starts a new Neovim
+         * for its editors instead.
+         */
+        void onRestarted();
+
+        /**
          * A command line opened, of type {@code ":"}, {@code "/"}, {@code "?"} ... ({@code getcmdtype()}),
          * or closed ({@code ""}), from {@link LuaScripts#UI2}. Neovim draws the line itself (ui2); the
          * session only needs to know a search is being typed, whose preview the editor follows.
@@ -356,6 +363,7 @@ final class NotificationBridge implements Incoming {
             case "eclipse_command" -> onCommand(args);
             case "eclipse_quickfix" -> onQuickfix(args);
             case "eclipse_show_view" -> onShowView(args);
+            case "eclipse_restarted" -> sink.onRestarted();
             case "eclipse_wrap" -> onWrap(args);
             case "eclipse_viewport" -> sink.onViewportOverheadChanged();
             case "eclipse_topline" -> onTopLine(args);

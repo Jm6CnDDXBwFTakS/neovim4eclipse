@@ -46,6 +46,14 @@ say: once the configuration has run, the plug-in sets the channel back to `detac
 before its last steps (removing its swap files), so the connection waits a moment for the exit
 before it ends the process.
 
+`:restart` past the `:` line is the third case: Neovim starts a new server, then quits with `:qall`,
+and would attach its UIs to the new one. Eclipse's channel is to the old Neovim, so the new server
+would run on unseen. `core/lua/setup.lua` ends it at `VimLeavePre` (one of the old Neovim's job
+channels, running its program with `--embed`; the restart starts it before the `:qall`) and tells
+Eclipse, which then runs *Restart Neovim* without asking (`Activator.restartAfter`): the editors
+follow a new Neovim. The quit net leaves the `:qall` of a restart alone (`v:exitreason`), so no
+editor closes.
+
 ## Key design decisions
 
 ### 1. Neovim owns the buffer (except while typing)

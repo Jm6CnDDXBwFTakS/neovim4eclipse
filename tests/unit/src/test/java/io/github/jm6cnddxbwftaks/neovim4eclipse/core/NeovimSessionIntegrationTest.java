@@ -5,6 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1025,6 +1026,58 @@ class NeovimSessionIntegrationTest {
                         return chan.detach
                       end
                     end"""), "Eclipse's channel");
+        }
+    }
+
+    /**
+     * {@code :restart} past the {@code :} line (Neovim 0.13) starts a new server, which no UI would
+     * attach to here: it is ended as this Neovim ends, Eclipse is asked for a new Neovim, and the
+     * restart's {@code :qall} closes no editor (the quit net leaves it alone). {@code :restart!}
+     * (and a counted {@code ZR}) sets {@code v:exitreason} to {@code restart!}, and is followed the
+     * same way.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "restart", "restart!" })
+    void aRestartPastTheGateEndsItsServerAndAsksForANewNeovim(String command, @TempDir Path dir) throws Exception {
+        Path children = dir.resolve("children");
+        CountDownLatch restarted = new CountDownLatch(1);
+        List<EditorWindow> quits = new CopyOnWriteArrayList<>();
+        EditorWindow window = new EditorWindow();
+        try (NeovimSession s = start()) {
+            s.setRestartHandler(restarted::countDown);
+            s.setBufferClosedHandler((document, quit) -> quits.add(quit));
+            s.showWindow(new DocumentBuffer(""), window, "");
+            waitFor(() -> window.isOpenIn(s), "the editor's window");
+            // The restart starts its server before its :qall, so it is there at QuitPre.
+            s.lua("vim.g.children = [[" + children + "]] vim.api.nvim_create_autocmd('QuitPre', { callback = function()"
+                    + " vim.fn.writefile(vim.tbl_map(tostring, vim.api.nvim_get_proc_children(vim.fn.getpid())),"
+                    + " vim.g.children) end })");
+            s.inputAsync("<Cmd>" + command + "<CR>");
+            try {
+                assertTrue(restarted.await(WAIT_MS, TimeUnit.MILLISECONDS), "Eclipse asked for a new Neovim");
+                waitFor(() -> !s.isAlive(), "the old Neovim to end");
+                List<String> pids = Files.readAllLines(children);
+                assertFalse(pids.isEmpty(), "the restart started a server");
+                for (String pid : pids) {
+                    ProcessHandle server = ProcessHandle.of(Long.parseLong(pid)).orElse(null);
+                    if (server != null) {
+                        try {
+                            server.onExit().get(WAIT_MS, TimeUnit.MILLISECONDS);
+                        } catch (java.util.concurrent.TimeoutException e) {
+                            fail("the restart's server " + pid + " still runs");
+                        }
+                    }
+                }
+                assertEquals(List.of(), quits, "no editor closed by the restart's :qall");
+            } finally {
+                // None left running, also when a check above failed: a server the restart started
+                // and nothing ended would otherwise outlive the test run.
+                if (Files.exists(children)) {
+                    for (String pid : Files.readAllLines(children)) {
+                        ProcessHandle.of(Long.parseLong(pid)).ifPresent(ProcessHandle::destroyForcibly);
+                    }
+                }
+            }
         }
     }
 

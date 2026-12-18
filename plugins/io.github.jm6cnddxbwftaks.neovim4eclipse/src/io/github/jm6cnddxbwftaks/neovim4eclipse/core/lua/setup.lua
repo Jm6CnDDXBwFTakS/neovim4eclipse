@@ -387,6 +387,33 @@ end
 vim.keymap.set('n', 'ZR', function()
   package.loaded['neovim4eclipse.host_commands'].tell('restart', false, {})
 end, { desc = 'Eclipse: Restart Neovim' })
+-- A :restart run past the : line (a <Cmd> mapping, vim.cmd, :exe) cannot be stopped: Neovim saves
+-- its session, starts the new server and quits with :qall (`:help :restart`). The new server waits
+-- for a UI to attach to it, and none does here (Eclipse's channel is to this Neovim), so it would
+-- run on unseen. When this Neovim ends for a restart, the new server is ended too, and Eclipse runs
+-- its own Restart Neovim once this one has gone: the editors follow a new Neovim, as after
+-- Neovim > Restart Neovim.
+--
+-- The new server is found as Neovim found it: one of this Neovim's own job channels (started by the
+-- restart before its :qall, so there at VimLeavePre), running this Neovim's program (v:argv[1])
+-- with --embed. A plug-in's own `nvim --embed` job is ended too; Neovim ends its jobs as it exits
+-- anyway, unless one was started detached. A :restart whose :qall is refused (a changed buffer,
+-- E37) never gets here: Neovim ends the new server itself, and goes on. `v:exitreason` is `restart`
+-- for :restart and ZR, `restart!` for :restart! and a counted ZR (`3ZR`): both start a server.
+vim.api.nvim_create_autocmd('VimLeavePre', {
+  desc = 'Eclipse runs Restart Neovim for a :restart; the server it started is ended',
+  callback = function()
+    if not vim.startswith(vim.v.exitreason, 'restart') then -- restart or restart!
+      return
+    end
+    for _, c in ipairs(vim.api.nvim_list_chans()) do
+      if c.stream == 'job' and c.argv and c.argv[1] == vim.v.argv[1] and vim.tbl_contains(c.argv, '--embed') then
+        vim.fn.jobstop(c.id)
+      end
+    end
+    vim.rpcnotify(chan, 'eclipse_restarted')
+  end,
+})
 -- Eclipse's problems arrive as diagnostics in the namespace 'neovim4eclipse' (SET_DIAGNOSTICS),
 -- for Neovim's own ]d [d ]D [D. Nothing of them is drawn: Eclipse already underlines them
 -- and marks the ruler, and Neovim's window is never seen anyway. Other namespaces (a

@@ -123,6 +123,7 @@ class NotificationBridgeTest {
             @Override public void onShowView(QuickfixEntries.Kind kind) {
                 events.add("view:" + kind);
             }
+            @Override public void onRestarted() { events.add("restarted"); }
             @Override public void onCmdlineType(String type) { events.add("cmdline:" + type); }
             @Override public void onMouseOption(String option) { }
             @Override public void onMessages(List<ViewText.Message> history) { events.add("messages:" + history); }
@@ -232,6 +233,13 @@ class NotificationBridgeTest {
         notify("eclipse_show_view", "other");
         assertEquals(List.of("quickfix:PROBLEMS!:warning", "quickfix:TASKS:JM6,FIXME", "quickfix:PROBLEMS:",
                 "view:TASKS"), events);
+    }
+
+    /** A :restart past the : line: Neovim is ending, and Eclipse starts a new one. */
+    @Test
+    void restartedIsPassedOn() {
+        notify("eclipse_restarted");
+        assertEquals(List.of("restarted"), events);
     }
 
     /** The safety nets: Neovim deleted a document buffer, or is quitting its window, by itself. */

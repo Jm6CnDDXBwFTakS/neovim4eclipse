@@ -229,6 +229,9 @@ public class Activator extends AbstractUIPlugin {
             session = NeovimSession.start(getNvimExecutable(), List.of(),
                     new ClipboardBridge(SwtUiExecutor::workbenchDisplay), getBundle().getVersion().toString());
             session.setStatusItems(getStatusItems());
+            NeovimSession started = session;
+            // A :restart past the : line ended that Neovim (core/lua/setup.lua): a new one for the editors.
+            session.setRestartHandler(() -> SwtUiExecutor.INSTANCE.asyncExec(() -> restartAfter(started)));
             // :messages, :checkhealth and :help open a page editor (docs/ARCHITECTURE.md, decision 10).
             session.addViewContentListener(NeovimPageOpener::show);
             installHealthCheck(session);
@@ -279,6 +282,21 @@ public class Activator extends AbstractUIPlugin {
      * Neovim...</em> ({@code editor/RestartNeovimHandler}, which asks first). UI thread.
      */
     public void restartNeovim() {
+        resetSession();
+    }
+
+    /**
+     * Starts a new Neovim after {@code ended} quit for a {@code :restart} run past the {@code :}
+     * line ({@code NeovimSession.setRestartHandler}), as {@link #restartNeovim()} does but without
+     * asking: that Neovim is gone already. Nothing happens when another session has taken its place
+     * meanwhile (a second restart, or an editor's attach that found the old one dead). UI thread.
+     */
+    private void restartAfter(NeovimSession ended) {
+        synchronized (this) { // only to read the field: resetSession takes the manager's lock first
+            if (session != ended) {
+                return;
+            }
+        }
         resetSession();
     }
 

@@ -265,6 +265,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private volatile DocumentWrite.Handler writeHandler;
     /** Fills the quickfix lists of {@code :Eproblems} and {@code :Etasks}; see {@link #setQuickfixHandler}. */
     private volatile QuickfixPort.Handler quickfixHandler;
+    /** Starts a new Neovim after a {@code :restart} past the {@code :} line; see {@link #setRestartHandler}. */
+    private volatile Runnable restartHandler = () -> { };
 
     /** Mode, buffer change, cursor, selection and IDE action listeners. */
     private final SessionEvents events = new SessionEvents();
@@ -1775,6 +1777,17 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         this.quickfixHandler = handler;
     }
 
+    /**
+     * Handles a {@code :restart} that ran past the {@code :} line ({@code <Cmd>restart},
+     * {@code vim.cmd.restart()}): Neovim is ending, and has ended the new server it started
+     * ({@link LuaScripts#SETUP}), so the handler starts a new Neovim for the editors, as
+     * <i>Restart Neovim</i> does, without asking: nothing more is lost by then. Called once, on an
+     * RPC thread, while Neovim is still ending; not while the session is closing.
+     */
+    public void setRestartHandler(Runnable handler) {
+        this.restartHandler = handler;
+    }
+
     @Override
     public void setQuickfixAsync(QuickfixEntries.Kind kind, String arg, QuickfixEntries.Mode mode, boolean jump,
             List<QuickfixEntries.Entry> entries) {
@@ -3109,6 +3122,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             QuickfixPort.Handler handler = quickfixHandler;
             if (!closed && handler != null) {
                 handler.showView(kind);
+            }
+        }
+
+        @Override
+        public void onRestarted() {
+            if (!closed) {
+                LOG.info("Neovim ended for a :restart; a new Neovim is started for the editors");
+                restartHandler.run();
             }
         }
 

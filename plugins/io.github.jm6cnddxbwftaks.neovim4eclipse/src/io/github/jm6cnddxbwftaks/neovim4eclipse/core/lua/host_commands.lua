@@ -1263,6 +1263,9 @@ vim.api.nvim_create_autocmd('QuitPre', {
     if vim.fn.win_gettype() == 'command' then -- a quit of the command-line window: no editor's
       return
     end
+    if vim.startswith(vim.v.exitreason, 'restart') then -- :restart's (or :restart!'s) :qall: every editor follows the new Neovim (SETUP)
+      return
+    end
     -- ev.buf is the buffer of the window the quit closes, which is not the current one for `:2quit`.
     local windows = package.loaded['neovim4eclipse.windows'] -- WINDOWS, which a session always has
     if windows and windows.is_side_window(0) and vim.api.nvim_get_current_buf() == ev.buf then
