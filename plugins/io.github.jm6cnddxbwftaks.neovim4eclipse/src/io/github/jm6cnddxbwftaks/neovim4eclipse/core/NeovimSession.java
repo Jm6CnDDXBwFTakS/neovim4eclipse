@@ -265,7 +265,10 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private volatile DocumentWrite.Handler writeHandler;
     /** Fills the quickfix lists of {@code :Eproblems} and {@code :Etasks}; see {@link #setQuickfixHandler}. */
     private volatile QuickfixPort.Handler quickfixHandler;
-    /** Starts a new Neovim after a {@code :restart} past the {@code :} line; see {@link #setRestartHandler}. */
+    /**
+     * Starts a new Neovim after a {@code :restart}, {@code :detach} or {@code :connect} past the
+     * {@code :} line; see {@link #setRestartHandler}.
+     */
     private volatile Runnable restartHandler = () -> { };
 
     /** Mode, buffer change, cursor, selection and IDE action listeners. */
@@ -322,6 +325,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private NeovimSession(NeovimConnection connection, Handle homeBuffer, int homeWin, ClipboardPort clipboard) {
         this.connection = connection;
         this.api = connection.api();
+        connection.onRanOn(this::ranOn);
         this.buffers = new DocumentBuffers(api, homeBuffer, homeWin);
         // StateSync tells KeyInput about every mode change, and KeyInput uses StateSync. So StateSync is
         // built first and given this::modeChanged, which reaches keyInput only when a mode arrives.
@@ -1781,11 +1785,30 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * Handles a {@code :restart} that ran past the {@code :} line ({@code <Cmd>restart},
      * {@code vim.cmd.restart()}): Neovim is ending, and has ended the new server it started
      * ({@link LuaScripts#SETUP}), so the handler starts a new Neovim for the editors, as
-     * <i>Restart Neovim</i> does, without asking: nothing more is lost by then. Called once, on an
-     * RPC thread, while Neovim is still ending; not while the session is closing.
+     * <i>Restart Neovim</i> does, without asking: nothing more is lost by then. Called on an RPC
+     * thread, while Neovim is still ending; not while the session is closing. It may be called a
+     * second time for one session (the {@code :restart}'s notice, then the end of a Neovim whose
+     * exit outlasted the wait below): the handler must do nothing for a session already replaced
+     * ({@code Activator.restartAfter} checks). The same after a
+     * {@code :detach} or {@code :connect} past the {@code :} line, once the Neovim that ran on is
+     * ended ({@code NeovimConnection.onRanOn}): the editor in front would otherwise stay on an
+     * ended Neovim, its keys typed into the file as Eclipse's, until another editor is attached.
      */
     public void setRestartHandler(Runnable handler) {
         this.restartHandler = handler;
+    }
+
+    /** A {@code :detach} or {@code :connect} past the {@code :} line: the Neovim that ran on is ended. */
+    private void ranOn() {
+        restartFor("Neovim closed its connection to Eclipse");
+    }
+
+    /** Runs {@link #setRestartHandler}'s handler, logging {@code why}, unless the session is closing. */
+    private void restartFor(String why) {
+        if (!closed) {
+            LOG.info(() -> why + "; a new Neovim is started for the editors");
+            restartHandler.run();
+        }
     }
 
     @Override
@@ -3127,10 +3150,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
         @Override
         public void onRestarted() {
-            if (!closed) {
-                LOG.info("Neovim ended for a :restart; a new Neovim is started for the editors");
-                restartHandler.run();
-            }
+            restartFor("Neovim ended for a :restart");
         }
 
         /** {@code :messages}: to the page editor; an empty history shows nothing, as in Vim. */

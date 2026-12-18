@@ -140,6 +140,9 @@ final class NeovimConnection implements AutoCloseable {
     /** The running Neovim's version, checked at start ({@link #checkVersion}); {@code null} before. */
     private volatile NeovimVersion version;
 
+    /** Told when Neovim ran on after closing the channel, once it is ended; see {@link #onRanOn}. */
+    private volatile Runnable ranOnHandler = () -> { };
+
     private NeovimConnection(Process process, String program) {
         this.process = process;
         this.program = program;
@@ -155,8 +158,10 @@ final class NeovimConnection implements AutoCloseable {
      * they run in and leave the server running, as a background process for a terminal to attach
      * to later. Here that is an orphan no editor can reach, and the session would look alive
      * (keys dropped, new editors attached to it). So the process is ended too, and the session
-     * ends with it ({@link #isAlive}); the next editor starts a new Neovim. One check where every
-     * route to a closed channel ends, whichever command, mapping or plug-in closed it.
+     * ends with it ({@link #isAlive}), and {@link #onRanOn}'s handler starts a new Neovim for the
+     * editors. One check where every route to a closed channel ends, whichever command, mapping or
+     * plug-in closed it. A Neovim that exited (a crash) is not replaced here: the next editor's
+     * attach starts one, so that a Neovim that keeps crashing is not started again and again.
      *
      * <p>Not at once: a Neovim that exits by itself ({@code :qa!} past the {@code :} line,
      * {@code :restart}) closes its channels before its last steps (removing its swap files), so
@@ -172,8 +177,19 @@ final class NeovimConnection implements AutoCloseable {
             Thread.currentThread().interrupt(); // ended below, without the wait
         }
         LOG.warning(() -> "Neovim closed its connection to Eclipse and ran on (:detach or :connect?);"
-                + " its process " + process.pid() + " is ended, and the next editor starts a new Neovim");
+                + " its process " + process.pid() + " is ended, and a new Neovim is started for the editors");
         destroyProcess();
+        ranOnHandler.run();
+    }
+
+    /**
+     * Sets what runs once a Neovim that closed Eclipse's channel and ran on ({@code :detach},
+     * {@code :connect} past the {@code :} line, or a reader that failed on output that is not
+     * MessagePack) has been ended: the session's restart. On the channel's reader thread; never
+     * for a channel Eclipse closed, nor for a Neovim that exited.
+     */
+    void onRanOn(Runnable handler) {
+        this.ranOnHandler = handler;
     }
 
     /**

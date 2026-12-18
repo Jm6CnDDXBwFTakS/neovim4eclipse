@@ -986,14 +986,16 @@ class NeovimSessionIntegrationTest {
     /**
      * {@code :detach} (here through {@code <Cmd>}, which no : line check sees) closes Eclipse's
      * channel and leaves Neovim running, as a background server for a terminal to attach to. Here
-     * nothing could reach it: the session ends, and Neovim's process with it, so that the next
-     * editor starts a new Neovim instead of attaching to one that drops every key.
+     * nothing could reach it: the session ends, and Neovim's process with it, and Eclipse is asked
+     * for a new Neovim, so that the editor in front is not left on one that drops every key.
      */
     @Test
     void neovimLeftRunningByADetachIsEndedWithItsSession() throws Exception {
+        CountDownLatch restarted = new CountDownLatch(1);
         try (ExpectedLog channelLog = ExpectedLog.of(RpcChannel.class); // "Neovim exited unexpectedly"
                 ExpectedLog log = ExpectedLog.of(NeovimConnection.class);
                 NeovimSession s = start()) {
+            s.setRestartHandler(restarted::countDown);
             long pid = ((Number) s.lua("return vim.fn.getpid()")).longValue();
             s.inputAsync("<Cmd>detach<CR>");
             waitFor(() -> !s.isAlive(), "the session to end");
@@ -1006,6 +1008,7 @@ class NeovimSessionIntegrationTest {
                 }
             }
             log.assertLogged(Level.WARNING, "Neovim closed its connection to Eclipse and ran on");
+            assertTrue(restarted.await(WAIT_MS, TimeUnit.MILLISECONDS), "Eclipse asked for a new Neovim");
         }
     }
 

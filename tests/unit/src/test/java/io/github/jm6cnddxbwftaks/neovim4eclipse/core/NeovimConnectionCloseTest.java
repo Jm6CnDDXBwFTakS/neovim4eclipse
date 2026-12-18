@@ -11,6 +11,9 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -54,6 +57,14 @@ class NeovimConnectionCloseTest {
             System.out.close();
             Thread.sleep(200);
             System.exit(CODE);
+        }
+    }
+
+    /** The child process: closes its output, as {@code :detach} closes Eclipse's channel, and runs on. */
+    public static final class RunsOn {
+        public static void main(String[] args) throws InterruptedException {
+            System.out.close();
+            Thread.sleep(TimeUnit.MINUTES.toMillis(5));
         }
     }
 
@@ -119,6 +130,66 @@ class NeovimConnectionCloseTest {
         }
 
         assertEquals(LateExit.CODE, process.exitValue(), "the process exited by itself, not ended by close()");
+    }
+
+    /**
+     * A process that closed its output and runs on ({@code :detach} past the {@code :} line) is
+     * ended, and {@code onRanOn}'s handler (the session's restart) runs once.
+     */
+    @Test
+    void aProcessThatRanOnIsEndedAndItsHandlerRunsOnce() throws Exception {
+        AtomicInteger runs = new AtomicInteger();
+        try (ExpectedLog channelLog = ExpectedLog.of(RpcChannel.class); // "Neovim exited unexpectedly"
+                ExpectedLog log = ExpectedLog.of(NeovimConnection.class)) {
+            Set<Thread> before = readers();
+            process = start(RunsOn.class);
+            NeovimConnection connection = NeovimConnection.over(process, "runs on");
+            connection.onRanOn(runs::incrementAndGet); // read only after the wait for an exit
+            endOfReader(before);
+            assertFalse(process.isAlive(), "the process was ended");
+            assertEquals(1, runs.get(), "the handler ran once");
+            log.assertLogged(Level.WARNING, "ran on");
+        }
+    }
+
+    /**
+     * A process that ended (a crash, a kill) is not restarted from here: {@code onRanOn}'s handler
+     * stays silent, and the next attach starts a new Neovim, so that one that keeps crashing is
+     * not started again and again.
+     */
+    @Test
+    void aProcessThatEndedDoesNotRunTheHandler() throws Exception {
+        AtomicInteger runs = new AtomicInteger();
+        try (ExpectedLog channelLog = ExpectedLog.of(RpcChannel.class)) { // "Neovim exited unexpectedly"
+            Set<Thread> before = readers();
+            process = start(Sleeper.class);
+            NeovimConnection connection = NeovimConnection.over(process, "killed");
+            connection.onRanOn(runs::incrementAndGet);
+            process.destroyForcibly(); // as a crash: the output ends because the process did
+            endOfReader(before);
+            assertEquals(0, runs.get(), "the handler did not run");
+        }
+    }
+
+    private static Process start(Class<?> main) throws Exception {
+        return new ProcessBuilder(javaProgram(), "-cp", System.getProperty("java.class.path"), main.getName())
+                .start();
+    }
+
+    /** The channels' reader threads alive now. */
+    private static Set<Thread> readers() {
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(t -> t.getName().equals("neovim4eclipse-rpc")).collect(Collectors.toSet());
+    }
+
+    /** Waits until the reader thread started since {@code before} has ended, with everything it runs at the end. */
+    private static void endOfReader(Set<Thread> before) throws Exception {
+        Set<Thread> ours = readers();
+        ours.removeAll(before);
+        assertEquals(1, ours.size(), "this test's reader thread");
+        Thread reader = ours.iterator().next();
+        reader.join(TestWait.millis());
+        assertFalse(reader.isAlive(), "the reader ended");
     }
 
     /** The stuck writer's thread, once it is inside the channel's write (where it then stays). */

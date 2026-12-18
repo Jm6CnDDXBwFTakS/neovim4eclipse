@@ -47,10 +47,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
     saying "No code editor to run this from".
   - `:detach` and `:connect` are refused on the `:` line: they would leave the editors without a
     Neovim. One run from a mapping or a plug-in leaves Neovim running in the background and
-    closes its connection to Eclipse: the plug-in then ends that Neovim, and the next editor starts
-    a new one. Before, the editors stayed on it and every key was lost until
-    *Restart Neovim*. A `silent detach!` in `init.lua` no longer keeps Neovim running after an
-    Eclipse that ended without closing it.
+    closes its connection to Eclipse: the plug-in then ends that Neovim and starts a new one for
+    the editors at once, as after a `:restart` run that way. Before, the editors stayed on it and
+    every key was lost until *Restart Neovim*. A `silent detach!` in `init.lua` no longer keeps
+    Neovim running after an Eclipse that ended without closing it.
   - A buffer's own folder (`:bcd`, new in Neovim 0.13) inside a project is left, as the other
     working folders are, before Eclipse deletes or closes that project: on Windows the delete would
     fail.

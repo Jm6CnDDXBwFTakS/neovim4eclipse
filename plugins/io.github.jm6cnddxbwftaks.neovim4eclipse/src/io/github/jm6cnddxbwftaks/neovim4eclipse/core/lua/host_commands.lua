@@ -260,8 +260,8 @@ end
 -- :detach and :connect (Neovim 0.13) close the channel of the UI they run in, here Eclipse's,
 -- and keep Neovim running for a terminal to attach to later (`:connect` attaches to another
 -- Neovim first): the editors would be left without one. Refused on the : line, with or without
--- `!` and a range. One run past it (a <Cmd> mapping, vim.cmd) ends the session instead, and the
--- next editor starts a new Neovim (NeovimConnection's end of the channel).
+-- `!` and a range. One run past it (a <Cmd> mapping, vim.cmd) ends the session instead, and
+-- Eclipse starts a new Neovim for the editors at once (NeovimConnection's end of the channel).
 refusals.detach = function()
   return "Eclipse's editors need their Neovim; to start a new one, use Neovim > Restart Neovim"
 end

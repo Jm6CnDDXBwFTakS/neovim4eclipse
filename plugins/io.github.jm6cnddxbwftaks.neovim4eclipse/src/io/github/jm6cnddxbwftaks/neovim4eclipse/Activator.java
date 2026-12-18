@@ -286,8 +286,9 @@ public class Activator extends AbstractUIPlugin {
     }
 
     /**
-     * Starts a new Neovim after {@code ended} quit for a {@code :restart} run past the {@code :}
-     * line ({@code NeovimSession.setRestartHandler}), as {@link #restartNeovim()} does but without
+     * Starts a new Neovim after {@code ended} quit for a {@code :restart}, or was ended after a
+     * {@code :detach} or {@code :connect}, run past the {@code :} line
+     * ({@code NeovimSession.setRestartHandler}), as {@link #restartNeovim()} does but without
      * asking: that Neovim is gone already. Nothing happens when another session has taken its place
      * meanwhile (a second restart, or an editor's attach that found the old one dead). UI thread.
      */
