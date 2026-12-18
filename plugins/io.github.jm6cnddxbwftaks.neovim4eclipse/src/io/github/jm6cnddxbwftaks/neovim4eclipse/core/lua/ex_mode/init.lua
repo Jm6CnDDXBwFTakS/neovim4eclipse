@@ -156,7 +156,7 @@ N.wrap_open(function(open)
       end
       for _, mode in ipairs({ 'n', 'i' }) do
         for _, lhs in ipairs({ '<CR>', '<NL>' }) do
-          vim.keymap.set(mode, lhs, refuse, { buffer = buf })
+          vim.keymap.set(mode, lhs, refuse, { buf = buf })
         end
       end
       return

@@ -383,7 +383,7 @@ function N.wrap_lines(buf, check, after)
           if not ok and vim.api.nvim_buf_is_valid(buf) then
             error(err, 0)
           end
-        end, { buffer = buf, desc = 'Ex mode: run the line, Eclipse\'s commands through Eclipse' })
+        end, { buf = buf, desc = 'Ex mode: run the line, Eclipse\'s commands through Eclipse' })
       end
     end
   end

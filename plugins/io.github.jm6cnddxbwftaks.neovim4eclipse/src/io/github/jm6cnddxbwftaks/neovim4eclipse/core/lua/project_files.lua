@@ -263,7 +263,7 @@ function M.file_url_path(url, windows)
     return nil, 'Neovim for Eclipse opens a file:// link that names a host only on Windows,'
       .. ' where it is a network path: ' .. url
   end
-  path = vim.uri_decode(path)
+  path = vim.uri.decode(path)
   if path:find('%c') then
     return nil, 'Neovim for Eclipse does not open a file:// link whose path has a control character: '
       .. vim.inspect(url)
