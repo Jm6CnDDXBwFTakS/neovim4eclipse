@@ -127,7 +127,8 @@ insert. This is done this way specifically to match mini.pairs as closely as is 
 mini.pairs closes a bracket in Neovim with the same move, so Neovim's insert holds the same keys,
 and a count and `.` repeat the same text. Example: `3i`, `hi(` typed in Eclipse (which adds the
 `)`), `Esc`: `hi(hi(hi()))`, the cursor on the last `(`, as mini.pairs gives in a terminal Neovim.
-A plain `<Left>` would start a new insert, and the count would copy only what came after it.
+A plain `<Left>` would drop the count and split the undo in two (Neovim 0.13: `.` repeats the
+whole insert with the move, `:help ins-repeat`, but `3ihi<Left>x<Esc>` gives `hxi` once).
 `MiniIntegrationTest.aCountedInsertWithEclipsesClosingBracketMatchesMiniPairs` compares the two
 with the pinned mini.nvim, so a release of it that changes its own result fails there.
 
@@ -138,8 +139,9 @@ letter), and only within the typed text's last line. Where it stops matching min
   put on the line after): no move. Neovim's cursor is put on the caret, and a count's copies go
   there. mini.pairs leaves the insert there (`<C-o>O`), which drops the count.
 - **Arrow keys** that moved Eclipse's caret back inside the typed text, on its last line, become
-  the same move, which Neovim keeps in the insert, as its own arrow keys (`:help ins-repeat`);
-  Neovim never sees Eclipse's arrow keys.
+  the same move, which a count and `.` repeat; Neovim never sees Eclipse's arrow keys. Neovim's
+  own arrow keys differ: `.` repeats them with the insert (`:help ins-repeat`), but they drop the
+  count.
 - **The caret moved out of the typed text on its own line** (Home, End, a click): no move, and a
   count's copies go at the caret, where Vim would drop the count. Example: `3i`, `hi`, Home, `Esc`
   puts `hihi` at the start of the line.

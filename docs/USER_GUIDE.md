@@ -120,7 +120,11 @@ messages, as floating windows; see [Command line](#command-line---)).
   `g<` shows the last command's output again, in Neovim's pager ([Command line](#command-line---)).
   A `:` command typed while such a message is still shown (more lines than `'cmdheight'`) sends its
   output, of any length, to ui2's pager with the cursor in it, as it does in a terminal (two
-  `:echo`s of several lines in a row); `q` closes it.
+  `:echo`s of several lines in a row); `q` closes it. A message taller than ui2 shows at once
+  (`'messagesopt'` `maxheight`, half the screen unless you set it) is cut short, with `[+x]` for
+  the lines left out; `g<` shows it whole. No key after it opens the pager unless you name one, as in
+  a terminal: `vim.opt.messagesopt:append('pager:<CR>')` makes Enter open it,
+  and `timeout:{ms}` sets how long a message stays in ui2's message window.
 
 Every message Neovim gives is shown this way, whatever printed it: a key, a `:` command
 (`:echo "hi"`, `:pwd`), a mapping, a timer or an autocommand; and the plug-in's own, such as the
@@ -300,6 +304,9 @@ as your system reports (its speed and momentum, so as far as Eclipse would scrol
 `'mouse'` and `'mousescroll'` are not used over the text, so the wheel scrolls even with
 `set mouse=`, as in any Eclipse editor. The cursor is dragged into the view as `Ctrl-E` drags it,
 `'scrolloff'` lines from the edge: the caret moves when you scroll it off the screen, as in Vim.
+`'scrolloffpad'` is not honored: it keeps the cursor line in the middle at the end of a
+file by showing empty rows past the last line, and an Eclipse editor cannot scroll past its last
+line, so the editor stops there.
 The wheel with Ctrl, Alt, or Cmd on macOS held stays Eclipse's. Scrolling the editor otherwise (the
 scroll bar, Eclipse showing a search hit) scrolls Neovim's window to the same line and drags the
 cursor the same way.
@@ -507,7 +514,11 @@ one you right-clicked to make it), so `:w notes.txt` saves it there; with none s
 of the editor that was active before it, or your home folder if none was. One made with `:enew`
 gets the folder of the editor you typed it in, a `:lcd` there included, as a Vim window keeps its folder. With `'autochdir'` set in your `init.lua`, Neovim moves each window to its file's folder
 instead. A buffer's own folder (`:bcd`, as a project plug-in may set it) comes before
-the window's, as in Neovim. Before Eclipse deletes or closes a project, Neovim leaves every folder
+the window's, as in Neovim, also for the name a `:w` or `:e` reads. `:bcd!`, `:lcd!` and `:tcd!`
+each drop only their own folder, and the next one out takes over, as in Neovim: after `:bcd!` the
+window's (its project folder, unless a `:lcd` moved it), after `:lcd!` the tab page's if a `:tcd`
+set one, else Neovim's global folder (the one Eclipse was started in, unless a `:cd` moved it).
+`:tcd!` changes nothing an editor uses, as each editor's window has a folder of its own. Before Eclipse deletes or closes a project, Neovim leaves every folder
 inside it, a buffer's too, for the project's parent folder (Windows cannot delete a folder a program
 works in).
 
@@ -546,7 +557,8 @@ Neovim's command-line window (`q:` for commands, `q/` and `q?` for searches, or 
 typing on the `:` line) opens over the bottom of the editor: the history, one
 line each, and an empty line at the end for a new one. It is Neovim's own window, so every key
 goes to Neovim, in every mode: move with `j` and `k`, search with `/`, edit a line in insert mode,
-and press Enter to run the line under the cursor; `:q` closes it without running anything. A click
+and press Enter to run the line under the cursor; `:q` closes it without running anything.
+`Ctrl-W` and its window commands stay Eclipse's there, as in an editor's own window. A click
 anywhere else in Eclipse closes it too, without running anything; the click goes where it was
 aimed. Its colors are the editor's, with Neovim's highlight groups on top; Neovim's `'background'`
 follows Eclipse's theme (light or dark), so a colorscheme with both variants picks the one that
@@ -597,7 +609,7 @@ File and tab commands are carried out by Eclipse, everything else by Neovim.
 | `:f[ile] name` | rename the editor's file, or move it to another folder of its project (`:file docs/notes.txt`), with Eclipse's Rename or Move; the editor and its Neovim buffer (undo history, marks) follow. See [Renaming a file](#renaming-a-file-file-name). `:file` alone shows the file's info, as in Vim |
 | `:ene[w]` | open a new untitled editor (*File → New → Untitled Text File*), working in this editor's folder (its `:lcd` too), so `:w notes.txt` saves it there. Unlike Vim's `:enew`, which empties the window, this editor stays open (so `:enew!` is the same). `Ctrl-^` goes back |
 | `:te[rminal] [cmd]` | open Eclipse's *Terminal* view with a shell in the file's folder, instead of a Neovim terminal (which Eclipse cannot show). A command after it (`:terminal make`) is not run, and a message says so: type it in the shell. In an Eclipse without the Terminal nothing opens, and a message says how to get it. A terminal started another way (a `<Cmd>` mapping, a plug-in) still starts in Neovim, out of sight, with a message naming it; one in a plug-in's floating window (fzf-lua's list) is drawn over the editor instead |
-| `:restart`, `ZR` | *Neovim → Restart Neovim...*, which asks first: it stops Neovim and starts a new one for every editor, keeping their text and unsaved changes. Neovim's own `:restart` would leave the editors without a Neovim. What follows it (`:restart +cmd`, the `!`) is not run. A `:restart` run from a mapping's `<Cmd>` or a plug-in's `vim.cmd` cannot be stopped: Neovim quits, and the plug-in starts a new Neovim for the editors at once, without asking |
+| `:restart`, `ZR` | *Neovim → Restart Neovim...*, which asks first: it stops Neovim and starts a new one for every editor, keeping their text and unsaved changes. Neovim's own `:restart` would leave the editors without a Neovim. What follows it (`:restart +cmd`, the `!`) is not run, and a count before `ZR` (`3ZR`, `9ZR`) is ignored: Neovim's own count skips restoring the session or the check for changes, and *Restart Neovim* keeps every editor's text and asks first in any case. A `:restart` run from a mapping's `<Cmd>` or a plug-in's `vim.cmd` cannot be stopped: Neovim quits, and the plug-in starts a new Neovim for the editors at once, without asking |
 | `:det[ach]`, `:conn[ect]` | refused, with a message: both would close Neovim's connection to Eclipse and leave the editors without a Neovim. Run anyway (from a mapping's `<Cmd>`, or a plug-in's `vim.cmd`), the plug-in ends the Neovim left running in the background, and the next editor starts a new one. To reach another Neovim, use a terminal |
 | `:tabn[ext] [N]`, `:tabp[revious] [N]`, `:tabN[ext] [N]` | next / previous editor tab, or tab N / N tabs back |
 | `:tabfir[st]`, `:tabr[ewind]`, `:tabl[ast]` | first / last editor tab |
@@ -927,6 +939,11 @@ It draws them all, one that takes the keyboard (a picker's prompt) with Neovim's
   Unless your keys go to it (it has Neovim's cursor): then it is drawn, as a solid block.
 - **`'winblend'` is not honored:** a see-through floating window with text in it (a completion
   plug-in's menu) is drawn solid, in its own colors. `'pumblend'` likewise.
+- **Neovim's own lists that pick through `vim.ui.select()`** (`z=`, `:tselect`,
+  `:recover`, `:browse oldfiles`) look as in a terminal: Neovim's own numbered list without a
+  plug-in that replaces `vim.ui.select()`, and with one, its picker's floating window, drawn as
+  above. Either way the pick is made in Neovim, and the
+  editor follows it.
 - **Limits:** at most 16 floating windows are drawn at once, and at most 250,000 cells in all of
   them together (a window covering an editor on a 4K screen is about 46,000). Past that, the windows on top
   in Neovim's order stay and the others are not drawn (the window your keys go to is kept first,
@@ -1221,7 +1238,9 @@ another line than the end of what you typed (Java's `{` and Enter, with Eclipse'
 after), a count's copies go at the caret, where mini.pairs would drop the count; when Home, End or
 a click moved the caret out of the text on its line, the copies go at the caret too, where Vim would
 drop the count; and arrow keys that moved the caret back inside the text on its last line count as
-such a move, which `.` repeats with the text, as Neovim's own arrow keys are (`:help ins-repeat`).
+such a move, which a count and `.` repeat with the text. That is where it differs from Neovim's
+own arrow keys, which `.` repeats with the text too (`:help ins-repeat`), but which drop the count
+and split the undo: `3ihi`, `<Left>`, `x`, `Esc` in a terminal gives `hxi` once.
 
 This applies when the insert was a plain insertion at one spot. It is **not** recorded (the text stays
 correct, but `.` repeats only the command without the text, and a count copies none of it) when you
@@ -1546,7 +1565,9 @@ narrowly as it can, and it is listed here.
 ## When Neovim's copy and Eclipse's differ
 
 Eclipse keeps the document you see; Neovim keeps a copy of it in a buffer, and every change goes
-from one to the other. Should the two ever drift apart (a bug, a change that got lost), the
+from one to the other. A file changed on disk is Eclipse's to reload: Neovim's `'autoread'`, which
+watches files, leaves an editor's buffer alone, as that buffer is written through
+Eclipse (`'buftype'` `acwrite`). Should the two ever drift apart (a bug, a change that got lost), the
 plug-in notices at its next comparison and makes them equal again:
 
 - **Eclipse's lines go to Neovim** at `Esc`, after an edit Eclipse makes in normal mode (a format,

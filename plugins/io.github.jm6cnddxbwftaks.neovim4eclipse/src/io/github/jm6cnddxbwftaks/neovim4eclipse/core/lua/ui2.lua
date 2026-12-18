@@ -5,13 +5,14 @@
 -- in four floating windows, so that the editor only copies their cells as it does any float's
 -- (docs/ARCHITECTURE.md, "The command line and messages"). Run once at start, after the user's
 -- config and after Eclipse's UI attached: ui2 does nothing without a UI. The one place the plug-in
--- talks to ui2 (`vim._core.ui2`, experimental in Neovim 0.12), so that a Neovim upgrade that
+-- talks to ui2 (`vim._core.ui2`, experimental in Neovim 0.12 and 0.13), so that a Neovim upgrade that
 -- changes it is met here, and in `ui2_spec.lua`, which pins each ui2 behavior the plug-in relies
 -- on.
 --
 -- ui2's four windows, each a float with its own buffer whose `'filetype'` names it: `cmd` (the
 -- command line, and short messages after a command), `msg` (messages while typing), `pager` (`g<`,
--- long output) and `dialog` (prompts such as `confirm()`). ui2 makes them again when one is closed,
+-- long output; after a message cut short, the key `'messagesopt'`'s `pager:` names, none by
+-- default since Neovim 0.13) and `dialog` (prompts such as `confirm()`). ui2 makes them again when one is closed,
 -- and fires `FileType` each time.
 --
 -- What this adds to ui2:

@@ -1906,9 +1906,10 @@ final class LuaScripts {
      *
      * <p><b>Why {@code <C-g>U<Left>}:</b> it is the move mini.pairs makes after the closing bracket it
      * adds, and it is used here specifically to match mini.pairs as closely as is reasonable. A plain
-     * {@code <Left>} starts a new insert ({@code :help i_CTRL-G_U}): the count and {@code .} would
-     * then hold only the text typed after it. With {@code <C-g>U} first the move stays in the
-     * insert. Example: {@code 3i}, {@code hi()} re-typed, one move back over the {@code )}, then Esc:
+     * {@code <Left>} drops the count and splits the undo ({@code :help i_CTRL-G_U}, {@code :help
+     * ins-repeat}): {@code 3ihi<Left>x<Esc>} gives {@code hxi} once, though {@code .} repeats the
+     * whole insert since Neovim 0.13. With {@code <C-g>U} first the move stays in the insert's one
+     * undo step and its count. Example: {@code 3i}, {@code hi()} re-typed, one move back over the {@code )}, then Esc:
      * {@code hi(hi(hi()))}, as mini.pairs gives in a terminal Neovim.
      *
      * <p>Counted as Neovim counts characters: {@code strchars} with composing characters left out,

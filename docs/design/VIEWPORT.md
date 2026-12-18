@@ -39,6 +39,10 @@ small msgpack client attached with the plug-in's own UI options (`NeovimConnecti
 - `H`, `M`, `L`, `Ctrl-E` and friends, `zz` `zt` `zb`, and `'scrolloff'` act on what the editor
   shows. Example: in an editor showing lines 120 to 160, `L` goes to line 160 (minus `'scrolloff'`),
   and `zt` makes the cursor line the editor's first.
+- `'scrolloffpad'` (Neovim 0.13) is not honored: it keeps the cursor line in the middle at the end
+  of a file by scrolling Neovim's window past the last line, and Eclipse's `StyledText` cannot
+  scroll there. The editor stops at its last line, and Neovim's top line is ahead of it until the
+  cursor moves up; honoring it would mean padding Eclipse's view with rows no document has.
 - Resizing the editor, the window, or the font changes `&lines` and `&columns`; `Ctrl-D` then
   scrolls half of the new height. Lines made taller by code minings (Java editors' reference counts)
   are not counted, so there `L` lands a line or two low (the user guide says so).

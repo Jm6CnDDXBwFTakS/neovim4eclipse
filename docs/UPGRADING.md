@@ -537,7 +537,13 @@ plug-in talks to ui2, with a spec in `ui2_spec.lua`.
 Look at the new runtime's `plugin/` folder too: a file reader or directory browser that is new or
 renamed (0.13 rewrote the zip reader in Lua, with a new `loaded_nvim_zip_plugin` guard, and added a
 directory browser) needs its guard in `NvimExecutable.READERS_OFF` and its autocommand group in
-`readers_spec.lua`, so that Eclipse, not Neovim, keeps reading the files. And a key or mode Neovim
+`readers_spec.lua`, so that Eclipse, not Neovim, keeps reading the files. The `pack/dist/opt/`
+folder counts too: a config's `:packadd` loads what is there (0.13 kept its old zip reader as
+`old-zip`, guarded by `loaded_zipPlugin`). A new command that quits Neovim, ends or replaces
+Eclipse's connection (0.13: `:restart`, `:detach`, `:connect`) needs a rule at the `:` line's gate
+(`core/lua/host_commands.lua`) and a test that it, run past the gate, still leaves no editor on a
+dead Neovim and no Neovim running unseen. A new scope of working folder (0.13: `:bcd`) needs
+`LuaScripts.LEAVE_FOLDER`, which moves every folder out of a project before it is deleted. And a key or mode Neovim
 gives a new meaning (0.13: `gQ` and `Ctrl-C` in Insert mode) needs the docs that described the old
 one changed with it.
 

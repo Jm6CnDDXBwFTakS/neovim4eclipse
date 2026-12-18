@@ -56,6 +56,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
     fail.
   - Neovim 0.13's old zip reader, which a config can bring back with `:packadd old-zip`, stays off
     with the other readers of archives and URLs: `gf` on an archive unpacks nothing.
+  - Neovim 0.13 changes the User Guide notes: Enter after a message cut short (`[+x]`) no longer
+    opens ui2's pager unless `'messagesopt'` names a key (`pager:<CR>`); an insert's own arrow keys
+    are repeated by `.` but drop the count, while Eclipse's, re-typed for Neovim, keep it;
+    `'scrolloffpad'` is not honored, as an Eclipse editor cannot scroll past its last line; `z=`,
+    `:tselect`, `:recover` and `:browse oldfiles` pick through `vim.ui.select()`, so a picker
+    plug-in's window shows them; `:lcd!`, `:tcd!` and `:bcd!` drop a folder.
   - Settings in your `init.lua` that Neovim 0.13 renames: ui2's `msg.target` is `msg.targets`, and
     `vim.hl.on_yank` is `vim.hl.hl_op` (`:help news`).
 - On Windows with Neovim 0.13, harpoon keeps a file by its whole path rather than its path from the

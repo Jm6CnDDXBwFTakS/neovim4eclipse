@@ -847,7 +847,11 @@ window's visible lines at each redraw (a decoration provider's `on_win`) and sen
 `editor/SearchHighlighter` merges a background into the viewer's text presentation, so the syntax
 colors stay. Neovim's own highlights from the user's config, the flash after a yank and window
 matches (`:match`), take the same way (`LuaScripts.HIGHLIGHTS`, `eclipse_highlights`,
-`editor/NeovimHighlighter`), in their Neovim group's colors. Design:
+`editor/NeovimHighlighter`), in their Neovim group's colors. Each report carries its window, and
+the session passes on only the attached window's (`DocumentBuffers.isAttached`); one editor is
+attached at a time, and its highlighter repaints its ranges away when it hands over. So with two
+editors on one file (`:vsplit`), each paints only its own window's flash and matches
+(`NeovimHighlightsEndToEndTest`). Design:
 [SEARCH_HIGHLIGHTING.md](design/SEARCH_HIGHLIGHTING.md).
 
 
@@ -1273,7 +1277,8 @@ focus elsewhere ── closeCommandWindowAsync ── <C-\><C-N> twice, then cmd
   `Ctrl-\ Ctrl-N` twice ends whatever is half typed (a command such as `r` or `d`, a `:` line
   typed in the window, Insert or Visual mode; in Normal mode it does nothing), then
   `neovim4eclipse.cmdwin`'s `close()` closes the window that `win_gettype()` calls `command`,
-  wherever the cursor is (a window like any other, the user can leave it with `Ctrl-W`), with its
+  wherever the cursor is (a window like any other, which a plug-in can leave; `Ctrl-W`'s window
+  commands are Eclipse's there, `core/lua/window_commands.lua`, as in any window), with its
   buffer, its line dropped. Keys, not a Lua call: while Neovim waits for a command's next key it
   answers no call. Not `<C-c>`: in that window `Ctrl-C` goes back to the command line with the
   line under the cursor.
@@ -1537,8 +1542,9 @@ move, which stays inside the insert, so a count and `.` repeat it. Example: `3i`
 Neovim. It stops matching where the caret is on another line than the typed text's end (Java's `{`,
 Enter, Eclipse's `}` on the line after): there is no move, and a count's copies go at the caret, where
 mini.pairs leaves the insert (`<C-o>O`) and drops the count. Eclipse's arrow keys inside the typed text's
-last line become the same move, which Neovim keeps in the insert (`:help ins-repeat`), since Neovim
-never sees Eclipse's arrow keys; a caret moved out
+last line become the same move, since Neovim never sees Eclipse's arrow keys: a count and `.` repeat
+it. Neovim's own `<Left>` would differ there: `.` repeats it with the insert (`:help ins-repeat`),
+but it drops the count and splits the undo; a caret moved out
 of the typed text on its own line (Home, End, a click) gets no move, and the copies go there. Details:
 docs/design/INSERT_CTRL_KEYS.md, section 2, "The closing bracket".
 
