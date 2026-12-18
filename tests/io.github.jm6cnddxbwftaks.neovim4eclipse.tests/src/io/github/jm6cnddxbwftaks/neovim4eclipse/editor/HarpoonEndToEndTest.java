@@ -37,7 +37,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 /**
  * harpoon in a real editor, at the commit pinned and vetted in {@code releng/test-plugins.properties},
  * with the keys of {@link PinnedPlugins#loadHarpoon}. {@code \a} adds the editor's file to
- * harpoon's list, by its path from the project's root; a jump to a file of the list ({@code \1})
+ * harpoon's list, by its path from the project's root (on Windows its whole path:
+ * {@link #addTakesTheEditorsFile}); a jump to a file of the list ({@code \1})
  * opens that file's editor, or brings it to the front when it is open already, and the editor
  * jumped from keeps its file and text; the list's menu ({@code \e}) is drawn over the editor as a
  * float with the keyboard, Enter on a line opens that file, {@code q} closes it, and a line deleted
@@ -93,11 +94,24 @@ class HarpoonEndToEndTest extends EndToEndTestBase {
         deleteHarpoonsData(fresh);
     }
 
-    /** {@code \a} in an editor adds its file to the list, by its path from the project's root. */
+    /**
+     * {@code \a} in an editor adds its file to the list, by its path from the project's root; on
+     * Windows by its whole path. There harpoon's path from the root comes from plenary's
+     * {@code Path:make_relative}, which compares the start of the buffer's name, as text, with the
+     * working folder and a {@code \}: Neovim 0.13 names a buffer with {@code /} on Windows, so the
+     * two never match and the whole name is kept, as in a terminal (docs/USER_GUIDE.md says so).
+     */
     @Test
     void addTakesTheEditorsFile() {
         type(widget, "\\a");
-        waitUntil("test.txt in harpoon's list", TIMEOUT_MS, () -> "test.txt".equals(listed()), () -> "; listed " + listed());
+        if (System.getProperty("os.name", "").startsWith("Windows")) {
+            Path testTxt = Path.of(project.getFile("test.txt").getLocation().toOSString());
+            waitUntil("test.txt's whole path in harpoon's list", TIMEOUT_MS,
+                    () -> !listed().isEmpty() && !listed().contains("\n") && FilePaths.same(testTxt, Path.of(listed())),
+                    () -> "; listed " + listed());
+        } else {
+            waitUntil("test.txt in harpoon's list", TIMEOUT_MS, () -> "test.txt".equals(listed()), () -> "; listed " + listed());
+        }
         assertEquals("", SessionProbe.lua(session, PinnedPlugins.PROGRAMS_REFUSED), "harpoon asked to start no program");
     }
 

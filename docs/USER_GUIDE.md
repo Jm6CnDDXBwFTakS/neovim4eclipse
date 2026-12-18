@@ -435,7 +435,10 @@ project is not.
 **harpoon** (its harpoon2 branch) jumps between the files of its list through these editors. A
 file added (`require('harpoon'):list():add()`, or your key for it) is kept by its path from the
 project's root: harpoon keeps a list for each working folder, and an editor's Neovim window works
-in its project's root, so each project has a list of its own. A jump to a file of the list
+in its project's root, so each project has a list of its own. On Windows a file is kept by its
+whole path instead (`C:/work/app/src/Main.java`), as in a terminal: harpoon gets the path from the
+root from plenary, which compares the start of the file's name with the folder and a `\`, and
+Neovim names files with `/` on Windows. A jump to a file of the list
 (`list():select(1)`, `next()`, `prev()`) brings its editor to the front, or opens one, with the
 caret on the line harpoon kept for the file when Neovim has no buffer for it yet. Its menu
 (`harpoon.ui:toggle_quick_menu(list)`) is drawn over the editor with the keyboard: Enter opens the

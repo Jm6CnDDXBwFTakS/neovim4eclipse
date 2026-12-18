@@ -43,6 +43,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
     first: Neovim's own restart would leave every editor without a Neovim.
   - Settings in your `init.lua` that Neovim 0.13 renames: ui2's `msg.target` is `msg.targets`, and
     `vim.hl.on_yank` is `vim.hl.hl_op` (`:help news`).
+- On Windows with Neovim 0.13, harpoon keeps a file by its whole path rather than its path from the
+  project's root, as in a terminal: Neovim 0.13 names files with `/` there, which plenary does not
+  shorten (User Guide, "Splits").
 
 ## [0.3.11] - 2026-12-11
 
