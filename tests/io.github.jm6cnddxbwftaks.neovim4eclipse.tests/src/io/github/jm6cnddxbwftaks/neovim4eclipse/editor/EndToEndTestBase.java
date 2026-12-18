@@ -175,7 +175,7 @@ abstract class EndToEndTestBase {
             UiTestSupport.focusWithoutTakingTheFront(widget, TIMEOUT_MS);
         }
         session = Activator.getDefault().getOrCreateSession();
-        allowLongSwapPaths(session);
+        keepSwapPathsShort(session);
         // One Neovim serves the whole IDE, so a previous test may have left it in another mode.
         session.inputAsync("<Esc>");
         waitUntil("normal mode", TIMEOUT_MS, () -> "n".equals(session.getMode()));
@@ -209,53 +209,54 @@ abstract class EndToEndTestBase {
     }
 
     /**
-     * On Windows, lets the tests' swap files have paths longer than Windows' limit of 259
-     * characters (MAX_PATH), by putting the long-path prefix {@code \\?\} in front of each folder
-     * in Neovim's {@code 'directory'}.
+     * On Windows, keeps the tests' swap file paths under Windows' limit of 259 characters
+     * (MAX_PATH): each folder in Neovim's {@code 'directory'} loses its trailing {@code //}, so a
+     * swap file is named after its file's name alone, not after its whole path.
      *
      * <p>Why only the tests: their swap folder is deep, inside the checkout's {@code target/}
-     * ({@code XDG_STATE_HOME} in the pom). With a {@code 'directory'} ending in {@code \\}, Neovim
+     * ({@code XDG_STATE_HOME} in the pom). With a {@code 'directory'} ending in {@code //}, Neovim
      * names a swap file after the whole path of its file, and that of an unnamed buffer after the
-     * working folder. So the swap file of the unnamed buffer, here a 152-character folder and a
-     * 107-character name, came to 263 characters, and a {@code :bufdo} that changed it failed with
-     * E303 "Unable to open swap file". A user's swap folder is about 55 characters, so the
-     * plug-in leaves the setting alone. The prefix costs {@code :recover} and
-     * {@code swapfilelist()}: they search the folder with a file pattern, which does not read
-     * {@code \\?\} paths. Tests never recover; the warning about an existing swap file (E325)
-     * still works.
+     * working folder. So a 150-character folder and a 141-character name (neo-tree's
+     * {@code neo-tree filesystem [3]} in the tests' project) came to 291 characters, and Neovim
+     * could not make the swap file: E303 "Unable to open swap file", on neo-tree's
+     * {@code nvim_buf_set_name} and on a {@code :bufdo} that changed an unnamed buffer. A user's
+     * swap folder is about 55 characters, so the plug-in leaves the setting alone.
      *
-     * <p>Example: {@code C:\ws\target\neovim-home\state\nvim\swap\\} becomes
-     * {@code \\?\C:\ws\target\neovim-home\state\nvim\swap\\}. Windows does not turn {@code /}
-     * into {@code \} after the prefix, so the forward slashes go first: {@code \\?\C:\...\swap//}
-     * still fails with E303. Neovim's {@code .} (the file's own folder) and relative entries are
-     * kept as they are, as is an entry that already has the prefix (a restarted Neovim gets the
-     * default again and is set once more).
+     * <p>Why not the long-path prefix {@code \\?\} in front of the folder: Neovim 0.13 turns the
+     * backslashes of {@code 'directory'} into {@code /}, the prefix's too ({@code //?/C:/...}), and
+     * Windows takes a path after the prefix only with backslashes.
+     *
+     * <p>What it costs: two files of one name in different folders share a swap name, so the second
+     * one opened gets {@code .swo}, as Vim does for any swap name taken. The warning about an
+     * existing swap file (E325) still works.
+     *
+     * <p>Example: {@code C:/ws/target/neovim-home/state/nvim/swap//} becomes
+     * {@code C:/ws/target/neovim-home/state/nvim/swap/}. Neovim's {@code .} (the file's own folder)
+     * and entries that do not end in two separators are kept as they are. Set before every test: a
+     * restarted Neovim gets the default again.
      */
-    private static void allowLongSwapPaths(NeovimSession session) {
+    private static void keepSwapPathsShort(NeovimSession session) {
         if (!System.getProperty("os.name", "").startsWith("Windows")) {
             return;
         }
         String directory = String.valueOf(SessionProbe.lua(session, "return vim.o.directory"));
-        String prefixed = withLongPathPrefix(directory);
-        if (!prefixed.equals(directory)) {
+        String named = withFileNameSwapNames(directory);
+        if (!named.equals(directory)) {
             // A Lua long string: the backslashes stay as they are, with no escaping.
-            SessionProbe.lua(session, "vim.o.directory = [==[" + prefixed + "]==]; return 0");
+            SessionProbe.lua(session, "vim.o.directory = [==[" + named + "]==]; return 0");
         }
     }
 
     /**
-     * The value of {@code 'directory'} with {@code \\?\} in front of each absolute folder, for
-     * {@link #allowLongSwapPaths}. A trailing {@code //} or {@code \\} (swap files named after the
-     * whole path) becomes {@code \\}, a single one {@code \}. Entries are split at the commas
-     * that are not escaped ({@code \,} is a comma inside a folder name).
+     * The value of {@code 'directory'} with each trailing {@code //} or {@code \\} (swap files
+     * named after the whole path) made one separator, for {@link #keepSwapPathsShort}. Entries are
+     * split at the commas that are not escaped ({@code \,} is a comma inside a folder name).
      */
-    static String withLongPathPrefix(String directory) {
+    static String withFileNameSwapNames(String directory) {
         List<String> entries = new ArrayList<>();
         for (String entry : directory.split("(?<!\\\\),", -1)) {
-            if (entry.matches("[A-Za-z]:[\\\\/].*")) {
-                boolean wholePathNames = entry.matches(".*[\\\\/]{2}");
-                String folder = entry.replace('/', '\\').replaceAll("\\\\+$", "");
-                entry = "\\\\?\\" + folder + (wholePathNames ? "\\\\" : "\\");
+            if (entry.matches(".*[\\\\/]{2}")) {
+                entry = entry.replaceAll("[\\\\/]+$", "") + entry.charAt(entry.length() - 1);
             }
             entries.add(entry);
         }
