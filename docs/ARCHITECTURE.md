@@ -60,6 +60,23 @@ Eclipse, which then runs *Restart Neovim* without asking (`Activator.restartAfte
 follow a new Neovim. The quit net leaves the `:qall` of a restart alone (`v:exitreason`), so no
 editor closes.
 
+**Only after a Neovim that took the user's input** does either case start a new one without asking
+(`NeovimSession.tookInput`, set once Neovim took a key or a click, `KeyInput.type` and
+`KeyInput.mouse`, and `NeovimSession.gridMouse` for a click on a page, a float or the command-line
+window). A Neovim that left before any was told to by code that runs without a key, such as an
+`init.lua` autocommand that runs `:detach` at `FileType`. (One at `VimEnter` ends Neovim before its
+start is over: a failed start, with its own notice, tried again only at the next attach.) The next Neovim would run that code too and leave as
+well, and Eclipse would start one after another for as long as it ran. Instead `restartAfter`
+detaches the editors, which keep their text, stops the session, and says why in a dialog
+(`editor/NeovimLeftNotice`). It also holds Neovim (`Activator.held`): `getOrCreateSession`, the
+one place every start passes, then starts none (`util/NeovimHeldException`, taken quietly by an
+editor's attach) until *Restart Neovim* or *Get Neovim*'s restart clears it. Holding at the start
+rather than on each route to it matters: closing the dialog activates the window, whose listener
+attaches the editor in front, and a hold on that route alone would leave the next one open. The
+decision is one check where every automatic restart passes, on a fact the ended session holds: a
+key that ran the command counts, a mapping's too, so a `:restart` the user typed or mapped
+restarts as before.
+
 ## Key design decisions
 
 ### 1. Neovim owns the buffer (except while typing)

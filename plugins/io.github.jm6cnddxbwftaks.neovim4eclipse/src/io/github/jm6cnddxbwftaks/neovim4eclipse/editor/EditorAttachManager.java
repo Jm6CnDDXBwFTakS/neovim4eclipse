@@ -60,6 +60,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BusyStart;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InputRebind;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LocalFiles;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHeldException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimNotFoundException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
 
@@ -382,7 +383,7 @@ public final class EditorAttachManager {
             try {
                 attach(editor, false);
             } catch (Exception e) {
-                LOG.log(Level.WARNING, "Auto-attach to active editor failed", e);
+                LOG.log(levelFor(e), "Auto-attach to active editor failed", e);
             }
         }
     }
@@ -430,9 +431,18 @@ public final class EditorAttachManager {
                     attach(editor, false);
                 }
             } catch (Exception e) {
-                LOG.log(Level.WARNING, "Auto-attach failed for " + partRef.getTitle(), e);
+                LOG.log(levelFor(e), "Auto-attach failed for " + partRef.getTitle(), e);
             }
         });
+    }
+
+    /**
+     * How loud an auto-attach's failure is logged: {@code FINE} while Neovim is held
+     * ({@link NeovimHeldException}), which every editor switch would otherwise repeat in the Error
+     * Log; {@code WARNING} for anything else.
+     */
+    private static Level levelFor(Exception e) {
+        return e instanceof NeovimHeldException ? Level.FINE : Level.WARNING;
     }
 
     /**
@@ -471,7 +481,7 @@ public final class EditorAttachManager {
                 attach(multiPage, false);
             }
         } catch (Exception e) {
-            LOG.log(Level.WARNING, "Attach after page change failed for " + multiPage.getTitle(), e);
+            LOG.log(levelFor(e), "Attach after page change failed for " + multiPage.getTitle(), e);
         }
         ToggleButtonRefresh.request(); // a text page or a form page: the button's tooltip differs
     }
@@ -580,6 +590,8 @@ public final class EditorAttachManager {
             StartFailureNotice.clear();
             WelcomeNotice.afterStart(); // the welcome, once per installation (and per minor version)
             StartupErrorNotice.afterStart(session); // errors in init.lua, once per Neovim
+        } catch (NeovimHeldException e) {
+            throw e; // no notice: NeovimLeftNotice said why, and this repeats at every attach
         } catch (Exception e) {
             StartFailureNotice.report(Activator.getDefault().getNvimExecutable(), e);
             throw e;

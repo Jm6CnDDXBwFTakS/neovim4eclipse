@@ -51,6 +51,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
     the editors at once, as after a `:restart` run that way. Before, the editors stayed on it and
     every key was lost until *Restart Neovim*. A `silent detach!` in `init.lua` no longer keeps
     Neovim running after an Eclipse that ended without closing it.
+  - A Neovim that leaves Eclipse (`:restart`, `:detach` or `:connect`) before it took a key or
+    a click is not replaced at once: code that runs without a key, such as an `init.lua`
+    autocommand that detaches at `FileType`, told it to, and every new Neovim would leave the same
+    way. A dialog says so, and
+    the editors work without Neovim until *Neovim → Restart Neovim...*.
   - A buffer's own folder (`:bcd`, new in Neovim 0.13) inside a project is left, as the other
     working folders are, before Eclipse deletes or closes that project: on Windows the delete would
     fail.

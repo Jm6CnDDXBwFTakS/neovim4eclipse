@@ -28,6 +28,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.ClipboardBridge;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.EditorAttachManager;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimEditorController;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimLeftNotice;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimPageEditor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimPageOpener;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.ProjectFolderExit;
@@ -38,6 +39,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.PreferenceConstants;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.ContributionVisibility;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LogLevelSwitch;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHeldException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimInstaller;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimOption;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
@@ -203,9 +205,25 @@ public class Activator extends AbstractUIPlugin {
         return session != null && session.isAlive() ? session : null;
     }
 
-    /** Returns the live session, starting {@code nvim} on first use or after it died. */
+    /**
+     * Set when a Neovim left Eclipse before it took any input ({@link #restartAfter}): no Neovim is
+     * started until <i>Restart Neovim</i> ({@link #restartNeovim()}) clears it. Checked in
+     * {@link #getOrCreateSession()}, the one place every start passes (an editor opened or switched
+     * to, the window activated again after the dialog closed), so no route can start the next
+     * Neovim that would leave too. Guarded by this object's lock.
+     */
+    private boolean held;
+
+    /**
+     * Returns the live session, starting {@code nvim} on first use or after it died.
+     *
+     * @throws NeovimHeldException while no Neovim may start ({@link #held})
+     */
     public synchronized NeovimSession getOrCreateSession() throws Exception {
         if (session == null || !session.isAlive()) {
+            if (held) {
+                throw new NeovimHeldException();
+            }
             // A Neovim that Get Neovim installed while the old one ran waits in neovim/<code>.new;
             // nothing of this Eclipse runs from the plug-in's folder now, so it can take its place,
             // unless another Eclipse's Neovim runs from there (NeovimInstaller, NeovimProcesses).
@@ -282,6 +300,9 @@ public class Activator extends AbstractUIPlugin {
      * Neovim...</em> ({@code editor/RestartNeovimHandler}, which asks first). UI thread.
      */
     public void restartNeovim() {
+        synchronized (this) {
+            held = false; // the user's own restart: Neovim may start again
+        }
         resetSession();
     }
 
@@ -290,13 +311,33 @@ public class Activator extends AbstractUIPlugin {
      * {@code :detach} or {@code :connect}, run past the {@code :} line
      * ({@code NeovimSession.setRestartHandler}), as {@link #restartNeovim()} does but without
      * asking: that Neovim is gone already. Nothing happens when another session has taken its place
-     * meanwhile (a second restart, or an editor's attach that found the old one dead). UI thread.
+     * meanwhile (a second restart, or an editor's attach that found the old one dead).
+     *
+     * <p><b>Only after a Neovim that took the user's input</b> ({@code NeovimSession.tookInput}).
+     * One that left before any key or click was told to by code that runs without one: the user's
+     * {@code init.lua} or a plug-in running {@code :detach} at {@code FileType}, say. The next
+     * Neovim would run the same code and leave too, and Eclipse would start one after another,
+     * every two seconds or so, for as long as it runs. Instead the editors are detached, keeping
+     * their text, no Neovim is started until <i>Restart Neovim</i> ({@link #held}), and a dialog
+     * says why ({@link NeovimLeftNotice}). Whatever the user typed counts, a mapping's key too: a
+     * {@code :restart} typed or mapped is restarted as before.
+     * UI thread.
      */
     private void restartAfter(NeovimSession ended) {
         synchronized (this) { // only to read the field: resetSession takes the manager's lock first
             if (session != ended) {
                 return;
             }
+        }
+        if (!ended.tookInput()) {
+            Logger.getLogger(Activator.class.getName()).warning(
+                    "Neovim left Eclipse before it took any input; no new Neovim is started (see the dialog)");
+            synchronized (this) {
+                held = true; // before the detach: no attach may start the next Neovim
+            }
+            endSession();
+            NeovimLeftNotice.show();
+            return;
         }
         resetSession();
     }
@@ -312,13 +353,20 @@ public class Activator extends AbstractUIPlugin {
      * the other way round, and two threads doing both at once would wait for each other forever.
      */
     private void resetSession() {
-        EditorAttachManager manager = EditorAttachManager.getInstance();
+        endSession();
+        EditorAttachManager.getInstance().attachActiveEditor();
+    }
+
+    /**
+     * Closes the page editors, detaches the editor and stops the session: {@link #resetSession}
+     * without the new attach. Not synchronized, for the reason given there.
+     */
+    private void endSession() {
         if (PlatformUI.isWorkbenchRunning() && Display.getCurrent() != null) {
             NeovimPageEditor.closeEditingPages(PlatformUI.getWorkbench()); // their windows go with this Neovim
         }
-        manager.detachQuietly();
+        EditorAttachManager.getInstance().detachQuietly();
         shutdownSession();
-        manager.attachActiveEditor();
     }
 
     private synchronized void shutdownSession() {

@@ -105,6 +105,43 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A Neovim that leaves Eclipse before it took a key or a click ({@code :detach} run by code, as
+     * an {@code init.lua} autocommand at {@code FileType} would) is not replaced: the next would leave too, one
+     * Neovim after another ({@code Activator.restartAfter}). A dialog says so, and no Neovim starts
+     * again, whatever attaches (closing the dialog activates the window, which auto-attaches; an
+     * editor switched to), until <i>Restart Neovim</i>. Here an API call stands for the user's code.
+     */
+    @Test
+    void aNeovimThatLeavesBeforeAnyInputIsReplacedOnlyByRestartNeovim() throws Exception {
+        ITextEditor other = openOtherFile();
+        page().activate(editor);
+        Activator.getDefault().restartNeovim();
+        NeovimSession fresh = Activator.getDefault().currentSession();
+        attachedTo(editor, "test.txt in a new Neovim");
+        assertFalse(fresh.tookInput(), "the new Neovim took no key or click of the user's");
+        List<String> dialogs = closeModalDialogsWhile(widget);
+
+        eval(fresh, "execute('lua vim.schedule(function() vim.cmd.detach() end)')");
+
+        waitUntil("the dialog that says why", TIMEOUT_MS, () -> dialogs.contains(NeovimLeftNotice.TITLE));
+        assertTrue(Activator.getDefault().currentSession() == null, "no new Neovim after the dialog closed");
+        assertTrue(EditorAttachManager.getInstance().getActiveController() == null, "the editor is detached");
+        page().activate(other);
+        EditorAttachManager.getInstance().attachActiveEditor(); // as the window's activation does
+        UiTestSupport.runUntilIdle(TIMEOUT_MS);
+        assertTrue(Activator.getDefault().currentSession() == null, "no Neovim for an editor switched to");
+        assertEquals(List.of(NeovimLeftNotice.TITLE), dialogs, "one dialog, no \"Neovim not started\" notice");
+        assertEquals("alpha\nbeta\ngamma\n", document.get(), "Eclipse's text is kept");
+
+        page().activate(editor);
+        Activator.getDefault().restartNeovim();
+        NeovimSession again = Activator.getDefault().currentSession();
+        assertTrue(again != null && again.isAlive(), "Restart Neovim starts one again");
+        attachedTo(editor, "test.txt in the Neovim Restart Neovim started");
+        page().closeEditor(other, false);
+    }
+
+    /**
      * The new Neovim learns the project folders at its first attach, as the first one did, so
      * {@code gf} onto a closed project file opens its editor instead of Neovim reading the file
      * itself (with its filetype, and the user's language servers). The manual test "After Restart

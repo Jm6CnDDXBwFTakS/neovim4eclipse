@@ -213,6 +213,15 @@ final class KeyInput {
     private final AtomicLong keysQueued = new AtomicLong();
     private volatile long keysTaken;
     /**
+     * Whether Neovim took a key or a mouse event of the user's ({@link #type}, {@link #mouse},
+     * and a click on a page, a float or the command-line window, {@code NeovimSession.gridMouse}):
+     * set as it is sent ({@link #noteInput}), never cleared. A Neovim that leaves Eclipse ({@code :restart},
+     * {@code :detach}, {@code :connect} past the {@code :} line) before taking one was told to by
+     * code that runs without a key, the user's config, and would leave again at every new start:
+     * {@code Activator.restartAfter} starts no new one then ({@link #tookInput}).
+     */
+    private volatile boolean tookInput;
+    /**
      * Set while {@link #leaveInsertMode} runs, until Neovim's state is read at its end, and while
      * {@link #syncInsertThenInput} hands the typed text over, until its key is sent. What Neovim
      * reports until then is of text it does not have yet (the re-typing types into the old lines) or of
@@ -499,6 +508,7 @@ final class KeyInput {
             LOG.fine(() -> "mouse " + event + " dropped: Neovim waits for the rest of a command");
             return;
         }
+        noteInput();
         nvim.mouse(event);
         nvim.awaitKeysConsumed(); // the script queued the event as input
         Mode mode = state.readMode();
@@ -506,6 +516,31 @@ final class KeyInput {
             return;
         }
         state.publishState();
+    }
+
+    /** Sends the user's {@code keys} to Neovim ({@link Neovim#type}), noting that it takes them ({@link #tookInput}). */
+    private void type(String keys) throws Exception {
+        noteInput();
+        nvim.type(keys);
+    }
+
+    /**
+     * Notes that Neovim takes a key or a click of the user's ({@link #tookInput}). Before the send,
+     * not after: Neovim may run the key's {@code :restart} and its end may reach
+     * {@code Activator.restartAfter} before this thread is back from the send. A send that fails
+     * then counts all the same, which costs only a restart, as before the guard.
+     */
+    void noteInput() {
+        tookInput = true;
+    }
+
+    /**
+     * Whether Neovim took a key or a mouse event of the user's. Example: {@code false} for a Neovim
+     * whose {@code init.lua} ran {@code :detach} at {@code FileType}, {@code true} once {@code :restart}
+     * was typed. Any thread.
+     */
+    boolean tookInput() {
+        return tookInput;
     }
 
     private void inputKey(String keys) throws Exception {
@@ -523,7 +558,7 @@ final class KeyInput {
         }
         Mode mode;
         try {
-            nvim.type(keys);
+            type(keys);
             mode = state.readMode();
         } catch (Exception e) {
             state.setSuppressBufferEvents(false);
@@ -725,7 +760,7 @@ final class KeyInput {
                 // sent when the hand-over failed (a request timed out): Neovim would otherwise stay
                 // in insert mode with Eclipse's typing paused, until the next Esc.
                 awaitIdleBeforeCtrlC(key);
-                nvim.type(key);
+                type(key);
             }
             nvim.awaitKeysConsumed(); // the count's copies have been dispatched, the cursor has moved
             // The view last, after the Esc: SET_TOPLINE's `show` drags a cursor outside the editor's
@@ -956,7 +991,7 @@ final class KeyInput {
             neovimOwnsInsert = true;
             handBackPending = false;
         }
-        nvim.type(key);
+        type(key);
         Mode mode = state.readMode();
         if (mode != null && mode.blocking()) {
             // Neovim answers no request until it has the key it waits for: nothing more is read.

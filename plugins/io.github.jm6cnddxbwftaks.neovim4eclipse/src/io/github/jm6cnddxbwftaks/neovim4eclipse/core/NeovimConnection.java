@@ -177,7 +177,7 @@ final class NeovimConnection implements AutoCloseable {
             Thread.currentThread().interrupt(); // ended below, without the wait
         }
         LOG.warning(() -> "Neovim closed its connection to Eclipse and ran on (:detach or :connect?);"
-                + " its process " + process.pid() + " is ended, and a new Neovim is started for the editors");
+                + " its process " + process.pid() + " is ended, and Eclipse is asked for a new Neovim");
         destroyProcess();
         ranOnHandler.run();
     }

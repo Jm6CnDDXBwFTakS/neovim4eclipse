@@ -1009,6 +1009,35 @@ class NeovimSessionIntegrationTest {
             }
             log.assertLogged(Level.WARNING, "Neovim closed its connection to Eclipse and ran on");
             assertTrue(restarted.await(WAIT_MS, TimeUnit.MILLISECONDS), "Eclipse asked for a new Neovim");
+            assertTrue(s.tookInput(), "the mapping's key was the user's: Activator.restartAfter starts a new Neovim");
+        }
+    }
+
+    /**
+     * A Neovim told to leave by code, not by a key of the user's, reports that it took no input:
+     * {@code Activator.restartAfter} then starts no new Neovim, which the same code (the user's
+     * {@code init.lua} at {@code FileType}, say) would end again, one Neovim after another. Here an
+     * API call stands for that code. A click is the user's as a key is.
+     */
+    @Test
+    void aNeovimThatLeftBeforeAnyKeyReportsNoInput() throws Exception {
+        CountDownLatch restarted = new CountDownLatch(1);
+        try (ExpectedLog channelLog = ExpectedLog.of(RpcChannel.class); // "Neovim exited unexpectedly"
+                ExpectedLog log = ExpectedLog.of(NeovimConnection.class);
+                NeovimSession s = start()) {
+            s.setRestartHandler(restarted::countDown);
+            long pid = ((Number) s.lua("return vim.fn.getpid()")).longValue();
+            assertFalse(s.tookInput(), "a new Neovim took nothing yet");
+            s.lua("vim.schedule(function() vim.cmd.detach() end)");
+            waitFor(() -> !s.isAlive(), "the session to end");
+            assertTrue(restarted.await(WAIT_MS, TimeUnit.MILLISECONDS), "the session still reports its end");
+            ProcessHandle.of(pid).ifPresent(ProcessHandle::destroyForcibly); // ended by then; nothing left running
+            assertFalse(s.tookInput(), "no key or click reached it: Activator.restartAfter starts no new Neovim");
+            log.assertLogged(Level.WARNING, "Neovim closed its connection to Eclipse and ran on");
+        }
+        try (NeovimSession s = start()) {
+            s.mouse(new MouseInput(MouseInput.Action.PRESS, "", 1, 0));
+            assertTrue(s.tookInput(), "a click is the user's");
         }
     }
 

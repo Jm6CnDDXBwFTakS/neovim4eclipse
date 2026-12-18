@@ -12,12 +12,15 @@ import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.handlers.HandlerUtil;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.AttachRefusal;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHeldException;
 
 /**
  * Command "Neovim: Attach Neovim" (<em>Neovim → Attach Neovim</em>, or Quick Access;
  * no key since 0.1.9, a user can bind one). Auto-attach normally makes it unnecessary; it is for an editor that did
  * not attach by itself. It also starts a new Neovim if the old one died
- * ({@code Activator.getOrCreateSession}).
+ * ({@code Activator.getOrCreateSession}), except while Neovim is held after one left Eclipse
+ * before any input ({@code NeovimHeldException}): then it says that <em>Restart Neovim</em> is
+ * needed.
  *
  * <p>Quiet when it works: the editor's status line shows the Vim mode, which says enough, and a
  * dialog on every attach would be noise from a menu. An editor already attached is left as it is.
@@ -46,6 +49,9 @@ public class AttachHandler extends AbstractHandler {
         }
         try {
             EditorAttachManager.getInstance().attach(editor, true);
+        } catch (NeovimHeldException e) {
+            // A message, for the reason above: Neovim left at its start (Activator.restartAfter).
+            MessageDialog.openInformation(window.getShell(), "Neovim", NeovimHeldException.MESSAGE);
         } catch (Exception e) {
             throw new ExecutionException("Failed to attach Neovim", e);
         }

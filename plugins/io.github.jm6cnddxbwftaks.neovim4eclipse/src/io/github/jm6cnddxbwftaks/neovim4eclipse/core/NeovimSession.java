@@ -1223,6 +1223,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         // mapping on the press that changed 'mouse' counts for its release.
         Mode mode = await(api.getMode());
         if (!mode.blocking() && MouseOption.allows(mouseOption, mode.mode())) {
+            keyInput.noteInput(); // the user's click, as one in the text (tookInput)
             await(api.inputMouse(button, action, modifier, grid, row, col));
         }
     }
@@ -1798,6 +1799,16 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         this.restartHandler = handler;
     }
 
+    /**
+     * Whether this Neovim took a key or a mouse event of the user's ({@link KeyInput#tookInput}).
+     * {@code Activator.restartAfter} starts a new Neovim only after one that did: a Neovim that
+     * left Eclipse before taking any was told to by its config, as the next would be.
+     * Any thread.
+     */
+    public boolean tookInput() {
+        return keyInput.tookInput();
+    }
+
     /** A {@code :detach} or {@code :connect} past the {@code :} line: the Neovim that ran on is ended. */
     private void ranOn() {
         restartFor("Neovim closed its connection to Eclipse");
@@ -1806,7 +1817,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /** Runs {@link #setRestartHandler}'s handler, logging {@code why}, unless the session is closing. */
     private void restartFor(String why) {
         if (!closed) {
-            LOG.info(() -> why + "; a new Neovim is started for the editors");
+            LOG.info(() -> why + "; Eclipse is asked for a new Neovim");
             restartHandler.run();
         }
     }
