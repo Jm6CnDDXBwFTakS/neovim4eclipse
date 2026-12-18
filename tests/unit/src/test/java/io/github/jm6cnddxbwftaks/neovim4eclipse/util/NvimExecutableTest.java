@@ -223,7 +223,8 @@ class NvimExecutableTest {
     @Test
     void theStartCommandSetsTheGuardAndTurnsTheReadersOff() {
         assertEquals("let g:neovim4eclipse=1 | let g:loaded_netrw=1 | let g:loaded_netrwPlugin=1"
-                + " | let g:loaded_nvim_net_plugin=1 | let g:loaded_nvim_zip_plugin=1 | let g:loaded_tarPlugin=1"
+                + " | let g:loaded_nvim_net_plugin=1 | let g:loaded_nvim_zip_plugin=1 | let g:loaded_zipPlugin=1"
+                + " | let g:loaded_tarPlugin=1"
                 + " | let g:loaded_nvim_dir_plugin=1",
                 NvimExecutable.startCommand());
     }

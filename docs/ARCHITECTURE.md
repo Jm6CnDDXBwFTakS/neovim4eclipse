@@ -1673,7 +1673,8 @@ archive's listing, a help page), and the option is where all of them end.
 **Neovim's readers of URLs and archives never load** (`util/NvimExecutable.READERS_OFF`, set by
 the `--cmd` Neovim is started with, before any config): netrw, the `http://` reader, `zip.lua`,
 `tar.vim` and the directory browser `dir.lua` each check an "already loaded" variable in their
-first lines. With them, `gf` on a URL in a file's text made a network request to the host the file
+first lines, and so does `zipPlugin.vim`, the zip reader before `zip.lua`, an optional package
+since Neovim 0.13 (`:packadd old-zip`) that a config may load. With them, `gf` on a URL in a file's text made a network request to the host the file
 names, and the fetched text got filetype plug-ins; their buffers are no files, so no Eclipse editor
 could show them anyway.
 A `file://` link, which netrw used to read, is turned into its path instead and that path edited

@@ -29,4 +29,8 @@ t.test('the bundled readers of URLs and archives have the groups the session tes
   for _, group in ipairs({ 'Network', 'nvim.net.remotefile', 'nvim.zip', 'tar', 'nvim.dir' }) do
     t.eq(1, vim.fn.exists('#' .. group), group)
   end
+  -- The zip reader of Neovim 0.12 and before, an optional package since 0.13: loaded on request only.
+  t.eq(0, vim.fn.exists('#zip'), 'old-zip is not loaded at start')
+  vim.cmd.packadd('old-zip')
+  t.eq(1, vim.fn.exists('#zip'), 'old-zip, loaded')
 end)

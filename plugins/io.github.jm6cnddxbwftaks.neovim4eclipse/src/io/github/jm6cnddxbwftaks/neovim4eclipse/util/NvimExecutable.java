@@ -195,7 +195,10 @@ public final class NvimExecutable {
      * other than a file on disk, set before Neovim starts so that they never load: netrw
      * ({@code scp://}, {@code ftp://}, {@code file://} and other URLs, and directory listings),
      * the {@code http://} reader (it fetches with curl), {@code zip.lua}, {@code tar.vim} and
-     * {@code dir.lua} (a directory's listing on {@code :edit dir}, which netrw made before).
+     * {@code dir.lua} (a directory's listing on {@code :edit dir}, which netrw made before). Also
+     * the zip reader {@code zip.lua} replaced in Neovim 0.13, {@code zipPlugin.vim}: it is an
+     * optional package now ({@code :packadd old-zip}), which a user's config or a plug-in manager may
+     * load, and it reads {@code zipfile:} names and archives as the others do.
      *
      * <p>Why: with them, {@code gf} on a URL written in a file's text made Neovim fetch it, a
      * network request to a host the file names, and the text that came back got filetype
@@ -210,7 +213,8 @@ public final class NvimExecutable {
      * user who wants one back can unset its variable in {@code init.lua}, which runs after.
      */
     public static final List<String> READERS_OFF = List.of("loaded_netrw", "loaded_netrwPlugin",
-            "loaded_nvim_net_plugin", "loaded_nvim_zip_plugin", "loaded_tarPlugin", "loaded_nvim_dir_plugin");
+            "loaded_nvim_net_plugin", "loaded_nvim_zip_plugin", "loaded_zipPlugin", "loaded_tarPlugin",
+            "loaded_nvim_dir_plugin");
 
     /**
      * What {@code --cmd} runs before any config: {@link #GUARD_VARIABLE} set, and

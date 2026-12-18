@@ -54,6 +54,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   - A buffer's own folder (`:bcd`, new in Neovim 0.13) inside a project is left, as the other
     working folders are, before Eclipse deletes or closes that project: on Windows the delete would
     fail.
+  - Neovim 0.13's old zip reader, which a config can bring back with `:packadd old-zip`, stays off
+    with the other readers of archives and URLs: `gf` on an archive unpacks nothing.
   - Settings in your `init.lua` that Neovim 0.13 renames: ui2's `msg.target` is `msg.targets`, and
     `vim.hl.on_yank` is `vim.hl.hl_op` (`:help news`).
 - On Windows with Neovim 0.13, harpoon keeps a file by its whole path rather than its path from the

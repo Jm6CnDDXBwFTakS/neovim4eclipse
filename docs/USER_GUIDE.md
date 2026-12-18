@@ -1134,7 +1134,8 @@ show them, and with them `gf` on a URL written in a file made Neovim fetch it. `
 archive fetches and unpacks nothing.
 To have one back, unset its variable in `init.lua`
 (`vim.g.loaded_netrwPlugin = nil` and `vim.g.loaded_netrw = nil`, `vim.g.loaded_nvim_net_plugin`,
-`vim.g.loaded_nvim_zip_plugin`, `vim.g.loaded_tarPlugin`, `vim.g.loaded_nvim_dir_plugin`).
+`vim.g.loaded_nvim_zip_plugin`, `vim.g.loaded_zipPlugin` for `:packadd old-zip`, `vim.g.loaded_tarPlugin`,
+`vim.g.loaded_nvim_dir_plugin`).
 
 `gf` on a `file://` link (`file:///home/you/notes%20old.txt`, as a README or a generated page writes
 one) opens the file it names, as `gf` on that path does: in its Eclipse editor, `%20` and the other

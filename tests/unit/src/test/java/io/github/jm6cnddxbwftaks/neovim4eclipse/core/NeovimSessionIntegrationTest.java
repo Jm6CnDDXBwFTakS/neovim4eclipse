@@ -860,6 +860,9 @@ class NeovimSessionIntegrationTest {
                     return n + vim.fn.exists('#nvim.terminal#BufReadCmd')""")).longValue(),
                     "no reader of a URL or an archive is defined, and term:// names start nothing");
             assertEquals(0L, ((Number) s.lua("return vim.fn.exists(':Explore')")).longValue(), "netrw's commands are not defined");
+            // Neovim 0.13's old zip reader, an optional package a config may load: off all the same.
+            assertEquals(0L, ((Number) s.lua("vim.cmd.packadd('old-zip') return vim.fn.exists('#zip')")).longValue(),
+                    "old-zip's reader is not defined, even once its package is added");
             s.lua("vim.fn.chdir('" + dir.toString().replace("\\", "/") + "')");
             s.setBufferLines(List.of("see file://target.c"));
             s.lua("vim.bo.modified = false; vim.api.nvim_win_set_cursor(0, { 1, 6 }); pcall(vim.cmd, 'normal! gf')");
