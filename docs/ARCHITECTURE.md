@@ -42,7 +42,9 @@ connection ends the process too (`RpcChannel.onUnexpectedEnd`): one check where 
 closed channel ends, whichever command closed it. The other way round, a `silent detach!` in the
 user's `init.lua` would keep Neovim running once Eclipse's channel closes, after Eclipse was killed
 say: once the configuration has run, the plug-in sets the channel back to `detach = false`
-(`nvim_chan_set`), so that Neovim exits with it.
+(`nvim_chan_set`), so that Neovim exits with it. A Neovim that exits by itself closes its channel
+before its last steps (removing its swap files), so the connection waits a moment for the exit
+before it ends the process.
 
 ## Key design decisions
 

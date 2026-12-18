@@ -157,13 +157,23 @@ final class NeovimConnection implements AutoCloseable {
      * (keys dropped, new editors attached to it). So the process is ended too, and the session
      * ends with it ({@link #isAlive}); the next editor starts a new Neovim. One check where every
      * route to a closed channel ends, whichever command, mapping or plug-in closed it.
+     *
+     * <p>Not at once: a Neovim that exits by itself ({@code :qa!} past the {@code :} line,
+     * {@code :restart}) closes its channels before its last steps (removing its swap files), so
+     * it is given {@link #QUIT_TIMEOUT_MS} to finish, as after Eclipse's own {@code :qa!}. Runs
+     * on the channel's reader thread, which has nothing left to read.
      */
     private void endAfterChannel() {
-        if (process.isAlive()) {
-            LOG.warning(() -> "Neovim closed its connection to Eclipse and ran on (:detach or :connect?);"
-                    + " its process " + process.pid() + " is ended, and the next editor starts a new Neovim");
-            destroyProcess();
+        try {
+            if (process.waitFor(QUIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                return; // Neovim exited
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt(); // ended below, without the wait
         }
+        LOG.warning(() -> "Neovim closed its connection to Eclipse and ran on (:detach or :connect?);"
+                + " its process " + process.pid() + " is ended, and the next editor starts a new Neovim");
+        destroyProcess();
     }
 
     /**
