@@ -162,8 +162,9 @@ local function read(ev)
     -- No file watcher either. With 'autoread' on (the default), Neovim 0.13 watches a buffer's file
     -- from its BufReadPost on (runtime/lua/nvim/autoread.lua). No BufReadPost follows this hook for
     -- an ordinary file, but one does for a pipe, read here or not. On macOS a watch opens the file:
-    -- a pipe nobody writes to then hung Neovim after all, and a link to /dev/stdin, which a cloned
-    -- repository can hold, ended it. Nothing was read, so there is nothing to keep up to date.
+    -- a pipe nobody writes to then hung Neovim after all, and a link to /dev/fd/4, which a cloned
+    -- repository can hold, ended it: that is Neovim's own pipe to Eclipse (its standard input is
+    -- /dev/null under --embed). Nothing was read, so there is nothing to keep up to date.
     if vim.bo[buf].autoread ~= false then
       unwatched[buf] = true
       vim.api.nvim_buf_call(buf, function()

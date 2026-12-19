@@ -376,7 +376,9 @@ local ENDLESS = {
   { 'a link to a pipe', function(path)
     return vim.system({ 'mkfifo', path .. '.pipe' }):wait().code == 0 and vim.uv.fs_symlink(path .. '.pipe', path)
   end },
-  -- The one of these a Git repository can hold by itself: Git stores links, not pipes.
+  -- What a Git repository can hold by itself, since Git stores links, not pipes: a link to a pipe
+  -- Neovim has open. Here its standard input (child_neovim); under Eclipse, where that is /dev/null,
+  -- the pipe it talks to Eclipse through, such as /dev/fd/4.
   { 'a link to /dev/stdin', function(path)
     return vim.uv.fs_stat('/dev/stdin') and vim.uv.fs_symlink('/dev/stdin', path)
   end },
@@ -409,7 +411,7 @@ for _, kind in ipairs(ENDLESS) do
       assert(vim.deep_equal({ '' }, vim.api.nvim_buf_get_lines(0, 0, -1, false)), 'nothing was read')
       -- Neovim's file watcher would open it on macOS, where opening a pipe waits forever.
       assert(vim.bo.autoread == false and vim.go.autoread, 'not watched, this buffer only')
-      -- A watch of /dev/stdin ends Neovim once its event loop runs: a timer that fires proves it ran.
+      -- A watch of its own pipe ends Neovim once its event loop runs: a timer that fires proves it ran.
       local fired = false
       vim.uv.new_timer():start(1, 0, function() fired = true end)
       assert(vim.wait(5000, function() return fired end), 'the event loop runs')

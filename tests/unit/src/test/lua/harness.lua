@@ -360,7 +360,7 @@ end
 --- Runs Lua `code` in a Neovim of its own, with PATHS, SETUP and PROJECT_FILES installed, and fails
 --- if the code does, or if it has not ended when t.wait_for would give up: for code that may hang its
 --- Neovim, as a read of a pipe does (nothing in this process could then end the test). Its standard
---- input is a pipe, as under Eclipse, for what a link to /dev/stdin leads to. Example:
+--- input is a pipe, so that a link to /dev/stdin leads to one Neovim has open. Example:
 ---   t.child_neovim("vim.cmd('buffer 3') assert(vim.fn.line('$') == 1)")
 function t.child_neovim(code)
   local script = vim.fn.tempname() .. '.lua'
