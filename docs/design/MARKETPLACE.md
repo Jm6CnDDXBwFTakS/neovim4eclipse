@@ -175,7 +175,8 @@ a checklist, to fill in the form from. Why the values are what they are:
 - **Summary:** one sentence, like `feature.xml`'s first line.
 - **Status:** Beta until 1.0.0: the README calls it an early release.
 - **Categories:** Editor, General Purpose Tools, Tools (at most 5, from a fixed list per market).
-  **Tags** are free: vim, neovim, vi, modal editing, keybindings.
+  **Tags** are free: vim, neovim, nvim (the program's name, which many people type), vi, modal
+  editing, keybindings.
 - **Version number:** empty: the update site always offers the latest.
 - **Update Site URL:** the composite site, which never changes.
 - **Supported Eclipse Release(s):** tick a release only once it is out and tested on.
