@@ -133,7 +133,8 @@ end
 
 -- Whether reading `name` ends: a regular file, judged by where its links lead, and none of the
 -- kernel's, which say they are regular and may have no end (/proc/self/pagemap). A cloned repository
--- can hold a link to a pipe, /dev/zero or /dev/stdin, and the read below then hung Neovim. The same
+-- can hold a link to a pipe, /dev/zero or /dev/fd/<n> (one of Neovim's own pipes), and the read
+-- below then hung Neovim. The same
 -- rule as Eclipse's for an editor (EditPath.mayNeverEnd, whose list of kernel folders is this script's
 -- argument), here for the ways into a file that Eclipse hears of only once Neovim has read it: gf,
 -- :b, a quickfix entry, a picker's bufload().
@@ -186,10 +187,9 @@ local function read(ev, events)
       vim.cmd('noautocmd set autoread<')
     end)
   end
-  if vim.fn.filereadable(name) == 0 then
-    return
-  end
-  if not ends(name) then
+  -- Before filereadable(): a pipe that cannot be read (a link a cloned repository holds to one
+  -- with mode 000) must not be watched either. A name with no file at all (a new one) is neither.
+  if vim.uv.fs_stat(name) and not ends(name) then
     -- No file watcher either. With 'autoread' on (the default), Neovim 0.13 watches a buffer's file
     -- from its BufReadPost on (runtime/lua/nvim/autoread.lua). No BufReadPost follows this hook for
     -- an ordinary file, but one does for a pipe, read here or not. On macOS a watch opens the file:
@@ -202,6 +202,9 @@ local function read(ev, events)
         vim.cmd('noautocmd setlocal noautoread')
       end)
     end
+    return
+  end
+  if vim.fn.filereadable(name) == 0 then
     return
   end
   -- Another reader came first (Neovim's zip.lua or tar.vim browse an archive with a
@@ -292,7 +295,10 @@ function M.eclipse_reads(name)
   if M.inside(name) then
     return true
   end
-  if M.is_help(name) then
+  -- Help only where the file ends: Neovim reads a help page itself, so a link beside a doc/tags
+  -- (doc/x.txt -> /proc/self/pagemap, or to a pipe) would be opened by Neovim and hang it. The
+  -- hook refuses such a file instead.
+  if M.is_help(name) and ends(name) then
     return false
   end
   return name:find('^/') ~= nil or name:find('^%a:[/\\]') ~= nil

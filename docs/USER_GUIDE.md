@@ -417,7 +417,9 @@ Linux and macOS, no editor opens on a device, whether from `:e`, `:split`, a jum
 Eclipse would try to read all of it, and `/dev/zero` would stall it until its memory ran out. On
 Linux that includes files under `/proc` and `/sys`, since some have no end (`/proc/self/pagemap`), so
 read `/proc/cpuinfo` in a terminal. `:e` and `:split` refuse a pipe too. A jump or a plug-in's window
-on any of these shows an empty buffer: nothing is read, since such a read may never end. `:vimgrep`
+on any of these shows an empty buffer: nothing is read, since such a read may never end, not even
+where it looks like a help page (beside a `doc/tags`). Neovim does not watch it for changes either:
+the buffer gets a local `'noautoread'` until it is read again. `:vimgrep`
 (and `:grep` where `'grepprg'` is `internal`) skips them too and searches the rest: a pipe, or a
 link a cloned repository can hold to `/dev/fd/<n>`, made it wait forever, in plain Neovim as well.
 `:noautocmd vimgrep` skips the plug-in's read along with every autocommand, so it still waits on a

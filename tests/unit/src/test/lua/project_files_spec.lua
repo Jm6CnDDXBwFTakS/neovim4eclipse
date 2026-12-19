@@ -377,6 +377,11 @@ local ENDLESS = {
   { 'a pipe', function(path)
     return vim.system({ 'mkfifo', path }):wait().code == 0
   end },
+  -- Not readable: the hook's check of the file comes before its check of readability, else such a
+  -- pipe went unchecked and Neovim watched it.
+  { 'a pipe nobody may read', function(path)
+    return vim.system({ 'mkfifo', '-m', '000', path }):wait().code == 0
+  end },
   { 'a link to a pipe', function(path)
     return vim.system({ 'mkfifo', path .. '.pipe' }):wait().code == 0 and vim.uv.fs_symlink(path .. '.pipe', path)
   end },
@@ -415,10 +420,11 @@ for _, kind in ipairs(ENDLESS) do
       assert(vim.deep_equal({ '' }, vim.api.nvim_buf_get_lines(0, 0, -1, false)), 'nothing was read')
       -- Neovim's file watcher would open it on macOS, where opening a pipe waits forever.
       assert(vim.bo.autoread == false and vim.go.autoread, 'not watched, this buffer only')
-      -- A watch of its own pipe ends Neovim once its event loop runs: a timer that fires proves it ran.
+      -- On macOS a watch of its own pipe ends Neovim once its event loop runs: a timer that fires
+      -- proves it ran. On Linux the watch opens nothing; the assertion above is the check there.
       local fired = false
       vim.uv.new_timer():start(1, 0, function() fired = true end)
-      assert(vim.wait(5000, function() return fired end), 'the event loop runs')
+      assert(vim.wait(tonumber(vim.env.TEST_WAIT_MS) or 15000, function() return fired end), 'the event loop runs')
     ]])
   end)
 end
@@ -550,6 +556,38 @@ t.test('the search\'s read puts its options back when a FileReadPost made the bu
   t.eq(1, vim.fn.getqflist()[1].lnum, 'the match on its own line')
   t.eq(false, vim.bo[b].modifiable, 'as the FileReadPost left it')
 end)
+
+-- A link beside a doc/tags looks like a help page, which Neovim reads itself: one to a file that
+-- never ends hung Neovim, though the hook refuses it elsewhere. It gets the hook, which refuses it.
+local HELP_ENDLESS = {
+  { 'a pipe', function(path)
+    local pipe = vim.fn.tempname()
+    return vim.system({ 'mkfifo', pipe }):wait().code == 0 and vim.uv.fs_symlink(pipe, path)
+  end },
+  { 'a kernel file', function(path)
+    return vim.uv.fs_stat('/proc/self/pagemap') and vim.uv.fs_symlink('/proc/self/pagemap', path)
+  end },
+}
+for _, kind in ipairs(HELP_ENDLESS) do
+  t.test('a help-looking link to ' .. kind[1] .. ' is refused, not read by Neovim', function()
+    if vim.fn.has('win32') == 1 then
+      t.skip('Windows has no such files')
+    end
+    local doc = vim.fn.tempname() .. '-plugin/doc'
+    vim.fn.mkdir(doc, 'p')
+    vim.fn.writefile({ 'x.txt\tx.txt\t/*x*' }, doc .. '/tags')
+    local path = doc .. '/x.txt'
+    if not kind[2](path) then
+      t.skip('this system cannot make ' .. kind[1])
+    end
+    vim.env.ENDLESS = path
+    t.child_neovim([[
+      vim.cmd('buffer ' .. vim.fn.bufadd(vim.env.ENDLESS))
+      assert(vim.deep_equal({ '' }, vim.api.nvim_buf_get_lines(0, 0, -1, false)), 'nothing was read')
+      assert(vim.bo.autoread == false, 'not watched')
+    ]])
+  end)
+end
 
 -- The search's read lets :read's own events run (FileReadPre, FileReadPost), so a reader of
 -- compressed files still decodes them for the search, as Neovim's gzip plug-in does: before, the

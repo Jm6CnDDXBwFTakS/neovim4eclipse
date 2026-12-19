@@ -80,7 +80,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 ### Fixed
 
 - `:vimgrep` (and `:grep` where `'grepprg'` is `internal`) over a folder holding a pipe, or a link
-  to `/dev/fd/<n>` (one a cloned repository can hold), no longer waits forever: it skips such a file and searches the rest, as `gf` and `:b` do.
+  to `/dev/fd/<n>` (one a cloned repository can hold), no longer waits forever: it skips such a
+  file and searches the rest, as `gf` and `:b` do.
+- `gf` or `:b` into a link beside a `doc/tags` file (which looks like a help page, so Neovim read it
+  itself) no longer waits forever when the link leads to a pipe or `/proc/self/pagemap`: it is
+  refused as such a file is elsewhere.
 
 ## [0.3.11] - 2026-12-11
 
