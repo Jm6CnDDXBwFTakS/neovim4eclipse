@@ -376,6 +376,10 @@ local ENDLESS = {
   { 'a link to a pipe', function(path)
     return vim.system({ 'mkfifo', path .. '.pipe' }):wait().code == 0 and vim.uv.fs_symlink(path .. '.pipe', path)
   end },
+  -- The one of these a Git repository can hold by itself: Git stores links, not pipes.
+  { 'a link to /dev/stdin', function(path)
+    return vim.uv.fs_stat('/dev/stdin') and vim.uv.fs_symlink('/dev/stdin', path)
+  end },
   { 'a link to /dev/zero', function(path)
     return vim.uv.fs_stat('/dev/zero') and vim.uv.fs_symlink('/dev/zero', path)
   end },
@@ -403,9 +407,35 @@ for _, kind in ipairs(ENDLESS) do
     t.child_neovim([[
       vim.cmd('buffer ' .. vim.fn.bufadd(vim.env.ENDLESS))
       assert(vim.deep_equal({ '' }, vim.api.nvim_buf_get_lines(0, 0, -1, false)), 'nothing was read')
+      -- Neovim's file watcher would open it on macOS, where opening a pipe waits forever.
+      assert(vim.bo.autoread == false and vim.go.autoread, 'not watched, this buffer only')
+      -- A watch of /dev/stdin ends Neovim once its event loop runs: a timer that fires proves it ran.
+      local fired = false
+      vim.uv.new_timer():start(1, 0, function() fired = true end)
+      assert(vim.wait(5000, function() return fired end), 'the event loop runs')
     ]])
   end)
 end
+
+t.test('a refused file that is an ordinary one by now is read, with the global autoread again', function()
+  if vim.fn.has('win32') == 1 then
+    t.skip('Windows has no pipes among its files')
+  end
+  local path = file(project(), 'replaced.txt')
+  t.eq(0, vim.system({ 'mkfifo', path }):wait().code)
+  vim.env.ENDLESS = path
+  t.child_neovim([[
+    vim.cmd('buffer ' .. vim.fn.bufadd(vim.env.ENDLESS))
+    assert(vim.bo.autoread == false, 'refused')
+    vim.cmd('edit')
+    assert(vim.bo.autoread == false, 'refused again')
+    assert(os.remove(vim.env.ENDLESS))
+    vim.fn.writefile({ 'text' }, vim.env.ENDLESS)
+    vim.cmd('edit')
+    assert(vim.deep_equal({ 'text' }, vim.api.nvim_buf_get_lines(0, 0, -1, false)), 'read')
+    assert(vim.bo.autoread == nil and vim.go.autoread, 'no local value left')
+  ]])
+end)
 
 --- A file:// link to path, as a README or a generated page writes one: `/` separators, a slash
 --- before a Windows drive (file:///C:/x), a space as %20. Example: /ws/a b.txt -> file:///ws/a%20b.txt.

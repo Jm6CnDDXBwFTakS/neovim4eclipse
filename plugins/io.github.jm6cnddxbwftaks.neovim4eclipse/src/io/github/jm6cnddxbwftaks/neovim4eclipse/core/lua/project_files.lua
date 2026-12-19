@@ -43,8 +43,8 @@
 --
 -- The read. `'swapfile'` off first: with a swap file left by an earlier Neovim, the read would stop
 -- at the E325 question, which nothing can answer under `noautocmd` (X18c). Nothing for a file that
--- does not exist, or whose read may never end (ends). Then `:read ++edit` (Neovim's own decoding of
--- encodings, line endings and a BOM)
+-- does not exist, or whose read may never end (ends), which Neovim must not watch either
+-- (`'noautoread'`). Then `:read ++edit` (Neovim's own decoding of encodings, line endings and a BOM)
 -- without autocommands, the empty first line removed, under `lockmarks` (the marks stay on their
 -- lines) and with `'undolevels'` -1 (no undo step). A closed document's buffer then has its cursor
 -- put on `'"`, where Vim's `:b` puts it; a mark jump or a quickfix entry moves it on afterwards. A
@@ -93,6 +93,7 @@ local M = {}
 local group = vim.api.nvim_create_augroup('neovim4eclipse_projects', { clear = true })
 local roots = {} -- the folders, as paths.canonical() gives them
 local hooked = {} -- buffer number -> true, for the buffers that have the read hook
+local unwatched = {} -- buffer number -> true, for those a refused read gave a local 'noautoread'
 local checked = {} -- buffer number -> the name check() last looked at
 
 function M.inside(path)
@@ -147,7 +148,28 @@ local function read(ev)
     return
   end
   local name = ev.match
-  if vim.fn.filereadable(name) == 0 or not ends(name) then
+  -- The file was refused before (below), and may be an ordinary one by now: the global value again.
+  if unwatched[buf] then
+    unwatched[buf] = nil
+    vim.api.nvim_buf_call(buf, function()
+      vim.cmd('noautocmd set autoread<')
+    end)
+  end
+  if vim.fn.filereadable(name) == 0 then
+    return
+  end
+  if not ends(name) then
+    -- No file watcher either. With 'autoread' on (the default), Neovim 0.13 watches a buffer's file
+    -- from its BufReadPost on (runtime/lua/nvim/autoread.lua). No BufReadPost follows this hook for
+    -- an ordinary file, but one does for a pipe, read here or not. On macOS a watch opens the file:
+    -- a pipe nobody writes to then hung Neovim after all, and a link to /dev/stdin, which a cloned
+    -- repository can hold, ended it. Nothing was read, so there is nothing to keep up to date.
+    if vim.bo[buf].autoread ~= false then
+      unwatched[buf] = true
+      vim.api.nvim_buf_call(buf, function()
+        vim.cmd('noautocmd setlocal noautoread')
+      end)
+    end
     return
   end
   -- Another reader came first (Neovim's zip.lua or tar.vim browse an archive with a
@@ -414,6 +436,7 @@ end })
 vim.api.nvim_create_autocmd('QuickFixCmdPost', { group = group, pattern = vimgreps, callback = restore_swapfile })
 vim.api.nvim_create_autocmd('BufWipeout', { group = group, callback = function(ev)
   hooked[ev.buf] = nil
+  unwatched[ev.buf] = nil
   checked[ev.buf] = nil
 end })
 package.loaded['neovim4eclipse.project_files'] = M

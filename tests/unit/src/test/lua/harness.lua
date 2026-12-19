@@ -359,7 +359,8 @@ end
 
 --- Runs Lua `code` in a Neovim of its own, with PATHS, SETUP and PROJECT_FILES installed, and fails
 --- if the code does, or if it has not ended when t.wait_for would give up: for code that may hang its
---- Neovim, as a read of a pipe does (nothing in this process could then end the test). Example:
+--- Neovim, as a read of a pipe does (nothing in this process could then end the test). Its standard
+--- input is a pipe, as under Eclipse, for what a link to /dev/stdin leads to. Example:
 ---   t.child_neovim("vim.cmd('buffer 3') assert(vim.fn.line('$') == 1)")
 function t.child_neovim(code)
   local script = vim.fn.tempname() .. '.lua'
@@ -374,9 +375,10 @@ function t.child_neovim(code)
     "vim.cmd(ok and 'qa!' or 'cquit')",
   }, '\n'), '\n'), script)
   local done = vim.system({ vim.v.progpath, '--clean', '--headless', '--cmd', 'let g:neovim4eclipse=1', '-l', script },
-    { timeout = WAIT_MS }):wait()
-  if done.code ~= 0 then
-    error(done.code == 124 and 'the child Neovim hung' or ('the child Neovim failed: ' .. done.stderr), 2)
+    { timeout = WAIT_MS, stdin = true }):wait()
+  if done.code ~= 0 or done.signal ~= 0 then
+    error(done.code == 124 and 'the child Neovim hung'
+      or ('the child Neovim failed (exit %d, signal %d): %s'):format(done.code, done.signal, done.stderr), 2)
   end
 end
 
