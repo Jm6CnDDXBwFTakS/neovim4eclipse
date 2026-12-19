@@ -79,6 +79,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - For contributors: `ManualChecks.java due` counts a Java or Lua file changed only in its
   comments or white space for no manual check, and `ManualChecks.java why <card>` lists the files
   and commits that make a card due, so a card those cannot affect can be marked not needed.
+- For contributors: a test tagged `network` (`NeovimDownloadLiveTest`, in `-Pall`) downloads the
+  pinned Neovim from GitHub with Get Neovim's own code, installs and runs it. The manual check
+  `gn-download` keeps the dialog's part, so a new Neovim release no longer makes it due.
 
 ### Fixed
 

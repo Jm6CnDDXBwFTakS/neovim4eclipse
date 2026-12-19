@@ -196,8 +196,10 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <configuration>
           <!-- Neither the tests with a real Neovim nor those that measure time (a unit test can be
-               tagged timeoutReliant too: NeovimConnectionCloseTest's wait for a process). -->
-          <excludedGroups>integration,timeoutReliant</excludedGroups>
+               tagged timeoutReliant too: NeovimConnectionCloseTest's wait for a process), nor
+               those that download from the network (network: NeovimDownloadLiveTest, the pinned
+               Neovim from GitHub), which only -Pall runs. -->
+          <excludedGroups>integration,timeoutReliant,network</excludedGroups>
           <systemPropertyVariables>
             <nvim.path>${nvim.path}</nvim.path>
             <!-- How long a test waits; see testing/TestWait (the UI test fragment's shared/). -->
@@ -233,8 +235,9 @@
             <artifactId>maven-surefire-plugin</artifactId>
             <configuration>
               <groups>integration</groups>
-              <!-- Not the tests that measure time (see the timeoutReliant profile below). -->
-              <excludedGroups combine.self="override">timeoutReliant</excludedGroups>
+              <!-- Not the tests that measure time (see the timeoutReliant profile below), nor
+                   those that download (network), as CI runs this profile. -->
+              <excludedGroups combine.self="override">timeoutReliant,network</excludedGroups>
             </configuration>
           </plugin>
         </plugins>
@@ -267,8 +270,9 @@
     </profile>
     <!-- ./mvnw verify -Pall (from the top, with the UI tests too) or
          ./mvnw test -f tests/unit/pom.xml -Pall -Dnvim.path=...: every test of this module in one
-         run, the unit tests, the integration tests (real Neovim, Lua tests included) and the
-         timeoutReliant ones, with one coverage report for them all. -Pintegration,timeoutReliant
+         run, the unit tests, the integration tests (real Neovim, Lua tests included), the
+         timeoutReliant ones and the network one (the pinned Neovim downloaded from GitHub and
+         installed by Get Neovim's code), with one coverage report for them all. -Pintegration,timeoutReliant
          would not add up: both set <groups>, and the last one wins. -->
     <profile>
       <id>all</id>

@@ -206,10 +206,14 @@ links is expected; Eclipse.app's own Java shows none, nor does any Java with the
 
 - **On:** linux, macos, windows
 - **Launch:** fresh
-- **Areas:** util/NeovimDownload.java, util/NeovimInstaller.java, util/ArchiveExtractor.java, util/InstallTree.java, util/PluginNeovim.java, util/neovim-downloads.properties, util/ProcessorProbe.java, prefs/GetNeovim*.java, prefs/EclipseProxies.java, prefs/ExternalBrowser.java, editor/GetNeovimHandler.java
+- **Areas:** util/PluginNeovim.java, util/ProcessorProbe.java, prefs/GetNeovim*.java, prefs/EclipseProxies.java, prefs/ExternalBrowser.java, editor/GetNeovimHandler.java
 
-The one check with a real download from GitHub; the installer itself is tested with archives of
-the tests' own (`NeovimInstallerTest`).
+The dialog's part of Get Neovim, as a user meets it. The download's part is a test:
+`NeovimDownloadLiveTest` (tag `network`, in `-Pall`, so in `LikeCi --all` on each platform)
+downloads the pinned release's archive from GitHub with the plug-in's own code, installs it and
+runs it, and the installer is tested with archives of the tests' own (`NeovimInstallerTest`). So
+a new Neovim release (the data file), or a change to the download or the installer, does not make
+this card due; the dialog, its links and the menu do.
 
 1. Launch for this card. Get Neovim opens by itself (its wording: the gallery). Cancel it; import
    `n4e-alpha` and open `notes.txt`.
@@ -226,14 +230,19 @@ the tests' own (`NeovimInstallerTest`).
 ### `gn-gatekeeper` macOS runs it without the quarantine prompt
 
 - **On:** macos
-- **Launch:** checks
-- **Areas:** util/NeovimDownload.java, util/NeovimInstaller.java, util/ArchiveExtractor.java, util/neovim-downloads.properties
+- **Launch:** fresh
+- **Areas:** util/NeovimDownload.java, util/NeovimInstaller.java, util/ArchiveExtractor.java
 
 macOS marks a downloaded file as quarantined, and Gatekeeper then asks before running it; the
-plug-in's own download must not leave that mark on Neovim.
+plug-in's own download must not leave that mark on Neovim. `NeovimDownloadLiveTest` checks it on
+macOS in a test JVM; this card checks it in Eclipse's own app, which may mark what it writes. Which
+Neovim release is pinned does not change the mark, so a new one does not make the card due.
 
-1. After `gn-download`, open any file so that Neovim starts.
-   ⇒ No "cannot be opened" dialog.
+1. Launch for this card. Get Neovim opens by itself: **Download**. Then import `n4e-alpha` and
+   open `notes.txt`, so that Neovim starts.
+   ⇒ No "cannot be opened" dialog. (The launch empties the plug-in's folder, so the Neovim
+   checked is this card's own download: one an earlier release's run left there would pass
+   without the changed code running.)
 2. Run the command below (`mx` in place of `ma` on an Intel Mac).
    ⇒ `xattr` lists no `com.apple.quarantine`.
 
