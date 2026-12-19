@@ -238,8 +238,17 @@ local function read(ev, events)
   -- The file is then searched as it is, as Neovim's own search does.
   local ok, err = pcall(vim.cmd, (events and 'keepalt silent! ' or 'lockmarks keepalt noautocmd silent ')
     .. 'read ++edit ' .. vim.fn.fnameescape(name))
+  -- A FileReadPost of the user's may leave the buffer 'nomodifiable': made modifiable for the
+  -- removal (else E21 left the empty first line, and every match of the search was one line below
+  -- its place), then left as that FileReadPost wanted it. Caught all the same, so that the options
+  -- below always come back (else the buffer kept no undo history from then on).
   if ok then
-    vim.cmd('lockmarks keepjumps noautocmd silent 1delete _')
+    local modifiable = vim.bo[buf].modifiable
+    quietly(buf, 'modifiable')
+    ok, err = pcall(vim.cmd, 'lockmarks keepjumps noautocmd silent 1delete _')
+    if not modifiable then
+      quietly(buf, 'nomodifiable')
+    end
   end
   quietly(buf, 'undolevels=' .. saved)
   vim.bo[buf].modified = false

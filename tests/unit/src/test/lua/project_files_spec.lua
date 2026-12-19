@@ -530,6 +530,27 @@ t.test('a project file loaded again has no filetype it had before, and no FileTy
   t.eq({}, seen, 'no FileType java')
 end)
 
+-- A FileReadPost of the user's that leaves the buffer 'nomodifiable' stopped the read's removal of
+-- its empty first line (E21), and then its restoring of options. The read removes the line all
+-- the same, so the matches are on their lines, and puts its options back: the buffer it keeps
+-- (the first match) has its undo history, is not marked changed, and stays 'nomodifiable'.
+t.test('the search\'s read puts its options back when a FileReadPost made the buffer unmodifiable', function()
+  local root = project()
+  local mine = vim.api.nvim_create_augroup('spec_locks_buffer', {})
+  vim.api.nvim_create_autocmd('FileReadPost', { group = mine, pattern = '*.java', command = 'setlocal nomodifiable' })
+  pcall(vim.cmd, 'silent vimgrep /class/ ' .. vim.fn.fnameescape(file(root, 'src', 'B.java')))
+  vim.api.nvim_del_augroup_by_id(mine)
+  local b = vim.fn.bufnr(file(root, 'src', 'B.java'))
+  t.ok(b > 0 and vim.api.nvim_buf_is_loaded(b), 'the first match is kept')
+  t.eq(vim.go.undolevels, vim.api.nvim_buf_call(b, function()
+    return vim.o.undolevels
+  end), "'undolevels' as before the read, not -1")
+  t.eq(false, vim.bo[b].modified)
+  t.eq({ 'class B {', '\tint x;', '}' }, vim.api.nvim_buf_get_lines(b, 0, -1, false), 'no empty first line')
+  t.eq(1, vim.fn.getqflist()[1].lnum, 'the match on its own line')
+  t.eq(false, vim.bo[b].modifiable, 'as the FileReadPost left it')
+end)
+
 -- The search's read lets :read's own events run (FileReadPre, FileReadPost), so a reader of
 -- compressed files still decodes them for the search, as Neovim's gzip plug-in does: before, the
 -- search read them with Neovim's own read. Neovim's decoding of line endings stays (`++edit`).
