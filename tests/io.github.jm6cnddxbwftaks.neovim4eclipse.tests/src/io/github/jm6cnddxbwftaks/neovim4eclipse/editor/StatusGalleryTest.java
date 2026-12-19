@@ -49,9 +49,12 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.gallery.PairsPage;
  * <p>
  * Two pictures are enlarged (nearest neighbor, so each pixel stays a block): the rows twice, and
  * the caret's neighborhood four times, where "the box's left edge is under the caret's character"
- * is judged to the pixel. A widget's own drawing ({@link GalleryCamera#save}) leaves out the
+ * is judged to the pixel. A widget's own drawing ({@link GalleryCamera#save}) may leave out the
  * blinking caret, so the caret's character is marked by Neovim ({@code :match Error} on column 90,
- * drawn by SWT at that character), and the page says the red cell is the caret's.
+ * drawn by SWT at that character), and the page says the marked cell is the caret's. Where the
+ * block caret is in the picture (seen on Windows), it inverts the mark's red: {@code #FFC0B9}
+ * becomes the teal {@code #003F46} in the light theme, {@code #590008} the pale cyan
+ * {@code #A6FFF7} in the dark one. The cell is the same either way, so the page names each color.
  */
 @Tag("gallery")
 @Tag("galleryDark")
@@ -80,9 +83,11 @@ class StatusGalleryTest extends EndToEndTestBase {
                             + "is scrolled sideways; a 6 by 1 box with a border is opened under the cursor "
                             + "(relative = 'cursor'). The box sits right under the caret's line, not above it."),
             new Picture("sideways-zoom", "Around the caret, four times as large",
-                    "The red cell is the caret's character (column 90, marked with :match Error, since a "
-                            + "picture leaves out the blinking caret). The box's left edge, where its border "
-                            + "starts, is right under that cell's left edge: not a character to its left or right."));
+                    "The marked cell is the caret's character (column 90, marked with :match Error, since a "
+                            + "picture may leave out the blinking caret). It is red, or the inverse of that red "
+                            + "where the picture has the block caret over it: dark teal in the light theme, pale "
+                            + "cyan in the dark one. The box's left edge, where its border starts, is right under "
+                            + "that cell's left edge: not a character to its left or right."));
 
     /** The second editor's text: column 90 lies past the editor's right edge at the test window's width. */
     private static final String WIDE = "Wil1.".repeat(20) + "\n"

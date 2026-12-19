@@ -617,10 +617,11 @@ xvfb-run -a -s "-screen 0 1600x1000x24" ./mvnw verify -Pgallery -Dnvim.path=/pat
    at the end, with an empty row under it, and nothing of Eclipse's frame (tabs, scroll bars,
    rulers) covers a row or is covered. The active editor's line is in Neovim's `StatusLine`
    colors, the other's in the dimmer `StatusLineNC`. In the enlarged picture around the caret, the
-   box's left edge is right under the red cell (the caret's character), not a character to its
-   left or right, nor above the line (where cells were once rounded to whole pixels, on macOS it
-   sat 18 points short at column 80; where they were counted from one average width, 2 points off
-   at column 249; columns now come from the text's own layout, `editor/TextColumns`).
+   box's left edge is right under the marked cell (the caret's character: red, or teal or cyan
+   where the picture has the block caret over it), not a character to its left or right, nor above
+   the line (where cells were once rounded to whole pixels, on macOS it sat 18 points short at
+   column 80; where they were counted from one average width, 2 points off at column 249; columns
+   now come from the text's own layout, `editor/TextColumns`).
 
 **Expect:** each step's result, after its ⇒.
 
