@@ -403,7 +403,7 @@ it: closing the page editors at Eclipse's exit as well would avoid it.
 
 - **On:** linux, macos, windows
 - **Launch:** checks
-- **Areas:** core/LuaScripts.java, core/lua/**, core/NeovimSession.java, editor/FloatingWindows.java, editor/LineInputMethod.java, util/LineComposition.java, editor/EditorKeyContext.java, util/KeyContextRule.java, editor/GridCanvas.java, editor/CursorStyleController.java, editor/LineOnFocusLoss.java, util/Grids.java, util/FloatWindow.java, util/FloatPlacement.java, util/EnterDecision.java
+- **Areas:** core/lua/windows/floats.lua, editor/FloatingWindows.java, editor/LineInputMethod.java, util/LineComposition.java, editor/EditorKeyContext.java, util/KeyContextRule.java, editor/GridCanvas.java, editor/CursorStyleController.java, editor/LineOnFocusLoss.java, util/Grids.java, util/FloatWindow.java, util/FloatPlacement.java, util/EnterDecision.java
 
 Pickers are tested at pinned commits: Telescope, snacks.nvim and fzf-lua (`PickersEndToEndTest`,
 `SnacksPicker*Test`, `FzfLua*Test`; fzf-lua only where `fzf` is on `PATH`, `live_grep` and snacks'
@@ -413,7 +413,10 @@ completion menus are tested (`CompletionPluginsEndToEndTest`), and which-key is 
 pictures.
 
 Left for a person: a prompt that stays open across a switch to another application, and an input
-method composing in it. `float-prompt.lua`, which `ManualChecks.java setup` puts in `n4e-alpha`,
+method composing in it. Its files are the code those two depend on: the floats' Lua, focus
+loss, the input method on the line, the floats' drawing and placement. The rest of the plug-in's
+Lua, `LuaScripts.java` and `NeovimSession.java` are not among them: they change in nearly every
+release, and the tests above cover what they do for a float (typing, Enter, the mode it reports). `float-prompt.lua`, which `ManualChecks.java setup` puts in `n4e-alpha`,
 opens a floating prompt as a picker does, with no plug-in. Add a Japanese input method first, as
 for `ime-compose`. The `checks` launch reads your own Neovim config, so a mapping of yours on
 insert-mode `<CR>` or `<Esc>` changes steps 3 and 4.
