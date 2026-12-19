@@ -38,6 +38,7 @@ import common.ToolFailure;
  * <h2>Usage</h2>
  * <pre>
  *   java releng/tools/checks/ManualChecks.java due [--since &lt;ref&gt;] [--all]
+ *   java releng/tools/checks/ManualChecks.java why &lt;card&gt; [--since &lt;ref&gt;]
  *   java releng/tools/checks/ManualChecks.java list
  *   java releng/tools/checks/ManualChecks.java setup [--root &lt;folder&gt;]
  *   java releng/tools/checks/ManualChecks.java launch &lt;card&gt; [--root &lt;folder&gt;] [--eclipse &lt;program&gt;] [--zip &lt;file&gt;] [--own-eclipse] [--workspace ws2] [--yes]
@@ -59,7 +60,14 @@ import common.ToolFailure;
  * A build file whose only change is the version number does not count
  * ({@link #onlyTheVersionChanged}): each release branch starts by setting it in eleven POMs,
  * manifests and the feature, and cards that list {@code /pom.xml} (for an Eclipse or SWT upgrade)
- * would otherwise come up at every release.
+ * would otherwise come up at every release. Nor does a Java or Lua file whose code is the same,
+ * changed only in its comments or white space ({@link CodeOnly}): a reworded comment in a file a
+ * card names (a release's docs work touches many) gives the person running the card nothing new to
+ * find.
+ * <p>{@code why <card>} shows what made a card due: each file, its size of change and its commits.
+ * A card due for a change it cannot see (a log level in a file it names for another reason) is
+ * then marked not needed, with the reason, on the page that keeps the release's ticks; the tool
+ * keeps no list of its own, so every machine's {@code due} shows the same cards.
  *
  * <p>The parts that decide (parsing, globs, {@code due}, the HTML for {@code json}) are plain static
  * methods, tested in {@code tests/unit} ({@code ManualChecksTest}); {@link #main} only runs them.
@@ -517,6 +525,7 @@ public final class ManualChecksTool {
         switch (args[0]) {
             case "list" -> cards.forEach(card -> System.out.println(line(card, "")));
             case "due" -> due(cards, options);
+            case "why" -> why(cards, options);
             case "setup" -> {
                 setup(options.root());
                 System.out.println("Ready: " + options.root() + "\nImport " + options.root().resolve("projects")
@@ -532,6 +541,7 @@ public final class ManualChecksTool {
         return """
                 Usage: java releng/tools/checks/ManualChecks.java <command>
                   due [--since <ref>] [--all]   the cards this release needs (docs/MANUAL_CHECKS.md)
+                  why <card> [--since <ref>]    the files and commits that make a card due
                   list                          every card
                   setup [--root <folder>]       make the test project and folders (default ~/var/n4e-checks)
                   launch <card> [--root <folder>] [--eclipse <program>] [--zip <file>] [--own-eclipse]
@@ -568,7 +578,13 @@ public final class ManualChecksTool {
             int proxyPort = Proxy.DEFAULT_PORT;
             for (int i = 1; i < args.length; i++) {
                 switch (args[i]) {
-                    case "--since" -> since = value(args, ++i);
+                    case "--since" -> {
+                        since = value(args, ++i);
+                        // Git would take a value starting with - as an option of its own (--output=...).
+                        if (since.startsWith("-")) {
+                            fail("--since needs a tag or commit, not " + since);
+                        }
+                    }
                     case "--all" -> all = true;
                     case "--root" -> root = Shell.path("--root", value(args, ++i));
                     case "--eclipse" -> {
@@ -629,20 +645,112 @@ public final class ManualChecksTool {
             cards.forEach(card -> System.out.println(line(card, "")));
             return;
         }
-        String since = options.since() != null ? options.since()
-                : git("describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD").strip();
-        List<String> changed = new ArrayList<>();
-        List<String> versionOnly = new ArrayList<>();
-        for (String file : git("diff", "--name-only", since).lines().filter(l -> !l.isBlank()).toList()) {
-            boolean versioned = VERSIONED_FILES.contains(file.substring(file.lastIndexOf('/') + 1));
-            (versioned && onlyTheVersionChanged(git("diff", "-U0", since, "--", file)) ? versionOnly : changed).add(file);
+        String since = since(options);
+        Changes changes = changes(since);
+        Map<Card, String> due = due(cards, changes.changed());
+        StringBuilder skipped = new StringBuilder();
+        if (!changes.versionOnly().isEmpty()) {
+            skipped.append(changes.versionOnly().size()).append(" build files only in their version");
         }
-        Map<Card, String> due = due(cards, changed);
-        System.out.println(due.size() + " of " + cards.size() + " cards are due: " + changed.size()
-                + " files changed since " + since + (versionOnly.isEmpty() ? "" : " (and " + versionOnly.size()
-                        + " build files only in their version, which counts for no card)") + ".\n");
+        if (!changes.commentsOnly().isEmpty()) {
+            skipped.append(skipped.isEmpty() ? "" : ", ").append(changes.commentsOnly().size())
+                    .append(" source files only in their comments");
+        }
+        System.out.println(due.size() + " of " + cards.size() + " cards are due: " + changes.changed().size()
+                + " files changed since " + since + (skipped.isEmpty() ? "" : " (and " + skipped
+                        + ", which count for no card)") + ".\n");
         due.forEach((card, why) -> System.out.println(line(card,
                 why.equals(ALWAYS) ? "every release" : why.replace(PLUGIN_SOURCES, "") + " changed")));
+        System.out.println("\n`why <card>` lists the files and commits that made a card due. A card those cannot"
+                + " affect can be marked not needed, with the reason, where the release's ticks are kept.");
+    }
+
+    /** The release tag {@code due} and {@code why} compare with: {@code --since}, else the newest {@code v*} tag. */
+    private static String since(Options options) throws IOException, InterruptedException {
+        return options.since() != null ? options.since()
+                : git("describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD").strip();
+    }
+
+    /**
+     * The files changed since a tag, sorted three ways: those that count for cards; build files
+     * whose only change is the version ({@link #onlyTheVersionChanged}); and Java and Lua files whose
+     * code is the same, changed only in comments or white space ({@link CodeOnly#sameCode}).
+     */
+    record Changes(List<String> changed, List<String> versionOnly, List<String> commentsOnly) {
+    }
+
+    private static Changes changes(String since) throws IOException, InterruptedException {
+        List<String> changed = new ArrayList<>();
+        List<String> versionOnly = new ArrayList<>();
+        List<String> commentsOnly = new ArrayList<>();
+        for (String file : git("diff", "--name-only", since).lines().filter(l -> !l.isBlank()).toList()) {
+            boolean versioned = VERSIONED_FILES.contains(file.substring(file.lastIndexOf('/') + 1));
+            if (versioned && onlyTheVersionChanged(git("diff", "-U0", since, "--", file))) {
+                versionOnly.add(file);
+            } else if (CodeOnly.reads(file) && sameCode(since, file)) {
+                commentsOnly.add(file);
+            } else {
+                changed.add(file);
+            }
+        }
+        return new Changes(changed, versionOnly, commentsOnly);
+    }
+
+    /**
+     * Whether {@code file} holds the same code at {@code since} and in the working tree, which is
+     * what {@code git diff <since>} compares. A file missing at either end (added or deleted; a
+     * renamed one, which {@code git diff} lists under its new name only, is missing at {@code since})
+     * is not the same.
+     */
+    private static boolean sameCode(String since, String file) throws IOException, InterruptedException {
+        Path now = Path.of(file);
+        Optional<String> before = gitIfFound("show", since + ":" + file);
+        return before.isPresent() && Files.isRegularFile(now)
+                && CodeOnly.sameCode(file, before.get(), Files.readString(now, StandardCharsets.UTF_8));
+    }
+
+    /**
+     * {@code why <card>}: each changed file that makes the card due, with its lines added and
+     * removed and the commits since the tag that touched it, and "not committed" for a change still
+     * in the working tree. It only reads Git. Example:
+     * <pre>
+     *   tm-open is due: 1 file changed since v0.3.11
+     *     util/HostCommand.java  +16 -1
+     *       c54021f2 Restart Neovim from ZR and :restart as from the menu
+     * </pre>
+     */
+    private static void why(List<Card> cards, Options options) throws IOException, InterruptedException {
+        Card card = cards.stream().filter(c -> c.id().equals(options.card())).findFirst()
+                .orElseGet(() -> {
+                    fail(options.card() == null ? "why needs a card's id (see due)" : "no card " + options.card());
+                    return null;
+                });
+        if (card.always()) {
+            System.out.println(card.id() + " is due in every release.");
+            return;
+        }
+        String since = since(options);
+        Changes changes = changes(since);
+        List<String> files = changes.changed().stream()
+                .filter(path -> card.areas().stream().anyMatch(glob -> matches(glob, path))).toList();
+        List<String> commentsOnly = changes.commentsOnly().stream()
+                .filter(path -> card.areas().stream().anyMatch(glob -> matches(glob, path))).toList();
+        System.out.println(card.id() + (files.isEmpty() ? " is not due" : " is due") + ": " + files.size()
+                + (files.size() == 1 ? " file" : " files") + " changed since " + since
+                + (commentsOnly.isEmpty() ? "" : ", and " + commentsOnly.size() + " only in comments ("
+                        + String.join(", ", commentsOnly.stream().map(f -> f.replace(PLUGIN_SOURCES, "")).toList()) + ")"));
+        for (String file : files) {
+            String[] numstat = git("diff", "--numstat", since, "--", file).strip().split("\\s+");
+            String size = numstat.length >= 2 ? "  +" + numstat[0] + " -" + numstat[1] : "";
+            System.out.println("  " + file.replace(PLUGIN_SOURCES, "") + size);
+            for (String commit : git("log", "--format=%h %s", since + "..HEAD", "--", file).lines()
+                    .filter(l -> !l.isBlank()).toList()) {
+                System.out.println("    " + commit);
+            }
+            if (!git("diff", "--name-only", "HEAD", "--", file).isBlank()) {
+                System.out.println("    (not committed)");
+            }
+        }
     }
 
     private static String git(String... args) throws IOException, InterruptedException {
@@ -657,6 +765,18 @@ public final class ManualChecksTool {
             fail("git " + String.join(" ", args) + " failed:\n" + output);
         }
         return output;
+    }
+
+    /** {@code git args}' output, or empty when Git fails (a path not in that commit, for {@code git show}). */
+    private static Optional<String> gitIfFound(String... args) throws IOException, InterruptedException {
+        List<String> command = new ArrayList<>(List.of("git"));
+        command.addAll(List.of(args));
+        Process git = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        String output;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(git.getInputStream(), StandardCharsets.UTF_8))) {
+            output = String.join("\n", reader.lines().toList());
+        }
+        return git.waitFor() == 0 ? Optional.of(output) : Optional.empty();
     }
 
     /**

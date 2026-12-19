@@ -19,6 +19,7 @@ without a build only from that release on; the plug-in itself stays on 21):
 
 ```bash
 java releng/tools/checks/ManualChecks.java due              # the cards this release needs, and why
+java releng/tools/checks/ManualChecks.java why sl-layout    # the files and commits that make a card due
 java releng/tools/checks/ManualChecks.java setup            # make the test project and folders
 java releng/tools/checks/ManualChecks.java launch gn-download   # prepare the folders, start Eclipse for a card with the plug-in just built
 java releng/tools/checks/ManualChecks.java list             # every card
@@ -46,7 +47,15 @@ itself (see below).
 - **`due`** lists the cards whose source files changed since the last release tag (`v*`), and the
   cards marked `always`. A card about the input method does not come up in a release that did
   not touch its code. A POM, manifest or feature whose only change is the version number (each
-  release branch starts by setting it) counts for no card. `--since <ref>` compares with another commit; `--all` lists every card.
+  release branch starts by setting it) counts for no card. Nor does a Java or Lua file whose code
+  is the same, changed only in its comments or white space (`checks/CodeOnly` decides, from a walk
+  of the whole file, so a `//` inside a string stays code): a reworded comment gives a card nothing
+  new to find. `--since <ref>` compares with another commit; `--all` lists every card.
+- **`why <card>`** lists each changed file that makes the card due, how many lines it added and
+  removed, and the commits since the tag that touched it. A card due only because a file it names
+  changed in a part the card cannot see (a log level in a class it lists for another reason) can
+  then be marked not needed, with that reason, where the release's ticks are kept; the tool keeps
+  no list of skipped cards, so `due` shows the same on every machine.
 - **`setup`** creates the folders under `~/var/n4e-checks` (`--root <folder>` for another place): a
   project `n4e-alpha` to import into Eclipse (with `notes.txt`, `float-prompt.lua` for
   `fl-prompt`, and `wide.txt` for `sl-sideways` and `sl-layout`), the workspaces `ws1` and `ws2`,

@@ -76,6 +76,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - On Windows with Neovim 0.13, harpoon keeps a file by its whole path rather than its path from the
   project's root, as in a terminal: Neovim 0.13 names files with `/` there, which plenary does not
   shorten (User Guide, "Splits").
+- For contributors: `ManualChecks.java due` counts a Java or Lua file changed only in its
+  comments or white space for no manual check, and `ManualChecks.java why <card>` lists the files
+  and commits that make a card due, so a card those cannot affect can be marked not needed.
 
 ### Fixed
 

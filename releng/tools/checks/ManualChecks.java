@@ -5,7 +5,8 @@ package checks;
 
 /**
  * The manual checks before a release: {@code java releng/tools/checks/ManualChecks.java due} (the
- * cards this release needs), {@code list}, {@code setup}, {@code launch <card>}, {@code json}. What
+ * cards this release needs), {@code why <card>} (the files and commits that make it due), {@code list},
+ * {@code setup}, {@code launch <card>}, {@code json}. What
  * each does and why: {@link ManualChecksTool}; the cards: {@code docs/MANUAL_CHECKS.md}.
  *
  * <p>This file only starts the tool, for the reason {@code release/Release.java} gives: the tool is
