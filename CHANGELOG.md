@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
 ### Added
 
 - `gf` on a `file://` link (`file:///home/you/notes%20old.txt`), and `:e` of one, opens the file it
