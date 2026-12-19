@@ -14,7 +14,9 @@ import java.util.regex.Pattern;
  * warnings). It is pasted into a GitHub issue, so it is Markdown, and it holds nothing of the
  * user's files: no text, no file name (the active editor is described by its kind,
  * {@link RepairReport#fileKind}), and the home folder written as {@code ~} ({@link #withoutHome}),
- * which keeps the account's name out of paths. Example:
+ * which keeps the account's name out of paths. The warnings are the exception: they are listed as
+ * they were logged, and one may name a file ("Could not push ~/work/a.txt to Neovim"), so
+ * {@code ProblemReportDialog.MESSAGE} asks people to read the report before they share it. Example:
  *
  * <pre>
  * ### Neovim for Eclipse problem report
