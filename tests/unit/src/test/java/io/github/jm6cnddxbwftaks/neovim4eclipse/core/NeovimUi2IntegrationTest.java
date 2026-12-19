@@ -280,6 +280,48 @@ class NeovimUi2IntegrationTest {
     }
 
     /**
+     * {@code 'messagesopt'}'s {@code timeout:} (Neovim 0.13) is how long a message stays in ui2's
+     * message window. ui2 reads it; the plug-in adds nothing, and the editor removes a message when
+     * ui2 does. Each message takes the timeout set when it is shown: from {@code init.lua} (here
+     * {@code --cmd}), or from a {@code :set} later, which ui2 hears through {@code OptionSet}.
+     * <p>
+     * Checked without a clock (CONTRIBUTING.md, "Tests on a loaded machine"): a long timeout is read
+     * off the message's own timer, ui2's {@code msg.msg.ids[id].timer} ({@code get_due_in()}, the
+     * milliseconds left), not waited out; a short one must take its message out of the window the
+     * editor draws, while the first message, still timing, stays. Example in a config:
+     * {@code vim.opt.messagesopt:append('timeout:1000')} with {@code 'cmdheight'} 0.
+     */
+    @Test
+    void theMessageWindowKeepsAMessageForMessagesoptsTimeout() throws Exception {
+        try (NeovimSession s = start("--clean", "--cmd", "set cmdheight=0", "--cmd", "set messagesopt+=timeout:600000")) {
+            waitFor(() -> s.commandLineRows() == 0, "no row for the line");
+            List<List<FloatWindow>> reports = new CopyOnWriteArrayList<>();
+            s.addFloatingWindowListener(reports::add);
+            s.input(":echo 'kept'<CR>");
+            String dueIn = "for _, m in pairs(require('vim._core.ui2').msg.msg.ids) do"
+                    + " if m.timer then return m.timer:get_due_in() end end return -1";
+            waitFor(() -> number(s, dueIn) > 0, "the message's timer");
+            long left = number(s, dueIn);
+            assertTrue(left > 60_000, "init.lua's ten minutes, not ui2's default four seconds: " + left + " ms left");
+            long msg = number(s, "return require('vim._core.ui2').wins.msg");
+            waitFor(() -> {
+                FloatWindow f = window(reports, msg);
+                return f != null && text(f).contains("kept");
+            }, "the message drawn in the message window: " + reports);
+
+            s.input(":set messagesopt-=timeout:600000 messagesopt+=timeout:1<CR>");
+            s.input(":echo 'brief'<CR>");
+            waitFor(() -> reports.stream().flatMap(List::stream)
+                    .anyMatch(f -> f.grid().window() == msg && text(f).contains("brief")), "the second message drawn: " + reports);
+            waitFor(() -> {
+                FloatWindow f = window(reports, msg);
+                return f != null && !text(f).contains("brief") && text(f).contains("kept");
+            }, "the second message gone after its 1 ms, the first still shown: " + reports
+                    + ", 'messagesopt' " + s.lua("return vim.o.messagesopt"));
+        }
+    }
+
+    /**
      * The same output of several lines twice, a key between (a mapping or a plug-in's report): the
      * second expands the line again, and no "[+N]" of the line is left beside a later message.
      */
