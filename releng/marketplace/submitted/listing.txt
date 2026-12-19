@@ -18,7 +18,7 @@ Support URL: https://github.com/Jm6CnDDXBwFTakS/neovim4eclipse/issues
 RSS Feed: https://github.com/Jm6CnDDXBwFTakS/neovim4eclipse/releases.atom
 Categories: Editor, General Purpose Tools, Tools
 Markets: Tools
-Tags: vim, neovim, vi, modal editing, keybindings
+Tags: vim, neovim, nvim, vi, modal editing, keybindings
 Version number: 
 Update Site URL: https://jm6cnddxbwftaks.github.io/neovim4eclipse/
 Supported Eclipse Release(s): 2024-12 (4.34) to 2026-12 (4.42); tick each release up to the newest tested

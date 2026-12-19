@@ -29,10 +29,12 @@ own commands.
 
 **Requires:**
 
-- Neovim 0.12.7. After installing, a *Get Neovim* dialog opens when Eclipse starts. It
-  downloads the official release into the plug-in's own folder, or installs an archive you
-  downloaded yourself (for a machine that is offline or behind a proxy), and checks it either way.
-  A Neovim of your own, 0.12.7 or newer, can be named instead with `-Dneovim4eclipse.nvim`.
+- **No Neovim of your own.** At the first start the plug-in offers to install its own copy,
+  Neovim 0.13.0. This is the recommended way: it is the version the release is tested with, and
+  it leaves a Neovim you already have alone. Your `init.lua` applies either way. The *Get Neovim*
+  dialog downloads the official release, or installs an archive you downloaded yourself (for a
+  machine that is offline or behind a proxy), and checks it either way. A Neovim of your own,
+  0.13.0 or newer, can be named instead with `-Dneovim4eclipse.nvim`.
 - Eclipse 2024-12 (4.34) or newer, on Java 21 or newer.
 
 **Signed releases:** Eclipse asks whether to trust the key that signed the plug-in, *Neovim for
