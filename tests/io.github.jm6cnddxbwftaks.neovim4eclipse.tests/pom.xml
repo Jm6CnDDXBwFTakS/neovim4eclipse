@@ -408,9 +408,10 @@
     <!-- ./mvnw verify -Pgallery: runs only the tests tagged "gallery", which draw what the manual
          checks look at into target/gallery/: ChecksGalleryTest the dialogs and preference-page notes
          (index.html groups them by topic and says what to look for in each), SearchGalleryTest the
-         search highlights (search.html). Then a second test Eclipse, started with Eclipse's dark
-         theme (-cssTheme, as a user's Eclipse starts after choosing Dark), takes SearchGalleryTest's
-         pictures again ("galleryDark"), so search.html shows each in both themes. With the Java
+         search highlights (search.html), StatusGalleryTest the status rows and a float scrolled
+         sideways (status.html). Then a second test Eclipse, started with Eclipse's dark theme
+         (-cssTheme, as a user's Eclipse starts after choosing Dark), takes SearchGalleryTest's and
+         StatusGalleryTest's pictures again ("galleryDark"), so their pages show each in both themes. With the Java
          development tools (the Java editor's syntax colors under the highlights) and
          org.eclipse.ui.themes (the dark theme). CONTRIBUTING.md, under "Build and test". -->
     <profile>

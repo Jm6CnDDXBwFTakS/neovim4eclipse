@@ -200,8 +200,8 @@ class ManualChecksTest {
     }
 
     /**
-     * The cards sl-sideways and sl-layout open {@code wide.txt} as setup wrote it: its first line
-     * is 100 characters (sl-sideways puts the caret on column 90), and a second setup puts back
+     * The card sl-sideways opens {@code wide.txt} as setup wrote it: its first line
+     * is 100 characters (the card puts the caret on column 90), and a second setup puts back
      * what a tester or Eclipse's auto-save changed, so no card has to undo its own edits.
      */
     @Test

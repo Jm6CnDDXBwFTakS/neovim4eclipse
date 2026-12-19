@@ -126,7 +126,8 @@ text file and the Java editor into `search.html` (and, from the pinned plug-ins,
 floating windows and jump labels: [docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md), card `sh-colors`); the profile then starts a second test Eclipse
 with Eclipse's dark theme (`-cssTheme org.eclipse.e4.ui.css.theme.e4_dark`, as a user's Eclipse
 starts after choosing Dark), which takes those pictures again, so the page shows each in both
-themes. The profile adds the Java development tools and the theme plug-in to the test Eclipse. Whether any text is cut off, overlaps or hangs over a window's edge is not left
+themes. `StatusGalleryTest` does the same for the status rows of two editors side by side and a
+box under the caret in an editor scrolled sideways, into `status.html` (card `sl-pictures`). The profile adds the Java development tools and the theme plug-in to the test Eclipse. Whether any text is cut off, overlaps or hangs over a window's edge is not left
 to the eyes: `DialogLayoutTest` and `NeovimPageTest` (both `tests/swt`) check the
 same dialogs and notes with `LayoutCheck` (the fragment's `shared-swt/` folder) on every run. Only `-Pgallery` runs it (`-Pui` and `-Pall` leave it out); take it on each
 platform, since each draws its own fonts and spacing. The windows draw themselves into the

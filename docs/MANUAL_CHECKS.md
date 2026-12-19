@@ -58,7 +58,7 @@ itself (see below).
   no list of skipped cards, so `due` shows the same on every machine.
 - **`setup`** creates the folders under `~/var/n4e-checks` (`--root <folder>` for another place): a
   project `n4e-alpha` to import into Eclipse (with `notes.txt`, `float-prompt.lua` for
-  `fl-prompt`, and `wide.txt` for `sl-sideways` and `sl-layout`), the workspaces `ws1` and `ws2`,
+  `fl-prompt`, and `wide.txt` for `sl-sideways`), the workspaces `ws1` and `ws2`,
   and `xdg`, a plug-in folder of the checks' own. It leaves what is there and adds only what is
   missing; `launch` runs it too (but not a `new` launch), so a folder made before a card needed a
   new file gets it. `float-prompt.lua`, `blink.lua` and `wide.txt` are the tool's own and are
@@ -258,7 +258,7 @@ xattr -l ~/var/n4e-checks/xdg/neovim4eclipse-plugin/neovim/ma/bin/nvim
 
 - **On:** any
 - **Launch:** none
-- **Areas:** editor/SearchHighlighter.java, editor/NeovimHighlighter.java, editor/JumpLabelPainter.java, editor/SearchColors.java, editor/ThemeColorSource.java, util/OverlayColors.java, editor/GridCanvas.java, editor/NeovimPage*.java, editor/WindowPane.java, util/ViewText.java, core/HealthCheck.java, editor/NeovimWindowPanel.java, editor/FloatingWindows.java, util/FloatPlacement.java, util/GridSnapshot.java, /plugins/io.github.jm6cnddxbwftaks.neovim4eclipse/css/**, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/SearchGalleryTest.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/GalleryCamera.java
+- **Areas:** editor/SearchHighlighter.java, editor/NeovimHighlighter.java, editor/JumpLabelPainter.java, editor/SearchColors.java, editor/ThemeColorSource.java, util/OverlayColors.java, editor/GridCanvas.java, editor/NeovimPage*.java, editor/WindowPane.java, util/ViewText.java, core/HealthCheck.java, editor/NeovimWindowPanel.java, editor/FloatingWindows.java, util/FloatPlacement.java, util/GridSnapshot.java, /plugins/io.github.jm6cnddxbwftaks.neovim4eclipse/css/**, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/SearchGalleryTest.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/PairsPage.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/GalleryCamera.java
 
 Whether a color reads well is for a person to judge; the painting itself is tested
 (`SearchHighlighterTest`, `SearchHighlightingEndToEndTest`). The gallery takes the pictures in two
@@ -578,75 +578,96 @@ region*.
 
 ## Status line and command line
 
-### `sl-layout` Each editor's status line, the `:` line under it, and an open line on leaving
+### `sl-pictures` The status rows and a box scrolled sideways, in pictures
 
 - **On:** linux, macos, windows
-- **Launch:** normal
-- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineOnFocusLoss.java, util/StatusLines.java, core/lua/statusline.lua, core/lua/ui2.lua, core/lua/windows/floats.lua, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, editor/GridCanvas.java, util/CellMetrics.java, editor/TextColumns.java, util/ColumnStarts.java
+- **Launch:** none
+- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, util/StatusLines.java, core/lua/statusline.lua, core/lua/ui2.lua, core/lua/windows/floats.lua, core/lua/viewport.lua, editor/ViewportFollower.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, util/FloatWindow.java, editor/GridCanvas.java, util/CellMetrics.java, editor/TextColumns.java, util/ColumnStarts.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/StatusGalleryTest.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/PairsPage.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/GalleryCamera.java
 
 What the rows show and where are tested: the line itself (`status_line_spec.lua`,
 `StatusLinesTest`), the row and its margin (`StatusLineRowTest`, `StatusRowsTest`), both editors
 side by side, a message under the status line, `'cmdheight'` 0 with the `:` line, its Tab list,
 output and one key taking it away (`StatusBarEndToEndTest`; a page editor's in
-`MessagesPageEndToEndTest`), where ui2's windows lie (`FloatPlacementTest`, `GridsTest`), and an
-open line abandoned when a view takes the keyboard (`LineOnFocusLossTest`,
-`FloatingWindowsEndToEndTest`). How the rows look beside Eclipse's own editor frame, and another
-application taking the keyboard, need a person. Columns in an editor scrolled sideways are card
-`sl-sideways`. `editor/NeovimEditorController.java`, which makes the rows, is not among its files:
-it changes in most releases, and the tests above cover what it does for the rows.
+`MessagesPageEndToEndTest`), where ui2's windows lie (`FloatPlacementTest`, `GridsTest`), and a box
+under the cursor in an editor scrolled sideways (`FloatingWindowsEndToEndTest`, with the test
+font). How the rows look beside Eclipse's own editor frame, and whether the box sits under the
+caret with the system's own fonts, need a person. The gallery draws both, in a light and a dark
+test Eclipse (`StatusGalleryTest`), so a person looks at pictures instead of setting the editors
+up by hand. Per platform, since the fonts and the editor frame are the platform's.
+`editor/NeovimEditorController.java`, which makes the rows, is not among its files: it changes in
+most releases, and the tests above cover what it does for the rows.
 
-1. Open `n4e-alpha`'s `notes.txt`, type `:vsplit wide.txt` and Enter, so both show side by side.
-   Click the `wide.txt` tab, then the `notes.txt` tab.
-   ⇒ Each editor shows a status line under its text, naming its own file, and under it an empty
-   row. `notes.txt`'s is in Neovim's `StatusLine` colors, `wide.txt`'s in the dimmer
-   `StatusLineNC`; each reaches its editor's right edge, the ruler at the end (`notes.txt`'s
-   with `All` after the caret's line and column), and nothing of Eclipse's frame (tabs, scroll
-   bar, rulers) covers a row or is covered. (An editor Neovim has not shown yet, such as one
-   restored at start and never clicked into, has no line until its first click: it has no Neovim
-   window before that.)
-2. In `notes.txt`: `:echo "abc` (no <kbd>Enter</kbd>), switch to another application, switch back
-   to Eclipse.
-   ⇒ The line is still open, `:echo "abc`. <kbd>Esc</kbd> closes it. A click into `wide.txt`,
-   then `:q`, closes that editor again.
+```sh linux
+xvfb-run -a -s "-screen 0 1600x1000x24" ./mvnw verify -Pgallery -Dnvim.path=/path/to/nvim
+```
+
+```sh macos
+./mvnw verify -Pgallery -Dnvim.path=/path/to/nvim
+```
+
+```powershell windows
+.\mvnw.cmd verify -Pgallery "-Dnvim.path=C:\path\to\nvim.exe"
+```
+
+1. Open `tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/target/gallery/status.html` in a
+   browser.
+   ⇒ Each of the four pictures is there in the light and the dark theme, side by side.
+2. Look at each pair against the text above it.
+   ⇒ Each editor's status line names its own file and reaches its editor's right edge, the ruler
+   at the end, with an empty row under it, and nothing of Eclipse's frame (tabs, scroll bars,
+   rulers) covers a row or is covered. The active editor's line is in Neovim's `StatusLine`
+   colors, the other's in the dimmer `StatusLineNC`. In the enlarged picture around the caret, the
+   box's left edge is right under the red cell (the caret's character), not a character to its
+   left or right, nor above the line (where cells were once rounded to whole pixels, on macOS it
+   sat 18 points short at column 80; where they were counted from one average width, 2 points off
+   at column 249; columns now come from the text's own layout, `editor/TextColumns`).
 
 **Expect:** each step's result, after its ⇒.
 
-### `sl-sideways` A box under the caret and the sideways scroll, in an editor scrolled sideways
+### `sl-layout` An open `:` line kept when another application takes the keyboard
 
 - **On:** linux, macos, windows
 - **Launch:** normal
-- **Areas:** editor/ViewportFollower.java, editor/TextColumns.java, util/ColumnStarts.java, util/CellMetrics.java, editor/FloatingWindows.java, util/FloatPlacement.java, util/Grids.java, util/FloatWindow.java, editor/GridCanvas.java, editor/GridMouse.java, editor/NeovimWheel.java, util/WheelScroll.java, util/ViewportSize.java, core/lua/viewport.lua
+- **Areas:** editor/LineOnFocusLoss.java
 
-Tested: a box under the cursor in an editor scrolled sideways (`FloatingWindowsEndToEndTest`, with
-the test font), and the sideways wheel through a float that takes no mouse
-(`FloatingWindowsEndToEndTest`, `NeovimWheelTest`, with synthetic events). The system's own fonts,
-and a real touchpad's or mouse's sideways scroll (what each system reports is not measured
-everywhere), need a person. Kept apart from `sl-layout` so that a change to the sideways scroll or
-the wheel does not make the status rows due, nor the other way round. The columns and the floats'
-placement serve both cards, so their files are in both. `editor/NeovimEditorController.java`,
-which hands the wheel to Neovim, is not among them: it changes in most releases, and the tests
-above cover its part.
+An open `:` line is abandoned when an Eclipse view takes the keyboard, and kept when Eclipse's
+window loses it (`LineOnFocusLossTest`, `FloatingWindowsEndToEndTest`). Another application
+taking the keyboard is the system's to report, which a test cannot cause, so it needs a person.
+The one decision is `editor/LineOnFocusLoss`'s (Eclipse has no active window after the keyboard
+left); drawing the line is ui2's and tested (`StatusBarEndToEndTest`), so ui2's files are not
+among this card's. How the rows look is card `sl-pictures`.
 
-1. Open `n4e-alpha`'s `wide.txt`: its first line is 100 characters, wide and narrow ones mixed,
-   where columns counted from one average width would drift (`ManualChecks.java setup` writes it
-   at every launch, so nothing typed here outlives the card). Put the caret on that line's column
-   90 (with the editor narrower than that, try more than one way: `90|`, `$` then `10h`, the
-   scroll bar then `l`) and type
-   `:lua vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, {relative = 'cursor', row = 1, col = 0, width = 6, height = 1, border = 'single'})`
-   <kbd>Enter</kbd>.
-   ⇒ The little box's left edge is right under the caret's character, each way, not a few
-   characters to its left or right, nor above the line (where cells were once rounded to whole pixels, on macOS it sat 18 points
-   short at column 80; where they were counted from one average width, 2 points off at column 249;
-   columns now come from the text's own layout, `editor/TextColumns`). Close it with `:fclose!` (a
-   plain `:fclose` closes one of ui2's own windows, which lie above it, and leaves the box; ui2
-   opens its own again).
-2. On the same line, in Normal mode, scroll sideways a few notches each way with the touchpad,
-   a mouse's sideways wheel, or Shift+wheel, over the text. Then
+1. Open `n4e-alpha`'s `notes.txt`, type `:echo "abc` (no <kbd>Enter</kbd>), switch to another
+   application, switch back to Eclipse.
+   ⇒ The line is still open, `:echo "abc`. <kbd>Esc</kbd> closes it.
+
+**Expect:** each step's result, after its ⇒.
+
+### `sl-sideways` The sideways scroll of a touchpad or a mouse, in an editor scrolled sideways
+
+- **On:** linux, macos, windows
+- **Launch:** normal
+- **Areas:** editor/ViewportFollower.java, editor/GridMouse.java, editor/NeovimWheel.java, util/WheelScroll.java, util/ViewportSize.java, core/lua/viewport.lua, editor/FloatingWindows.java, util/FloatWindow.java
+
+Tested: the sideways wheel through a float that takes no mouse (`FloatingWindowsEndToEndTest`,
+`NeovimWheelTest`, with synthetic events). A real touchpad's or mouse's sideways scroll (what each
+system reports is not measured everywhere) needs a person. A box under the caret in an editor
+scrolled sideways is card `sl-pictures`. Kept apart from it so that a change to the wheel does not
+make the pictures due, nor the other way round; the floats' wheel (`editor/FloatingWindows`,
+`util/FloatWindow.mouseFallsThrough`) serves both, so it is in both. `editor/NeovimEditorController.java`, which hands
+the wheel to Neovim, is not among its files: it changes in most releases, and the tests above
+cover its part.
+
+1. Open `n4e-alpha`'s `wide.txt`: its first line is 100 characters (`ManualChecks.java setup`
+   writes it at every launch). With the editor narrower than that line, type `90|`, so the
+   editor is scrolled sideways. In Normal mode,
+   scroll sideways a few notches each way with the touchpad, a mouse's sideways wheel, or
+   Shift+wheel, over the text. Then
    `:lua vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, {relative = 'cursor', row = 1, col = 0, width = 6, height = 1, border = 'single', focusable = false})`
    <kbd>Enter</kbd> and scroll sideways the same way with the pointer over the box.
    ⇒ Both times the text scrolls sideways, a few columns per notch, and the caret stays in view
    (Neovim drags it along, as with `zl`); the box does not swallow the scroll. `:fclose!` closes
-   the box.
+   the box (a plain `:fclose` closes one of ui2's own windows, which lie above it).
 
 **Expect:** each step's result, after its ⇒.
 

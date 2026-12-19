@@ -841,9 +841,9 @@ public final class ManualChecksTool {
                 vim.cmd.startinsert()
                 """);
         // A line wider than most editors, of wide and narrow letters mixed ("Wil1." 20 times, 100
-        // characters), for the cards sl-sideways (a box under the caret at column 90, with the
-        // system's own font: columns counted from one average width would drift along it) and
-        // sl-layout (the second editor beside notes.txt). Written every time, as float-prompt.lua:
+        // characters), for the card sl-sideways (the editor scrolled sideways by 90|; the same
+        // text as StatusGalleryTest's, whose box under the caret at column 90 shows whether columns
+        // drift with the system's own font). Written every time, as float-prompt.lua:
         // a card then opens it as it is, with nothing typed, so neither a tester's edit nor
         // Eclipse's auto-save can leave a changed file for the next run, and no card creates a
         // file of its own that another card (sp-splits' new ideas.txt) would find already there.

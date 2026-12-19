@@ -82,6 +82,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - For contributors: a test tagged `network` (`NeovimDownloadLiveTest`, in `-Pall`) downloads the
   pinned Neovim from GitHub with Get Neovim's own code, installs and runs it. The manual check
   `gn-download` keeps the dialog's part, so a new Neovim release no longer makes it due.
+- For contributors: the gallery (`-Pgallery`) draws the status rows of two editors side by side and
+  a box under the caret in an editor scrolled sideways, light and dark (`status.html`), for the new
+  manual check `sl-pictures`. `sl-layout` and `sl-sideways` keep only what a picture cannot show:
+  another application taking the keyboard, and a real touchpad's sideways scroll.
 
 ### Fixed
 

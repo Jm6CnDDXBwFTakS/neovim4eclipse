@@ -7,9 +7,9 @@ import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.wait
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.core.resources.IFile;
@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.gallery.GalleryCamera;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.gallery.PairsPage;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.PinnedPlugins;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PageKind;
@@ -638,55 +639,30 @@ class SearchGalleryTest extends EndToEndTestBase {
         return drawn;
     }
 
-    /** Writes {@code search.html}: each picture in the themes taken so far, side by side. */
+    /** Writes {@code search.html}: each picture in the themes taken so far, side by side ({@link PairsPage}). */
     private void writePage() throws IOException {
-        StringBuilder body = new StringBuilder();
+        List<PairsPage.Row> rows = new ArrayList<>();
         for (Picture p : PICTURES) {
-            body.append("<h2>").append(escape(p.title())).append("</h2>\n<p>").append(escape(p.lookFor())).append("</p>\n<div class=\"pair\">");
+            List<PairsPage.Cell> cells = new ArrayList<>();
             for (String t : List.of("light", "dark")) {
                 String file = file(t, p.name());
-                body.append("<figure><figcaption>").append(t).append("</figcaption>");
-                body.append(Files.exists(out.resolve(file))
+                cells.add(new PairsPage.Cell(t, Files.exists(out.resolve(file))
                         ? GalleryCamera.img(out.resolve(file), escape(p.title()) + ", " + t + " theme")
                         : p.name().equals(LABELS) && PinnedPlugins.find("flash").isEmpty()
                                 ? "<p class=\"missing\">not taken: flash is not fetched (" + PinnedPlugins.HOW + ")</p>"
                         : p.name().startsWith(WHICH_KEY) && whichKey.isEmpty()
                                 ? "<p class=\"missing\">not taken: which-key is not fetched (" + PinnedPlugins.HOW + "; "
                                         + "docs/MANUAL_CHECKS.md, card sh-colors)</p>"
-                                : "<p class=\"missing\">not taken (the " + t + " run did not run or failed)</p>");
-                body.append("</figure>");
+                                : "<p class=\"missing\">not taken (the " + t + " run did not run or failed)</p>"));
             }
-            body.append("</div>\n");
+            rows.add(new PairsPage.Row(p.title(), p.lookFor(), cells));
         }
-        String page = """
-                <!doctype html>
-                <html lang="en"><head><meta charset="utf-8">
-                <meta name="viewport" content="width=device-width,initial-scale=1">
-                <title>Search Highlighting Gallery</title>
-                <style>
-                :root { --bg: #f7f7f4; --fg: #1d1f1c; --muted: #5d6259; --line: #d9dbd3; --card: #ffffff; }
-                @media (prefers-color-scheme: dark) { :root { --bg: #171916; --fg: #e8e9e4; --muted: #a3a89d;
-                  --line: #33362f; --card: #20231f; color-scheme: dark } }
-                body { background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; margin: 0;
-                  padding-block: 24px; padding-left: max(16px, env(safe-area-inset-left, 0px));
-                  padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-                main { max-width: 1500px; margin: 0 auto; }
-                h2 { font-size: 1rem; margin: 28px 0 4px; border-top: 1px solid var(--line); padding-top: 14px; }
-                p { max-width: 70ch; margin: 0 0 10px; color: var(--muted); }
-                .pair { display: flex; flex-wrap: wrap; gap: 16px; }
-                figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 6px;
-                  padding: 10px; min-width: 0; }
-                figcaption { font-weight: 600; margin-bottom: 6px; }
-                img { max-width: 100%; height: auto; display: block; }
-                .missing { font-style: italic; }
-                </style></head><body><main>
-                <h1>Search highlighting in a light and a dark theme</h1>
-                <p>Taken by SearchGalleryTest (-Pgallery), manual check sh-colors. Back to the <a href="index.html">gallery</a>.</p>
-                """ + body + "</main></body></html>\n";
-        Files.writeString(out.resolve("search.html"), page, StandardCharsets.UTF_8);
+        PairsPage.write(out, "search.html", "Search Highlighting Gallery", "Search highlighting in a light and a dark theme",
+                "Taken by SearchGalleryTest (-Pgallery), manual check sh-colors. Back to the <a href=\"index.html\">gallery</a>.",
+                rows);
     }
 
     private static String escape(String text) {
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
+        return PairsPage.escape(text);
     }
 }
