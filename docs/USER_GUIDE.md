@@ -417,10 +417,14 @@ Linux and macOS, no editor opens on a device, whether from `:e`, `:split`, a jum
 Eclipse would try to read all of it, and `/dev/zero` would stall it until its memory ran out. On
 Linux that includes files under `/proc` and `/sys`, since some have no end (`/proc/self/pagemap`), so
 read `/proc/cpuinfo` in a terminal. `:e` and `:split` refuse a pipe too. A jump or a plug-in's window
-on any of these shows an empty buffer: nothing is read, since such a read may never end. On Windows, `:e` and `:split` refuse its device names (`NUL`, `CON`, `COM1` and
-the like, in any folder and with any extension) and a link to one, since what you saved there would
-go to the device. An existing file with such a name and an extension, like `NUL.txt` on Windows 11,
-still opens.
+on any of these shows an empty buffer: nothing is read, since such a read may never end. `:vimgrep`
+(and `:grep` where `'grepprg'` is `internal`) skips them too and searches the rest: a pipe, or a
+link a cloned repository can hold to `/dev/fd/<n>`, made it wait forever, in plain Neovim as well.
+`:noautocmd vimgrep` skips the plug-in's read along with every autocommand, so it still waits on a
+pipe. On Windows, `:e` and `:split` refuse its device names (`NUL`, `CON`, `COM1` and the like, in
+any folder and with any extension) and a link to one, since what you saved there would go to the
+device. An existing file with such a name and an extension, like `NUL.txt` on Windows 11, still
+opens.
 
 After a restart, Eclipse brings the stacks back as it does any layout you dragged.
 
@@ -1189,10 +1193,11 @@ your filetype plugins (and language servers they may start) do not run in the em
 holds for any file Neovim reaches by itself too (`gf`, `'A`, a quickfix entry), in a project or
 not: the plug-in reads it for Neovim, without filetype detection, and Eclipse opens its editor (a
 file outside the open projects by its location, as *File › Open File...* does). Help pages are
-Neovim's own ([docs/design/BUFFER_NUMBERS.md](design/BUFFER_NUMBERS.md)). One exception: to search files,
-`:vimgrep` reads them itself, filetype detection included, so the files it matched get their
-filetype (and a language server started from `FileType` may attach to its first match) before
-Eclipse opens their editors.
+Neovim's own ([docs/design/BUFFER_NUMBERS.md](design/BUFFER_NUMBERS.md)). `:vimgrep` reads the
+files it searches the same way, so they get no filetype, and no `BufReadPre` or `BufReadPost` of
+yours runs for them; only `:read`'s own events, `FileReadPre` and `FileReadPost`, do, so that
+compressed files (`notes.txt.gz`, through Neovim's gzip plug-in) are still searched as text. A help
+page that `:vimgrep` matched first therefore opens without help's filetype and highlighting.
 
 ## Macros (`q`)
 

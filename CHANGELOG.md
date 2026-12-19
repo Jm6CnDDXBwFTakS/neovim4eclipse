@@ -21,6 +21,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Changed
 
+- `:vimgrep` reads the files it searches as `gf` reads a project file: they get no filetype (so no
+  language server starts on its first match), and no `BufReadPre` or `BufReadPost` runs for them.
+  `:read`'s `FileReadPre` and `FileReadPost` do, so compressed files (`.gz`, `.xz`...) are still
+  searched as text.
 - *Get Neovim* installs Neovim 0.13.0, which is also the oldest the plug-in runs (it was 0.12.7).
   After updating the plug-in, Eclipse offers *Get Neovim* at its next start.
 - What Neovim 0.13 changes, the plug-in follows:
@@ -72,6 +76,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - On Windows with Neovim 0.13, harpoon keeps a file by its whole path rather than its path from the
   project's root, as in a terminal: Neovim 0.13 names files with `/` there, which plenary does not
   shorten (User Guide, "Splits").
+
+### Fixed
+
+- `:vimgrep` (and `:grep` where `'grepprg'` is `internal`) over a folder holding a pipe, or a link
+  to `/dev/fd/<n>` (one a cloned repository can hold), no longer waits forever: it skips such a file and searches the rest, as `gf` and `:b` do.
 
 ## [0.3.11] - 2026-12-11
 

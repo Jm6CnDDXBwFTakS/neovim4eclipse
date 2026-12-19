@@ -108,11 +108,12 @@ end)
 
 -- :vimgrep makes the buffers of the files it matched while it searches, without BufNew, and its
 -- jump into one fires only BufAdd before the read (Neovim 0.12.6). Found on macOS 2026-10-30: the
--- buffers had no hook, and Eclipse opened no editor. What the hook cannot prevent: to search a file,
--- :vimgrep loads it itself, filetype detection included, so the matched buffers keep a filetype; and
--- the first match stays loaded from that search (without a swap file: the search makes none). A
--- later jump (:cnext) is read by the hook, without the filetype the search gave the buffer: Neovim
--- would fire FileType for it after the read (Neovim 0.13). Both go to Eclipse to open their editors.
+-- buffers had no hook, and Eclipse opened no editor. The search reads each file through the hook's
+-- read too (project_files.lua, ":vimgrep's search"), so no BufReadPre, BufReadPost or filetype
+-- detection runs, and the first match stays loaded from that read (without a swap file: the search
+-- makes none). Neovim then fires FileType for it, with no filetype, which no filetype plug-in or
+-- language server answers. A later jump (:cnext) is read by the hook. Both go to Eclipse to open
+-- their editors.
 t.test(':vimgrep and :cnext into project files: Eclipse gets each file; :cnext reads by the hook', function()
   local root = project()
   vim.o.updatecount = 200 -- nvim -l starts with swap files off (0), a normal Neovim with 200
@@ -122,9 +123,12 @@ t.test(':vimgrep and :cnext into project files: Eclipse gets each file; :cnext r
   vim.cmd.lcd(vim.fn.fnameescape(root))
   vim.cmd.bwipeout() -- start with no buffer of either file, as after a fresh start
   t.forget()
+  local searched = reads()
   vim.cmd('silent vimgrep /B/ src/*.java')
   local a = vim.api.nvim_get_current_buf()
   t.same_file(file(root, 'src', 'A.java'), vim.api.nvim_buf_get_name(a))
+  t.eq({ 'FileType:A.java' }, searched, 'no BufReadPre or BufReadPost; FileType only for the kept first match')
+  t.eq('', vim.bo[a].filetype, 'no filetype detected, so none for a language server to attach to')
   t.eq(false, vim.bo[a].swapfile, 'the first match, loaded by the search: no swap file')
   t.eq({}, vim.fn.glob(vim.o.directory .. '*', true, true), 'the search\'s swap file is gone')
   local entered = t.sent('eclipse_buf_enter')
@@ -135,7 +139,7 @@ t.test(':vimgrep and :cnext into project files: Eclipse gets each file; :cnext r
   local b = vim.api.nvim_get_current_buf()
   t.same_file(file(root, 'src', 'B.java'), vim.api.nvim_buf_get_name(b))
   t.eq({}, seen, ':cnext: read by the hook, no BufReadPre, BufReadPost or FileType')
-  t.eq('', vim.bo[b].filetype, 'not the one the search detected')
+  t.eq('', vim.bo[b].filetype)
   entered = t.sent('eclipse_buf_enter')
   t.eq(vim.api.nvim_buf_get_name(b), entered[#entered][4], 'its file, for Eclipse to open its editor')
 end)
@@ -437,6 +441,158 @@ t.test('a refused file that is an ordinary one by now is read, with the global a
     assert(vim.deep_equal({ 'text' }, vim.api.nvim_buf_get_lines(0, 0, -1, false)), 'read')
     assert(vim.bo.autoread == nil and vim.go.autoread, 'no local value left')
   ]])
+end)
+
+--- The search's global BufReadCmd (project_files.lua, ":vimgrep's search"), where one is there.
+local function search_reads()
+  local found = {}
+  for _, au in ipairs(vim.api.nvim_get_autocmds({ group = 'neovim4eclipse_projects', event = 'BufReadCmd' })) do
+    if not au.buflocal and au.pattern == '*' then
+      found[#found + 1] = au
+    end
+  end
+  return found
+end
+
+-- :vimgrep opened each file it searched itself, before any autocommand but a BufReadCmd could look:
+-- over a pipe, or a link to Neovim's own pipe from Eclipse (/dev/fd/10 on Linux), it never ended,
+-- in plain Neovim too. Its search now reads through the hook's read, which skips a file whose read
+-- may never end. In a child Neovim, as above, whose standard input is a pipe nothing writes to.
+for _, kind in ipairs(ENDLESS) do
+  t.test(':vimgrep skips ' .. kind[1] .. ' and searches the files after it', function()
+    if vim.fn.has('win32') == 1 then
+      t.skip('Windows has no such files')
+    end
+    local root = project()
+    local path = file(root, 'endless.txt')
+    local made = kind[2](path)
+    if not made then
+      t.skip('this system cannot make ' .. kind[1])
+    end
+    vim.env.ENDLESS = type(made) == 'string' and made or path
+    vim.env.ORDINARY = file(root, 'src', 'A.java')
+    t.child_neovim([[
+      vim.cmd('silent! vimgrep /see/j ' .. vim.fn.fnameescape(vim.env.ENDLESS) .. ' '
+        .. vim.fn.fnameescape(vim.env.ORDINARY))
+      local found = vim.fn.getqflist()
+      assert(#found == 1 and found[1].text == 'see B.java', 'the ordinary file was searched: ' .. vim.inspect(found))
+      for _, au in ipairs(vim.api.nvim_get_autocmds({ group = 'neovim4eclipse_projects', event = 'BufReadCmd' })) do
+        assert(au.buflocal or au.pattern ~= '*', 'the search\'s read ends with the search')
+      end
+    ]])
+  end)
+end
+
+-- :grep is the same search where 'grepprg' is "internal", and got the same read.
+t.test(':grep with \'grepprg\' internal skips a pipe as :vimgrep does', function()
+  if vim.fn.has('win32') == 1 then
+    t.skip('Windows has no pipes among its files')
+  end
+  local root = project()
+  local pipe = file(root, 'endless.txt')
+  t.eq(0, vim.system({ 'mkfifo', pipe }):wait().code)
+  vim.env.ENDLESS = pipe
+  vim.env.ORDINARY = file(root, 'src', 'A.java')
+  t.child_neovim([[
+    vim.o.grepprg = 'internal'
+    vim.cmd('silent! grep /see/j ' .. vim.fn.fnameescape(vim.env.ENDLESS) .. ' ' .. vim.fn.fnameescape(vim.env.ORDINARY))
+    local found = vim.fn.getqflist()
+    assert(#found == 1 and found[1].text == 'see B.java', 'the ordinary file was searched: ' .. vim.inspect(found))
+  ]])
+end)
+
+-- The search's read is `nested` (for :read's events), so options it set with vim.bo fired
+-- OptionSet: a user's OptionSet ran four times for every file searched.
+t.test('the search\'s read fires no OptionSet', function()
+  local root = project()
+  local set = {}
+  vim.api.nvim_create_autocmd('OptionSet', { callback = function(ev)
+    set[#set + 1] = ev.match
+  end })
+  vim.cmd('silent vimgrep /class/j ' .. vim.fn.fnameescape(file(root, 'src', 'B.java')))
+  t.eq(1, #vim.fn.getqflist(), 'searched')
+  t.eq({}, set)
+end)
+
+-- An unloaded buffer keeps its 'filetype', and Neovim fires FileType for it when it is loaded
+-- again, after the hook's read: so the hook clears it first, without autocommands.
+t.test('a project file loaded again has no filetype it had before, and no FileType', function()
+  local root = project()
+  vim.cmd.edit(vim.fn.fnameescape(file(root, 'src', 'B.java')))
+  local b = vim.api.nvim_get_current_buf()
+  vim.cmd('noautocmd setlocal filetype=java') -- as :setf java would, unheard here
+  vim.cmd.enew()
+  vim.cmd('bunload ' .. b)
+  local seen = reads()
+  vim.cmd('buffer ' .. b)
+  t.eq({ 'class B {', '\tint x;', '}' }, vim.api.nvim_buf_get_lines(b, 0, -1, false))
+  t.eq('', vim.bo[b].filetype)
+  t.eq({}, seen, 'no FileType java')
+end)
+
+-- The search's read lets :read's own events run (FileReadPre, FileReadPost), so a reader of
+-- compressed files still decodes them for the search, as Neovim's gzip plug-in does: before, the
+-- search read them with Neovim's own read. Neovim's decoding of line endings stays (`++edit`).
+t.test(':vimgrep searches a compressed file through :read\'s events, without BufReadPost or a filetype', function()
+  if vim.fn.executable('gzip') == 0 then
+    t.skip('no gzip program here')
+  end
+  local root = project()
+  vim.cmd('runtime plugin/gzip.vim') -- as a normal start loads it
+  local gz = file(root, 'notes.txt.gz')
+  local packed = vim.system({ 'gzip', '-c' }, { stdin = 'a needle in the archive\n', text = false }):wait()
+  t.eq(0, packed.code, 'gzip made the archive')
+  local out = assert(io.open(gz, 'wb'))
+  out:write(packed.stdout)
+  out:close()
+  local crlf = file(root, 'dos.txt')
+  out = assert(io.open(crlf, 'wb'))
+  out:write('a needle with Windows line endings\r\n')
+  out:close()
+  -- Not gzip data: gzip's FileReadPost fails, which must not stop it before it puts back the
+  -- global options it changed ('cpoptions' lost its a and A).
+  local bad = file(root, 'bad.txt.gz')
+  vim.fn.writefile({ 'not gzip data' }, bad)
+  local cpo, patchmode = vim.o.cpoptions, vim.o.patchmode
+  local seen = reads()
+  vim.cmd('silent vimgrep /needle/j ' .. vim.fn.fnameescape(bad) .. ' ' .. vim.fn.fnameescape(gz) .. ' '
+    .. vim.fn.fnameescape(crlf))
+  local texts = {}
+  for _, item in ipairs(vim.fn.getqflist()) do
+    texts[#texts + 1] = item.text
+  end
+  t.eq({ 'a needle in the archive', 'a needle with Windows line endings' }, texts, 'decompressed; no \\r left')
+  t.eq({}, seen, 'no BufReadPre, BufReadPost or FileType')
+  t.eq({}, search_reads(), 'the search\'s read ends with the search')
+  t.eq(cpo, vim.o.cpoptions, "gzip put 'cpoptions' back")
+  t.eq(patchmode, vim.o.patchmode, "and 'patchmode'")
+end)
+
+-- A :vimgrep that stops before QuickFixCmdPost takes the search's read away too, as it does the
+-- 'swapfile' it turned off: from a scheduled callback. Here a QuickFixCmdPre of the user's, which
+-- runs after the plug-in's, fails: Neovim then ends the command without searching or QuickFixCmdPost.
+t.test('the search\'s read ends with a :vimgrep that stopped before QuickFixCmdPost', function()
+  local root = project()
+  local post = false
+  local mine = vim.api.nvim_create_augroup('spec_stops_vimgrep', {})
+  vim.api.nvim_create_autocmd('QuickFixCmdPost', { group = mine, callback = function()
+    post = true
+  end })
+  vim.api.nvim_create_autocmd('QuickFixCmdPre', { group = mine, callback = function()
+    error('stopped by the user\'s autocommand')
+  end })
+  local ok = pcall(vim.cmd, 'silent vimgrep /see/j ' .. vim.fn.fnameescape(file(root, 'src', 'A.java')))
+  vim.api.nvim_del_augroup_by_id(mine)
+  t.eq(false, ok, 'the command failed')
+  t.eq(false, post, 'no QuickFixCmdPost')
+  t.wait_for('the search\'s read to end', function()
+    return #search_reads() == 0
+  end)
+  -- And a later :edit reads as before: by the hook, without the search's events.
+  local seen = reads()
+  vim.cmd.edit(vim.fn.fnameescape(file(root, 'src', 'B.java')))
+  t.eq({ 'class B {', '\tint x;', '}' }, vim.api.nvim_buf_get_lines(0, 0, -1, false))
+  t.eq({}, seen)
 end)
 
 --- A file:// link to path, as a README or a generated page writes one: `/` separators, a slash

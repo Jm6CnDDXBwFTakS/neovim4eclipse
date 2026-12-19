@@ -325,9 +325,13 @@ sends the open projects' folders and linked folders (at the first attach, and ag
 or links come or go), and `LuaScripts.PROJECT_FILES` gives every buffer inside one, found by
 comparing resolved paths on `BufNew` (and on `BufAdd` for a buffer `BufNew` did not check:
 `:vimgrep` makes its matches' buffers without it), a buffer-local `BufReadCmd` that reads only the
-text (with `'swapfile'` off, so a stale swap file cannot stop it at E325). The one exception is
-`:vimgrep`, which reads every file it searches itself, filetype detection included; its first match
-stays loaded from that read. The search makes no swap files (`QuickFixCmdPre` turns the global
+text (with `'swapfile'` off, so a stale swap file cannot stop it at E325). `:vimgrep`'s search
+reads through the same read: from `QuickFixCmdPre` to `QuickFixCmdPost` a global `BufReadCmd`
+(the search's buffers get no `BufNew`, and Neovim opens a file before any other event) reads each
+file it searches, skips one whose read may never end (a pipe, a link to `/dev/fd/<n>`: Neovim
+opened it and waited forever), and lets `:read`'s `FileReadPre` and `FileReadPost` run, so that
+Neovim's gzip plug-in still decodes a compressed file for the search; its first match stays loaded
+from that read. The search makes no swap files (`QuickFixCmdPre` turns the global
 `'swapfile'` off until `QuickFixCmdPost`): where one could not be made (E303), Neovim stopped at a
 prompt for every file searched. `eclipse_buf_enter` carries such a
 buffer's file as its fourth value, for Eclipse to open; a background job finds and refreshes the
@@ -1696,8 +1700,8 @@ its own (`KeyRouter` keeps the key from starting a completion only to spare the 
 every buffer). A modeline may set global options, and some change what a completion does: with
 `` ` `` and the space added to `'isfname'`, `Ctrl-X Ctrl-F` takes a line's `` `...` `` for a file
 name, and completing a file name runs that in the shell. Off as an option, not per read: Neovim
-reads file text on many routes (the plug-in's own reads, the first match of `:vimgrep`, an
-archive's listing, a help page), and the option is where all of them end.
+reads file text on many routes (the plug-in's own reads, an archive's listing, a help page), and
+the option is where all of them end.
 
 **Neovim's readers of URLs and archives never load** (`util/NvimExecutable.READERS_OFF`, set by
 the `--cmd` Neovim is started with, before any config): netrw, the `http://` reader, `zip.lua`,

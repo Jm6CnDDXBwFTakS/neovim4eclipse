@@ -64,10 +64,14 @@ What stays as in Vim, because it takes a key you press on purpose or your own se
   cursor), `gx` (the system's handler for the link under the cursor), `:make`. `:terminal` opens
   Eclipse's Terminal with a shell instead, and runs no command typed after it; a terminal a
   plug-in or a mapping starts runs its program in Neovim, with a message naming it.
-- `:vimgrep` reads the files it searches itself, with filetype detection.
-- Three bundled Neovim plug-ins are still loaded: `gzip` (a compressed file Neovim reads itself is
-  unpacked with the system's `gzip`), `editorconfig` (a repository's `.editorconfig` may set
-  indent, line-ending and text-width options) and the `man://` reader of manual pages.
+- `:vimgrep` (and `:grep` where `'grepprg'` is `internal`) reads the files it searches through the
+  plug-in's read, without filetype detection or modelines, and skips a pipe or a link to one; only
+  `:read`'s `FileReadPre` and `FileReadPost` run, so a compressed file is unpacked with the
+  system's `gzip` for the search. `:noautocmd vimgrep` skips that read and reads as Neovim does.
+- Three bundled Neovim plug-ins are still loaded: `gzip` (a compressed file that Neovim reads, or
+  that `:vimgrep` searches, is unpacked with the system's `gzip`), `editorconfig` (a repository's
+  `.editorconfig` may set indent, line-ending and text-width options) and the `man://` reader of
+  manual pages.
 - Your own `init.lua` and the plug-ins it loads run with your rights, as in any Neovim.
 - The page editors (`:help`, `:messages`, `:checkhealth`) are read-only windows of your own
   Neovim, so your config and plug-ins act there as in any of your windows, with the same switches

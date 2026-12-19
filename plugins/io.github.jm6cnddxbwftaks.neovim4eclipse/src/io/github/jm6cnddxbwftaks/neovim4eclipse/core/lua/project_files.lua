@@ -23,7 +23,7 @@
 -- the buffers of the files it matched while it searches, without `BufNew`, and its jump into one
 -- fires only `BufAdd` before the read (found 2026-10-30, on macOS: `:vimgrep` into closed files
 -- opened no editor; any system, for files without a buffer yet). Its first match is loaded by the
--- search itself, so the hook cannot read it.
+-- search itself, through the search's read (below).
 --
 -- `:vimgrep`'s search, without swap files. To search a file, `:vimgrep` loads it into a buffer of
 -- its own, made with the global `'swapfile'` and given a swap file before any autocommand runs.
@@ -40,6 +40,28 @@
 -- match a junction, an 8.3 name or a folder named `$HOME` on Windows (BUFFER_NUMBERS.md, X18d).
 -- Example: `gf` on `src/B.java` in `/ws/app/A.java`, and on `/etc/hosts`, is read by the hook;
 -- `:help` reads `$VIMRUNTIME/doc/help.txt` as Neovim does.
+--
+-- `:vimgrep`'s search (also `:grep` where `'grepprg'` is `internal`), read by the hook's read too.
+-- The buffers it searches in get no `BufNew`, so no buffer-local hook: only a global `BufReadCmd`
+-- comes before Neovim opens the file, and Neovim opened it before anything else could look
+-- (`BufReadPre` comes after the open). Opening a pipe
+-- waits until something writes to it, so a `:vimgrep` over a folder holding a pipe, or a link to
+-- one, never ended; a cloned repository can hold such a link: to `/dev/fd/<n>`, where n is one of
+-- Neovim's own pipes (10 on Linux and 4 on macOS was its pipe from Eclipse, when tried). In plain
+-- Neovim too (0.12.7 and 0.13.0).
+-- So from `QuickFixCmdPre` to `QuickFixCmdPost` (a scheduled callback too, as for `'swapfile'`)
+-- a global `BufReadCmd` reads each searched file with the hook's read: one whose read may never end
+-- (ends) stays empty and is not searched. The one difference from the hook's read: `:read`'s own
+-- events, `FileReadPre` and `FileReadPost`, run (the autocommand is `nested` for them), so that a
+-- reader of compressed files still decodes them for the search: Neovim's gzip plug-in handles both
+-- `:read` and `:edit` (`*.gz`, `*.bz2`, `*.xz`, `*.zst`...). No `BufReadPre`, `BufReadPost` or
+-- filetype detection runs, as for the hook: plug-ins that set themselves up for a buffer (a git
+-- sign column, a language server on the first match's `FileType`) no longer do for buffers the
+-- search throws away. A help page the search matched first stays loaded as this read left it,
+-- without help's filetype (a later jump into a help page reads it as Neovim does). Not for
+-- `:noautocmd vimgrep`, which skips every autocommand, this one too: it reads as Neovim does, and a
+-- pipe still stops it. Example: `:vimgrep /TODO/ **/*` in a project with `notes.txt.gz` and a link
+-- `tty -> /dev/fd/10` searches the text inside the archive and skips the link.
 --
 -- The read. `'swapfile'` off first: with a swap file left by an earlier Neovim, the read would stop
 -- at the E325 question, which nothing can answer under `noautocmd` (X18c). Nothing for a file that
@@ -137,9 +159,18 @@ local function ends(name)
   return true
 end
 
-local function read(ev)
+-- Sets buffer-local options without OptionSet. The search's read runs `nested` (see above), where
+-- `vim.bo` would fire it: a user's `OptionSet *` then ran four times for every file searched.
+local function quietly(buf, settings)
+  vim.api.nvim_buf_call(buf, function()
+    vim.cmd('noautocmd setlocal ' .. settings)
+  end)
+end
+
+-- `events`: let `:read` run its FileReadPre and FileReadPost (the search's read; see above).
+local function read(ev, events)
   local buf = ev.buf
-  vim.bo[buf].swapfile = false -- first: a stale swap file would stop the read at E325
+  quietly(buf, 'noswapfile') -- first: a stale swap file would stop the read at E325
   -- A document's buffer: its own hook asks Eclipse for the text (DOCUMENT_BUFFER_MODULE). Known
   -- by the module's record (is_document) as well as by 'acwrite': during :edit! the buffer is
   -- read with 'buftype' '' (its BufUnload set it, to keep the marks), and this hook runs first.
@@ -179,11 +210,11 @@ local function read(ev)
   if not vim.bo[buf].modifiable or vim.api.nvim_buf_line_count(buf) > 1 or (first and first ~= '') then
     return
   end
-  -- No filetype either: a buffer :vimgrep searched keeps the filetype its search detected when the
-  -- search unloads it, and Neovim fires FileType for that kept filetype when the buffer is loaded
-  -- again (:cnext into it), after this read or a refusal below, as if Neovim had read the file (see "Why" above).
-  -- Cleared without autocommands, so nothing hears it. Example: :vimgrep /B/ src/*.java, then
-  -- :cnext into B.java: no FileType java, filetype ''.
+  -- No filetype either: an unloaded buffer keeps its 'filetype', and Neovim fires FileType for it
+  -- when the buffer is loaded again, after this read or a refusal below, as if Neovim had read the
+  -- file (see "Why" above). One set by hand (`:setf java`) or by a read of Neovim's before the hook
+  -- (an external `:grep`'s file) would start a language server. Cleared without autocommands, so
+  -- nothing hears it. Example: `:setf java`, `:bunload`, `:b B.java`: no FileType java, filetype ''.
   vim.api.nvim_buf_call(buf, function()
     vim.cmd('noautocmd setlocal filetype= syntax=')
   end)
@@ -198,14 +229,19 @@ local function read(ev)
   end
   -- No modeline of the file applies (NO_MODELINES says why). Said for this buffer
   -- too, should the user have turned 'modeline' on again: this read is the plug-in's.
-  vim.bo[buf].modeline = false
   local saved = vim.bo[buf].undolevels
-  vim.bo[buf].undolevels = -1
-  local ok, err = pcall(vim.cmd, 'lockmarks keepalt noautocmd silent read ++edit ' .. vim.fn.fnameescape(name))
+  quietly(buf, 'nomodeline undolevels=-1')
+  -- The search's read keeps the marks :read sets: gzip's FileReadPost decodes the lines from '[ to
+  -- '], which lockmarks would leave unset. Its buffer is a new one, with no marks of its own to keep.
+  -- And `silent!`: an error in a FileReadPost (gzip's, for a .gz that is not gzip data) would end
+  -- that function before it puts back the global options it changed ('cpoptions', 'patchmode').
+  -- The file is then searched as it is, as Neovim's own search does.
+  local ok, err = pcall(vim.cmd, (events and 'keepalt silent! ' or 'lockmarks keepalt noautocmd silent ')
+    .. 'read ++edit ' .. vim.fn.fnameescape(name))
   if ok then
     vim.cmd('lockmarks keepjumps noautocmd silent 1delete _')
   end
-  vim.bo[buf].undolevels = saved
+  quietly(buf, 'undolevels=' .. saved)
   vim.bo[buf].modified = false
   if not ok then
     vim.api.nvim_echo({ { tostring(err), 'ErrorMsg' } }, true, {})
@@ -407,7 +443,11 @@ end })
 -- :vimgrep's search without swap files (see the Java comment): its buffers take the
 -- global 'swapfile' and get the file before any autocommand runs, and where it cannot
 -- be made (E303) Neovim stops at a prompt for each file searched.
-local vimgreps = { 'vimgrep', 'vimgrepadd', 'lvimgrep', 'lvimgrepadd' }
+-- :grep and its forms are :vimgrep where 'grepprg' is "internal" (Neovim runs the same search).
+local vimgreps = { 'vimgrep', 'vimgrepadd', 'lvimgrep', 'lvimgrepadd', 'grep', 'grepadd', 'lgrep', 'lgrepadd' }
+local function searches_itself(command)
+  return command:find('vimgrep', 1, true) ~= nil or vim.o.grepprg == 'internal'
+end
 local swapfile_before = nil -- the global 'swapfile' while a :vimgrep runs, else nil
 local aside = nil -- a scratch buffer to set the global value from
 -- Setting the global value acts on the current buffer too: turned on, it makes that
@@ -421,20 +461,38 @@ local function set_global_swapfile(value)
     vim.go.swapfile = value
   end)
 end
-local function restore_swapfile()
+-- The search's read (the header says why): the global BufReadCmd while a :vimgrep runs, else nil.
+local search_read = nil
+local function end_search()
   if swapfile_before ~= nil then
     set_global_swapfile(swapfile_before)
     swapfile_before = nil
   end
+  if search_read ~= nil then
+    pcall(vim.api.nvim_del_autocmd, search_read)
+    search_read = nil
+  end
 end
-vim.api.nvim_create_autocmd('QuickFixCmdPre', { group = group, pattern = vimgreps, callback = function()
+vim.api.nvim_create_autocmd('QuickFixCmdPre', { group = group, pattern = vimgreps, callback = function(ev)
+  if not searches_itself(ev.match) then
+    return -- an external 'grepprg': the program reads the files
+  end
   if swapfile_before == nil then
     swapfile_before = vim.go.swapfile
   end
   set_global_swapfile(false)
-  vim.schedule(restore_swapfile) -- also when the command ends without QuickFixCmdPost
+  if search_read == nil then
+    -- nested: :read's FileReadPre and FileReadPost run for it. A buffer with the hook is read by
+    -- the hook (before or after this one runs), not twice.
+    search_read = vim.api.nvim_create_autocmd('BufReadCmd', { group = group, nested = true, callback = function(ev)
+      if not hooked[ev.buf] then
+        read(ev, true)
+      end
+    end })
+  end
+  vim.schedule(end_search) -- also when the command ends without QuickFixCmdPost
 end })
-vim.api.nvim_create_autocmd('QuickFixCmdPost', { group = group, pattern = vimgreps, callback = restore_swapfile })
+vim.api.nvim_create_autocmd('QuickFixCmdPost', { group = group, pattern = vimgreps, callback = end_search })
 vim.api.nvim_create_autocmd('BufWipeout', { group = group, callback = function(ev)
   hooked[ev.buf] = nil
   unwatched[ev.buf] = nil
