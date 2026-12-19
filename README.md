@@ -4,7 +4,8 @@
 
 Embeds **real Neovim** (`nvim --embed`) in Eclipse text editors so modal editing (motions, operators,
 text objects, visual mode, registers, macros, ex commands) works on the buffer you see in the IDE.
-Neovim owns editing; Eclipse owns files and rendering.
+Neovim owns editing; Eclipse owns files and rendering. You don't need to install Neovim first: the
+plug-in sets up its own copy.
 
 <!-- docs/images/demo.gif: a loop on a small Java file (ciw, a macro, :%s, gd, content assist in
      insert mode, a split, :e!). It starts and ends on the same frame. Record it again when the behavior it
@@ -26,8 +27,12 @@ To use the plug-in in your own Eclipse, without building it.
 - Eclipse IDE **2024-12 (4.34) or newer**, any package (Java, C/C++, Committers, ...), running on
   Java 21 or newer (the Eclipse packages bring their own Java 21+). Every release is installed into
   the oldest and the newest Eclipse before it is published: tested up to 2026-12 (4.42).
-- **Nothing else**: the plug-in installs the Neovim it runs, its *dedicated Neovim* (0.13.0), with
-  **Get Neovim 0.13.0…** (offered in the "Neovim not started" notice, on
+- **No Neovim of your own.** On the first start the plug-in offers to install its
+  *dedicated Neovim* (0.13.0), used only by Eclipse. **This is the recommended way**: it is the
+  version this release is tested with, and it leaves any Neovim you already have alone. Your
+  `init.lua` applies either way.
+
+  The dialog is **Get Neovim 0.13.0…** (also in the "Neovim not started" notice, on
   *Window → Preferences → Neovim* and in the *Neovim* menu). It offers two ways, checked alike:
   - *Download*: Eclipse fetches Neovim's official release from GitHub.
   - *Install from File…*: you download that same archive yourself (in a browser, on another
@@ -426,11 +431,12 @@ gets in your way:
 
 ## Using a Neovim of your own
 
-Most users never need this. Where the dedicated Neovim cannot run (a system Neovim publishes no
-build for, or one where the official build does not run: Alpine and other musl-based Linux, NixOS
-without nix-ld, FreeBSD), or for a security fix newer than *Get Neovim* offers, start Eclipse with
-another Neovim program: add the line `-Dneovim4eclipse.nvim=/usr/local/bin/nvim` after `-vmargs`
-in `eclipse.ini`. The value is the program's absolute path. That program is **run unchecked and unsupported**, so be sure it is
+The dedicated Neovim is recommended, and most users never need another. Use your own only where the
+dedicated one cannot run (a system Neovim publishes no build for, or one where the official build
+does not run: Alpine and other musl-based Linux, NixOS without nix-ld, FreeBSD), or for a security
+fix newer than *Get Neovim* offers. Start Eclipse with that Neovim program: add the line
+`-Dneovim4eclipse.nvim=/usr/local/bin/nvim` after `-vmargs` in `eclipse.ini`. The value is the
+program's absolute path. That program is **run unchecked and unsupported**, so be sure it is
 Neovim, 0.13.0 or newer. Remove the line, and restart Eclipse, to go back to the dedicated Neovim.
 The details (which paths are accepted, the command line on each system, where `eclipse.ini` is)
 are in [A Neovim of your own](docs/USER_GUIDE.md#a-neovim-of-your-own).
