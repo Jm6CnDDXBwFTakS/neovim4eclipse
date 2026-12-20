@@ -26,7 +26,7 @@ import common.ToolFailure;
  *       without it is allowed but named, as a warning, before and after the test run.</li>
  * </ul>
  *
- * @param setting the setting as written, for messages
+ * @param setting the setting as LikeCi gets it, its arguments one space apart, for messages and the record
  * @param args    the setting split into LikeCi's arguments; empty for an empty setting
  * @param options what LikeCi will run with them
  */
@@ -44,20 +44,27 @@ public record LocalTests(String setting, List<String> args, LikeCi.Options optio
             throw new ToolFailure("the tests setting \"" + text + "\" is not a LikeCi test run (it takes --all, --clean"
                     + " and --download, each once); fix it in releng/tools/release/local.properties or settings.properties");
         }
-        return new LocalTests(text, args, options.get());
+        // The setting as the run takes it, one space between arguments: a setting written across
+        // lines (a properties file's \n) is recorded and shown on one line.
+        return new LocalTests(String.join(" ", args), args, options.get());
     }
 
     /**
      * The warning when this run leaves out the download test, or nothing. Example, for
-     * {@code --all}: "the tests setting "--all" has no --download, so this release does not test
+     * {@code --all}: "the tests setting (--all) has no --download, so this release does not test
      * Get Neovim's real download ...".
      */
     public Optional<String> missingDownload() {
         if (options.download()) {
             return Optional.empty();
         }
-        return Optional.of("the tests setting \"" + setting + "\" has no --download, so this release does not test Get Neovim's"
+        return Optional.of("the tests setting (" + describe() + ") has no --download, so this release does not test Get Neovim's"
                 + " real download from GitHub (most likely a releng/tools/release/local.properties sets it). Add --download"
                 + " there, or run the download test alone: ./mvnw test -f tests/unit/pom.xml -Pnetwork");
+    }
+
+    /** The setting for a message: {@code "--all --download"}, or for an empty one {@code "with no options: only what CI runs"}. */
+    public String describe() {
+        return setting.isEmpty() ? "with no options: only what CI runs" : setting;
     }
 }

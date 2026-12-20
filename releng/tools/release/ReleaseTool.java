@@ -63,7 +63,8 @@ import maven.MavenFiles;
  *       ({@code ManualChecks.java due}). Then every test on this machine ({@code LikeCi.java
  *       --all --download}, the one run that also tests Get Neovim's real download; another
  *       {@code tests} setting is checked and warned about, {@link LocalTests}):
- *       the commit that passes is written to {@code .tool-cache/release-tool/tested}, and {@code promote} wants it. It prints the same test
+ *       the commit that passes is written to {@code .tool-cache/release-tool/tested}, with the setting
+ *       the run used ({@link TestedRecord}), and {@code promote} wants it. It prints the same test
  *       command for macOS and Windows, a reminder only: CI's macOS and Windows jobs are the gate.</li>
  *   <li><b>prepare</b>: dates the changelog section, names the version in the README's status line
  *       ({@link ReleaseFiles}), and commits that.</li>
@@ -266,8 +267,9 @@ public final class ReleaseTool {
         String changelog = read("CHANGELOG.md");
         row("changelog", s.prepared() ? "section " + v + " dated"
                 : ReleaseFiles.unreleasedHasEntries(changelog) ? "changes under Unreleased, not dated" : "nothing under Unreleased");
-        String tested = testedCommit();
-        row("local tests", s.tested() ? "passed (LikeCi " + settings.get("tests") + ") at " + short7(tested)
+        TestedRecord record = testedRecord();
+        String tested = record.commit();
+        row("local tests", s.tested() ? "passed (" + record.describe() + ") at " + short7(tested)
                 : tested.isEmpty() ? "not run for this release" : "passed at " + short7(tested) + ", not this commit");
         row("main", !s.onMain() ? "not at this commit"
                 : s.mainNotGreen() ? "at this commit; its Build there has not passed (promote follows it)" : "at this commit");
@@ -355,7 +357,7 @@ public final class ReleaseTool {
             if (shell.show(likeCi) != 0) {
                 throw new ToolFailure("the local tests failed (see above); fix them on " + v.branch() + " and run check again");
             }
-            writeTested(head);
+            writeTested(TestedRecord.of(head, tests));
             ok("the local tests passed at " + head.substring(0, 7) + " (recorded in " + ToolCache.RELEASE_TOOL + "/tested)");
         }
         System.out.println();
@@ -1174,7 +1176,7 @@ public final class ReleaseTool {
     }
 
     private boolean testsCover(String head) {
-        String tested = testedCommit();
+        String tested = testedRecord().commit();
         if (tested.isEmpty() || git.commitOf(tested) == null) {
             return false;
         }
@@ -1186,20 +1188,19 @@ public final class ReleaseTool {
         return root.resolve(ToolCache.RELEASE_TOOL).resolve("tested");
     }
 
-    /** The commit {@code check} recorded, or the empty string when there is none or the file holds anything but a commit id. */
-    private String testedCommit() {
+    /** The run {@code check} recorded ({@link TestedRecord}), or {@link TestedRecord#NONE}. */
+    private TestedRecord testedRecord() {
         try {
-            String text = Files.isRegularFile(testedFile()) ? Files.readString(testedFile()).strip() : "";
-            return text.matches("[0-9a-f]{40}") ? text : "";
+            return TestedRecord.parse(Files.isRegularFile(testedFile()) ? Files.readString(testedFile()) : "");
         } catch (IOException e) {
-            return "";
+            return TestedRecord.NONE;
         }
     }
 
-    private void writeTested(String commit) {
+    private void writeTested(TestedRecord record) {
         try {
             Files.createDirectories(testedFile().getParent());
-            Files.writeString(testedFile(), commit + "\n");
+            Files.writeString(testedFile(), record.text());
         } catch (IOException e) {
             throw new ToolFailure("cannot write " + testedFile() + ": " + e.getMessage());
         }

@@ -7,12 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -20,6 +18,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import ci.LikeCi;
+import common.Settings;
+import release.LocalTests;
 
 /**
  * {@code releng/tools/ci/LikeCi.java} runs on a developer's machine what the Build workflow runs on
@@ -110,13 +110,10 @@ class LikeCiTest {
      */
     @Test
     void aReleaseRunsTheDownload() throws IOException {
-        Properties settings = new Properties();
-        try (Reader in = Files.newBufferedReader(root().resolve("releng/tools/release/settings.properties"))) {
-            settings.load(in);
-        }
-        String tests = settings.getProperty("tests");
-        assertEquals(Optional.of(List.of(LikeCi.ALL, LikeCi.DOWNLOAD)),
-                LikeCi.Options.parse(tests.split("\\s+")).map(LikeCi.Options::mavenRuns), "tests=" + tests);
+        // The tracked file only, read with the Release tool's own parsers: a developer's git-ignored
+        // local.properties may set another tests value (check then warns), and must not fail this.
+        String tests = Settings.of(Files.readString(root().resolve("releng/tools/release/settings.properties"))).get("tests");
+        assertEquals(List.of(LikeCi.ALL, LikeCi.DOWNLOAD), LocalTests.parse(tests).options().mavenRuns(), "tests=" + tests);
 
         String cards = Files.readString(root().resolve("docs/MANUAL_CHECKS.md"));
         for (String card : List.of("### `rl-pall-macos`", "### `rl-pall-windows`")) {

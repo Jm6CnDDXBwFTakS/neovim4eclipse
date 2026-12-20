@@ -799,7 +799,8 @@ java releng/tools/release/Release.java check
 ```
 
 **Expect:** every module passes, on the commit that will be released (the Release tool's `check`
-runs `LikeCi.java --all --download` and records the commit for `promote`).
+runs `LikeCi.java --all --download` and records the commit for `promote`). A `warning:` line about
+`--download` means the download test did not run: a `local.properties` changed the `tests` setting.
 
 ### `rl-pall-macos` Every test on macOS
 

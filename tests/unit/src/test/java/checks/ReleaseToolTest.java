@@ -35,6 +35,7 @@ import release.LocalTests;
 import release.Options;
 import release.ReleaseFiles;
 import release.ReleaseState;
+import release.TestedRecord;
 
 /**
  * The decisions of the Release tool ({@code releng/tools/release/}): its text edits, its version
@@ -169,8 +170,39 @@ class ReleaseToolTest {
         for (String withoutDownload : List.of("", "--all", "--clean --all")) {
             assertTrue(LocalTests.parse(withoutDownload).missingDownload().orElseThrow().contains("has no --download"), withoutDownload);
         }
+        assertTrue(LocalTests.parse("").missingDownload().orElseThrow().startsWith(
+                "the tests setting (with no options: only what CI runs) has no --download"), "an empty setting is named, not \"\"");
         for (String refused : List.of("--text-stack", "--al", "--all --all", "--all extra")) {
             assertThrows(ToolFailure.class, () -> LocalTests.parse(refused), refused);
+        }
+    }
+
+    /**
+     * The tested record keeps the setting the run used, so the status names that run, not the
+     * setting as it reads now; a record from before holds only the commit and still counts.
+     */
+    @Test
+    void theTestedRecordKeepsTheSettingOfItsRun() {
+        String commit = "0bdfae21720724ac8070be1b8b1db1e85ff4aee8";
+        TestedRecord release = TestedRecord.of(commit, LocalTests.parse("--all --download"));
+        assertEquals(commit + "\ntests=--all --download\n", release.text());
+        assertEquals(release, TestedRecord.parse(release.text()), "read back as written");
+        assertEquals("LikeCi --all --download", release.describe());
+        assertEquals("LikeCi --all; no download test", TestedRecord.parse(commit + "\ntests=--all\n").describe());
+        assertEquals("LikeCi with no options: only what CI runs; no download test",
+                TestedRecord.of(commit, LocalTests.parse("")).describe());
+        assertEquals(TestedRecord.of(commit, LocalTests.parse("")), TestedRecord.parse(TestedRecord.of(commit, LocalTests.parse("")).text()),
+                "an empty setting is recorded, not lost");
+
+        TestedRecord old = TestedRecord.parse(commit + "\n");
+        assertEquals(commit, old.commit(), "a record from before still counts");
+        assertEquals("setting not recorded", old.describe());
+        assertEquals("a recorded setting that is not a test run LikeCi takes", TestedRecord.parse(commit + "\ntests=--text-stack\u001b]0;x").describe());
+        LocalTests acrossLines = LocalTests.parse("--all\n--download");
+        assertEquals("--all --download", acrossLines.setting(), "on one line, as the run takes it");
+        assertEquals("LikeCi --all --download", TestedRecord.parse(TestedRecord.of(commit, acrossLines).text()).describe());
+        for (String noCommit : List.of("", "\n", "abc\ntests=--all", "tests=--all --download\n" + commit)) {
+            assertEquals(TestedRecord.NONE, TestedRecord.parse(noCommit), noCommit);
         }
     }
 

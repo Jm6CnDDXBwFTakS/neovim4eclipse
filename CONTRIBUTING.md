@@ -982,7 +982,8 @@ commands. Its commits are in UTC. A `local.properties` beside a `settings.proper
 on one machine (each folder's `local.properties.example` lists the keys): in `releng/tools/common/`,
 a last paragraph for every tool's commits; in `releng/tools/release/`, the local test run (`tests`:
 LikeCi's arguments; `check` refuses one that runs no tests, such as `--text-stack`, and warns,
-before and after the run, when it has no `--download`).
+before and after the run, when it has no `--download`; the status shows the setting the recorded run
+used).
 
 ### By hand
 
