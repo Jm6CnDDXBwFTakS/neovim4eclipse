@@ -665,7 +665,9 @@ cover its part.
    scroll sideways a few notches each way with the touchpad, a mouse's sideways wheel, or
    Shift+wheel, over the text. Then
    `:lua vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, {relative = 'cursor', row = 1, col = 0, width = 6, height = 1, border = 'single', focusable = false})`
-   <kbd>Enter</kbd> and scroll sideways the same way with the pointer over the box.
+   <kbd>Enter</kbd>: a small empty box opens under the caret, and the caret stays in the text. The
+   box never takes the cursor (`focusable = false`, and opened without entering it), so a click on
+   it goes to the text behind it. Scroll sideways the same way with the pointer over the box.
    ⇒ Both times the text scrolls sideways, a few columns per notch, and the caret stays in view
    (Neovim drags it along, as with `zl`); the box does not swallow the scroll. `:fclose!` closes
    the box (a plain `:fclose` closes one of ui2's own windows, which lie above it).
