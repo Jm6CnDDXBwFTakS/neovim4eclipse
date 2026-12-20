@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-20
+
 ### Added
 
 - *Neovim → Report a Problem...* has a check box, *Include recent warnings*, ticked at each opening.
