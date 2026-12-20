@@ -229,15 +229,15 @@ class ChecksGalleryTest {
                 "a .java file in the Java Editor, Neovim mode on",
                 List.of("14:03:12 WARNING TextRepairs: Neovim's copy of a .java file in the Java Editor differed from"
                         + " Eclipse's, and Eclipse's lines were written into Neovim's: Neovim's line 12 (of 40) differed"
-                        + " from Eclipse's line 12 (of 41), and no change explains it. Found at Esc or a sync point."))
-                .text("/home/you"), () -> { });
+                        + " from Eclipse's line 12 (of 41), and no change explains it. Found at Esc or a sync point.")),
+                "/home/you", () -> { });
         report.setBlockOnOpen(false);
         report.open();
         try {
             save(report.getShell(), "report", "Report a Problem",
-                    "The intro (copy into an issue; no file text or names; home as ~; read it first), then the report"
+                    "The intro (copy into an issue; home as ~; only the warnings can name or quote a file), then the report"
                             + " in a fixed-width read-only field with a scroll bar: the heading, the list, the warnings in a"
-                            + " text block, ~ for the home folder. Buttons Copy and Open Issues, Copy, Close (the default).");
+                            + " text block, ~ for the home folder. Under it Include recent warnings, ticked. Buttons Copy and Open Issues, Copy, Close (the default).");
         } finally {
             report.close();
         }

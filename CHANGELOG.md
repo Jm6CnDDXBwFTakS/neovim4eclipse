@@ -12,6 +12,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Added
+
+- *Neovim → Report a Problem...* has a check box, *Include recent warnings*, ticked at each opening.
+  The warnings are the only part of the report that can name or quote a file you work on; untick it
+  to leave them out. The text above the report now says so.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

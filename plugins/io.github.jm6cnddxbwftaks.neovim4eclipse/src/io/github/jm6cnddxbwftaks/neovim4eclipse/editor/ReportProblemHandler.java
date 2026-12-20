@@ -92,8 +92,7 @@ public final class ReportProblemHandler extends AbstractHandler {
             }
             String appName = System.getenv("NVIM_APPNAME");
             return new ProblemReport(pluginVersion, eclipse, java, system, neovim, running,
-                    appName != null && !appName.isBlank(), startupErrors, settings, preferences, editor, warnings)
-                    .text(System.getProperty("user.home"));
+                    appName != null && !appName.isBlank(), startupErrors, settings, preferences, editor, warnings);
         }).whenComplete((report, error) -> {
             try {
                 display.asyncExec(() -> showReport(shell, display, report, error));
@@ -105,7 +104,7 @@ public final class ReportProblemHandler extends AbstractHandler {
     }
 
     /** Opens the dialog with {@code report}, or logs {@code error}. UI thread. */
-    private static void showReport(Shell shell, Display display, String report, Throwable error) {
+    private static void showReport(Shell shell, Display display, ProblemReport report, Throwable error) {
         if (display.isDisposed()) {
             return;
         }
@@ -114,7 +113,7 @@ public final class ReportProblemHandler extends AbstractHandler {
             return;
         }
         ProblemReportDialog dialog = new ProblemReportDialog(shell != null && !shell.isDisposed() ? shell
-                : display.getActiveShell(), report, () -> ExternalBrowser.open(NEW_ISSUE_URL));
+                : display.getActiveShell(), report, System.getProperty("user.home"), () -> ExternalBrowser.open(NEW_ISSUE_URL));
         // Nothing waits for an answer (the buttons act themselves), so the dialog runs no event loop
         // of its own: a caller's loop, a UI test's wait say, keeps running while it is open.
         dialog.setBlockOnOpen(false);

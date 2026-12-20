@@ -18,7 +18,8 @@ labels: bug
 
 **Environment**
 <!-- Easiest: Neovim > Report a Problem... in Eclipse, Copy, and paste it here in place of the list
-     below. It holds the versions and settings, and no text of your files. -->
+     below. It holds the versions, the settings and the plug-in's last warnings. Only a warning can
+     name or quote a file you work on: untick "Include recent warnings" to leave them out. -->
 - Neovim for Eclipse version (Help > About > Installation Details > Plug-ins):
 - Eclipse version:
 - Operating system and architecture:

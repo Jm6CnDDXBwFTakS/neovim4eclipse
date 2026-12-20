@@ -444,8 +444,10 @@ are in [A Neovim of your own](docs/USER_GUIDE.md#a-neovim-of-your-own).
 ## Reporting a problem
 
 Choose *Neovim → Report a Problem...*: it shows what a report needs (the versions, which Neovim, the
-settings you changed, the plug-in's last warnings), with no text of your files and your home folder
-written as `~`. Read it, then *Copy and Open Issues* copies it and opens the
+settings you changed, the plug-in's last warnings), with your home folder written as `~`. The path
+of [a Neovim of your own](#using-a-neovim-of-your-own), if you named one, is in it. Only the warnings
+can name or quote a file you work on: read them, or untick *Include recent warnings* to leave them
+out. Then *Copy and Open Issues* copies the report and opens the
 [issues](https://github.com/Jm6CnDDXBwFTakS/neovim4eclipse/issues/new/choose); paste it into the
 bug report, with the keys you typed and what you saw and expected. More detail is in the plug-in's
 log, switched on with one startup option ([The plug-in's log](docs/USER_GUIDE.md#the-plug-ins-log)).

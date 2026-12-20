@@ -15,7 +15,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.dnd.Clipboard;
 import org.eclipse.swt.dnd.TextTransfer;
+import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Event;
 import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.LayoutCheck;
@@ -25,18 +27,23 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ProblemReport;
 /**
  * The problem report's dialog: it shows the whole report, read-only, and fits on this platform's
  * fonts; Copy copies it and stays open; Copy and Open Issues copies it, closes and opens the issues.
+ * Include recent warnings is ticked; unticked, the warnings are in neither the field nor a copy.
  */
 class ProblemReportDialogTest {
 
-    private static final String REPORT = new ProblemReport("0.2.16", "4.41.0 (Eclipse IDE for Java Developers)",
+    private static final String HOME = "/home/u";
+    /** A warning that names a file, as a failed push does. */
+    private static final String WARNING = "14:03:12 WARNING BufferSynchronizer: Could not push ~/work/secret.txt to Neovim";
+    private static final ProblemReport FACTS = new ProblemReport("0.2.16", "4.41.0 (Eclipse IDE for Java Developers)",
             "21.0.5 (Eclipse Adoptium)", "Linux 6.12 aarch64, SWT gtk",
             "Found: dedicated Neovim 0.12.6, checked, /home/u/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim",
             "0.12.6", false, false, Map.of(), List.of(), "a .java file in the Java Editor, Neovim mode on",
-            List.of("14:03:12 WARNING TextRepairs: Neovim's copy of a .java file in the Java Editor differed")).text("/home/u");
+            List.of(WARNING));
+    private static final String REPORT = FACTS.text(HOME, true);
 
     private static ProblemReportDialog open(Runnable openIssues) {
         Display display = Display.getDefault(); // this thread becomes the UI thread, as JFace wants
-        ProblemReportDialog dialog = new ProblemReportDialog(null, REPORT, openIssues);
+        ProblemReportDialog dialog = new ProblemReportDialog(null, FACTS, HOME, openIssues);
         dialog.setBlockOnOpen(false);
         dialog.open();
         while (display.readAndDispatch()) {
@@ -82,6 +89,34 @@ class ProblemReportDialogTest {
         assertEquals(REPORT, clipboardText());
         assertNull(dialog.getShell(), "closed");
         assertEquals(1, opened.get());
+    }
+
+    @Test
+    void untickedTheWarningsAreInNeitherTheFieldNorTheCopy() {
+        ProblemReportDialog dialog = open(() -> { });
+        try {
+            Button box = dialog.includeWarningsBox();
+            assertTrue(box.getSelection(), "ticked at each opening");
+            assertTrue(TextFields.text(dialog.reportText()).contains(WARNING), "shown while ticked");
+            tick(box, false);
+            String without = TextFields.text(dialog.reportText());
+            assertEquals(FACTS.text(HOME, false), without);
+            assertFalse(without.contains("secret.txt"), without);
+            dialog.buttonPressed(ProblemReportDialog.COPY_ID);
+            assertEquals(without, clipboardText(), "a copy is what the field shows");
+            tick(box, true);
+            assertEquals(REPORT, TextFields.text(dialog.reportText()), "ticked again, they are back");
+            dialog.buttonPressed(ProblemReportDialog.COPY_ID);
+            assertEquals(REPORT, clipboardText());
+        } finally {
+            dialog.close();
+        }
+    }
+
+    /** Sets the check box as a click does: SWT changes it, then tells the listeners. */
+    private static void tick(Button box, boolean on) {
+        box.setSelection(on);
+        box.notifyListeners(SWT.Selection, new Event());
     }
 
     private static String clipboardText() {

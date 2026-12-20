@@ -12,11 +12,14 @@ import java.util.regex.Pattern;
  * The text of <i>Neovim → Report a Problem…</i>: what a bug report needs besides the steps, gathered
  * so that nobody has to look it up (versions, which Neovim, the settings changed, the last
  * warnings). It is pasted into a GitHub issue, so it is Markdown, and it holds nothing of the
- * user's files: no text, no file name (the active editor is described by its kind,
+ * files the user works on: no text, no file name (the active editor is described by its kind,
  * {@link RepairReport#fileKind}), and the home folder written as {@code ~} ({@link #withoutHome}),
  * which keeps the account's name out of paths. The warnings are the exception: they are listed as
- * they were logged, and one may name a file ("Could not push ~/work/a.txt to Neovim"), so
- * {@code ProblemReportDialog.MESSAGE} asks people to read the report before they share it. Example:
+ * they were logged, and one may name a file ("Could not push ~/work/a.txt to Neovim") or quote one
+ * (an error in {@code init.lua} gives the word it stopped at). So the dialog says it, and its check
+ * box leaves the whole section out ({@link #text}). File names are not searched for and replaced
+ * inside the warnings: a name in free text has no sure end (spaces, quotes, another system's
+ * spelling), and a report said to be cleaned would be read less carefully. Example:
  *
  * <pre>
  * ### Neovim for Eclipse problem report
@@ -68,8 +71,16 @@ public record ProblemReport(String plugin, String eclipse, String java, String s
             "neovim4eclipse_highlights", "neovim4eclipse_jump_label_group_prefixes",
             "neovim4eclipse_task_tags");
 
-    /** The text to paste into an issue, with {@code home} written as {@code ~} throughout. */
-    public String text(String home) {
+    /**
+     * The text to paste into an issue, with {@code home} written as {@code ~} throughout.
+     *
+     * @param home         the user's home folder
+     * @param withWarnings whether the last warnings are in it. When they are not, one line says they
+     *                     were left out, so that whoever reads the issue does not take it for "there
+     *                     were none" ({@code Recent warnings: left out}); nothing of any warning, its
+     *                     number included, is in the text then.
+     */
+    public String text(String home, boolean withWarnings) {
         StringBuilder t = new StringBuilder("### Neovim for Eclipse problem report\n\n");
         item(t, "Neovim for Eclipse", plugin);
         item(t, "Eclipse", eclipse);
@@ -85,6 +96,10 @@ public record ProblemReport(String plugin, String eclipse, String java, String s
                         .map(e -> e.getKey() + " = " + e.getValue()).toList()));
         item(t, "Preferences changed", preferences.isEmpty() ? "none" : String.join(", ", preferences.stream().sorted().toList()));
         item(t, "Active editor", editor.isBlank() ? "none attached" : editor);
+        if (!withWarnings) {
+            t.append("\nRecent warnings: left out\n");
+            return withoutHome(t.toString(), home);
+        }
         t.append("\nRecent warnings (the last ").append(RecentWarnings.CAPACITY).append(" of this run):\n");
         if (warnings.isEmpty()) {
             t.append("none\n");

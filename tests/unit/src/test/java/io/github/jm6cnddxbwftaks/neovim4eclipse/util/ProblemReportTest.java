@@ -27,7 +27,7 @@ class ProblemReportTest {
     void theReportListsEveryFactWithTheHomeFolderAsATilde() {
         String text = report("Found: dedicated Neovim 0.12.6, checked, /home/pat/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim",
                 "0.12.6", Map.of("vim.g.neovim4eclipse_problems", "0", "vim.g.neovim4eclipse_folds", "0"),
-                List.of("14:03:12 WARNING TextRepairs: in /home/pat/ws/p")).text("/home/pat");
+                List.of("14:03:12 WARNING TextRepairs: in /home/pat/ws/p")).text("/home/pat", true);
         assertEquals("""
                 ### Neovim for Eclipse problem report
 
@@ -51,14 +51,27 @@ class ProblemReportTest {
         assertFalse(text.contains("pat"), "the account's name is not in it");
     }
 
+    /** The facts stay word for word; of the warnings not even their number is left, only that they were left out. */
+    @Test
+    void withoutTheWarningsTheReportSaysTheyWereLeftOutAndNothingOfThem() {
+        ProblemReport report = report("x", "0.12.6", Map.of(), List.of("14:03:12 WARNING A: Could not push /srv/secret.txt"));
+        String with = report.text("/home/pat", true);
+        String without = report.text("/home/pat", false);
+        String facts = with.substring(0, with.indexOf("\nRecent warnings"));
+        assertEquals(facts + "\nRecent warnings: left out\n", without);
+        assertFalse(without.contains("secret"), without);
+        assertEquals(without, report("x", "0.12.6", Map.of(), List.of()).text("/home/pat", false),
+                "the same line when there were none, so it does not tell which");
+    }
+
     @Test
     void withoutNeovimRunningItSaysSo() {
-        String text = report("Found: no dedicated Neovim yet", "", null, List.of()).text("/home/pat");
+        String text = report("Found: no dedicated Neovim yet", "", null, List.of()).text("/home/pat", true);
         assertTrue(text.contains("- Running: no Neovim is running\n"), text);
         assertTrue(text.contains("- Errors in the config at start: (no Neovim running)\n"), text);
         assertTrue(text.contains("- init.lua settings: (Neovim could not be asked)\n"), text);
         assertTrue(text.contains("Recent warnings (the last 20 of this run):\nnone\n"), text);
-        assertTrue(report("x", "0.12.6", Map.of(), List.of()).text("").contains("- init.lua settings: none set\n"));
+        assertTrue(report("x", "0.12.6", Map.of(), List.of()).text("", true).contains("- init.lua settings: none set\n"));
     }
 
     @Test
