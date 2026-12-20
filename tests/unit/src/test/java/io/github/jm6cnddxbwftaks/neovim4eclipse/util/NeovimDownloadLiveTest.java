@@ -6,7 +6,6 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.net.ProxySelector;
 import java.nio.file.Files;
@@ -55,7 +54,10 @@ class NeovimDownloadLiveTest {
     void thePinnedReleaseDownloadsInstallsAndRuns() throws Exception {
         NeovimRelease release = NeovimRelease.bundled();
         Optional<NeovimPlatform> platform = ProcessorProbe.await();
-        assumeTrue(platform.isPresent(), "no Neovim release archive for this platform");
+        // Fails rather than skips: this test runs only when asked for (LikeCi --download), and a
+        // skip there would pass a release whose download was never tried.
+        assertTrue(platform.isPresent(), "no Neovim release archive for this platform (" + System.getProperty("os.name")
+                + " " + System.getProperty("os.arch") + "): Get Neovim cannot be tested here");
         NeovimRelease.Archive archive = release.forPlatform(platform.get()).orElseThrow();
 
         Path downloaded = NeovimDownload.download(archive, NeovimDownload.client(ProxySelector.getDefault(), null),

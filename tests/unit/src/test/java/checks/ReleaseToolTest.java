@@ -31,6 +31,7 @@ import common.Settings;
 import common.Shell;
 import common.ToolFailure;
 import common.Version;
+import release.LocalTests;
 import release.Options;
 import release.ReleaseFiles;
 import release.ReleaseState;
@@ -151,6 +152,26 @@ class ReleaseToolTest {
         assertFalse(ReleaseFiles.testsCover("abc", "def", true, List.of("CHANGELOG.md", "pom.xml")), "code changed");
         assertFalse(ReleaseFiles.testsCover("abc", "def", false, List.of("CHANGELOG.md")), "not an earlier commit");
         assertFalse(ReleaseFiles.testsCover("", "def", true, List.of()), "never ran");
+    }
+
+    /**
+     * The {@code tests} setting: what LikeCi accepts for a test run, read by LikeCi's own parser, and
+     * a warning when the download test is left out. {@code --text-stack} runs no test, so a commit
+     * must not be recorded as tested by it.
+     */
+    @Test
+    void theTestsSettingMustRunTestsAndNamesAMissingDownload() {
+        LocalTests release = LocalTests.parse("--all --download");
+        assertEquals(List.of("--all", "--download"), release.args());
+        assertTrue(release.missingDownload().isEmpty());
+        assertEquals(List.of(), LocalTests.parse("").args(), "empty: what CI runs");
+        assertEquals(List.of("--all"), LocalTests.parse("  --all  ").args());
+        for (String withoutDownload : List.of("", "--all", "--clean --all")) {
+            assertTrue(LocalTests.parse(withoutDownload).missingDownload().orElseThrow().contains("has no --download"), withoutDownload);
+        }
+        for (String refused : List.of("--text-stack", "--al", "--all --all", "--all extra")) {
+            assertThrows(ToolFailure.class, () -> LocalTests.parse(refused), refused);
+        }
     }
 
     // ------------------------------------------------------------ the next step

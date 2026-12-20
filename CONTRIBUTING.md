@@ -980,7 +980,9 @@ from `main`, so `gh cache list --ref refs/heads/main --key <key>` gives its id f
 <id>`. Then rerun. It never forces a push or moves a tag; when a tag must move, it prints the
 commands. Its commits are in UTC. A `local.properties` beside a `settings.properties` overrides it
 on one machine (each folder's `local.properties.example` lists the keys): in `releng/tools/common/`,
-a last paragraph for every tool's commits; in `releng/tools/release/`, the local test run.
+a last paragraph for every tool's commits; in `releng/tools/release/`, the local test run (`tests`:
+LikeCi's arguments; `check` refuses one that runs no tests, such as `--text-stack`, and warns,
+before and after the run, when it has no `--download`).
 
 ### By hand
 

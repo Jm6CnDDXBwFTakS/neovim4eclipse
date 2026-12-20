@@ -61,7 +61,8 @@ import maven.MavenFiles;
  *       Maven plug-in or an action has ({@code Dependencies.java}), and one when the Marketplace
  *       listing's facts differ from the one last submitted ({@code Marketplace.java}); the manual checks due
  *       ({@code ManualChecks.java due}). Then every test on this machine ({@code LikeCi.java
- *       --all --download}, the one run that also tests Get Neovim's real download):
+ *       --all --download}, the one run that also tests Get Neovim's real download; another
+ *       {@code tests} setting is checked and warned about, {@link LocalTests}):
  *       the commit that passes is written to {@code .tool-cache/release-tool/tested}, and {@code promote} wants it. It prints the same test
  *       command for macOS and Windows, a reminder only: CI's macOS and Windows jobs are the gate.</li>
  *   <li><b>prepare</b>: dates the changelog section, names the version in the README's status line
@@ -311,6 +312,8 @@ public final class ReleaseTool {
     // ---------------------------------------------------------------- check
 
     private void check() {
+        // First, so that a setting LikeCi would refuse stops the check before its slow parts.
+        LocalTests tests = LocalTests.parse(settings.get("tests"));
         Version v = requireReleaseBranch();
         requireClean();
         git.fetch();
@@ -342,13 +345,13 @@ public final class ReleaseTool {
         }
 
         System.out.println();
-        String tests = settings.get("tests");
+        warnIfNoDownload(tests);
         if (options.noTests()) {
             System.out.println("Local tests skipped (--no-tests); promote will want them.");
         } else if (options.mode() == Ask.Mode.DRY_RUN) {
             System.out.println("[dry run] would run: " + Shell.display(likeCiLine(tests)));
         } else {
-            List<String> likeCi = Shell.java("releng/tools/ci/LikeCi.java", likeCiArgs(tests));
+            List<String> likeCi = Shell.java("releng/tools/ci/LikeCi.java", tests.args().toArray(String[]::new));
             if (shell.show(likeCi) != 0) {
                 throw new ToolFailure("the local tests failed (see above); fix them on " + v.branch() + " and run check again");
             }
@@ -360,17 +363,19 @@ public final class ReleaseTool {
         System.out.println("  " + Shell.display(List.of("git", "fetch", "origin")) + " && "
                 + Shell.display(List.of("git", "switch", "--detach", head.substring(0, 12))));
         System.out.println("  " + Shell.display(likeCiLine(tests)));
+        // Again after LikeCi's thousands of lines, beside the command the other systems run.
+        warnIfNoDownload(tests);
     }
 
-    /** The {@code tests} setting ({@code --all --download}, or nothing) as LikeCi's arguments. */
-    private static String[] likeCiArgs(String tests) {
-        return tests.isBlank() ? new String[0] : tests.strip().split("\\s+");
+    /** {@link LocalTests#missingDownload}'s warning, when there is one. */
+    private static void warnIfNoDownload(LocalTests tests) {
+        tests.missingDownload().ifPresent(w -> System.out.println("  warning: " + w));
     }
 
     /** LikeCi with the {@code tests} setting, as a person types it: {@code java releng/tools/ci/LikeCi.java --all --download}. */
-    private static List<String> likeCiLine(String tests) {
+    private static List<String> likeCiLine(LocalTests tests) {
         List<String> line = new ArrayList<>(List.of("java", "releng/tools/ci/LikeCi.java"));
-        line.addAll(List.of(likeCiArgs(tests)));
+        line.addAll(tests.args());
         return line;
     }
 

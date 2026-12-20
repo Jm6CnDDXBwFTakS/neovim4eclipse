@@ -22,7 +22,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 - For contributors: the test that downloads the pinned Neovim from GitHub (`NeovimDownloadLiveTest`)
   is no longer in `-Pall` and `LikeCi --all`, which run often. `LikeCi --download` runs it, as a
-  release does once on each platform (`-Pnetwork` runs it alone).
+  release does once on each platform (`-Pnetwork` runs it alone). `Release.java check` warns when
+  its `tests` setting leaves `--download` out, and refuses one that runs no tests. The download test
+  fails, rather than being skipped, on a system Neovim has no release for.
 
 ### Fixed
 
