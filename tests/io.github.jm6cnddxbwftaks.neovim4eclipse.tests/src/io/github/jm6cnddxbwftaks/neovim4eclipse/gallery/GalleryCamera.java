@@ -67,10 +67,11 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
  * inactive.
  *
  * <p>A picture of one color is refused ({@link #blank}): a window that drew nothing must fail the
- * run, not give a gallery of empty pictures. On Windows and macOS the window is drawn again, every
+ * run, not give a gallery of empty pictures. The window is drawn again, every
  * {@link #DRAW_INTERVAL_MS} and at most {@link TestWait#millis()}, until two drawings in a row are
- * the same and not blank: a dialog just opened (above all one that another window covers) can
- * draw blank once before its first paint.
+ * the same and not blank. Windows and macOS: a dialog just opened (above all one that another
+ * window covers) can draw blank once before its first paint. Linux: GTK fades a change in, so a
+ * check box ticked as its dialog opens is drawn empty at first, and its tick a moment later.
  */
 public final class GalleryCamera {
 
@@ -100,7 +101,7 @@ public final class GalleryCamera {
             activate(control.getShell());
         }
         drain(control.getDisplay());
-        ImageData data = WINDOWS || MAC ? settled(control, area, title) : printed(control, area);
+        ImageData data = settled(control, area, title);
         if (blank(data)) {
             throw new AssertionError("the picture of " + title + " is one color: nothing was drawn");
         }
@@ -218,7 +219,8 @@ public final class GalleryCamera {
                 return false;
             }
             lastDrawn[0] = now;
-            ImageData drawn = WINDOWS ? printWindow(control, area) : cacheDisplay(control, area);
+            ImageData drawn = WINDOWS ? printWindow(control, area)
+                    : MAC ? cacheDisplay(control, area) : printed(control, area);
             boolean same = previous[0] != null && !blank(drawn) && sameImage(drawn, previous[0]);
             previous[0] = drawn;
             return same;
