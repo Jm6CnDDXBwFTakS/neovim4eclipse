@@ -35,7 +35,10 @@ class HttpTest {
         ToolFailure f = assertThrows(ToolFailure.class, () -> Http.text("http://repo.maven.apache.org/maven2/"));
         assertTrue(f.getMessage().contains("only HTTPS"), f.getMessage());
         assertThrows(ToolFailure.class, () -> Http.lastModified("http://example.org/a.zip"));
-        assertThrows(ToolFailure.class, () -> Http.download("file:///etc/passwd", new Http.Digest("SHA-1", "0".repeat(40)), folder));
+        // A made-up file: download prints "Downloading <url> ..." before it refuses the link, and a
+        // system file's name in a test log reads like an alarm (nothing is ever read either way).
+        assertThrows(ToolFailure.class,
+                () -> Http.download("file:///example/not-fetched.zip", new Http.Digest("SHA-1", "0".repeat(40)), folder));
     }
 
     @Test

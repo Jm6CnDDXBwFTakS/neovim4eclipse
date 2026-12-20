@@ -221,7 +221,8 @@ class DependenciesTest {
 
     @Test
     void aDoctypeIsNeverReadSoNoFileCanBePulledIn() {
-        String xxe = "<!DOCTYPE m [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><metadata><version>&x;</version></metadata>";
+        // The entity names a made-up file: the doctype is refused before any entity is looked at.
+        String xxe = "<!DOCTYPE m [<!ENTITY x SYSTEM \"file:///example/not-read.txt\">]><metadata><version>&x;</version></metadata>";
         assertThrows(ToolFailure.class, () -> PomVersions.releases(xxe));
     }
 
@@ -420,7 +421,7 @@ class DependenciesTest {
     void embeddedLicenseSettingsAndJarEntriesAreReadStrictly() {
         assertEquals(Map.of("NOTICE", "msgpack-java-NOTICE.txt", "LICENSE.txt", "Apache-2.0.txt"),
                 Embedded.licenseFiles("NOTICE=msgpack-java-NOTICE.txt LICENSE.txt=Apache-2.0.txt"));
-        assertThrows(ToolFailure.class, () -> Embedded.licenseFiles("NOTICE=../../etc/passwd"));
+        assertThrows(ToolFailure.class, () -> Embedded.licenseFiles("NOTICE=../../outside/NOTICE.txt")); // leaves the folder
         assertEquals(List.of("META-INF/LICENSE", "NOTICE.txt", "META-INF/licenses/LICENCE-x"),
                 Embedded.licenseEntries(List.of("META-INF/MANIFEST.MF", "META-INF/LICENSE", "NOTICE.txt", "org/x/Lic.class", "META-INF/licenses/LICENCE-x")));
         assertTrue(Embedded.sameText("a\r\nb\r\n\n", "a\nb"));
