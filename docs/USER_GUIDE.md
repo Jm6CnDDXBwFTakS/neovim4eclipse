@@ -72,6 +72,21 @@ updates only the one with the keyboard (each editor's window is alone in a tab p
 and lualine refreshes the current one), so an editor in the background keeps the line lualine
 wrote while it had the keyboard, its mode and colors included.
 
+In Eclipse's dark theme the line of an editor without the keyboard can look like text with no bar
+behind it. That is Neovim's own color, not a fault in the drawing: its default dark `StatusLineNC`
+background (`#2c2e33`) is almost the same as Eclipse's dark editor background (`#2f2f2f`). A
+lighter one in `init.lua` brings the bar back, still dimmer than the active editor's:
+
+```lua
+-- After your :colorscheme, if you have one; one that sets its own StatusLineNC may not need this
+vim.api.nvim_set_hl(0, 'StatusLineNC', { fg = '#c4c6cd', bg = '#40434a' })
+```
+
+The light theme keeps its own colors with this line there: Neovim starts with `'background'` dark
+and reads `init.lua`, then the plug-in sets `'background'` from Eclipse's theme, and a change to
+light makes Neovim set its highlight groups anew. For the same reason the color is gone after you
+switch Eclipse to light and back to dark; *Neovim → Restart Neovim* brings it back.
+
 The row is the editor's own, and so is the command line's row under it: they take two lines of
 the editor's height, Neovim's window is that much shorter, and no text hides behind them. `'laststatus'` decides as in Neovim: `0` and `1` (one window
 per editor) show none, `2` (the default) shows one in every editor, and `3`, Neovim's global
