@@ -18,6 +18,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   The warnings are the only part of the report that can name or quote a file you work on; untick it
   to leave them out. The text above the report now says so.
 
+### Fixed
+
+- The problem report and the Error Log's repair messages gave a file's extension as whatever follows
+  the last dot of its name, which can be a part of the name (`Offer Dr. Smith`). They now show it only
+  when it looks like an extension.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

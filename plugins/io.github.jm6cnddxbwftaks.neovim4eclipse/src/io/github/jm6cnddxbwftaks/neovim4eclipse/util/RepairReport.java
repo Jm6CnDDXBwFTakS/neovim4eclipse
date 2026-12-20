@@ -3,6 +3,8 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 
+import java.util.regex.Pattern;
+
 /**
  * The Error Log's report of a repair: Neovim's copy of a document differed from Eclipse's in a line
  * no recorded change explains, and a push wrote Eclipse's lines into Neovim's buffer
@@ -51,6 +53,9 @@ public record RepairReport(String fileKind, String when, int neovimLine, int doc
                 .toString();
     }
 
+    /** A file extension that may be shown: short, and ASCII letters and digits only ({@code java}, {@code 7z}, {@code properties}). */
+    private static final Pattern EXTENSION = Pattern.compile("[A-Za-z0-9]{1,10}");
+
     private String versions() {
         String neovim = neovimVersion.isBlank() ? "" : "Neovim " + neovimVersion;
         String plugin = pluginVersion.isBlank() ? "" : "Neovim for Eclipse " + pluginVersion;
@@ -62,11 +67,17 @@ public record RepairReport(String fileKind, String when, int neovimLine, int doc
      * {@code ("Main.java", "Java Editor")} is {@code "a .java file in the Java Editor"},
      * {@code ("Makefile", "Text Editor")} {@code "a file without extension in the Text Editor"},
      * and with no editor name {@code "a .java file"}.
+     *
+     * <p>Only what looks like an extension is shown: what follows a name's last dot can be a part of
+     * the name itself, and these texts are pasted into public issues. {@code Offer Dr. Smith} and
+     * {@code notes.acme-merger} are {@code "a file with another extension"} ({@link #EXTENSION}).
      */
     public static String fileKind(String fileName, String editorName) {
         String name = fileName == null ? "" : fileName;
         int dot = name.lastIndexOf('.');
-        String kind = dot > 0 && dot < name.length() - 1 ? "a " + name.substring(dot) + " file" : "a file without extension";
+        String extension = dot > 0 ? name.substring(dot + 1) : "";
+        String kind = extension.isEmpty() ? "a file without extension"
+                : EXTENSION.matcher(extension).matches() ? "a ." + extension + " file" : "a file with another extension";
         return editorName == null || editorName.isBlank() ? kind : kind + " in the " + editorName;
     }
 }

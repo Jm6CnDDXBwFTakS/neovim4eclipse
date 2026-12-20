@@ -6,6 +6,8 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 class RepairReportTest {
@@ -37,5 +39,10 @@ class RepairReportTest {
         assertEquals("a file without extension", RepairReport.fileKind(".gitignore", ""), "a leading dot is no extension");
         assertEquals("a file without extension", RepairReport.fileKind("name.", null));
         assertEquals("a file without extension", RepairReport.fileKind(null, null));
+        assertEquals("a .properties file", RepairReport.fileKind("messages.properties", null), "the longest shown");
+        // What follows the last dot can be a part of the name, which the text must not hold.
+        for (String name : List.of("Offer Dr. Smith", "notes.acme-merger", "Plan.Müller", "minutes.confidential")) {
+            assertEquals("a file with another extension in the Text Editor", RepairReport.fileKind(name, "Text Editor"), name);
+        }
     }
 }
