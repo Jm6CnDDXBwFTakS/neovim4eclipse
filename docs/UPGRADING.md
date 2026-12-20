@@ -526,6 +526,9 @@ put back as it was. It needs a JDK of release 22 or newer, as the Release tool d
    minimum. Example: 0.13.1 changes `run` to keep `local exec2 = api.nvim_exec2`: the spec fails,
    and the adapter needs another way to see the line before adding the fingerprint.
 
+   `LikeCi --all` does not test Get Neovim's own download of the new release: `LikeCi --download` does,
+   right before the plug-in's release (CONTRIBUTING.md, "The download test").
+
 What stays yours: read the release notes (`:help news`, and each patch release's changelog on
 GitHub) for changes to what the plug-in uses (the API calls in `core/rpc`, the Lua in `core/lua/` and `LuaScripts`,
 `ext_cmdline`, autocommand events, options it sets), then remove the workarounds the new version

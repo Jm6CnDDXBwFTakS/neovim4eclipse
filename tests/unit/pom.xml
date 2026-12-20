@@ -198,7 +198,8 @@
           <!-- Neither the tests with a real Neovim nor those that measure time (a unit test can be
                tagged timeoutReliant too: NeovimConnectionCloseTest's wait for a process), nor
                those that download from the network (network: NeovimDownloadLiveTest, the pinned
-               Neovim from GitHub), which only -Pall runs. -->
+               Neovim from GitHub), which only -Pnetwork runs. Every excludedGroups here names
+               it except that profile's (LikeCiTest checks). -->
           <excludedGroups>integration,timeoutReliant,network</excludedGroups>
           <systemPropertyVariables>
             <nvim.path>${nvim.path}</nvim.path>
@@ -262,7 +263,7 @@
             <artifactId>maven-surefire-plugin</artifactId>
             <configuration>
               <groups>timeoutReliant</groups>
-              <excludedGroups combine.self="override"/>
+              <excludedGroups combine.self="override">network</excludedGroups>
             </configuration>
           </plugin>
         </plugins>
@@ -270,10 +271,10 @@
     </profile>
     <!-- ./mvnw verify -Pall (from the top, with the UI tests too) or
          ./mvnw test -f tests/unit/pom.xml -Pall -Dnvim.path=...: every test of this module in one
-         run, the unit tests, the integration tests (real Neovim, Lua tests included), the
-         timeoutReliant ones and the network one (the pinned Neovim downloaded from GitHub and
-         installed by Get Neovim's code), with one coverage report for them all. -Pintegration,timeoutReliant
-         would not add up: both set <groups>, and the last one wins. -->
+         run, the unit tests, the integration tests (real Neovim, Lua tests included) and the
+         timeoutReliant ones, with one coverage report for them all; not the network one, which
+         has a profile of its own below. -Pintegration,timeoutReliant would not add up: both set
+         <groups>, and the last one wins. -->
     <profile>
       <id>all</id>
       <properties>
@@ -287,6 +288,34 @@
             <groupId>org.apache.maven.plugins</groupId>
             <artifactId>maven-surefire-plugin</artifactId>
             <configuration>
+              <excludedGroups combine.self="override">network</excludedGroups>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <!-- ./mvnw test -f tests/unit/pom.xml -Pnetwork: only the test tagged "network"
+         (NeovimDownloadLiveTest), which downloads the pinned Neovim from GitHub with Get Neovim's own
+         code, installs it and runs it. No other profile runs it, -Pall included: its answer changes
+         only with the pin or that code, and -Pall runs often, so each run would fetch the same
+         archive from GitHub for nothing. LikeCi's download switch runs this, right before a
+         release (CONTRIBUTING.md, "The download test"). It needs no -Dnvim.path: the Neovim it
+         runs is the one it downloads. -->
+    <profile>
+      <id>network</id>
+      <properties>
+        <jacoco.dataFile>${project.build.directory}/jacoco-network.exec</jacoco.dataFile>
+        <jacoco.reportDir>${project.build.directory}/site/jacoco-network</jacoco.reportDir>
+      </properties>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <configuration>
+              <groups>network</groups>
+              <!-- A tag renamed in the test would leave nothing to run, which must not pass. -->
+              <failIfNoTests>true</failIfNoTests>
               <excludedGroups combine.self="override"/>
             </configuration>
           </plugin>

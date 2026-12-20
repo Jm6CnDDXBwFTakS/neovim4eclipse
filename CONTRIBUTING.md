@@ -29,9 +29,10 @@ with CI's own command (downloaded once, kept while its files match the pin), fet
 Neovim plug-ins the tests run (`releng/test-plugins.properties`; without a network they
 are left out and those tests skipped), runs CI's Maven commands with it (on Linux under `xvfb-run`, as CI), and
 lists what each module skipped. A failure that only CI would show shows up here first, a change
-that does not compile included. `--all` runs every test group (`-Pall`) the same way, for a
-release. `--clean`, alone or with `--all`, first deletes the build output, as a runner starts
-from an empty checkout: use it after a changed method signature or `static final String`, whose
+that does not compile included. `--all` runs every test group but one (`-Pall`) the same way.
+`--download` adds that one, the test that downloads the pinned Neovim from GitHub: only right before a
+release ("The download test", below). `--clean`, alone or with the others, first deletes the build
+output, as a runner starts from an empty checkout: use it after a changed method signature or `static final String`, whose
 unchanged callers would otherwise keep the old code. Not while a runtime Eclipse started from the
 IDE is open, since `clean` deletes the `lib/*.jar` it uses.
 `LikeCiTest` keeps its commands equal to the workflow's. On Windows run it, as every
@@ -51,8 +52,9 @@ Ubuntu (docs/UPGRADING.md, *GitHub Actions and the runner*), the VM moves too.
 
 ```bash
 java releng/tools/ci/LikeCi.java                # what CI runs, on this machine (before a push)
-java releng/tools/ci/LikeCi.java --all          # every test group, as for a release
+java releng/tools/ci/LikeCi.java --all          # every test group but the download test
 java releng/tools/ci/LikeCi.java --all --clean  # the same from an empty build
+java releng/tools/ci/LikeCi.java --all --download   # right before a release: also Get Neovim's real download from GitHub
 java releng/tools/ci/LikeCi.java --text-stack   # this machine's fonts and text libraries, as the Build prints the runner's
 ./mvnw verify                                   # plug-in, unit/text/SWT tests, update-site ZIP
 ./mvnw verify -Pui -Dnvim.path=...              # ... and the UI tests (opens an Eclipse window)
@@ -66,7 +68,7 @@ xvfb-run -a ./mvnw verify -Pgallery -Dnvim.path=/usr/bin/nvim   # draw the dialo
 ./mvnw test -f tests/unit/pom.xml -Pintegration -Dnvim.path=...   # against a real Neovim
 ./mvnw verify -Pui -Dnvim.path=... -Dtest.wait.seconds=60   # any of these with more time per wait (default 15)
 xvfb-run -a ./mvnw verify -PtimeoutReliant -Dnvim.path=...   # only the tests that depend on the machine's speed
-xvfb-run -a ./mvnw verify -Pall -Dnvim.path=...   # every test of every group in one run (see below)
+xvfb-run -a ./mvnw verify -Pall -Dnvim.path=...   # every test group but the download test in one run (see below)
 taskset -c 0,1 ./mvnw verify -Pui               # any of these on two cores, as a CI runner (Linux; Windows and macOS below)
 ```
 
@@ -76,18 +78,27 @@ raises Maven's retries of a failed artifact download from 3 to 5
 fail a build, locally or on a CI runner. The workflows retry the Maven wrapper's own download of
 Maven, and `UpdateNeovimDownloads.java install` retries Neovim's.
 
-**Running every test.** `-Pall` runs every test in one build: the unit, text, SWT and UI tests as
+**Running every test.** `-Pall` runs every test but the download test in one build: the unit, text, SWT and UI tests as
 `-Pui` does, the integration tests (`-Pintegration`), the Java editor tests (`-PuiHeavyJava`, so the
-test Eclipse gets the Java development tools), the `timeoutReliant` ones, and the one tagged
-`network` (`NeovimDownloadLiveTest`: Get Neovim's code downloads the pinned Neovim from GitHub
-(the size `util/neovim-downloads.properties` gives), installs it and runs it; only the archive the data file pins, checked before it runs;
-behind a proxy, set `JAVA_TOOL_OPTIONS='-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>'`, which
-reaches the test's own JVM). Only the screenshots
-and the gallery stay out, since they are not tests (the screenshots take the Marketplace images). Listing the profiles instead
+test Eclipse gets the Java development tools), and the `timeoutReliant` ones. The screenshots
+and the gallery stay out, since they are not tests (the screenshots take the Marketplace images),
+and the download test has a run of its own (next paragraph). Listing the profiles instead
 (`-Pui,uiHeavyJava,timeoutReliant`) does not add them up: each one sets which tags run, and the last
 one wins. Pass `-Dnvim.path` as for `-Pintegration`. It is the slowest run (a large first download
 for the Java tools), so use it before a release or after a wide change, not for every commit. One
-coverage report per module covers all its groups (`tests/unit/target/site/jacoco-all`).
+coverage report per module covers all the groups it ran (`tests/unit/target/site/jacoco-all`).
+
+**The download test, right before a release.** The one test tagged `network`
+(`NeovimDownloadLiveTest`) has Get Neovim's code download the pinned Neovim from GitHub (the size
+`util/neovim-downloads.properties` gives), install it and run it: only the archive the data file
+pins, checked before it runs. Its answer changes only with the pin or with that code, so it is not
+in `-Pall`, which runs often: every run would fetch the same archive again. A release runs it once
+on each system, with `LikeCi --all --download`: `Release.java check` does on its machine, and prints
+that command for the other two. Alone, for example after a change to `util/NeovimDownload`:
+`./mvnw test -f tests/unit/pom.xml -Pnetwork`. Behind a proxy, set
+`JAVA_TOOL_OPTIONS='-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>'`, which reaches the test's
+own JVM. Every other run tests the same code without GitHub: the download against a local server
+and a proxy, the installer with archives of the tests' own.
 
 The UI tests in `tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests` run only with `-Pui`. They
 start an Eclipse workbench, which opens a window for about 15 seconds, so a plain `./mvnw verify`
@@ -203,7 +214,8 @@ GitHub Actions ([.github/workflows](.github/workflows)) runs the same commands:
   `neovim4eclipse-<version>.zip`, ready for *Install New Software › Add › Archive* without
   unpacking. Windows and macOS (the `windows` and `macos`
   jobs) run only when a *Run workflow* ticks them: their runners cost 2x and 10x Linux's minutes
-  and can wait long for a machine, and `LikeCi --all` runs on all three systems before a release.
+  and can wait long for a machine, and `LikeCi --all --download` runs on all three systems before a
+  release.
   Ticking *platforms-only* as well runs just those, for a commit whose Linux jobs already ran
   (with neither system ticked, the run fails at once):
 
@@ -538,7 +550,8 @@ browser:
 | Text-model tests (`./mvnw verify` or `./mvnw test -f tests/text/pom.xml`) | `tests/text/target/site/jacoco/index.html` |
 | SWT tests (`./mvnw verify` or `./mvnw test -f tests/swt/pom.xml`) | `tests/swt/target/site/jacoco/index.html` |
 | UI tests (`./mvnw verify -Pui`) | `tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/target/site/jacoco/index.html` |
-| Every unit-module group at once (`-Pall`) | `tests/unit/target/site/jacoco-all/index.html` (the UI tests' report is the usual one) |
+| Every unit-module group but the download at once (`-Pall`) | `tests/unit/target/site/jacoco-all/index.html` (the UI tests' report is the usual one) |
+| The download test (`-Pnetwork`) | `tests/unit/target/site/jacoco-network/index.html` |
 
 **Why one report per kind of test, not one merged report.** JaCoCo matches what it recorded to class
 files by a checksum of their bytecode. The unit tests compile their own copy of `core/` and `util/`
@@ -891,7 +904,8 @@ release 0.2.3, on `release/0.2.3`:
    [docs/UPGRADING.md](docs/UPGRADING.md), "Following Neovim's releases"; likewise for Eclipse,
    Maven, and the libraries, plug-ins and actions, each with the tool that moves it). It lists the manual
    checks this release needs ([docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md)); do them. Then it
-   runs every test on this machine, those CI leaves out included (`LikeCi.java --all`; see [Tests
+   runs every test on this machine, those CI leaves out and the download test included
+   (`LikeCi.java --all --download`; see [Tests
    on a loaded machine](#tests-on-a-loaded-machine)), and records the commit that passed. It prints
    the same command for macOS and Windows: run it there too.
 2. **prepare**: renames `## [Unreleased]` to `## [0.2.3] - <today, UTC>` under a new, empty
@@ -977,7 +991,7 @@ The same steps as commands, for when the tool cannot run. For 0.1.2, released fr
    (`java releng/tools/checks/ManualChecks.java due`) and do them. Run every test:
 
    ```bash
-   java releng/tools/ci/LikeCi.java --all
+   java releng/tools/ci/LikeCi.java --all --download
    ```
 
    In [CHANGELOG.md](CHANGELOG.md), rename `## [Unreleased]` to `## [0.1.2] - 2026-11-02` (the

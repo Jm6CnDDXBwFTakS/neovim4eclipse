@@ -60,7 +60,8 @@ import maven.MavenFiles;
  *       one when Maven or its wrapper has ({@code MavenUpgrade.java}), and one when a library, a
  *       Maven plug-in or an action has ({@code Dependencies.java}), and one when the Marketplace
  *       listing's facts differ from the one last submitted ({@code Marketplace.java}); the manual checks due
- *       ({@code ManualChecks.java due}). Then every test on this machine ({@code LikeCi.java --all}):
+ *       ({@code ManualChecks.java due}). Then every test on this machine ({@code LikeCi.java
+ *       --all --download}, the one run that also tests Get Neovim's real download):
  *       the commit that passes is written to {@code .tool-cache/release-tool/tested}, and {@code promote} wants it. It prints the same test
  *       command for macOS and Windows, a reminder only: CI's macOS and Windows jobs are the gate.</li>
  *   <li><b>prepare</b>: dates the changelog section, names the version in the README's status line
@@ -361,12 +362,12 @@ public final class ReleaseTool {
         System.out.println("  " + Shell.display(likeCiLine(tests)));
     }
 
-    /** The {@code tests} setting ({@code --all}, or nothing) as LikeCi's arguments. */
+    /** The {@code tests} setting ({@code --all --download}, or nothing) as LikeCi's arguments. */
     private static String[] likeCiArgs(String tests) {
         return tests.isBlank() ? new String[0] : tests.strip().split("\\s+");
     }
 
-    /** LikeCi with the {@code tests} setting, as a person types it: {@code java releng/tools/ci/LikeCi.java --all}. */
+    /** LikeCi with the {@code tests} setting, as a person types it: {@code java releng/tools/ci/LikeCi.java --all --download}. */
     private static List<String> likeCiLine(String tests) {
         List<String> line = new ArrayList<>(List.of("java", "releng/tools/ci/LikeCi.java"));
         line.addAll(List.of(likeCiArgs(tests)));

@@ -18,6 +18,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   The warnings are the only part of the report that can name or quote a file you work on; untick it
   to leave them out. The text above the report now says so.
 
+### Changed
+
+- For contributors: the test that downloads the pinned Neovim from GitHub (`NeovimDownloadLiveTest`)
+  is no longer in `-Pall` and `LikeCi --all`, which run often. `LikeCi --download` runs it, as a
+  release does once on each platform (`-Pnetwork` runs it alone).
+
 ### Fixed
 
 - The problem report and the Error Log's repair messages gave a file's extension as whatever follows

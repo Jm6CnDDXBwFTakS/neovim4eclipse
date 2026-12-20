@@ -67,10 +67,11 @@ Read first: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (design), [docs/LEARNIN
 
 ```bash
 java releng/tools/ci/LikeCi.java                  # BEFORE A PUSH: the tests as the Build workflow runs them (pinned Neovim, xvfb-run)
-java releng/tools/ci/LikeCi.java --all            # the same with every test group (-Pall)
+java releng/tools/ci/LikeCi.java --all            # the same with every test group but the download test (-Pall)
 java releng/tools/ci/LikeCi.java --all --clean    # the same from an empty build (not while a runtime Eclipse is open)
+java releng/tools/ci/LikeCi.java --all --download # right before a release only: also downloads the pinned Neovim from GitHub (NeovimDownloadLiveTest)
 java releng/tools/ci/LikeCi.java --text-stack     # this machine's fonts and text libraries, as the Build prints the runner's (Debian, Ubuntu)
-./mvnw verify -Pall -Dnvim.path=/usr/bin/nvim     # every test of every group (integration, heavyJava, timeoutReliant; not screenshots); slow
+./mvnw verify -Pall -Dnvim.path=/usr/bin/nvim     # the same groups by hand (integration, heavyJava, timeoutReliant; not screenshots, not the download test); slow
 ./mvnw verify -Pui -Dnvim.path=/usr/bin/nvim      # as CI: plug-in, unit, text, SWT and UI tests, feature, ZIP (not integration: add the -Pintegration line)
 ./mvnw verify                                     # the same without the UI tests (no Eclipse window)
 ./mvnw verify -PuiHeavyJava -Dnvim.path=/usr/bin/nvim   # only the UI tests that need Java tooling (slow; not in CI)

@@ -23,8 +23,9 @@ import java.util.stream.Stream;
  * <h2>Usage</h2>
  * <pre>
  *   java releng/tools/ci/LikeCi.java          what CI runs: -Pui, then the integration tests
- *   java releng/tools/ci/LikeCi.java --all    every test group (-Pall), what a release needs
- *   java releng/tools/ci/LikeCi.java --clean  first deletes the build output; goes with --all too
+ *   java releng/tools/ci/LikeCi.java --all    every test group but the download (-Pall)
+ *   java releng/tools/ci/LikeCi.java --clean  first deletes the build output; goes with the others
+ *   java releng/tools/ci/LikeCi.java --all --download   also Get Neovim's real download: before a release
  *   java releng/tools/ci/LikeCi.java --text-stack   only prints this machine's fonts and text libraries
  * </pre>
  *
@@ -34,6 +35,13 @@ import java.util.stream.Stream;
  * FreeType and cairo versions. The UI tests measure drawn text, so a test that passes here and fails
  * on GitHub (or the other way round) often differs in exactly these; put the two prints side by
  * side. Not printed in a normal run: on a desktop the family list runs to hundreds of lines.
+ *
+ * <p>{@code --download} adds {@link #DOWNLOAD}: the one test that downloads the pinned Neovim from
+ * GitHub, installs it and runs it ({@code NeovimDownloadLiveTest}). It has a switch of its own because
+ * {@code --all} runs many times a day, and each download would prove again what the last one did: the
+ * answer changes only with the pin or with Get Neovim's code. So it runs right before a release,
+ * once per system ({@code Release.java check} passes it; docs/MANUAL_CHECKS.md, "rl-pall-macos" and
+ * "rl-pall-windows"). The download code itself is tested in every run, against a local server.
  *
  * <p>Without {@code --clean} a run builds on the {@code target/} folders already there, which is
  * faster but can test stale code: javac does not recompile a class whose source did not change,
@@ -61,7 +69,8 @@ import java.util.stream.Stream;
  *   <li><b>With {@code --clean}, runs {@link #CLEAN}</b>, after the steps above so that a failed
  *       download leaves the last build in place. If it fails the run stops: tests on half-deleted
  *       output would say nothing.</li>
- *   <li><b>Runs CI's Maven commands</b> ({@link #UI}, then {@link #INTEGRATION}) with
+ *   <li><b>Runs CI's Maven commands</b> ({@link #UI}, then {@link #INTEGRATION}; other options run
+ *       others, {@link Options#mavenRuns}) with
  *       {@code -Dnvim.path} set to it, from the repository's root, so everything is compiled first,
  *       as in CI (a change that does not compile fails here, not on GitHub). On Linux under
  *       {@code xvfb-run -a}, as the Linux job: the UI tests then get CI's virtual screen and no
@@ -112,8 +121,11 @@ public final class LikeCi {
      */
     public static final String SHELLCHECK = "shellcheck releng/*.sh releng/tools/shell/*.sh releng/tools/shell/n4e-shell.bash releng/tools/shell/n4e-bashrc mvnw";
 
-    /** Every test group, for {@code --all}. */
+    /** Every test group but the download, for {@code --all}. */
     public static final String ALL = "-B -ntp verify -Pall";
+
+    /** The test that downloads the pinned Neovim from GitHub, for {@code --download}; not a CI command. */
+    public static final String DOWNLOAD = "-B -ntp test -f tests/unit/pom.xml -Pnetwork";
 
     /** Deletes every module's build output, for {@code --clean}; not a CI command (a runner starts empty). */
     public static final String CLEAN = "-B -ntp clean";
@@ -133,10 +145,11 @@ public final class LikeCi {
     /**
      * What the command line asked for.
      *
-     * @param all   run every test group ({@code --all})
-     * @param clean delete the build output first ({@code --clean})
+     * @param all      run every test group but the download ({@code --all})
+     * @param clean    delete the build output first ({@code --clean})
+     * @param download run the test that downloads Neovim from GitHub too ({@code --download})
      */
-    public record Options(boolean all, boolean clean) {
+    public record Options(boolean all, boolean clean, boolean download) {
 
         /**
          * The options in {@code args}, in any order; empty for an unknown or repeated argument, so
@@ -146,7 +159,22 @@ public final class LikeCi {
             List<String> given = List.of(args);
             boolean all = given.contains("--all");
             boolean clean = given.contains("--clean");
-            return given.size() == (all ? 1 : 0) + (clean ? 1 : 0) ? Optional.of(new Options(all, clean)) : Optional.empty();
+            boolean download = given.contains("--download");
+            return given.size() == (all ? 1 : 0) + (clean ? 1 : 0) + (download ? 1 : 0)
+                    ? Optional.of(new Options(all, clean, download)) : Optional.empty();
+        }
+
+        /**
+         * The Maven runs these options ask for, in order. Example: {@code --all --download} gives
+         * {@link #ALL}, then {@link #DOWNLOAD}. Each runs whatever the one before it did; the
+         * download is last because it is the extra one, whose output is then easy to find.
+         */
+        public List<String> mavenRuns() {
+            List<String> runs = new ArrayList<>(all ? List.of(ALL) : List.of(UI, INTEGRATION));
+            if (download) {
+                runs.add(DOWNLOAD);
+            }
+            return runs;
         }
     }
 
@@ -179,7 +207,7 @@ public final class LikeCi {
         }
         Optional<Options> parsed = Options.parse(args);
         if (parsed.isEmpty()) {
-            System.err.println("Usage: java releng/tools/ci/LikeCi.java [--all] [--clean] | --text-stack");
+            System.err.println("Usage: java releng/tools/ci/LikeCi.java [--all] [--clean] [--download] | --text-stack");
             System.exit(2);
         }
         Options options = parsed.get();
@@ -199,7 +227,7 @@ public final class LikeCi {
             fail("failed: " + CLEAN);
         }
         long started = System.currentTimeMillis();
-        for (String maven : options.all() ? List.of(ALL) : List.of(UI, INTEGRATION)) {
+        for (String maven : options.mavenRuns()) {
             if (run(root, maven, nvim) != 0) {
                 failed.add(maven);
             }
@@ -281,7 +309,7 @@ public final class LikeCi {
             command.addAll(List.of("cmd", "/c", ".\\mvnw.cmd"));
         } else {
             // As the Linux build job: the UI tests (and -Pall, which has them) under xvfb-run; the
-            // integration job and clean open no window and need no display.
+            // integration job, the download test and clean open no window and need no display.
             boolean ui = arguments.equals(UI) || arguments.equals(ALL);
             if (ui && System.getProperty("os.name").startsWith("Linux") && onPath("xvfb-run")) {
                 command.addAll(List.of("xvfb-run", "-a", "-s", SCREEN));

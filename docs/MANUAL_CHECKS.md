@@ -209,7 +209,7 @@ links is expected; Eclipse.app's own Java shows none, nor does any Java with the
 - **Areas:** util/PluginNeovim.java, util/ProcessorProbe.java, prefs/GetNeovim*.java, prefs/EclipseProxies.java, prefs/ExternalBrowser.java, editor/GetNeovimHandler.java
 
 The dialog's part of Get Neovim, as a user meets it. The download's part is a test:
-`NeovimDownloadLiveTest` (tag `network`, in `-Pall`, so in `LikeCi --all` on each platform)
+`NeovimDownloadLiveTest` (tag `network`, in `LikeCi --download`, which a release runs on each platform)
 downloads the pinned release's archive from GitHub with the plug-in's own code, installs it and
 runs it, and the installer is tested with archives of the tests' own (`NeovimInstallerTest`). So
 a new Neovim release (the data file), or a change to the download or the installer, does not make
@@ -799,7 +799,7 @@ java releng/tools/release/Release.java check
 ```
 
 **Expect:** every module passes, on the commit that will be released (the Release tool's `check`
-runs `LikeCi.java --all` and records the commit for `promote`).
+runs `LikeCi.java --all --download` and records the commit for `promote`).
 
 ### `rl-pall-macos` Every test on macOS
 
@@ -808,7 +808,7 @@ runs `LikeCi.java --all` and records the commit for `promote`).
 - **Areas:** always
 
 ```sh
-java releng/tools/ci/LikeCi.java --all
+java releng/tools/ci/LikeCi.java --all --download
 ```
 
 **Expect:** every module passes, on the commit `check` printed. Without the Accessibility
@@ -855,7 +855,7 @@ grep -l "Accessibility not granted" tests/io.github.jm6cnddxbwftaks.neovim4eclip
 In Git Bash:
 
 ```sh
-java releng/tools/ci/LikeCi.java --all
+java releng/tools/ci/LikeCi.java --all --download
 ```
 
 **Expect:** every module passes, on the commit `check` printed.

@@ -473,10 +473,11 @@
         </plugins>
       </build>
     </profile>
-    <!-- ./mvnw verify -Pall: every test of every group in one run, here and in tests/unit (there
+    <!-- ./mvnw verify -Pall: every test group but one in one run, here and in tests/unit (there
          also the integration tests): the -Pui tests, heavyJava (so with the Java development tools,
-         as uiHeavyJava) and timeoutReliant. Only "screenshots" stays out: it is not a test, and it
-         rewrites the Marketplace images; nor does "gallery", which only draws pictures. Combining the other profiles (-Pui,uiHeavyJava) does not
+         as uiHeavyJava) and timeoutReliant. The one left out is in tests/unit, the download of
+         Neovim from GitHub (-Pnetwork runs it). "screenshots" and "gallery" stay out too, since
+         they are not tests: one rewrites the Marketplace images, the other only draws pictures. Combining the other profiles (-Pui,uiHeavyJava) does not
          add them up: each sets ui.groups, and the last one wins. Slow; for a release or a big
          change, not CI. See CONTRIBUTING.md, "Running every test" (a paragraph under the build commands). -->
     <profile>
