@@ -3,6 +3,9 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
@@ -28,6 +31,21 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
  * highlight group sets them (syntax, titles, the visual selection), the editor's own text and
  * background colors where it leaves them to the default. Bold and italic use the editor's font in
  * that style; underline and strikethrough are drawn as lines.
+ *
+ * <h2>Text</h2>
+ * Drawn a word at a time ({@link GridSnapshot#runEnd}) where each character then still lies in its
+ * column, else a character at a time, each at its column. Two checks decide, since a word drawn at
+ * once follows the font's widths, not the cells': every character of the font is as wide as a cell
+ * ({@link TextColumns#even}, once per font), and this word is as wide as its cells, measured with the
+ * {@code GC} that draws it. The second finds what the first cannot: a monospaced font that draws
+ * {@code fi} as one sign a single cell wide (Nimbus Mono PS), and a zoom that changed since the font
+ * was measured (an editor moved to another screen on Windows).
+ *
+ * <p>Why words: on macOS SWT makes a text layout of its own ({@code NSLayoutManager}) for each single
+ * character it draws and keeps only 20 per {@code GC}; a longer string uses one the {@code GC} keeps.
+ * A row drawn by the character made one for nearly every cell, and making and freeing them took a
+ * quarter of the UI thread's time in the UI tests. In a font with ligatures a word's signs can join
+ * ({@code !=} in Fira Code).
  *
  * <h2>The cursor</h2>
  * Neovim's cursor, when it is on this grid, is a block (the cell in reversed colors), or a thin bar
@@ -208,7 +226,7 @@ final class GridCanvas extends Canvas {
     }
 
     /**
-     * Paints the grid into {@code gc}: background first, then each cell's text, then the cursor.
+     * Paints the grid into {@code gc}: background first, then the text by the word, then the cursor.
      * Package-visible for the pixel tests, which paint into an image.
      */
     void paint(GC gc) {
@@ -227,6 +245,7 @@ final class GridCanvas extends Canvas {
         // Only the cells that show: a floating window can be far larger than the editor that cuts it off.
         int rows = Math.min(grid.height(), size.y / h + 1);
         int columns = Math.min(grid.width(), cells.columnAt(size.x) + 1);
+        Map<Font, Boolean> even = new HashMap<>(); // of the styles this paint uses
         // Each row in two passes, the backgrounds and then the text: a character can be wider than
         // its cell (a double-width one, whose second cell holds "", or an icon from a fallback font,
         // which Neovim counts as one cell and which-key follows with a blank), and painted cell by
@@ -240,22 +259,33 @@ final class GridCanvas extends Canvas {
                     gc.fillRectangle(cells.x(col), y, cells.cellWidth(col), h);
                 }
             }
-            for (int col = 0; col < columns; col++) {
+            for (int col = 0, end; col < columns; col = end) {
+                end = col + 1;
                 String text = grid.textAt(row, col);
                 if (text.isEmpty() || text.isBlank()) {
                     continue; // blank, or the right half of a double-width character drawn before
                 }
-                int x = cells.x(col);
-                int w = cells.cellWidth(col);
                 GridEvent.HlAttr attr = grid.attr(grid.hlAt(row, col));
-                gc.setFont(fontFor(attr.bold(), attr.italic()));
+                Font font = fontFor(attr.bold(), attr.italic());
+                gc.setFont(font);
+                int x = cells.x(col);
+                // A word at a time where the font allows it (see the class comment, "Text").
+                if (even.computeIfAbsent(font, f -> TextColumns.even(f, look.font()))) {
+                    int wordEnd = grid.runEnd(row, col, Math.min(columns, col + TextColumns.EVEN_RUN));
+                    String word = grid.text(row, col, wordEnd);
+                    if (word.length() == 1 || Math.abs(gc.stringExtent(word).x - (cells.x(wordEnd) - x)) <= 1) {
+                        end = wordEnd;
+                        text = word;
+                    }
+                }
+                int right = cells.x(end) - 1;
                 gc.setForeground(color(cellColors(row, col, editorFg, editorBg)[0]));
                 gc.drawString(text, x, y + ascentShift, true);
                 if (attr.underline()) {
-                    gc.drawLine(x, y + h - 1, x + w - 1, y + h - 1);
+                    gc.drawLine(x, y + h - 1, right, y + h - 1);
                 }
                 if (attr.strikethrough()) {
-                    gc.drawLine(x, y + h / 2, x + w - 1, y + h / 2);
+                    gc.drawLine(x, y + h / 2, right, y + h / 2);
                 }
             }
         }

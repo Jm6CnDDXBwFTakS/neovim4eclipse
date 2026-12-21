@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.eclipse.swt.SWTException;
 import org.eclipse.swt.graphics.Font;
@@ -45,14 +47,31 @@ final class TextColumns {
     /** The fonts measured last, by device and font data; a few, since an editor seldom has more. */
     private static final int KEPT = 16;
 
-    private static final Map<List<Object>, ColumnStarts> MEASURED = new LinkedHashMap<>(KEPT, 0.75f, true) {
-        private static final long serialVersionUID = 1L;
+    private static final Map<List<Object>, ColumnStarts> MEASURED = lastUsed();
 
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<List<Object>, ColumnStarts> eldest) {
-            return size() > KEPT;
-        }
-    };
+    /**
+     * What {@link #even} lays out: each printable ASCII character with an {@code n} after it, so that
+     * no two symbols stand together and become one sign ({@code <=}, in a font with ligatures).
+     */
+    private static final String PRINTABLE = IntStream.rangeClosed('!', '~')
+            .mapToObj(c -> (char) c + "n").collect(Collectors.joining());
+
+    /** The longest string {@link #even} answers for: the length it measured. */
+    static final int EVEN_RUN = PRINTABLE.length();
+
+    private static final Map<List<Object>, Boolean> EVEN = lastUsed();
+
+    /** A map that keeps the {@link #KEPT} entries used last. */
+    private static <V> Map<List<Object>, V> lastUsed() {
+        return new LinkedHashMap<>(KEPT, 0.75f, true) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<List<Object>, V> eldest) {
+                return size() > KEPT;
+            }
+        };
+    }
 
     private TextColumns() {
     }
@@ -66,6 +85,42 @@ final class TextColumns {
     static ColumnStarts of(Font font) {
         List<Object> key = List.of(font.getDevice(), Arrays.asList(font.getFontData()));
         return MEASURED.computeIfAbsent(key, k -> measure(font));
+    }
+
+    /**
+     * Whether a string of up to {@link #EVEN_RUN} plain characters drawn at once in {@code font} puts
+     * each of them in its column of {@code base}, within a pixel: whether each printable ASCII
+     * character is as wide as {@code base}'s columns. True for a monospaced text font and its bold
+     * and italic. False for a proportional font, where {@code "iii"} drawn at once is far narrower
+     * than three columns, and for a bold wider than its plain font: their characters must be drawn
+     * one by one, each at its column. Measured once per pair of fonts. It does not see characters
+     * that join into a narrower sign ({@code fi} in some fonts): {@link GridCanvas} measures each word
+     * for that. UI thread.
+     */
+    static boolean even(Font font, Font base) {
+        List<Object> key = List.of(font.getDevice(), Arrays.asList(font.getFontData()), Arrays.asList(base.getFontData()));
+        return EVEN.computeIfAbsent(key, k -> measureEven(font, of(base)));
+    }
+
+    private static boolean measureEven(Font font, ColumnStarts columns) {
+        TextLayout layout = new TextLayout(font.getDevice());
+        try {
+            layout.setFont(font);
+            layout.setText(PRINTABLE);
+            int origin = layout.getLocation(0, false).x;
+            for (int i = 1; i <= EVEN_RUN; i++) {
+                int start = (i < EVEN_RUN ? layout.getLocation(i, false) : layout.getLocation(i - 1, true)).x - origin;
+                if (Math.abs(start - columns.x(i)) > 1) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (IllegalArgumentException | SWTException e) {
+            LOG.fine(() -> "no character positions for " + Arrays.toString(font.getFontData()) + ": " + e.getMessage());
+            return false; // one by one is always right
+        } finally {
+            layout.dispose();
+        }
     }
 
     private static ColumnStarts measure(Font font) {

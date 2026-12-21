@@ -4,23 +4,29 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
+import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Image;
 import org.eclipse.swt.graphics.ImageData;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.RGB;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -68,7 +74,8 @@ class GridCanvasTest {
     }
 
     private ImageData paint() {
-        Image image = new Image(Display.getDefault(), 400, 200);
+        Point size = canvas.getSize();
+        Image image = new Image(Display.getDefault(), size.x, size.y);
         GC gc = new GC(image);
         try {
             canvas.paint(gc);
@@ -135,6 +142,130 @@ class GridCanvasTest {
         canvas.show(grid());
         assertEquals(canvas.cellX(4), canvas.gridSize().x);
         assertEquals(2 * host.getLineHeight(), canvas.gridSize().y);
+    }
+
+    /**
+     * A word drawn at once keeps its characters in their columns: the last letter of a long one lies
+     * where it does when drawn alone. In the text font, which is monospaced, the word is one string.
+     */
+    @Test
+    void aLongWordsLastLetterIsInItsColumn() {
+        host.setFont(JFaceResources.getTextFont());
+        assertTrue(TextColumns.even(host.getFont(), host.getFont()), "the text font's characters are as wide as its columns");
+        assertLastLetterInItsColumn(".".repeat(40).split(""));
+    }
+
+    /**
+     * A word in the text font measures as wide as its cells at every length, so it is drawn at once.
+     * Without this check, a rounding that refused some words would only make drawing slow again
+     * (on macOS and at a Windows zoom of 125 % a character is not a whole number of pixels wide).
+     */
+    @Test
+    void aWordInTheTextFontIsAsWideAsItsCells() {
+        host.setFont(JFaceResources.getTextFont());
+        GC gc = new GC(canvas);
+        try {
+            gc.setFont(host.getFont());
+            for (int n = 1; n <= TextColumns.EVEN_RUN; n++) {
+                int width = gc.stringExtent("n".repeat(n)).x;
+                assertTrue(Math.abs(width - canvas.cellX(n)) <= 1, n + " characters: " + width + ", cells " + canvas.cellX(n));
+            }
+        } finally {
+            gc.dispose();
+        }
+    }
+
+    /**
+     * In a proportional font a word drawn at once would be too narrow ({@code i} is far narrower than
+     * {@code 0}, the character the columns are measured with), so its characters are drawn one by one.
+     */
+    @Test
+    void aProportionalFontsLettersAreInTheirColumnsToo() {
+        Font proportional = proportionalFont();
+        try {
+            host.setFont(proportional);
+            assertFalse(TextColumns.even(proportional, proportional), "i and M differ in width");
+            assertLastLetterInItsColumn("i".repeat(20).split(""));
+        } finally {
+            host.setFont(null);
+            proportional.dispose();
+        }
+    }
+
+    /**
+     * A monospaced font can draw {@code fi} as one sign a single cell wide: a word with it, drawn at
+     * once, would put every later letter a cell to the left. Skipped where no such font is installed
+     * (the names tried: Nimbus Mono PS on Linux, others that may have the sign).
+     */
+    @Test
+    void lettersAfterANarrowerJoinedSignAreInTheirColumns() {
+        for (String name : List.of("Nimbus Mono PS", "Courier", "Monaco", "Andale Mono")) {
+            Font font = new Font(Display.getDefault(), name, 20, SWT.NORMAL); // large: thin stems are then still dark
+            GC gc = new GC(Display.getDefault());
+            gc.setFont(font);
+            boolean joins = TextColumns.even(font, font) && gc.stringExtent("fifififififi").x < gc.stringExtent("nnnnnnnnnnnn").x;
+            gc.dispose();
+            try {
+                if (joins) {
+                    host.setFont(font);
+                    assertLastLetterInItsColumn("fi".repeat(6).split(""));
+                    return;
+                }
+            } finally {
+                host.setFont(null);
+                font.dispose();
+            }
+        }
+        Assumptions.abort("no monospaced font here that joins fi into a narrower sign");
+    }
+
+    /** The first font here whose {@code i} is narrower than its {@code M}; the test is skipped without one. */
+    private Font proportionalFont() {
+        for (String name : List.of(host.getFont().getFontData()[0].getName(), "Arial", "Helvetica", "DejaVu Sans", "Sans")) {
+            Font font = new Font(Display.getDefault(), name, 10, SWT.NORMAL);
+            GC gc = new GC(Display.getDefault());
+            gc.setFont(font);
+            boolean differ = gc.stringExtent("iiiiiiiiii").x < gc.stringExtent("MMMMMMMMMM").x;
+            gc.dispose();
+            if (differ) {
+                return font;
+            }
+            font.dispose();
+        }
+        return Assumptions.abort("no proportional font on this machine");
+    }
+
+    /** An {@code H} drawn after the cells {@code before} covers the pixels it does alone. */
+    private void assertLastLetterInItsColumn(String... before) {
+        List<String> word = new ArrayList<>(List.of(before));
+        word.add("H");
+        List<String> alone = new ArrayList<>(Collections.nCopies(before.length, " "));
+        alone.add("H");
+        int[] expected = inkOf(alone);
+        int[] actual = inkOf(word);
+        assertTrue(expected[0] >= 0, "the H shows");
+        assertTrue(Math.abs(expected[0] - actual[0]) <= 1 && Math.abs(expected[1] - actual[1]) <= 1,
+                "H from " + actual[0] + " to " + actual[1] + ", alone from " + expected[0] + " to " + expected[1]);
+    }
+
+    /** The first and last x with a dark pixel from the row's last column on, in a grid of the one row {@code cells}; -1 for none. */
+    private int[] inkOf(List<String> cells) {
+        canvas.show(new GridSnapshot(1004, cells.size(), 1, cells, new int[cells.size()], Map.of(),
+                new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), -1, -1));
+        canvas.setSize(canvas.gridSize()); // however large the desktop's text scaling makes a cell
+        ImageData image = paint();
+        int first = -1;
+        int last = -1;
+        for (int x = canvas.cellX(cells.size() - 1); x < image.width; x++) {
+            for (int y = 0; y < canvas.cellHeight(); y++) {
+                RGB rgb = rgbAt(image, x, y);
+                if (rgb.red + rgb.green + rgb.blue < 3 * 128) {
+                    first = first < 0 ? x : first;
+                    last = x;
+                }
+            }
+        }
+        return new int[] { first, last };
     }
 
     /** The middle pixel of column {@code col}, where its cells lie ({@code util/CellMetrics}). */

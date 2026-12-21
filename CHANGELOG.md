@@ -24,6 +24,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- On macOS, Neovim's command line, status line, floating windows and page editors are drawn faster: a
+  word at a time instead of a character at a time. While they were on screen, a key could take a
+  quarter of a second or more.
+- In a font with ligatures, signs such as `!=` can now join in those places, on Linux too, since
+  words are drawn whole.
 - Typing no longer stops for 5 seconds or more when something else happens while a command is half
   typed. Example: `f`, a turn of the mouse wheel, then the character to find, which was taken 5
   seconds late. The scroll bar, a theme change, a renamed file, a changed project folder and a closed

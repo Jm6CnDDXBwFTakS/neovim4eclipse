@@ -36,9 +36,44 @@ public record GridSnapshot(int window, int width, int height, List<String> text,
         return text.get(row * width + col);
     }
 
+    /** The text of the cells {@code [col, end)} of {@code row}, joined. Example: {@code ":set"} for 0 to 4. */
+    public String text(int row, int col, int end) {
+        return String.join("", text.subList(row * width + col, row * width + end));
+    }
+
     /** The highlight id of cell {@code (row, col)}. */
     public int hlAt(int row, int col) {
         return hl[row * width + col];
+    }
+
+    /**
+     * Where the word at cell {@code (row, col)} ends for drawing: the first column after it, at most
+     * {@code limit}, so that the cells {@code [col, runEnd)} can be drawn as one string. A word is a
+     * row of {@linkplain #plain plain} characters with one highlight; the cursor's cell, whose colors
+     * can be swapped, is always one of its own. Any other cell (a blank, a double-width character, an
+     * icon) is one of its own too, since its font can give it another width than a cell's. Example:
+     * in {@code :set nu} with one highlight and the cursor elsewhere, column 0 gives 4, column 4 (the
+     * blank) 5, and column 5 gives 7.
+     */
+    public int runEnd(int row, int col, int limit) {
+        int end = col + 1;
+        if (!plain(textAt(row, col)) || isCursor(row, col)) {
+            return end;
+        }
+        int id = hlAt(row, col);
+        while (end < limit && plain(textAt(row, end)) && hlAt(row, end) == id && !isCursor(row, end)) {
+            end++;
+        }
+        return end;
+    }
+
+    /** One printable ASCII character that is not a blank, which every text font has itself. */
+    private static boolean plain(String cell) {
+        return cell.length() == 1 && cell.charAt(0) > ' ' && cell.charAt(0) <= '~';
+    }
+
+    private boolean isCursor(int row, int col) {
+        return row == cursorRow && col == cursorCol;
     }
 
     /**
@@ -58,7 +93,7 @@ public record GridSnapshot(int window, int width, int height, List<String> text,
 
     /** A row's text, the cells joined; for tests and messages. Example: {@code ":w    "}. */
     public String row(int row) {
-        return String.join("", text.subList(row * width, (row + 1) * width));
+        return text(row, 0, width);
     }
 
     /** The highlight of {@code id}; the default colors' (no attributes) when it is 0 or unknown. */
