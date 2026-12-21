@@ -32,7 +32,7 @@ To use the plug-in in your own Eclipse, without building it.
   version this release is tested with, and it leaves any Neovim you already have alone. Your
   `init.lua` applies either way.
 
-  The dialog is **Get Neovim 0.13.0…** (also in the "Neovim not started" notice, on
+  The dialog is **Get Neovim…** (also in the "Neovim not started" notice, on
   *Window → Preferences → Neovim* and in the *Neovim* menu). It offers two ways, checked alike:
   - *Download*: Eclipse fetches Neovim's official release from GitHub.
   - *Install from File…*: you download that same archive yourself (in a browser, on another
@@ -72,7 +72,7 @@ To use the plug-in in your own Eclipse, without building it.
    fails the install, and the site is checked again each time it is rebuilt. To check a release by
    hand, the key is `releng/signing-key.asc` in this repository and on [keys.openpgp.org](https://keys.openpgp.org/search?q=A91F53D8931B7FD0D14686186CC9E446147B063C).
 4. Restart Eclipse when asked.
-5. The first start opens *Get Neovim 0.13.0…*, which installs the dedicated Neovim: *Download*, or
+5. The first start opens *Get Neovim…*, which installs the dedicated Neovim: *Download*, or
    *Install from File…* with the archive it names. Then open any text file: Neovim attaches to the
    editor automatically. *Neovim → Attach Neovim* attaches by hand; the toolbar toggle turns it off
    and on. The first time, a welcome note says how to turn it off and where the preferences and documentation are
@@ -89,7 +89,7 @@ To use the plug-in in your own Eclipse, without building it.
 
 ## First five minutes
 
-1. **Get Neovim.** The first time, the *Get Neovim 0.13.0…* dialog opens. Choose *Download*, and
+1. **Get Neovim.** The first time, the *Get Neovim…* dialog opens. Choose *Download*, and
    Eclipse fetches the Neovim release from GitHub; or download the archive the dialog names
    yourself and choose *Install from File…* (also the way when Eclipse cannot reach GitHub:
    offline, a blocked host, a proxy that asks for a password). Either way the archive is checked

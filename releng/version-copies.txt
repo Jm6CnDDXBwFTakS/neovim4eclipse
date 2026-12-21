@@ -7,7 +7,8 @@
 # list names its copies.
 #
 #   [neovim]                         a section: one version's copies
-#   README.md  Get Neovim (\S+)…    a file, then a Java regular expression whose first group is
+#   README.md  \b(\d+\.\d+\.\d+) or newer
+#                                    a file, then a Java regular expression whose first group is
 #                                    the version, at every place it matches
 #
 # java releng/tools/neovim/NeovimUpgrade.java (releng/tools/eclipse/EclipseUpgrade.java for the
@@ -17,18 +18,18 @@
 # the source's version. A pattern names the version where it is a requirement or what the plug-in
 # installs; history ("as Neovim 0.12.6 sends it", "checked on 0.12.6"), the changelog and the
 # design notes are left alone, since they stay true for the version they name.
+#
+# Keep the list short: a doc names the Neovim version only where a reader needs it before
+# installing (the README's requirements, the minimum for a Neovim of one's own in the README and
+# the user guide, CONTRIBUTING's test Neovim, the feature and the update site). Elsewhere it names
+# the dialog without a number (*Get Neovim…*, as the plug-in labels it) or writes X.Y.Z for "the
+# version Get Neovim installs".
 
 [neovim]
-README.md  \bNeovim (\d+\.\d+\.\d+)
 README.md  dedicated Neovim\* \((\d+\.\d+\.\d+)\)
 README.md  \b(\d+\.\d+\.\d+) or newer
 CONTRIBUTING.md  \bNeovim (\d+\.\d+\.\d+)
-docs/USER_GUIDE.md  \bNeovim (\d+\.\d+\.\d+)
 docs/USER_GUIDE.md  \b(\d+\.\d+\.\d+) or newer
-CONTRIBUTING.md  only (\d+\.\d+\.\d+) is what CI checks
-docs/LEARNING.md  Get Neovim (\d+\.\d+\.\d+)
-docs/LEARNING.md  \b(\d+\.\d+\.\d+) or newer
-docs/PACKAGING.md  \bNeovim (\d+\.\d+\.\d+)
 features/io.github.jm6cnddxbwftaks.neovim4eclipse.feature/feature.xml  \bNeovim (\d+\.\d+\.\d+)
 features/io.github.jm6cnddxbwftaks.neovim4eclipse.feature/feature.xml  \b(\d+\.\d+\.\d+) or newer
 releng/io.github.jm6cnddxbwftaks.neovim4eclipse.updatesite/category.xml  \bNeovim (\d+\.\d+\.\d+)

@@ -27,7 +27,6 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.dialogs.CopyField;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GetNeovimText;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LabelText;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimOption;
-import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimRelease;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimProbe;
 
@@ -36,7 +35,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimProbe;
  * note says what it found, for example
  * {@code Found: dedicated Neovim X.Y.Z, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim},
  * or the program named by the startup option {@code -Dneovim4eclipse.nvim} ({@link NeovimOption});
- * then the <em>Get Neovim X.Y.Z...</em> button ({@link GetNeovim}), and the help: how to run
+ * then the <em>Get Neovim...</em> button ({@link GetNeovim}), and the help: how to run
  * another Neovim, with a link to the README section on it.
  *
  * <p>Until 0.2.1 this was the "Neovim program" field, with Browse. The program is now a startup
@@ -203,7 +202,7 @@ final class NeovimStatusSection {
         // Shown only when the note offers it (show): not with Reinstall, and not while the option names
         // another program and the dedicated Neovim checks out. After an install the note probes again.
         getNeovim = new Button(parent, SWT.PUSH);
-        getNeovim.setText(GetNeovimText.label(NeovimRelease.bundled()));
+        getNeovim.setText(GetNeovimText.LABEL);
         getNeovim.setToolTipText("Install the dedicated Neovim the plug-in needs, downloaded or from a file, "
                 + "into " + NvimExecutable.dedicatedFolder());
         getNeovim.setLayoutData(new GridData(SWT.BEGINNING, SWT.TOP, false, false));

@@ -554,8 +554,10 @@
             </command>
             <!-- Only while the plug-in's own Neovim for this machine is missing or older than the
                  release it installs (prefs/GetNeovimOffer); the preference page and the "Neovim not
-                 started" notice always offer it (the page as a Reinstall link when it is current). The label has no version: plugin.xml cannot read the
-                 data file, and the dialog names it. -->
+                 started" notice always offer it (the page as a Reinstall link when it is current).
+                 The label has no version, as on the buttons (GetNeovimText.LABEL, which
+                 PluginXmlConsistencyTest holds it to): the confirmation names the version it
+                 installs. -->
             <command
                   commandId="io.github.jm6cnddxbwftaks.neovim4eclipse.commands.getNeovim"
                   label="Get Neovim..."

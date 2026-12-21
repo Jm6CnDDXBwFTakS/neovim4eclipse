@@ -58,14 +58,17 @@ public final class GetNeovimText {
     }
 
     /**
-     * {@code Get Neovim X.Y.Z...}, the label of the Get Neovim buttons (the preference page, the
-     * "Neovim not started" notice). The ellipsis says a dialog follows before anything is done, as
-     * for any command that asks first. The menu entry is {@code plugin.xml}'s fixed
-     * {@code Get Neovim...}: a menu label cannot follow the release.
+     * {@code Get Neovim...}, the label of every Get Neovim button (the preference page, the "Neovim
+     * not started" notice) and of the menu entry ({@code plugin.xml}, which
+     * {@code PluginXmlConsistencyTest} holds to this). The ellipsis says a dialog follows before
+     * anything is done, as for any command that asks first.
+     *
+     * <p>Why no version: one name for one action, in the menu, on the buttons and in the docs, and
+     * pictures and docs that do not change with each Neovim release. The version is still shown
+     * before anything is installed: the confirmation's heading names it ({@link #confirm}), and so
+     * does the preference page's note when it is about the dedicated Neovim ({@link NvimProbe}).
      */
-    public static String label(NeovimRelease release) {
-        return "Get Neovim " + release.version() + "...";
-    }
+    public static final String LABEL = "Get Neovim...";
 
     /** The confirmation, before anything is downloaded or unpacked: where it goes, from where, and the check. */
     public static HeadedMessage confirm(NeovimRelease release, NeovimRelease.Archive archive, Path home) {

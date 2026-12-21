@@ -18,10 +18,10 @@ import java.util.regex.PatternSyntaxException;
  * checks them, so the two cannot disagree about what a copy is. The file's format:
  * <pre>
  *   [neovim]
- *   README.md  \bNeovim (\d+\.\d+\.\d+)
+ *   CONTRIBUTING.md  \bNeovim (\d+\.\d+\.\d+)
  * </pre>
  * a section per version, then a file and a regular expression whose first group is the version.
- * For example, with that line, {@link #rewrite} turns README's {@code Neovim 0.12.6} into
+ * For example, with that line, {@link #rewrite} turns CONTRIBUTING's {@code Neovim 0.12.6} into
  * {@code Neovim 0.13.0}, and leaves {@code checked on 0.12.6} alone.
  */
 public final class VersionCopies {

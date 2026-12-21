@@ -30,6 +30,7 @@ import org.osgi.framework.Bundle;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.FailureEvidence;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GetNeovimText;
 
 /**
  * The Neovim menu in the menu bar: its mnemonic, and the "Show Neovim menu in the menu bar"
@@ -108,7 +109,7 @@ class MenuVisibilityTest {
         }
         // Get Neovim shows only while the plug-in's own Neovim is missing or old (GetNeovimOffer);
         // getNeovimIsInTheMenuOnlyWhileTheDedicatedNeovimIsMissing tests both cases. Here only its letter.
-        Character getNeovim = letters.remove("Get Neovim...");
+        Character getNeovim = letters.remove(GetNeovimText.LABEL);
         if (getNeovim != null) {
             assertEquals('g', getNeovim, "Get Neovim's letter");
         }
@@ -125,11 +126,11 @@ class MenuVisibilityTest {
     void getNeovimIsInTheMenuOnlyWhileTheDedicatedNeovimIsMissing() {
         waitUntil("the Neovim menu is shown", this::neovimMenuShown);
         DedicatedNeovim.remove();
-        waitUntil("Get Neovim in the menu, with no dedicated Neovim", () -> menuLabels().contains("Get Neovim..."));
+        waitUntil("Get Neovim in the menu, with no dedicated Neovim", () -> menuLabels().contains(GetNeovimText.LABEL));
         DedicatedNeovim.install();
         try {
             waitUntil("no Get Neovim in the menu, with the dedicated Neovim installed",
-                    () -> !menuLabels().contains("Get Neovim..."));
+                    () -> !menuLabels().contains(GetNeovimText.LABEL));
         } finally {
             DedicatedNeovim.remove();
         }

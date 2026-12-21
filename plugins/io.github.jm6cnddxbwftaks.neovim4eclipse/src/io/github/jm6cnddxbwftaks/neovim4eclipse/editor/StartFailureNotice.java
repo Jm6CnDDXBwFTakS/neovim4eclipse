@@ -121,7 +121,7 @@ final class StartFailureNotice {
         HeadedMessage message = notice.message();
         boolean getNeovim = notice.offersGetNeovim();
         // Get Neovim, the default where it is offered: for a missing or older Neovim it is the simplest fix.
-        String[] buttons = getNeovim ? new String[] { GetNeovimText.label(NeovimRelease.bundled()), "Open Preferences", "Close" }
+        String[] buttons = getNeovim ? new String[] { GetNeovimText.LABEL, "Open Preferences", "Close" }
                 : new String[] { "Open Preferences", "Close" };
         MessageDialog dialog = new HeadedMessageDialog(shell, StartFailureReport.TITLE, MessageDialog.ERROR, message,
                 0, buttons).openLinksWith(ExternalBrowser::open);

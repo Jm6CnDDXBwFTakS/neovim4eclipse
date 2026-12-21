@@ -75,6 +75,24 @@ class PluginXmlConsistencyTest {
         return values;
     }
 
+    /**
+     * Get Neovim has one name everywhere: the menu entry (here) and the buttons
+     * ({@link GetNeovimText#LABEL}, on the preference page and the "Neovim not started" notice), so
+     * the docs can name it once. Neither carries a version; the confirmation names it.
+     */
+    @Test
+    void theMenuNamesGetNeovimAsTheButtonsDo() throws Exception {
+        NodeList commands = extension(load(), "org.eclipse.ui.menus").getElementsByTagName("command");
+        Set<String> labels = new HashSet<>();
+        for (int i = 0; i < commands.getLength(); i++) {
+            Element c = (Element) commands.item(i);
+            if (c.getAttribute("commandId").endsWith(".commands.getNeovim")) {
+                labels.add(c.getAttribute("label"));
+            }
+        }
+        assertEquals(Set.of(GetNeovimText.LABEL), labels);
+    }
+
     @Test
     void theWelcomeNamesTheToggleKeyThatPluginXmlBinds() throws Exception {
         assertEquals(Set.of(WelcomeNote.DEFAULT_TOGGLE_SEQUENCE), keySequencesOf(WelcomeNote.TOGGLE_COMMAND_ID),

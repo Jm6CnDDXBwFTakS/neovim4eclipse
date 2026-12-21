@@ -12,6 +12,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Changed
+
+- The *Get Neovim...* button (on the preference page and in the "Neovim not started" notice) no
+  longer names a version, like the menu entry: the dialog it opens still says which Neovim it
+  installs.
+
 ## [0.4.1] - 2026-12-20
 
 ### Added

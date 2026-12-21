@@ -205,7 +205,7 @@ class NeovimPageTest {
     void theButtonAndTheReinstallLinkFollowTheNote() {
         Group offered = sectionFor(NONE);
         waitForNote(offered, NONE);
-        Button getNeovim = find(offered, Button.class, b -> b.getText().equals(GetNeovimText.label(NeovimRelease.bundled())));
+        Button getNeovim = find(offered, Button.class, b -> b.getText().equals(GetNeovimText.LABEL));
         assertNotNull(getNeovim, "no Get Neovim button");
         assertTrue(getNeovim.getVisible() && !reinstall(offered).getVisible(), "the button, not the link");
         press(getNeovim);
@@ -332,7 +332,7 @@ class NeovimPageTest {
     }
 
     private static Button button(Group group) {
-        return find(group, Button.class, b -> b.getText().equals(GetNeovimText.label(NeovimRelease.bundled())));
+        return find(group, Button.class, b -> b.getText().equals(GetNeovimText.LABEL));
     }
 
     private static Link reinstall(Group group) {

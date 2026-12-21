@@ -26,7 +26,7 @@ import org.eclipse.swt.widgets.Text;
  *   <li><b>Its text fits.</b> A label, link, button or text field is at least as large as it asks to
  *       be ({@link Control#computeSize}). A wrapping one (a {@code SWT.WRAP} label, any link) is
  *       asked at its own width, so a note that wraps onto four lines needs four lines' height. Example: a Copy field half as wide as the path
- *       it holds, or a button narrower than "Get Neovim 0.12.6...", is reported.</li>
+ *       it holds, or a button narrower than "Get Neovim...", is reported.</li>
  *   <li><b>It is inside its parent's client area,</b> so nothing hangs over the window's edge.</li>
  *   <li><b>It does not overlap a sibling,</b> so no two texts are drawn over each other.</li>
  * </ul>

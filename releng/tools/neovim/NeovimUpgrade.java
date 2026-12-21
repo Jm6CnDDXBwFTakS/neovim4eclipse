@@ -4,7 +4,7 @@
 package neovim;
 
 /**
- * Moves the plug-in to a new Neovim release: {@code java releng/tools/neovim/NeovimUpgrade.java 0.13.0}.
+ * Moves the plug-in to a new Neovim release: {@code java releng/tools/neovim/NeovimUpgrade.java <version>}.
  * What it does and why: {@link NeovimUpgradeTool}; when to move: docs/UPGRADING.md, "Neovim".
  *
  * <p>This file only starts the tool, for the reason {@code release/Release.java} gives: the tool is

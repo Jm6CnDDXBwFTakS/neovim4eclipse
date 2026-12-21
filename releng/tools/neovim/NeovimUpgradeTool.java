@@ -27,8 +27,8 @@ import common.VersionCopies;
  * The Neovim tool: moves the plug-in to a new Neovim release, which then is both what
  * <i>Get Neovim</i> installs and the oldest Neovim the plug-in runs (docs/UPGRADING.md, "Neovim").
  * <pre>
- *   java releng/tools/neovim/NeovimUpgrade.java 0.13.0                 the move, asking before it
- *   java releng/tools/neovim/NeovimUpgrade.java 0.13.0 --allow-young   for a release under a week old
+ *   java releng/tools/neovim/NeovimUpgrade.java &lt;version&gt;                 the move, asking before it
+ *   java releng/tools/neovim/NeovimUpgrade.java &lt;version&gt; --allow-young   for a release under a week old
  *   flags: --yes, --dry-run (as the Release tool), --no-tests (skip LikeCi)
  * </pre>
  *
@@ -36,7 +36,7 @@ import common.VersionCopies;
  * It asks once, then edits, checks and commits; if any step fails, the tree is put back as it was
  * ({@link Git#editAndCommit}).
  * <ol>
- *   <li><b>The data file</b>: {@code java releng/UpdateNeovimDownloads.java 0.13.0} rewrites
+ *   <li><b>The data file</b>: {@code java releng/UpdateNeovimDownloads.java <version>} rewrites
  *       {@code util/neovim-downloads.properties} (the six archives' names, sizes, SHA-256 and tree
  *       hashes, each download compared with GitHub's own digest; it refuses a release under a week
  *       old) and prints each archive's VirusTotal page. The tool asks whether those were looked at.
@@ -51,7 +51,7 @@ import common.VersionCopies;
  *       as Get Neovim does; this machine's Neovim must run.</li>
  *   <li><b>Every test</b> with the new Neovim: {@code java releng/tools/ci/LikeCi.java --all},
  *       which installs exactly the Neovim of the data file, as CI does.</li>
- *   <li><b>The commit</b>, {@code Move to Neovim 0.13.0}, in UTC.</li>
+ *   <li><b>The commit</b>, {@code Move to Neovim <version>}, in UTC.</li>
  * </ol>
  * Then it prints what stays a person's work: the release notes, and the workarounds the new
  * Neovim makes unnecessary, each removed in a commit of its own.
@@ -114,7 +114,7 @@ public final class NeovimUpgradeTool {
                 }
             }
             if (target == null) {
-                throw new ToolFailure("which Neovim? Usage: java " + TOOL + " <version>, e.g. 0.13.0");
+                throw new ToolFailure("which Neovim? Usage: java " + TOOL + " <version>, the Neovim release's number");
             }
             rerun.add("--yes");
             new NeovimUpgradeTool(root, target, allowYoung, tests, new Ask(mode, Shell.display(rerun))).run();

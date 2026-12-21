@@ -52,7 +52,7 @@ class NvimProbeTest {
 
     @Test
     void noDedicatedNeovimPointsToGetNeovim() {
-        assertEquals(new Note("No dedicated Neovim yet. \"Get Neovim " + MIN + "\" installs it into " + DEDICATED,
+        assertEquals(new Note("No dedicated Neovim yet. \"Get Neovim\" installs Neovim " + MIN + " into " + DEDICATED,
                 true), note(resolved(OWN, NvimExecutable.Kind.NO_DEDICATED), null));
     }
 

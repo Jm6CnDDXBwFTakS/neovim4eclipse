@@ -33,7 +33,7 @@ The safe loop for any upgrade:
 | JaCoCo (coverage) | `<jacoco.version>` in the root `pom.xml` | none; used by the coverage agent and the UI tests' Ant report |
 | Maven plug-ins | `<maven-*-plugin.version>` properties in the root `pom.xml` | none; child POMs may not pin one (checked) |
 | Maven itself, and the Maven wrapper | `distributionUrl` and `distributionSha256Sum` (Maven), `wrapperVersion` (the scripts `mvnw` and `mvnw.cmd`) in `.mvn/wrapper/maven-wrapper.properties`; the line Maven stays on is `maven.line` in `releng/tools/maven/settings.properties` | none; `java releng/tools/maven/MavenUpgrade.java` moves both |
-| Neovim (what *Get Neovim* installs, the oldest supported, and the one CI tests) | `version=` in the plug-in's `util/neovim-downloads.properties` (written by `releng/UpdateNeovimDownloads.java`; *Get Neovim* and CI both install from it; `NeovimVersion.MINIMUM` reads it) | the copies `releng/version-copies.txt` lists, section `[neovim]` (README, CONTRIBUTING, LEARNING, PACKAGING, `feature.xml`, the update site's `category.xml`); `java releng/tools/neovim/NeovimUpgrade.java` rewrites them |
+| Neovim (what *Get Neovim* installs, the oldest supported, and the one CI tests) | `version=` in the plug-in's `util/neovim-downloads.properties` (written by `releng/UpdateNeovimDownloads.java`; *Get Neovim* and CI both install from it; `NeovimVersion.MINIMUM` reads it) | the copies `releng/version-copies.txt` lists, section `[neovim]` (README, CONTRIBUTING, USER_GUIDE, `feature.xml`, the update site's `category.xml`); `java releng/tools/neovim/NeovimUpgrade.java` rewrites them |
 | GitHub Actions | `uses: owner/repo@<commit SHA> # vX.Y.Z` lines in `.github/workflows/` | not checked by `VersionConsistencyTest`; `DependenciesTest` fails on a line that is not pinned this way |
 | CI's Ubuntu release (the Linux jobs' runner) | `<ci.ubuntu>` in the root `pom.xml` | every `ubuntu-<release>` label in `.github/workflows/` (a `runs-on` line, a list, a matrix), section `[ci.ubuntu]` of `releng/version-copies.txt`; `VersionConsistencyTest` also refuses any other Ubuntu label there, `ubuntu-latest` included. `java releng/tools/runner/UbuntuUpgrade.java <release>` moves them |
 | CI's Windows and macOS | `windows-latest` and `macos-latest` in the `windows` and `macos` jobs of `build.yml` | not pinned, not checked |
@@ -449,8 +449,8 @@ and to the README's Settings row and the user guide's "Jump labels".
 One version is what *Get Neovim* installs, the **oldest supported** Neovim, and the one CI tests:
 `version=` in `util/neovim-downloads.properties`, which `NeovimVersion.MINIMUM` reads.
 The plug-in refuses an older Neovim at start, with a message naming both versions
-(`Neovim 0.12.4 is too old: Neovim for Eclipse needs 0.12.6 or newer.`), so users never meet a
-half-working plug-in.
+(`Neovim 0.12.4 is too old: Neovim for Eclipse needs X.Y.Z or newer.`, where X.Y.Z is the minimum),
+so users never meet a half-working plug-in.
 
 **When it moves**: with every Neovim release, about a week after it appears (see *Following
 Neovim's releases* below). The pin and the minimum are one setting, so each move also raises the
@@ -472,17 +472,17 @@ opens *Get Neovim* by itself at Eclipse's start. (A program named with the start
 `-Dneovim4eclipse.nvim` instead runs unchecked and unsupported; one older than the minimum is
 refused, as above.)
 
-**How** (example: 0.12.6 to 0.13.0), on the release branch:
+**How**, on the release branch, with the new release's number for `<version>`:
 
 ```bash
-java releng/tools/neovim/NeovimUpgrade.java 0.13.0
+java releng/tools/neovim/NeovimUpgrade.java <version>
 ```
 
-It asks once, then does each step and commits *Move to Neovim 0.13.0*; if a step fails, the tree is
+It asks once, then does each step and commits `Move to Neovim <version>`; if a step fails, the tree is
 put back as it was. It needs a JDK of release 22 or newer, as the Release tool does
 (CONTRIBUTING.md, "Releasing"); `--dry-run` shows the steps, `--yes` skips the question.
 
-1. **The data file**: `java releng/UpdateNeovimDownloads.java 0.13.0` rewrites
+1. **The data file**: `java releng/UpdateNeovimDownloads.java <version>` rewrites
    `util/neovim-downloads.properties` (asset names, sizes, SHA-256 and tree hashes of the six release
    archives), after downloading each archive and comparing its hash with GitHub's published digest;
    it writes nothing if a step fails. It refuses a release less than a week old, so that an archive
@@ -491,7 +491,9 @@ put back as it was. It needs a JDK of release 22 or newer, as the Release tool d
    Neovim renamed an asset, the updater stops with a 404: fix that `.asset` line by hand and run the
    tool again. `NeovimVersion.MINIMUM` reads the file, so it moves too.
 2. **The copies** of the number that `releng/version-copies.txt` lists (README, CONTRIBUTING,
-   USER_GUIDE, LEARNING, PACKAGING, `feature.xml`, `category.xml`). `VersionConsistencyTest` checks
+   USER_GUIDE, `feature.xml`, `category.xml`): only where a reader needs the number before
+   installing. Other docs write *Get Neovim…*, as the plug-in labels it, or X.Y.Z, so they need no
+   change. `VersionConsistencyTest` checks
    that every listed pattern still finds the version: a reworded sentence needs its pattern changed
    with it. It also checks the other way: every Neovim version it finds in those docs ("Neovim
    0.12.6", "0.12.6 or newer") must be one a listed pattern finds, so a new sentence needs a pattern
@@ -551,7 +553,7 @@ gives a new meaning (0.13: `gQ` and `Ctrl-C` in Insert mode) needs the docs that
 one changed with it.
 
 By hand, the same: run the updater, change each copy `releng/version-copies.txt` lists, add the
-changelog entry, run the tests with `-Dnvim.path=/path/to/nvim-0.13.0/bin/nvim` and *Get Neovim*
+changelog entry, run the tests with `-Dnvim.path=/path/to/nvim-<version>/bin/nvim` and *Get Neovim*
 once in a development Eclipse, and commit.
 
 **Following Neovim's releases**: the plug-in runs only the Neovim it pins, so its users get a

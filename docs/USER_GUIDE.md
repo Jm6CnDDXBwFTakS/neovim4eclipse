@@ -1386,7 +1386,7 @@ mode but `Ctrl+A`, `Ctrl+C` and `Ctrl+V` (on macOS those three too). Changes app
 
 ### Get Neovim
 
-**Get Neovim 0.13.0…** installs the Neovim the plug-in needs into its own folder,
+**Get Neovim…** installs the Neovim the plug-in needs into its own folder,
 `~/.local/share/neovim4eclipse-plugin/neovim/<code>` (Windows:
 `%LOCALAPPDATA%\neovim4eclipse-plugin\neovim\<code>`; see [Finding Neovim](#finding-neovim) for the
 folder and the code). The dialogs and the preference page call it the **dedicated Neovim**: it is
@@ -1455,8 +1455,8 @@ Uninstalling the plug-in leaves this folder (about 40 MB per platform); delete i
 The plug-in runs exactly one Neovim, and looks nowhere else for it: not on `PATH`, not in the usual
 install folders. The note in the *Neovim* group of *Window → Preferences → Neovim* shows which, for
 example
-`Found: dedicated Neovim 0.13.0, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/lx/bin/nvim`.
-When Neovim would not start with it, the note is in the theme's error color.
+`Found: dedicated Neovim X.Y.Z, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/lx/bin/nvim`,
+where X.Y.Z is the release Get Neovim installs. When Neovim would not start with it, the note is in the theme's error color.
 
 - **Normally** (the default): the **dedicated Neovim**, the one *Get Neovim* installs, at
   `<code>/bin/nvim` in the plug-in's Neovim folder, where `<code>` names the platform (below). The

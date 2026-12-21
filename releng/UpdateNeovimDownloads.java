@@ -43,9 +43,9 @@ import java.util.zip.ZipInputStream;
  *
  * <h2>Usage</h2>
  * <pre>
- *   java releng/UpdateNeovimDownloads.java 0.13.0     rewrite the file for Neovim 0.13.0
- *   java releng/UpdateNeovimDownloads.java 0.13.0 --allow-young   the same for a release under 7 days old
- *   java releng/UpdateNeovimDownloads.java 0.13.0 --keep .tool-cache/neovim-upgrade/0.13.0/archives
+ *   java releng/UpdateNeovimDownloads.java &lt;version&gt;     rewrite the file for that Neovim release
+ *   java releng/UpdateNeovimDownloads.java &lt;version&gt; --allow-young   the same for a release under 7 days old
+ *   java releng/UpdateNeovimDownloads.java &lt;version&gt; --keep .tool-cache/neovim-upgrade/&lt;version&gt;/archives
  *                                                    the same, keeping the six archives there (the Neovim
  *                                                    tool checks them next, without downloading them again)
  *   java releng/UpdateNeovimDownloads.java --check    verify the file as it is; writes nothing

@@ -14,9 +14,9 @@ import java.util.Optional;
  *
  * <pre>
  *   Found: dedicated Neovim X.Y.Z, checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim
- *   No dedicated Neovim yet. "Get Neovim X.Y.Z" installs it into /home/you/.local/share/neovim4eclipse-plugin/neovim
+ *   No dedicated Neovim yet. "Get Neovim" installs Neovim X.Y.Z into /home/you/.local/share/neovim4eclipse-plugin/neovim
  *   The dedicated Neovim's files differ from Neovim X.Y.Z's release (an older one, or damaged): "Get Neovim" replaces it (/home/you/.../neovim/la/bin/nvim)
- *   Found: Neovim 0.13.0, /usr/bin/nvim, from -Dneovim4eclipse.nvim. Not the dedicated Neovim: not checked by the plug-in, and unsupported. Remove the option to use the dedicated one.
+ *   Found: Neovim X.Y.Z, /usr/bin/nvim, from -Dneovim4eclipse.nvim. Not the dedicated Neovim: not checked by the plug-in, and unsupported. Remove the option to use the dedicated one.
  *   Found: Neovim 0.9.5 (too old: Neovim for Eclipse needs X.Y.Z or newer), /usr/bin/nvim, from -Dneovim4eclipse.nvim
  *   Not a working Neovim (no answer to --version): /usr/local/bin/nvim, from -Dneovim4eclipse.nvim
  *   /opt/nvim (from -Dneovim4eclipse.nvim) is a folder: name the Neovim program inside it, such as /opt/nvim/bin/nvim
@@ -191,7 +191,7 @@ public final class NvimProbe {
         return switch (resolved.kind()) {
             case DEDICATED -> new Note("Found: dedicated Neovim " + offered + ", checked, " + program, false, true);
             case NO_DEDICATED -> problem(unverified.map(u -> unverifiedLine(u, offered))
-                    .orElse("No dedicated Neovim yet. \"Get Neovim " + offered + "\" installs it into " + dedicated));
+                    .orElse("No dedicated Neovim yet. \"Get Neovim\" installs Neovim " + offered + " into " + dedicated));
             case PROGRAM -> {
                 if (version == null) {
                     // Not "Found:": nothing usable was found (a script, another program, a broken copy).

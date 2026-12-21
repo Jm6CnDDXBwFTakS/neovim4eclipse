@@ -27,7 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.NeovimPreferencePage;
-import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimVersion;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GetNeovimText;
 
 /**
  * The Neovim menu's Preferences dialog: the main page's fields (they once ended up in a second,
@@ -81,10 +81,10 @@ class OpenPreferencesHandlerTest {
         assertTrue(find(page, Button.class).stream().noneMatch(b -> b.getText().equals("Browse...")), "a Browse... button");
         // The note names which Neovim runs (NvimProbe), once the probe has answered.
         UiTestSupport.waitUntil("the note saying which Neovim was found", EndToEndTestBase.TIMEOUT_MS, () -> note(page) != null);
-        // Get Neovim is offered on the page, with the version it installs (GetNeovim): as a button, or,
+        // Get Neovim is offered on the page (GetNeovimText.LABEL): as a button, or,
         // when the note finds the dedicated Neovim current, as the note's Reinstall link instead.
         Button getNeovim = find(page, Button.class).stream()
-                .filter(b -> b.getText().equals("Get Neovim " + NeovimVersion.MINIMUM + "...")).findFirst().orElse(null);
+                .filter(b -> b.getText().equals(GetNeovimText.LABEL)).findFirst().orElse(null);
         assertNotNull(getNeovim, "no Get Neovim button");
         Link reinstallLink = find(page, Link.class).stream()
                 .filter(l -> l.getText().equals("<a>Reinstall...</a>")).findFirst().orElse(null);

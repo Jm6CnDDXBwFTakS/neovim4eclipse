@@ -149,7 +149,8 @@ class ChecksGalleryTest {
         NvimProbe.Note none = NvimProbe.note(noDedicated, null, Optional.empty(), NvimExecutable.dedicatedFolder(),
                 release.version());
         group("no-dedicated", "Preference page, no dedicated Neovim", "", value -> none,
-                "Note in the error color: no dedicated Neovim yet, \"Get Neovim\" installs it into the folder. "
+                "Note in the error color: no dedicated Neovim yet, \"Get Neovim\" installs Neovim "
+                        + release.version() + " into the folder. "
                         + "The Get Neovim button, then the help: the -vmargs command on a row of its own, in a "
                         + "read-only field with Copy, a little apart from the text above; the link "
                         + "\"Using a Neovim of your own\" right under it, in line with the field; then the last "

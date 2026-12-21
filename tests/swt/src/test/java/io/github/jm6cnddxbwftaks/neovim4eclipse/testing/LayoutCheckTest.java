@@ -74,10 +74,10 @@ class LayoutCheckTest {
     void aLabelNarrowerThanItsTextIsCutOff() {
         Composite area = area(200, 100);
         Label label = new Label(area, SWT.NONE);
-        label.setText("Get Neovim 0.12.6...");
+        label.setText("Get Neovim...");
         label.setBounds(0, 0, 10, 40);
         List<String> problems = LayoutCheck.problems(area);
-        assertTrue(problems.size() == 1 && problems.get(0).startsWith("Label 'Get Neovim 0.12.6...' is cut off"),
+        assertTrue(problems.size() == 1 && problems.get(0).startsWith("Label 'Get Neovim...' is cut off"),
                 problems.toString());
     }
 
