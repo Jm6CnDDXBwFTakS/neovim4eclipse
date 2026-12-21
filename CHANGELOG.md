@@ -17,6 +17,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - The *Get Neovim...* button (on the preference page and in the "Neovim not started" notice) no
   longer names a version, like the menu entry: the dialog it opens still says which Neovim it
   installs.
+- For contributors: `LikeCi --all` runs the unit tests beside the other test modules on a machine
+  with four processors or more, and the Lua tests start several Neovims at once in every run. The
+  same tests run; the tests that measure time still run alone (CONTRIBUTING.md, "What runs at the
+  same time").
 
 ### Fixed
 

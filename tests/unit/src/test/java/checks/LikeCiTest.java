@@ -4,11 +4,13 @@
 package checks;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.Test;
 
 import ci.LikeCi;
 import common.Settings;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.RepositoryFiles;
 import release.LocalTests;
 
 /**
@@ -69,10 +72,55 @@ class LikeCiTest {
     /** Only {@code --download} fetches Neovim from GitHub for the test, and it comes last. */
     @Test
     void onlyTheDownloadSwitchRunsTheDownload() {
-        assertEquals(List.of(LikeCi.UI, LikeCi.INTEGRATION), new LikeCi.Options(false, false, false).mavenRuns());
-        assertEquals(List.of(LikeCi.ALL), new LikeCi.Options(true, true, false).mavenRuns());
-        assertEquals(List.of(LikeCi.UI, LikeCi.INTEGRATION, LikeCi.DOWNLOAD), new LikeCi.Options(false, false, true).mavenRuns());
-        assertEquals(List.of(LikeCi.ALL, LikeCi.DOWNLOAD), new LikeCi.Options(true, false, true).mavenRuns());
+        for (int processors : List.of(1, 10)) {
+            for (boolean all : List.of(false, true)) {
+                List<List<String>> without = new LikeCi.Options(all, false, false).mavenRuns(processors);
+                assertFalse(without.stream().flatMap(List::stream).anyMatch(LikeCi.DOWNLOAD::equals), "no download in " + without);
+                List<List<String>> with = new ArrayList<>(without);
+                with.add(List.of(LikeCi.DOWNLOAD));
+                assertEquals(with, new LikeCi.Options(all, false, true).mavenRuns(processors));
+            }
+        }
+    }
+
+    /**
+     * What runs at the same time, and where: {@code --all} with processors to spare runs the unit
+     * module beside the others and its time-measuring tests after them, alone; on fewer, and for
+     * CI's own commands always, one Maven run follows another.
+     */
+    @Test
+    void onlyAllRunsSideBySideAndOnlyWithRoom() {
+        LikeCi.Options all = new LikeCi.Options(true, true, false);
+        assertEquals(List.of(List.of(LikeCi.ALL_BUT_UNIT, LikeCi.UNIT), List.of(LikeCi.TIMED)), all.mavenRuns(4));
+        assertEquals(List.of(List.of(LikeCi.ALL)), all.mavenRuns(3));
+        assertEquals(List.of(List.of(LikeCi.UI), List.of(LikeCi.INTEGRATION)), new LikeCi.Options(false, false, false).mavenRuns(10));
+    }
+
+    /**
+     * The parts of a side-by-side {@code --all} add up to the whole: the module and the tag one part
+     * leaves out are the ones another runs. A time-measuring test in another module would run beside
+     * the unit tests, which it must not: LikeCi then needs a run of its own for that module too.
+     */
+    @Test
+    void theSideBySidePartsLeaveNothingOut() throws IOException {
+        assertEquals(LikeCi.ALL + " -pl !tests/unit", LikeCi.ALL_BUT_UNIT);
+        assertTrue(LikeCi.UNIT.endsWith(" -f tests/unit/pom.xml -Pall -Dgroups=!timeoutReliant"), LikeCi.UNIT);
+        assertTrue(LikeCi.TIMED.contains(" -f tests/unit/pom.xml -PtimeoutReliant "), LikeCi.TIMED);
+
+        Pattern tagged = Pattern.compile("(?m)^\\s*@Tag\\(\"timeoutReliant\"\\)");
+        List<String> elsewhere = new ArrayList<>();
+        int inUnit = 0;
+        for (Path file : RepositoryFiles.paths(root()).stream().filter(f -> f.toString().endsWith(".java")).toList()) {
+            if (tagged.matcher(Files.readString(file)).find()) {
+                if (file.startsWith(root().resolve("tests/unit"))) {
+                    inUnit++;
+                } else {
+                    elsewhere.add(file.getFileName().toString());
+                }
+            }
+        }
+        assertTrue(inUnit > 0, "the pattern finds the unit module's tagged tests");
+        assertEquals(List.of(), elsewhere, "timeoutReliant tests outside tests/unit: LikeCi --all would run them under load");
     }
 
     /**
@@ -113,7 +161,8 @@ class LikeCiTest {
         // The tracked file only, read with the Release tool's own parsers: a developer's git-ignored
         // local.properties may set another tests value (check then warns), and must not fail this.
         String tests = Settings.of(Files.readString(root().resolve("releng/tools/release/settings.properties"))).get("tests");
-        assertEquals(List.of(LikeCi.ALL, LikeCi.DOWNLOAD), LocalTests.parse(tests).options().mavenRuns(), "tests=" + tests);
+        LikeCi.Options options = LocalTests.parse(tests).options();
+        assertTrue(options.all() && options.download(), "tests=" + tests);
 
         String cards = Files.readString(root().resolve("docs/MANUAL_CHECKS.md"));
         for (String card : List.of("### `rl-pall-macos`", "### `rl-pall-windows`")) {

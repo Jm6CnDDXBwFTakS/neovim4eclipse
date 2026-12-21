@@ -70,7 +70,7 @@ import java.util.stream.Stream;
  *       download leaves the last build in place. If it fails the run stops: tests on half-deleted
  *       output would say nothing.</li>
  *   <li><b>Runs CI's Maven commands</b> ({@link #UI}, then {@link #INTEGRATION}; other options run
- *       others, {@link Options#mavenRuns}) with
+ *       others, {@link Options#mavenRuns}, and {@code --all} two at a time where there is room) with
  *       {@code -Dnvim.path} set to it, from the repository's root, so everything is compiled first,
  *       as in CI (a change that does not compile fails here, not on GitHub). On Linux under
  *       {@code xvfb-run -a}, as the Linux job: the UI tests then get CI's virtual screen and no
@@ -121,8 +121,37 @@ public final class LikeCi {
      */
     public static final String SHELLCHECK = "shellcheck releng/*.sh releng/tools/shell/*.sh releng/tools/shell/n4e-shell.bash releng/tools/shell/n4e-bashrc mvnw";
 
-    /** Every test group but the download, for {@code --all}. */
+    /** Every test group but the download, in one Maven run: {@code --all} on fewer than {@link #ENOUGH_PROCESSORS}. */
     public static final String ALL = "-B -ntp verify -Pall";
+
+    /**
+     * {@code --all} on a machine with room, in three parts that together run what {@link #ALL} runs:
+     * every module but the unit tests, the unit tests (at the same time), and then, alone, those of
+     * them that measure time. The unit module can run beside the rest because it shares nothing with
+     * it: it compiles the plug-in's classes for itself, opens no window, and uses no clipboard. The
+     * SWT tests, which do both, stay in the first part, before the UI tests, as they always ran.
+     */
+    public static final String ALL_BUT_UNIT = ALL + " -pl !tests/unit";
+
+    /** The unit module's part of {@code --all}: every group but {@code timeoutReliant} (and the download, as in {@link #ALL}). */
+    public static final String UNIT = "-B -ntp test -f tests/unit/pom.xml -Pall -Dgroups=!timeoutReliant";
+
+    /**
+     * The unit tests that measure time, run with nothing beside them (CONTRIBUTING.md, "Tests on a
+     * loaded machine"). Their classes have other tests too, which {@link #UNIT} ran: the suffix gives
+     * this run's reports names of their own ({@code TEST-<class>-timeoutReliant.xml}), so they do not
+     * replace that run's, which {@link #printSkips} counts. A renamed tag would leave nothing to run,
+     * which must not pass.
+     */
+    public static final String TIMED = "-B -ntp test -f tests/unit/pom.xml -PtimeoutReliant"
+            + " -Dsurefire.reportNameSuffix=timeoutReliant -DfailIfNoTests=true";
+
+    /**
+     * The fewest processors for running the unit tests beside the UI tests: fewer (a small VM, or a
+     * run pinned to one or two cores to imitate one) run {@link #ALL}, one module after another. The
+     * UI tests need about one, and the unit tests start many Neovims.
+     */
+    public static final int ENOUGH_PROCESSORS = 4;
 
     /** The test that downloads the pinned Neovim from GitHub, for {@code --download}; not a CI command. */
     public static final String DOWNLOAD = "-B -ntp test -f tests/unit/pom.xml -Pnetwork";
@@ -165,16 +194,29 @@ public final class LikeCi {
         }
 
         /**
-         * The Maven runs these options ask for, in order. Example: {@code --all --download} gives
-         * {@link #ALL}, then {@link #DOWNLOAD}. Each runs whatever the one before it did; the
-         * download is last because it is the extra one, whose output is then easy to find.
+         * The Maven runs these options ask for on a machine with {@code processors}, step by step;
+         * the runs of one step go at the same time. Example: {@code --all --download} gives, with 10
+         * processors, {@link #ALL_BUT_UNIT} beside {@link #UNIT}, then {@link #TIMED}, then {@link
+         * #DOWNLOAD}; with 2, {@link #ALL}, then {@link #DOWNLOAD}. Without {@code --all} the runs are
+         * CI's own, one after another as there: both write the unit module's {@code target/}. Each
+         * step runs whatever the one before it did; the download is last because it is the extra
+         * one, whose output is then easy to find.
          */
-        public List<String> mavenRuns() {
-            List<String> runs = new ArrayList<>(all ? List.of(ALL) : List.of(UI, INTEGRATION));
-            if (download) {
-                runs.add(DOWNLOAD);
+        public List<List<String>> mavenRuns(int processors) {
+            List<List<String>> steps = new ArrayList<>();
+            if (!all) {
+                steps.add(List.of(UI));
+                steps.add(List.of(INTEGRATION));
+            } else if (processors < ENOUGH_PROCESSORS) {
+                steps.add(List.of(ALL));
+            } else {
+                steps.add(List.of(ALL_BUT_UNIT, UNIT));
+                steps.add(List.of(TIMED));
             }
-            return runs;
+            if (download) {
+                steps.add(List.of(DOWNLOAD));
+            }
+            return steps;
         }
     }
 
@@ -227,10 +269,8 @@ public final class LikeCi {
             fail("failed: " + CLEAN);
         }
         long started = System.currentTimeMillis();
-        for (String maven : options.mavenRuns()) {
-            if (run(root, maven, nvim) != 0) {
-                failed.add(maven);
-            }
+        for (List<String> step : options.mavenRuns(Runtime.getRuntime().availableProcessors())) {
+            failed.addAll(runTogether(root, step, nvim));
         }
         printSkips(root, started);
         if (!failed.isEmpty()) {
@@ -299,8 +339,44 @@ public final class LikeCi {
         return out.lines().reduce((a, b) -> b).orElseThrow(); // the last line: the program's path
     }
 
-    /** Runs the Maven wrapper with {@code arguments} and {@code -Dnvim.path}; its exit status. */
+    /**
+     * Runs {@code step}'s Maven runs at the same time; those that failed. The first one's output
+     * comes as it runs, as for a single run. Each other one's goes to a file and is printed whole
+     * once it has ended and the first one too: two outputs mixed line by line could not be read, and
+     * a failure's stack trace would be torn apart.
+     */
+    private static List<String> runTogether(Path root, List<String> step, String nvim) throws Exception {
+        List<Process> processes = new ArrayList<>();
+        List<Path> logs = new ArrayList<>();
+        for (int i = 1; i < step.size(); i++) {
+            Path log = root.resolve(LIKE_CI).resolve("beside-" + i + ".log");
+            System.out.println("LikeCi: at the same time, its output in " + root.relativize(log) + " and here at the end:");
+            processes.add(start(root, step.get(i), nvim, ProcessBuilder.Redirect.to(log.toFile())));
+            logs.add(log);
+        }
+        List<String> failed = new ArrayList<>();
+        if (run(root, step.get(0), nvim) != 0) {
+            failed.add(step.get(0));
+        }
+        for (int i = 0; i < processes.size(); i++) {
+            int status = processes.get(i).waitFor();
+            System.out.println("LikeCi: the output of " + step.get(i + 1));
+            Files.copy(logs.get(i), System.out);
+            System.out.flush();
+            if (status != 0) {
+                failed.add(step.get(i + 1));
+            }
+        }
+        return failed;
+    }
+
+    /** Runs the Maven wrapper with {@code arguments} and {@code -Dnvim.path}, its output shown here; its exit status. */
     private static int run(Path root, String arguments, String nvim) throws Exception {
+        return start(root, arguments, nvim, ProcessBuilder.Redirect.INHERIT).waitFor();
+    }
+
+    /** Starts the Maven wrapper with {@code arguments} and {@code -Dnvim.path}, its output and errors going to {@code output}. */
+    private static Process start(Path root, String arguments, String nvim, ProcessBuilder.Redirect output) throws IOException {
         List<String> command = new ArrayList<>();
         if (WINDOWS) {
             // .\ as in a shell: cmd does not look in the current folder when
@@ -309,8 +385,8 @@ public final class LikeCi {
             command.addAll(List.of("cmd", "/c", ".\\mvnw.cmd"));
         } else {
             // As the Linux build job: the UI tests (and -Pall, which has them) under xvfb-run; the
-            // integration job, the download test and clean open no window and need no display.
-            boolean ui = arguments.equals(UI) || arguments.equals(ALL);
+            // unit module's own runs, the download test and clean open no window and need no display.
+            boolean ui = arguments.equals(UI) || arguments.equals(ALL) || arguments.equals(ALL_BUT_UNIT);
             if (ui && System.getProperty("os.name").startsWith("Linux") && onPath("xvfb-run")) {
                 command.addAll(List.of("xvfb-run", "-a", "-s", SCREEN));
             } else if (ui && System.getProperty("os.name").startsWith("Linux")) {
@@ -321,7 +397,8 @@ public final class LikeCi {
         command.addAll(List.of(arguments.split(" ")));
         command.add("-Dnvim.path=" + nvim);
         System.out.println("LikeCi: " + String.join(" ", command));
-        return new ProcessBuilder(command).directory(root.toFile()).inheritIO().start().waitFor();
+        return new ProcessBuilder(command).directory(root.toFile()).inheritIO().redirectErrorStream(true)
+                .redirectOutput(output).start();
     }
 
     /**

@@ -29,7 +29,9 @@ with CI's own command (downloaded once, kept while its files match the pin), fet
 Neovim plug-ins the tests run (`releng/test-plugins.properties`; without a network they
 are left out and those tests skipped), runs CI's Maven commands with it (on Linux under `xvfb-run`, as CI), and
 lists what each module skipped. A failure that only CI would show shows up here first, a change
-that does not compile included. `--all` runs every test group but one (`-Pall`) the same way.
+that does not compile included. `--all` runs every test group but one (`-Pall`) the same way; on a
+machine with four processors or more it runs the unit tests beside the other modules
+("[What runs at the same time](#what-runs-at-the-same-time)").
 `--download` adds that one, the test that downloads the pinned Neovim from GitHub: only right before a
 release ("The download test", below). `--clean`, alone or with the others, first deletes the build
 output, as a runner starts from an empty checkout: use it after a changed method signature or `static final String`, whose
@@ -404,6 +406,23 @@ before a release (see [Releasing](#releasing)), on a quiet machine.
 If they should ever run in CI, the plan is a checkbox on the *Build* workflow's manual run (an
 `inputs:` entry under `workflow_dispatch` that adds `-PtimeoutReliant` steps), not every push, so a
 busy runner cannot block a merge. It is not set up.
+
+<a id="what-runs-at-the-same-time"></a>
+**What runs at the same time.** Two things do, to keep the full run short; everything else runs one
+after another, so a test needs no thought for what runs beside it:
+
+- **The Lua specs, in every run.** `LuaScriptsInNeovimTest` starts one Neovim per test, over a
+  thousand, and runs as many at once as half the processors. A spec must therefore keep its files in
+  its own Neovim's temporary folder (`vim.fn.tempname()`), as they all do. No other test class runs
+  meanwhile.
+- **The unit module beside the others, in `LikeCi --all`** with four processors or more. LikeCi
+  starts two Maven runs: every module but `tests/unit`, and `tests/unit` alone, whose output goes to
+  `.tool-cache/like-ci/beside-1.log` and is printed once both have ended. The `timeoutReliant` tests
+  run after them, with nothing beside. That works because the unit module opens no window and uses no
+  clipboard; a test that needs either belongs in `tests/swt` or the UI tests. With fewer processors,
+  or pinned to fewer as below, LikeCi runs `./mvnw verify -Pall`, one module after another.
+
+CI, plain `LikeCi` and a Maven command of your own run the modules one after another.
 
 Every wait has the same limit, `TestWait` (15 s). A passing test returns as soon as its condition
 holds, so the limit only matters when something is broken. To give a slow machine more time, or a

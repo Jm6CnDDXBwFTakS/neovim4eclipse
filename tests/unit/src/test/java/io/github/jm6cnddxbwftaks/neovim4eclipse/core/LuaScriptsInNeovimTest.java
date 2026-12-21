@@ -19,6 +19,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.IntStream;
@@ -48,6 +51,13 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
  * {@code integration}: it needs a real Neovim, found as for the other integration tests
  * ({@code -Dnvim.path}, see {@link TestNeovim}).
  *
+ * <p>Several of those Neovims run at once ({@link #SIDE_BY_SIDE}): there are over a thousand, each
+ * mostly the start of a process, and they share nothing (every file a spec writes is in its own
+ * Neovim's temporary folder). They run on threads of this class, not through JUnit's parallel
+ * execution, which would also run them beside the other test classes: {@code
+ * NeovimSessionIntegrationTest} looks at the Neovims this JVM has started, and would find these.
+ * So the time a report gives one Lua test is how long JUnit still waited for it, often nothing.
+ *
  * <p>The scripts are the Java constants as they are now, read by reflection and written to a Lua
  * module ({@code target/lua-tests/scripts.lua}) that the harness loads; so a test always
  * checks the text the session would send, and adding a script to {@link LuaScripts} needs no
@@ -66,6 +76,13 @@ class LuaScriptsInNeovimTest {
 
     /** Where the module is written and Neovim runs: kept after the run, cleared by {@code mvn clean}. */
     private static final Path WORK = Path.of("target", "lua-tests").toAbsolutePath();
+
+    /**
+     * How many Neovims run at once: half the processors, so that a machine doing something else too
+     * (LikeCi runs the UI tests meanwhile) keeps room, and at least one. Ten processors give 5; one
+     * gives 1, the tests one after another.
+     */
+    private static final int SIDE_BY_SIDE = Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
 
     private static String nvim;
     private static Path module;
@@ -86,14 +103,53 @@ class LuaScriptsInNeovimTest {
             specs = files.filter(p -> p.getFileName().toString().endsWith("_spec.lua")).sorted().toList();
         }
         assertFalse(specs.isEmpty(), "no *_spec.lua in " + LUA_DIR.toAbsolutePath());
-        return specs.stream().map(spec -> {
-            List<String> names = testNames(spec);
-            // The harness gets the test's number (1 is the first), not its name: a name may hold a
-            // double quote ('"+p asks Eclipse ...'), and on Windows ProcessBuilder does not escape
-            // one, so the command line would split the name there and the harness would not find it.
-            return DynamicContainer.dynamicContainer(spec.getFileName().toString(), IntStream.rangeClosed(1, names.size())
-                    .mapToObj(n -> DynamicTest.dynamicTest(names.get(n - 1), () -> runOne(spec, n, names.get(n - 1)))));
-        });
+        ExecutorService neovims = Executors.newFixedThreadPool(SIDE_BY_SIDE, Thread.ofPlatform().name("lua-test-", 1).daemon().factory());
+        try {
+            List<Future<List<String>>> listed = specs.stream().map(spec -> neovims.submit(() -> testNames(spec))).toList();
+            List<DynamicContainer> groups = new ArrayList<>();
+            for (int i = 0; i < specs.size(); i++) {
+                groups.add(group(specs.get(i), outcome(listed.get(i)), neovims));
+            }
+            neovims.shutdown(); // takes no more work; what was submitted still runs, and its threads then end
+            return groups.stream();
+        } catch (RuntimeException | Error e) {
+            neovims.shutdownNow(); // a spec that does not load: no test here runs, so none may run beside the next class
+            throw e;
+        }
+    }
+
+    /** One spec's group: its tests start now, on {@code neovims}, and each JUnit test reports its own one's outcome. */
+    private static DynamicContainer group(Path spec, List<String> names, ExecutorService neovims) {
+        // The harness gets the test's number (1 is the first), not its name: a name may hold a
+        // double quote ('"+p asks Eclipse ...'), and on Windows ProcessBuilder does not escape
+        // one, so the command line would split the name there and the harness would not find it.
+        List<DynamicTest> tests = IntStream.rangeClosed(1, names.size()).mapToObj(n -> {
+            Future<?> run = neovims.submit(() -> runOne(spec, n, names.get(n - 1)));
+            return DynamicTest.dynamicTest(names.get(n - 1), () -> outcome(run));
+        }).toList();
+        return DynamicContainer.dynamicContainer(spec.getFileName().toString(), tests);
+    }
+
+    /**
+     * What {@code run} gives, once it has ended: its value, or what it threw, as if it had run here
+     * (JUnit then sees the test's own failure, or the abort that marks it skipped). The wait needs no
+     * limit of its own: {@link #nvim} gives every Neovim one, so each run ends, and so does the queue.
+     */
+    private static <T> T outcome(Future<T> run) {
+        try {
+            return run.get();
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof RuntimeException thrown) {
+                throw thrown;
+            }
+            if (e.getCause() instanceof Error thrown) {
+                throw thrown;
+            }
+            throw new AssertionError(e.getCause());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("interrupted", e);
+        }
     }
 
     /** The spec's test names, as the harness lists them. */

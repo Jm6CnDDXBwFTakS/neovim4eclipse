@@ -67,7 +67,7 @@ Read first: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (design), [docs/LEARNIN
 
 ```bash
 java releng/tools/ci/LikeCi.java                  # BEFORE A PUSH: the tests as the Build workflow runs them (pinned Neovim, xvfb-run)
-java releng/tools/ci/LikeCi.java --all            # the same with every test group but the download test (-Pall)
+java releng/tools/ci/LikeCi.java --all            # the same with every test group but the download test (-Pall; the unit tests beside the rest on 4 or more processors)
 java releng/tools/ci/LikeCi.java --all --clean    # the same from an empty build (not while a runtime Eclipse is open)
 java releng/tools/ci/LikeCi.java --all --download # right before a release only: also downloads the pinned Neovim from GitHub (NeovimDownloadLiveTest)
 java releng/tools/ci/LikeCi.java --text-stack     # this machine's fonts and text libraries, as the Build prints the runner's (Debian, Ubuntu)
