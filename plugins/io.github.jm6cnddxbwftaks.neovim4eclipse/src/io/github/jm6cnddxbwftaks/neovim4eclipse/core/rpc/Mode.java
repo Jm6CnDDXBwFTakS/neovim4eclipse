@@ -18,8 +18,9 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc;
  *
  * @param mode     the mode code, such as {@code "n"}, {@code "i"}, {@code "v"} or {@code "no"}
  *                 (see {@code :help mode()}); may be {@code null} if Neovim sent none
- * @param blocking {@code true} if Neovim is waiting for the rest of a command (an operator's motion,
- *                 the character after {@code f}, the register after {@code "})
+ * @param blocking {@code true} if Neovim is waiting for the next key of a command (the character after
+ *                 {@code f}, the register after {@code "}); not for an operator's motion: after
+ *                 {@code d} the mode is {@code "no"} and Neovim still answers every call
  */
 public record Mode(String mode, boolean blocking) {
 }
