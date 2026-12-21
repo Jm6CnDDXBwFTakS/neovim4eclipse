@@ -18,6 +18,16 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   longer names a version, like the menu entry: the dialog it opens still says which Neovim it
   installs.
 
+### Fixed
+
+- Typing no longer stops for 5 seconds or more when something else happens while a command is half
+  typed. Example: `f`, a turn of the mouse wheel, then the character to find, which was taken 5
+  seconds late. The scroll bar, a theme change, a renamed file, a changed project folder and a closed
+  editor could do the same. What Eclipse asks of Neovim meanwhile now waits until the command is
+  complete.
+- `q:` followed at once by a key that waits for another (`q:"`, from a mapping or typed while Neovim
+  was busy) no longer stops for 15 seconds and leaves the command-line window.
+
 ## [0.4.1] - 2026-12-20
 
 ### Added

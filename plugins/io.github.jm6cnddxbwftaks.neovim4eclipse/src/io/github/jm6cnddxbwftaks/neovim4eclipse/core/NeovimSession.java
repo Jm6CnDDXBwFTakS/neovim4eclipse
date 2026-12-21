@@ -222,30 +222,37 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /** The grid last sent to Neovim: the same size is not sent twice. Input thread only. */
     private ViewportSize gridSent;
     /**
-     * Set when {@link #resizeGrid} was skipped because Neovim waited for the rest of a command
-     * ({@code z}, {@code r}, {@code "}): the resize is tried again after each piece of input-thread
-     * work until it goes through. Input thread.
+     * Set when {@link #resizeGrid} was skipped because the command-line window was open, or Neovim
+     * waited for the rest of a command ({@code z}, {@code r}, {@code "}): the resize is tried again
+     * after each piece of input-thread work until it goes through. Input thread.
      */
     private boolean gridPending;
     /**
-     * Work that needs Neovim to answer, held while Neovim waits for the rest of a command
-     * ({@link #whenAnswering}) and run after the input-thread work that ends the wait. Example: a
-     * marker changes while the user has typed {@code ]} of {@code ]d}; asking Neovim for the current
-     * quickfix list then would hold the input thread until {@link Rpc#TIMEOUT_SEC}, and the {@code d}
-     * queued behind it with it (found 2026-10-29: 5 s lost in a macOS UI test). Filled on the input
-     * thread; emptied there, or dropped by {@link #close}.
+     * Work held while Neovim waits for the rest of a command ({@link #submit}), in the order it was
+     * queued, and run once the wait ends. Example: a marker changes while the user has typed
+     * {@code ]} of {@code ]d}; asking Neovim for the current quickfix list then would hold the input
+     * thread until {@link Rpc#TIMEOUT_SEC}, and the {@code d} queued behind it with it. Filled on
+     * the input thread; emptied there, or dropped by {@link #close}.
      */
     private final Queue<Held> held = new ConcurrentLinkedQueue<>();
     /**
-     * True from document work that found Neovim waiting for the rest of a command until a key ends
-     * the wait ({@link #runAsync}: an editor's detach and attach, a push). Meanwhile all queued work
-     * but the keys is held behind it, since it follows from that work. Written on the input thread;
-     * read by the synchronizers on the reader thread ({@link #isHoldingDocumentWork}).
+     * Whether document work ({@link #runAsync}: an editor's detach and attach, a push) is among
+     * {@link #held}. Kept apart from "something is held", since a synchronizer drops Neovim's change
+     * while an unsent push is held ({@link #isHoldingDocumentWork}): a held scroll must cost no
+     * edit. Written on the input thread; read by the synchronizers on the reader thread.
      */
     private volatile boolean documentWorkWaiting;
+    /** Whether {@link #askForWake}'s question is on its way, so that one is asked at a time. Input thread. */
+    private boolean wakeAsked;
 
-    /** Held work and its name for the log. */
-    private record Held(String what, InputThread.Task work) {
+    /**
+     * Held work.
+     *
+     * @param what         its name for the log
+     * @param failureLevel level at which its failure is logged, as for work run at once
+     * @param document     whether it is document work ({@link #documentWorkWaiting})
+     */
+    private record Held(String what, Level failureLevel, InputThread.Task work, boolean document) {
     }
 
     /**
@@ -725,7 +732,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         CompletableFuture<Map<String, String>> answer = new CompletableFuture<>();
         unanswered.add(answer);
         answer.whenComplete((set, error) -> unanswered.remove(answer));
-        boolean queued = submit("the init.lua settings", Level.FINE, () -> whenAnswering("the init.lua settings", () -> {
+        boolean queued = submit("the init.lua settings", Level.FINE, () -> {
             try {
                 Map<String, String> set = new TreeMap<>();
                 if (await(api.execLua(LuaScripts.INIT_SETTINGS, List.of(names))) instanceof List<?> pairs) {
@@ -740,7 +747,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
                 answer.completeExceptionally(e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e);
                 throw e;
             }
-        }));
+        });
         if (!queued) {
             answer.completeExceptionally(new IllegalStateException("Neovim is closed"));
         }
@@ -985,10 +992,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /**
      * Notified (on the input thread) after each key, command or other piece of queued work, once
-     * Neovim has handled it. Every buffer change it caused has been delivered by then: Neovim sends
-     * its change notifications before the answer to the work's last request, which the work waits
-     * for (the state snapshot after a key). The editor's synchronizer uses it to make one undo step
-     * of all the changes of one command ({@code J} changes one line and deletes the next).
+     * Neovim has handled it, or it was held ({@link #submit}), and after held work is released. Every
+     * buffer change the work caused has been delivered by then: Neovim sends its change notifications
+     * before the answer to the work's last request, which the work waits for (the state snapshot
+     * after a key). The editor's synchronizer uses it to make one undo step of all the changes of one
+     * command ({@code J} changes one line and deletes the next).
      */
     @Override
     public void addInputHandledListener(Runnable listener) {
@@ -1264,7 +1272,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * shown, maybe in Insert mode, maybe after a {@code d} still waiting for its motion.
      */
     public void closeCommandWindowAsync() {
-        submit("close the command-line window", Level.FINE, () -> await(api.input(LuaScripts.CLOSE_COMMAND_WINDOW_KEYS)));
+        // Past held work: its keys end a wait (r typed in the window), which that work waits for.
+        submitPastHeld("close the command-line window", Level.FINE, () -> await(api.input(LuaScripts.CLOSE_COMMAND_WINDOW_KEYS)));
     }
 
     // ---- per-document buffers (see DocumentBuffers) ----
@@ -1748,10 +1757,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      */
     public void setModifiedAsync(DocumentBuffer buffer, boolean dirty) {
         buffer.eclipseDirty = dirty;
-        // Held while Neovim waits for the rest of a command (whenAnswering): it would not answer, and
-        // the key that ends the wait would queue behind this for the RPC limit.
         String what = "modified " + dirty + " for " + buffer.name();
-        submit(what, Level.FINE, () -> whenAnswering(what, () -> applyModified(buffer)));
+        submit(what, Level.FINE, () -> applyModified(buffer));
     }
 
     /** Sets the buffer's {@code 'modified'} to its document's dirty flag, if the buffer exists. */
@@ -1766,15 +1773,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     public void setDiagnosticsAsync(DocumentBuffer buffer, List<Diagnostic> diagnostics) {
         List<Diagnostic> copy = List.copyOf(diagnostics);
         String what = copy.size() + " problems for " + buffer.name();
-        // Held while Neovim waits for the rest of a command, as the folds are (setFoldsAsync).
-        submit(what, Level.FINE, () -> whenAnswering(what, () -> {
+        submit(what, Level.FINE, () -> {
             // Not created yet, wiped, or from a Neovim that was restarted: the number could be another
             // buffer's. Not loaded: the problems would land in an empty buffer, before its text.
             if (buffers.handleOf(buffer) == null || !buffer.loaded) {
                 return;
             }
             await(api.execLua(LuaScripts.SET_DIAGNOSTICS, List.of(Diagnostic.toLuaArgs(buffer.bufnr, copy))));
-        }));
+        });
     }
 
     @Override
@@ -1827,8 +1833,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             List<QuickfixEntries.Entry> entries) {
         List<String> args = QuickfixEntries.toLuaArgs(kind, arg, mode, jump, entries);
         String what = entries.size() + " entries for " + kind.title();
-        submit(what, Level.FINE, () -> whenAnswering(what,
-                () -> await(api.execLua(LuaScripts.SET_QUICKFIX, List.of(args)))));
+        submit(what, Level.FINE, () -> await(api.execLua(LuaScripts.SET_QUICKFIX, List.of(args))));
     }
 
     @Override
@@ -1836,7 +1841,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         CompletableFuture<QuickfixEntries.Current> answer = new CompletableFuture<>();
         unanswered.add(answer);
         answer.whenComplete((current, error) -> unanswered.remove(answer));
-        boolean queued = submit("current quickfix list", Level.FINE, () -> whenAnswering("current quickfix list", () -> {
+        boolean queued = submit("current quickfix list", Level.FINE, () -> {
             try {
                 answer.complete(QuickfixEntries.Current.fromLua(await(api.execLua(LuaScripts.QUICKFIX_CURRENT, List.of()))));
             } catch (Exception e) {
@@ -1846,7 +1851,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
                 answer.completeExceptionally(e instanceof ExecutionException && e.getCause() != null ? e.getCause() : e);
                 throw e;
             }
-        }));
+        });
         if (!queued) {
             answer.completeExceptionally(new IllegalStateException("Neovim is closed"));
         }
@@ -1871,11 +1876,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
         List<FoldRegions.Fold> copy = List.copyOf(folds);
         String what = copy.size() + " folds for " + buffer.name();
-        // Held while Neovim waits for the rest of a command (whenAnswering). Example: the user has
-        // typed z and thinks about the next key, and Eclipse's reconcile sends new folds: Neovim
-        // answers nothing until that key, so asking now would hold the input thread, and the key
-        // queued behind it, for the RPC limit. Held sends run in order, so the newest folds win.
-        boolean queued = submit(what, Level.FINE, () -> whenAnswering(what, () -> {
+        // Held while Neovim waits for the rest of a command (submit), as when the user has typed z
+        // and thinks about the next key. Held sends run in order, so the newest folds win.
+        boolean queued = submit(what, Level.FINE, () -> {
             boolean set = false;
             try {
                 // As for the diagnostics: the number could be another buffer's, or the text not there
@@ -1899,7 +1902,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
                     skipped.run(); // skipped or failed alike: Neovim keeps the list before
                 }
             }
-        }));
+        });
         if (!queued) {
             skipped.run();
         }
@@ -1914,7 +1917,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         List<Integer> copy = List.copyOf(indexes);
         String what = copy.size() + " folds to reopen for " + buffer.name();
         // Queued and held as setFoldsAsync is, so it runs after the folds it names were set.
-        boolean queued = submit(what, Level.FINE, () -> whenAnswering(what, () -> {
+        boolean queued = submit(what, Level.FINE, () -> {
             try {
                 if (buffers.handleOf(buffer) == null || !buffer.loaded) {
                     return;
@@ -1932,7 +1935,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             } finally {
                 done.run(); // ran, skipped or failed: either way it is no longer on its way
             }
-        }));
+        });
         if (!queued) {
             done.run();
         }
@@ -1974,18 +1977,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             return;
         }
         if (pendingSearchView.offer(new View(buffer, top1, bottom1))) {
-            // Held while Neovim waits for the rest of a command (whenAnswering), as is resendSearchAsync:
-            // it would not answer, and the key that ends the wait would queue behind this for the RPC
-            // limit. Example: Eclipse changed the text, and the user types ZZ: the editor reports its
-            // new visible lines at the first Z.
-            submit("search view", Level.FINE, () -> whenAnswering("search view", () -> {
+            submit("search view", Level.FINE, () -> {
                 View latest = pendingSearchView.take();
                 if (latest == null || buffers.handleOf(latest.buffer()) == null || !latest.buffer().loaded) {
                     return; // not created yet, or gone; SEARCH_VIEW itself skips a buffer not shown
                 }
                 await(api.execLua(LuaScripts.SEARCH_VIEW, List.of(String.valueOf(latest.buffer().bufnr),
                         String.valueOf(latest.top1()), String.valueOf(latest.bottom1()))));
-            }));
+            });
         }
     }
 
@@ -1995,12 +1994,12 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             return;
         }
         String what = "search matches again for " + buffer.name();
-        submit(what, Level.FINE, () -> whenAnswering(what, () -> {
+        submit(what, Level.FINE, () -> {
             if (buffers.handleOf(buffer) == null || !buffer.loaded) {
                 return; // not created yet, or gone; SEARCH_RESEND itself skips a buffer not shown
             }
             await(api.execLua(LuaScripts.SEARCH_RESEND, List.of(String.valueOf(buffer.bufnr))));
-        }));
+        });
     }
 
     @Override
@@ -2036,11 +2035,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /**
      * Resizes Neovim's screen for the last editor size: asks Neovim what its screen has besides the
      * window ({@link LuaScripts#VIEWPORT_OVERHEAD}), adds it ({@link ViewportSize#forEditor}) and
-     * sends the grid if it changed. Skipped while Neovim waits for the rest of a command
-     * ({@code nvim_get_mode().blocking}: after {@code z}, {@code r}, {@code "}, in {@code getchar()}):
-     * it would not answer the overhead question then. The skip is remembered ({@link #gridPending})
-     * and the resize sent after the key that ends the command. Example: {@code z} typed, the window
-     * resized, then {@code <Esc>}: the resize goes out after the {@code <Esc>}. Input thread.
+     * sends the grid if it changed. A new editor size that arrives while Neovim waits for the rest of
+     * a command is held ({@link #submit}). Example: {@code z} typed, the window resized, then
+     * {@code <Esc>}: the resize goes out after the {@code <Esc>}. A resize tried again after a key
+     * ({@link #gridPending}) checks for the wait here: that key may have begun one ({@code z},
+     * {@code r}, {@code "}), and Neovim would not answer the overhead question. Input thread.
      */
     private void resizeGrid() throws Exception {
         int[] size = editorSize;
@@ -2359,24 +2358,16 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * Runs {@code work} on the input thread, after every key and command queued before it. For
      * blocking calls from editor code, such as pushing the document.
      *
-     * <p><b>While Neovim waits for the rest of a command it is held</b>, with all work queued after
-     * it but the keys ({@link #submit}). As in Neovim, the command stays in the window it was typed
-     * in and the next key finishes it there; then Neovim moves to the new editor, before the key
-     * after that. Example: {@code r} in one editor, a switch to another, {@code Q} replaces the
-     * character in the first, and {@code x} deletes one in the second. Run at once, this would wait
-     * for an answer Neovim gives only after the key queued behind it, and then fail.
+     * <p>Held while Neovim waits for the rest of a command, as all queued work is ({@link #submit}).
+     * As in Neovim, the command stays in the window it was typed in and the next key finishes it
+     * there; then Neovim moves to the new editor, before the key after that. Example: {@code r} in
+     * one editor, a switch to another, {@code Q} replaces the character in the first, and {@code x}
+     * deletes one in the second. While it is held, {@link #isHoldingDocumentWork} says so.
      *
      * @param what short description for the log, should {@code work} fail
      */
     public void runAsync(String what, Runnable work) {
-        submit(what, Level.WARNING, () -> {
-            if (isBlocked()) {
-                documentWorkWaiting = true;
-                held.add(new Held(what, work::run));
-            } else {
-                work.run();
-            }
-        });
+        submit(new Held(what, Level.WARNING, work::run, true));
     }
 
     /** Queues one key (Neovim notation) for ordered processing. */
@@ -2426,11 +2417,21 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         submitPastHeld("mouse " + event.action().luaName(), Level.FINE, () -> keyInput.mouse(event));
     }
 
-    /** Moves the Neovim cursor (e.g. after a mouse click in Eclipse). */
+    /**
+     * Moves the Neovim cursor (e.g. after a mouse click in Eclipse). <b>Dropped while Neovim waits for
+     * the rest of a command</b>, as a click it handles itself is ({@link KeyInput#mouse}): held, it
+     * would move the cursor away from what the next key did. But held behind held document work: the
+     * click is then in the editor that work attaches. Example: {@code r} in one editor, a click into
+     * another: once {@code r} is finished, the cursor is where the user clicked.
+     */
     public void setCursorAsync(int line1Based, int col0Based) {
-        submit("setCursor", Level.FINE, () -> {
-            if (!isBlocked()) { // while Neovim waits for the rest of a command it would not answer
-                setCursor(line1Based, col0Based);
+        String what = "setCursor";
+        InputThread.Task work = () -> setCursor(line1Based, col0Based);
+        submitPastHeld(what, Level.FINE, () -> {
+            if (documentWorkWaiting) {
+                hold(new Held(what, Level.FINE, work, false));
+            } else if (!isBlocked()) {
+                work.run();
             }
         });
     }
@@ -2480,9 +2481,16 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * Pastes {@code text} where Neovim's cursor is, as a paste ({@code nvim_paste}): in the command
      * line, the box's Ctrl+V or an input method's committed text. On the input thread, in order with
      * the keys.
+     *
+     * <p><b>Not held while Neovim waits for the rest of a command</b>, since the keys go past held
+     * work, and an Enter would run the line without the pasted text. Example: with
+     * {@code cnoremap jk <Esc>}, {@code :e j}, a paste of {@code une.txt} and Enter: Neovim waits
+     * {@code 'timeoutlen'} after the {@code j}, and the paste with it, but the Enter comes after it.
+     * The cost: in a wait that outlasts {@link Rpc#TIMEOUT_SEC} (after {@code Ctrl-R}, which only a
+     * key ends, or with {@code 'notimeout'}), the next key waits that long, and then goes first.
      */
     public void pasteAsync(String text) {
-        submit("paste", Level.WARNING, () -> await(api.execLua(LuaScripts.PASTE, List.of(text))));
+        submitPastHeld("paste", Level.WARNING, () -> await(api.execLua(LuaScripts.PASTE, List.of(text))));
     }
 
     /**
@@ -2712,66 +2720,111 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /**
      * Queues {@code work} on the input thread ({@link InputThread#submit}). Afterward, even if it
-     * failed, the input-handled listeners hear that Neovim has done what it asked (see
-     * {@link #addInputHandledListener}).
+     * failed or was held, the input-handled listeners are told (see {@link #addInputHandledListener}).
+     *
+     * <p><b>Held while Neovim waits for the rest of a command</b> ({@code r}, {@code f}, {@code "}),
+     * and run, in the order queued, once it answers again. Neovim answers no request then but
+     * {@code nvim_get_mode} and {@code nvim_input}, so work that asks it something would keep the
+     * input thread until {@link Rpc#TIMEOUT_SEC}, and with it the key that ends the wait. Example:
+     * {@code f}, a turn of the wheel, {@code x}: the cursor goes to the {@code x} at once, and the
+     * scroll reaches Neovim right after it. The check is here, in the one place all
+     * such work passes through, so no caller needs one of its own. What must act during a wait goes
+     * through {@link #submitPastHeld}.
      *
      * @return {@code false} if {@code work} will never run (the session is closed)
      */
     private boolean submit(String what, Level failureLevel, InputThread.Task work) {
-        return inputThread.submit(what, failureLevel, () -> {
-            try {
-                releaseHeldIfWaitEnded();
-                if (documentWorkWaiting) {
-                    held.add(new Held(what, work)); // behind the document work, which it follows
-                } else {
-                    runThenHeld(work);
-                }
-            } finally {
-                events.inputHandled();
+        return submit(new Held(what, failureLevel, work, false));
+    }
+
+    /** {@link #submit(String, Level, InputThread.Task)} for work that may be document work. */
+    private boolean submit(Held item) {
+        return submitPastHeld(item.what(), item.failureLevel(), () -> {
+            if (!held.isEmpty() || isBlocked()) { // behind what is held, which it may follow from
+                hold(item);
+            } else {
+                item.work().run();
             }
         });
     }
 
     /**
-     * {@link #submit} for what must run even while document work waits ({@link #runAsync}): the
-     * keys, one of which ends the wait, and the mouse and leaving, which do nothing while Neovim
-     * waits and must not be held to act on what later keys began.
+     * {@link #submit} for what must run even while work is held: the keys, one of which ends the
+     * wait, and the mouse and leaving, which do nothing while Neovim waits and must not be held to
+     * act on what later keys began. Such work asks Neovim nothing without checking
+     * {@link #isBlocked} first; the one exception is {@link #pasteAsync}, which says why.
      */
     private boolean submitPastHeld(String what, Level failureLevel, InputThread.Task work) {
         return inputThread.submit(what, failureLevel, () -> {
             try {
                 releaseHeldIfWaitEnded();
-                runThenHeld(work);
+                work.run();
+                releaseHeldIfWaitEnded();
+                resizeGridIfPending();
             } finally {
                 events.inputHandled();
             }
         });
     }
 
+    /** Holds {@code item} until Neovim answers again. Input thread. */
+    private void hold(Held item) {
+        LOG.fine(() -> item.what() + " waits: Neovim waits for the rest of a command");
+        held.add(item);
+        if (item.document()) {
+            documentWorkWaiting = true;
+        }
+        askForWake();
+    }
+
     /**
-     * Runs the held document work once Neovim no longer waits. Asked before each piece of work too:
-     * a wait can end with no key. Example: {@code <Space>} of a mapping, a switch to another editor,
+     * Asks Neovim for an answer it can give only once it no longer waits, and releases the held work
+     * then. Not waited for. Without it, held work would stay until the next key or request when a
+     * wait ends with no key: {@code <Space>} of a mapping, one turn of the wheel, and
+     * {@code 'timeoutlen'} passes. Input thread.
+     */
+    private void askForWake() {
+        if (wakeAsked) {
+            return;
+        }
+        wakeAsked = true;
+        api.execLua("return 0", List.of()).whenComplete((answer, error) -> {
+            if (error == null) { // else the connection has ended, and the held work with it
+                submitPastHeld("release what was held", Level.FINE, () -> {
+                    wakeAsked = false;
+                    if (!held.isEmpty()) { // a key typed since has made Neovim wait again
+                        askForWake();
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * Runs the held work once Neovim no longer waits. Asked before each piece of work too: a wait
+     * can end with no key. Example: {@code <Space>} of a mapping, a switch to another editor,
      * {@code 'timeoutlen'} passes; the next key belongs to the new editor, so the switch goes first.
+     * Input thread.
      */
     private void releaseHeldIfWaitEnded() {
-        if (documentWorkWaiting && !closed && !isBlocked()) {
-            documentWorkWaiting = false;
-            runHeld();
+        while (!held.isEmpty() && !closed && !isBlocked()) { // held work itself can leave Neovim waiting
+            Held item = held.poll();
+            if (item == null) {
+                return; // close() dropped it
+            }
+            documentWorkWaiting = held.stream().anyMatch(Held::document);
+            try {
+                item.work().run();
+            } catch (Exception e) {
+                LOG.log(item.failureLevel(), item.what() + " failed", e);
+            }
         }
     }
 
-    /** Runs {@code work}, then what waited for Neovim to answer, if it answers now. Input thread. */
-    private void runThenHeld(InputThread.Task work) throws Exception {
-        work.run();
-        releaseHeldIfWaitEnded();
-        if (documentWorkWaiting) {
-            return;
-        }
-        if (gridPending && !closed) {
-            resizeGrid(); // skipped while Neovim waited; this work may have ended the wait
-        }
-        if (!held.isEmpty() && !closed && !isBlocked()) {
-            runHeld(); // the same for work held by whenAnswering
+    /** Tries a skipped resize again ({@link #gridPending}), behind the held work. Input thread. */
+    private void resizeGridIfPending() throws Exception {
+        if (gridPending && held.isEmpty() && !closed) {
+            resizeGrid();
         }
     }
 
@@ -2792,7 +2845,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * answer). For tests: {@code NeovimBarrier.pass} waits for it before its own round trip, since
      * a call the test thread sends itself overtakes work still in the queue. Example:
      * {@code setBackgroundAsync(true)} only queues the {@code 'background'} change; without this
-     * wait a test could read the option before it is set. Work held by {@link #whenAnswering}
+     * wait a test could read the option before it is set. Work held by {@link #submit}
      * while Neovim waits for the rest of a command is not covered: it runs when the wait ends.
      * Completes at once if the session is closed (the queue is dropped). Any thread.
      */
@@ -2804,35 +2857,6 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             done.complete(null);
         }
         return done;
-    }
-
-    /**
-     * Runs {@code work} now, or, while Neovim waits for the rest of a command (and would not answer),
-     * after the input-thread work that ends the wait. Input thread. Like {@link #resizeGrid}'s skip,
-     * for work that must not be lost.
-     */
-    private void whenAnswering(String what, InputThread.Task work) throws Exception {
-        if (isBlocked()) {
-            held.add(new Held(what, work));
-        } else {
-            work.run();
-        }
-    }
-
-    /** Runs the held work in order; a failure is logged and does not stop the rest. Input thread. */
-    private void runHeld() {
-        for (Held h = held.peek(); h != null; h = held.peek()) {
-            if (isBlocked()) { // the work before this one left Neovim waiting: the rest waits with it
-                documentWorkWaiting = true;
-                return;
-            }
-            held.poll();
-            try {
-                h.work().run();
-            } catch (Exception e) {
-                LOG.log(Level.FINE, h.what() + " failed", e);
-            }
-        }
     }
 
     // ---- key input (see KeyInput) ----
@@ -3008,8 +3032,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         public void onFoldsChanged(long notice) {
             if (!closed && foldsEnabled) {
                 // On the input thread, as after a key: the snapshot brings the folds, then the cursor
-                // and selection that may have moved with them. While Neovim waits for the rest of a
-                // command, syncModeAndCursor reads nothing, and that command's key publishes instead.
+                // and selection that may have moved with them. Held while Neovim waits for the rest of
+                // a command; it reads nothing then if that command's key has published the folds.
                 submit("folds changed", Level.FINE, () -> state.syncAfterFoldsNotice(notice));
             }
         }

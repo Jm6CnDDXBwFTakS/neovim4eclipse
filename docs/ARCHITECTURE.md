@@ -151,7 +151,7 @@ extends, `'mouse'`, `'mousetime'` and `<2-LeftMouse>` mappings apply, and a clic
   drag until the input thread sends it, and a release still comes after it.
 - *Stays Eclipse's:* insert and replace mode and Eclipse mode (all of the mouse), Ctrl+click and Cmd+click
   (hyperlinks; on macOS also the context menu), the right and middle buttons, moves without a button (hovers).
-- *Dropped:* an event while Neovim waits for the rest of a command (`d`, `f`): Neovim would not run the script
+- *Dropped:* an event while Neovim waits for the rest of a command (`f`, `r`): Neovim would not run the script
   until then.
 - With `'mouse'` empty (or without `n`/`v`) a press only moves the cursor, as before the mouse was forwarded.
 
@@ -793,13 +793,27 @@ the page editor ── keys, mouse, size ──▶ NeovimSession (the editing Ne
 Never call `await` on the UI thread for key handling.
 
 While Neovim waits for the rest of a command (`r`, `f`, `Ctrl-W`) it answers only `nvim_get_mode` and
-`nvim_input`, so an `await` on the input thread would hold the key that ends the wait. Document work
-(`NeovimSession.runAsync`: an editor's detach and attach, a push) is held then, with everything queued
-after it but the keys, the mouse and leaving a float. The next key finishes the command in the window it
-was typed in, as in Neovim, and the held work runs right after it, or, when the wait ended with no key (a
-mapping's `'timeoutlen'`), before the next piece of work. The mouse and leaving a float are dropped in
-that state and send no key: held, they would act on what the next key began. An Eclipse change that waits
-for its push makes Neovim's line numbers stale, so Neovim's change is dropped and the push restores it.
+`nvim_input`, so an `await` on the input thread would hold the key that ends the wait, for the RPC limit
+of 5 s. So queued work is held then, in the one method it all passes through (`NeovimSession.submit`),
+and runs in order once the wait ends. Example: `f`, a turn of the wheel, `x`: the cursor goes to the
+`x` at once, and the scroll follows. A new `*Async` method that uses `submit` needs no check of its own.
+
+- **What goes past it** (`submitPastHeld`): the keys, one of which ends the wait; closing the
+  command-line window, whose keys end it too; and the mouse, leaving a float and a caret the user
+  moved, which are dropped in that state: held, they would act on what the next key began. (The caret
+  waits when an editor's attach is held: the click was into that editor.) A paste into the `:` line goes
+  past it too, and does ask Neovim: held, an Enter typed after it would run the line without the pasted
+  text (`NeovimSession.pasteAsync`).
+- **The end of a wait** is usually a key, which finishes the command in the window it was typed in, as in
+  Neovim; the held work runs right after it. A wait can also end alone: the first key of a mapping waits
+  `'timeoutlen'`. So the first work held also sends a request nobody waits for
+  (`NeovimSession.askForWake`); Neovim answers it when the wait is over, and the answer releases the work.
+- **What is no such wait:** an operator (`d`, waiting for its motion), `getchar()`, `confirm()`,
+  `input()` and `vim.wait()`. Neovim answers requests in all of them, and nothing is held.
+- **Document work** (`NeovimSession.runAsync`: an editor's detach and attach, a push) is marked among the
+  held work. An Eclipse change that waits for its push makes Neovim's line numbers stale, so Neovim's
+  change is dropped then and the push restores it (`isHoldingDocumentWork`). Other held work, such as a
+  scroll, drops nothing.
 
 Two bounded exceptions, each waiting on purpose:
 

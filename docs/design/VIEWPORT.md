@@ -173,9 +173,9 @@ numbers sent (section 3.1).
   scroll; at 1 the window keeps its height. The grid goes to
   Neovim with `nvim_ui_try_resize`, not twice the same.
 - No resize is sent while Neovim waits for the rest of a command (`nvim_get_mode().blocking`, after
-  `z`, `r` or `"`): Neovim would not answer the overhead question then. The skipped resize is sent
-  after the input that ends the wait. Dropping it until the next resize is wrong: `L` then acts like
-  Page Down, since Neovim's window keeps the previous editor's height.
+  `z`, `r` or `"`): Neovim would not answer the overhead question then. It is held until the wait ends
+  (`NeovimSession.submit`). Dropping it until the next resize is wrong: `L` then acts like Page Down,
+  since Neovim's window keeps the previous editor's height.
 - An option that changes the overhead (`:set number`, `laststatus`, ...) fires `OptionSet`, which
   sends `eclipse_viewport`, scheduled so that `:set nu rnu` resizes once; the session measures again
   and resizes.

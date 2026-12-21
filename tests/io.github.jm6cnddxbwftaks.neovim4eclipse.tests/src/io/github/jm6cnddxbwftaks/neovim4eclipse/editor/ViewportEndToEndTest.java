@@ -194,6 +194,30 @@ class ViewportEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * The wheel while a command is half typed ({@code f}, the wheel, {@code x}): Neovim answers no
+     * scroll then, so it waits for the key ({@code NeovimSession.submit}). The key is still the
+     * {@code f}'s (an {@code x} of its own would delete a character), and the scroll is not lost.
+     * With {@code f}, not {@code r}: after {@code r} Neovim reports replace mode, in which the wheel
+     * is Eclipse's.
+     */
+    @Test
+    void theWheelMidCommandWaitsForTheKeyThatEndsIt() {
+        longDocument();
+        session.inputAsync("g");
+        session.inputAsync("g");
+        settle();
+        String text = document.get();
+        session.inputAsync("f");
+        settle();
+        wheelDown();
+        settle();
+        assertEquals(1, editorTop(), "not yet: Neovim waits");
+        session.inputAsync("x");
+        waitUntil("the editor three lines down", TIMEOUT_MS, () -> editorTop() == 4, this::tops);
+        assertEquals(text, document.get(), "the x was the f's");
+    }
+
+    /**
      * The scroll bar (or the wheel, or Eclipse revealing a search hit) scrolls the editor: Neovim's
      * window goes there too and drags its cursor along, so the next key does not scroll the editor
      * back to Neovim's old view, and {@code H} is the editor's top line.

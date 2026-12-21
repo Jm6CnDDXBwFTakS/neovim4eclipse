@@ -256,7 +256,7 @@ final class UiTestSupport {
         Display display = Display.getCurrent();
         long deadline = System.currentTimeMillis() + timeoutMs;
         for (int quietTrips = 0; quietTrips < SETTLE_QUIET_TRIPS;) {
-            // The queue's own barrier: document work (runAsync) is held while Neovim waits for a key.
+            // The queue's own barrier: queued work is held while Neovim waits for a key.
             boolean ran = pumpUntilDone("the session to finish the work queued before",
                     io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe.queuedWorkDone(session), timeoutMs);
             ran |= pumpUntilDone("Neovim's answer",

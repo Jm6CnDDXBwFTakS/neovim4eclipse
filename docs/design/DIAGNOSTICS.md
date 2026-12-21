@@ -422,7 +422,7 @@ counts as the plug-in's. A list of text-only entries does not jump (no `E42`) an
 `setQuickfixAsync`, `currentQuickfixAsync` (a future answered on the input thread), and the
 notifications `eclipse_quickfix` and `eclipse_show_view`. Both calls are held while Neovim waits
 for the rest of a command (`]` of `]d`, `r`, `q`), which answers no API call then, and sent after
-the key that ends it (`NeovimSession.whenAnswering`); otherwise the question would hold the input
+the key that ends it (`NeovimSession.submit`); otherwise the question would hold the input
 thread, and that key, for `Rpc.TIMEOUT_SEC` (seen on macOS). An update whose question is still held
 when its wait runs out is tried again, not reported; one that Neovim got but did not answer within
 `Rpc.TIMEOUT_SEC` is tried again up to three times in a row (`QuickfixEntries.onFailedUpdate`), then

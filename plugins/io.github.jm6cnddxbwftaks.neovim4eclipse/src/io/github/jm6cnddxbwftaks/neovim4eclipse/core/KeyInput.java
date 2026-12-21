@@ -498,7 +498,7 @@ final class KeyInput {
      * key is: Neovim moves the cursor or selects, then the new mode, cursor and selection are
      * published. The editor's selection then shows Neovim's visual selection.
      *
-     * <p>While Neovim waits for the rest of a command ({@code d}, {@code f}) the event is dropped:
+     * <p>While Neovim waits for the rest of a command ({@code f}, {@code r}) the event is dropped:
      * Neovim would not answer the script until that command is complete, and the script needs it to
      * find the clicked character on Neovim's screen ({@link LuaScripts#MOUSE}).
      */

@@ -428,7 +428,8 @@ plug-in does. Lines are 1-based.
   one, Neovim sends `eclipse_folds_changed` with the buffer's number. The notice carries no state:
   `NeovimSession` queues `StateSync.syncAfterFoldsNotice` on its input thread, which reads the state
   as after a key (`STATE_SNAPSHOT`: the folds, then the cursor and selection that moved with them),
-  and reads nothing while Neovim waits for the rest of a command, whose key publishes instead.
+  held while Neovim waits for the rest of a command, and reads nothing if that command's key has
+  published the folds by then.
   A redraw that changed no fold, or a change a key's snapshot already reported, finds the same list
   (`poll` keeps the last one per window and buffer) and sends nothing. A key's own change usually
   reaches the trigger first (Neovim redraws as soon as it has handled the key, before the session's
@@ -637,7 +638,7 @@ plug-in does. Lines are 1-based.
   for the ways of turning it off that fire no `OptionSet`): without it the watcher would see nothing.
   While `z` is Neovim's own pending command, Neovim answers no request, as after `g` or `"`; what
   Eclipse sends meanwhile (folds, problems, the dirty flag) waits for the next key
-  (`NeovimSession.whenAnswering`).
+  (`NeovimSession.submit`).
   Neovim keeps that text only while a UI is attached, so the watcher is tested through a session
   (`NeovimFoldsIntegrationTest`), not in `fold_keys_spec.lua`.
 - **`:fold`** (with its abbreviations and ranges): a built-in command cannot be mapped, but every
