@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.Mode;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.RpcChannel;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
@@ -2430,7 +2431,23 @@ class NeovimSessionIntegrationTest {
         }
     }
 
-    /** Closed with a command half typed ({@code r}, {@code "}, {@code g}): the history line under the cursor does not run. */
+    /**
+     * Whether Neovim waits for the rest of a command, asked of Neovim now: for a key it blocks on
+     * ({@code r}, {@code "}, {@code g}), or for an operator's motion ({@code d}, mode {@code no}).
+     */
+    private static boolean isCommandHalfTyped(NeovimSession s) {
+        try {
+            Mode mode = (Mode) s.roundTrip().get(TestWait.millis(), TimeUnit.MILLISECONDS);
+            return mode.blocking() || "no".equals(mode.mode());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Closed with a command half typed ({@code r}, {@code "}, {@code g}, {@code d}): the history line
+     * under the cursor does not run, and no line of the window changes.
+     */
     @Test
     void closingTheCommandLineWindowMidCommandRunsNothing() throws Exception {
         for (String pending : List.of("r", "\"", "g", "d")) {
@@ -2438,13 +2455,21 @@ class NeovimSessionIntegrationTest {
                 s.lua("vim.fn.histadd(':', 'let g:ran = 1')");
                 keys(s, "q", ":");
                 waitFor(s::isCommandWindowOpen, "open");
-                keys(s, "k", pending); // on the history line, a command waiting for its next key
+                // Watched in the window's buffer: a change there never reaches the history itself.
+                s.lua("vim.api.nvim_buf_attach(0, false, { on_lines = function() vim.g.changed = true end })");
+                // On the history line, a command waiting for its next key. Queued, as the editor sends
+                // keys: typed from this thread they could overtake the question the window's BufEnter
+                // queued (DocumentBuffers.returnFromEnter). While Neovim waits for the key after r, " or
+                // g it would not answer it, and the keys that close the window would wait behind it.
+                s.inputAsync("k");
+                s.inputAsync(pending);
+                waitFor(() -> isCommandHalfTyped(s), pending + " half typed"); // a queued key that fails is only logged
                 s.closeCommandWindowAsync();
                 waitFor(() -> !s.isCommandWindowOpen(), "closed after " + pending);
                 s.lua("return 1");
                 assertEquals(Boolean.TRUE, s.lua("return vim.g.ran == nil"), "the line did not run after " + pending);
-                assertEquals(Boolean.TRUE, s.lua("return vim.fn.histget(':', -1) == 'let g:ran = 1'"),
-                        "and was not changed in the history (r replaced no character) after " + pending);
+                assertEquals(Boolean.TRUE, s.lua("return vim.g.changed == nil"),
+                        "and no line changed (r replaced no character) after " + pending);
             }
         }
     }
