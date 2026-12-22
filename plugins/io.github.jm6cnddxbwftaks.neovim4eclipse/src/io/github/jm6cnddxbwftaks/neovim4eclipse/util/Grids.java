@@ -240,6 +240,8 @@ public final class Grids {
      * (Eclipse hands the typed text over at the next sync point), so a list a config opened as text
      * arrives would hang in the wrong place. A list the user asked for ({@code Ctrl-N}) is typed by
      * Neovim, and drawn. Example: {@code vim.fn.complete()} from an autocmd while Eclipse types.
+     * Not a list that hangs on the drawn command-line window, though the session says Eclipse types
+     * for an insert there too: every key in that window is Neovim's.
      */
     public void eclipseTypes(boolean on) {
         if (on != eclipseTypes) {
@@ -509,11 +511,12 @@ public final class Grids {
         GridEvent.WinPos host = host();
         int below = rowsBelow(host);
         boolean inCommandLine = cursorInUi2();
+        GridEvent.WinPos commandWindow = placeOfGrid.get(drawnGrid());
         List<Map.Entry<Integer, GridEvent.WinPos>> candidates = new ArrayList<>();
         for (Map.Entry<Integer, GridEvent.WinPos> e : placeOfGrid.entrySet()) {
             GridEvent.WinPos place = e.getValue();
             boolean always = alwaysDrawn(e.getKey());
-            if (place.win() == -1 && eclipseTypes && !inCommandLine) {
+            if (place.win() == -1 && eclipseTypes && !inCommandLine && !hangsOn(place, commandWindow)) {
                 continue; // Neovim's popup menu in an insert Eclipse types: see eclipseTypes
             }
             if (overlay && cmdWindow > 0 && place.win() == cmdWindow
@@ -557,7 +560,8 @@ public final class Grids {
             // the command line's (FloatPlacement).
             // With the overlay the screen's last row (the line's) is not on the editor: the host is
             // a row shorter, and the line and what Neovim stacks on it are a row higher (ui2Windows).
-            boolean lifted = overlay && (place.win() == -1 ? inCommandLine
+            boolean ofCommandWindow = hangsOn(place, commandWindow); // placed by its panel, so never lifted
+            boolean lifted = overlay && !ofCommandWindow && (place.win() == -1 ? inCommandLine
                     : ui2Windows.contains(place.win()) && place.win() != msgWindow);
             // With the cursor when it is on this grid: ui2's line being typed, a float entered.
             FloatWindow drawn = new FloatWindow(snapshot(place.win(), e.getKey(), grid),
@@ -574,7 +578,10 @@ public final class Grids {
                     // focusable = false one, and in ui2's message window the keys would edit its buffer,
                     // with nothing in the editor showing it and no click in the text getting out.
                     place.mouse() && place.win() != -1
-                            && (!ui2Windows.contains(place.win()) || e.getKey() == cursorGrid) ? e.getKey() : -1);
+                            && (!ui2Windows.contains(place.win()) || e.getKey() == cursorGrid) ? e.getKey() : -1,
+                    ofCommandWindow ? new FloatWindow.Cell(commandWindow.row() - (host == null ? 0 : host.row()),
+                                    commandWindow.col() - (host == null ? 0 : host.col()))
+                            : null);
             floats.add(drawn);
             compindexOf.put(drawn, place.compindex());
         }
@@ -655,6 +662,24 @@ public final class Grids {
         boolean cursorHere = gridId == cursorGrid;
         return new GridSnapshot(win, grid.width, grid.height, new ArrayList<>(Arrays.asList(grid.text)), grid.hl,
                 usedAttrs, defaultColors, cursorHere ? cursorRow : -1, cursorHere ? cursorCol : -1);
+    }
+
+    /**
+     * Whether the float at {@code place} hangs on {@code window} ({@code null}: on none), itself or
+     * by another float that does: a plug-in's list opened at the command-line window's cursor, and
+     * the scroll bar and the documentation it opens beside that list, which Neovim says hang on the
+     * list's grid. They move with it, so that they stay together. The steps are bounded, should the
+     * grids ever name each other in a ring.
+     */
+    private boolean hangsOn(GridEvent.WinPos place, GridEvent.WinPos window) {
+        GridEvent.WinPos on = place;
+        for (int steps = 0; window != null && on != null && on.floating() && steps <= placeOfGrid.size(); steps++) {
+            if (on.anchorGrid() == window.grid()) {
+                return true;
+            }
+            on = placeOfGrid.get(on.anchorGrid());
+        }
+        return false;
     }
 
     /** The drawn window's grid number, or -1 while it is not known (nothing drawn, no win_pos yet). */

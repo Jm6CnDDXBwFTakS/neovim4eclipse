@@ -209,6 +209,59 @@ class CommandWindowEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * Neovim's list of a word completed in the window lies right under the line being typed (the
+     * window's first, so a short list opens below it), not over it: it is placed by the panel, not
+     * by Neovim's rows. So does one a config opens by itself ({@code complete()}).
+     */
+    @Test
+    void aCompletionsListLiesUnderTheLineTypedInTheWindow() {
+        for (int i = 0; i < 3; i++) {
+            SessionProbe.lua(session, "vim.fn.histadd(':', 'let g:n4e_listed" + i + " = 1')");
+        }
+        type(widget, "q:");
+        GridCanvas canvas = panelShowing("let g:n4e_listed2");
+        UiTestSupport.requireKeyboardFocus(canvas, TIMEOUT_MS);
+        keys(canvas, "ggO");
+        // No key behind the O: the session then takes the insert as one Eclipse types, as at a
+        // person's typing speed; the list was not drawn in such an insert.
+        waitUntil("an insert Eclipse would type in an editor", TIMEOUT_MS, () -> {
+            settle();
+            return session.isTypingMode() && session.isEclipseTypingReady() && !session.isNeovimDrivenInsert();
+        });
+        keys(canvas, "echo g:n4e_lis");
+        panelShowing("echo g:n4e_lis");
+        key(canvas, 'n', (char) ('n' & 0x1f), SWT.CTRL);
+        waitUntilListUnderTheFirstLine(canvas, "n4e_listed1");
+        key(canvas, SWT.ESC, (char) SWT.ESC, 0);
+        waitUntil("normal mode", TIMEOUT_MS, () -> { // Esc reports insert mode first, as the completion ends
+            settle();
+            return "n".equals(session.getMode());
+        });
+        keys(canvas, "O");
+        waitUntil("insert mode", TIMEOUT_MS, () -> {
+            settle();
+            return "i".equals(session.getMode());
+        });
+        SessionProbe.lua(session, "vim.schedule(function() vim.fn.complete(1, { 'one_offered', 'two_offered' }) end)");
+        waitUntilListUnderTheFirstLine(canvas, "two_offered");
+    }
+
+    /** Waits for Neovim's popup menu, holding {@code text}, drawn with its top on the panel's second row. */
+    private void waitUntilListUnderTheFirstLine(GridCanvas canvas, String text) {
+        waitUntil("the list with " + text + " under the window's first line", TIMEOUT_MS, () -> {
+            settle();
+            int second = widget.getDisplay().map(canvas, widget, 0, canvas.cellHeight()).y;
+            for (Control child : widget.getChildren()) {
+                if (child instanceof GridCanvas list && list.grid() != null && list.grid().window() == -1
+                        && rowsOf(list.grid()).contains(text) && list.getLocation().y == second) {
+                    return true;
+                }
+            }
+            return false;
+        }, () -> "; children: " + Arrays.toString(widget.getChildren()) + ", the panel's: " + rowsOf(canvas.grid()));
+    }
+
     @Test
     void insertModeInTheWindowTypesIntoNeovimNotTheEditor() {
         String document = widget.getText();

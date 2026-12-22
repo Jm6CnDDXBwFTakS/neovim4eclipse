@@ -119,6 +119,25 @@ class FloatPlacementTest {
                 new FloatWindow(place0(3, 1), 20, 77, 23, 80, 50, true), CELLS, width, height, margins));
     }
 
+    /**
+     * A float that hangs on the command-line window lies as many cells from where the panel draws
+     * that window's first cell as from it in Neovim, whatever rows the editor's own floats go by.
+     */
+    @Test
+    void aFloatOfTheCommandLineWindowIsPlacedByThePanel() {
+        assertEquals(new Box(4 + 70, 270 + 20, 150, 60), over(15, 3, 15, 7), "a list one row under the first line");
+        assertEquals(new Box(4 + 70, 270 + 6 * 20 - 200, 150, 200), over(15, 10, 10, 7), "ten rows above the last line");
+        assertEquals(new Box(4 + 70, 470 - 60, 150, 60), over(15, 3, 23, 7), "no lower than the client area's bottom");
+        assertEquals(new Box(4 + 70, 0, 150, 400), over(15, 20, -2, 7), "nor higher than its top");
+        assertEquals(new Box(805 - 150, 290, 150, 60), over(15, 3, 15, 79), "nor past its right edge");
+    }
+
+    /** Placed over a command-line window from Neovim's row 14, its first cell drawn at (4, 270). */
+    private static Box over(int columns, int rows, int row, int col) {
+        return FloatPlacement.placeOver(new FloatWindow(place0(columns, rows), row, col, 23, 80, 100, false, -1,
+                new FloatWindow.Cell(14, 0)), CELLS, 4, 270, AREA_W, AREA_H);
+    }
+
     private static GridSnapshot place0(int columns, int rows) {
         return new GridSnapshot(1002, columns, rows, Collections.nCopies(columns * rows, " "), new int[columns * rows],
                 Map.of(), new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), -1, -1);

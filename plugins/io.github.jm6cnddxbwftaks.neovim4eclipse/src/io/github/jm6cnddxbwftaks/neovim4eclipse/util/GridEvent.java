@@ -128,9 +128,20 @@ public sealed interface GridEvent {
      *                  frame after the content; Neovim draws the content over it, and only
      *                  {@code compindex} tells. Ordered by the windows' numbers, the frame's blank
      *                  inside would cover the content.
+     * @param anchorGrid the grid of the window a floating window hangs on ({@code anchor_grid}); -1
+     *                  for a layout window, or when Neovim does not say. Example: the popup menu of
+     *                  a word completed in the command-line window, whose grid is 4: 4; a float
+     *                  opened with {@code relative = 'cursor'} there: 4 too; one with
+     *                  {@code relative = 'editor'}: 1, the screen's.
      */
     record WinPos(int grid, int win, boolean floating, int row, int col, int width, int height, int zindex,
-            boolean mouse, int compindex) implements GridEvent {
+            boolean mouse, int compindex, int anchorGrid) implements GridEvent {
+
+        /** A window that hangs on none the caller knows (a layout window, a test's). */
+        public WinPos(int grid, int win, boolean floating, int row, int col, int width, int height, int zindex,
+                boolean mouse, int compindex) {
+            this(grid, win, floating, row, col, width, height, zindex, mouse, compindex, -1);
+        }
 
         /** A window whose place in Neovim's drawing order is not known (a layout window, a test's). */
         public WinPos(int grid, int win, boolean floating, int row, int col, int width, int height, int zindex,
@@ -255,7 +266,7 @@ public sealed interface GridEvent {
             case "win_float_pos" -> a.size() < 2 ? null
                     : new WinPos(number(a, 0), windowId.applyAsInt(a.get(1)), true, numberOr(a, 9, numberOr(a, 4, 0)),
                             numberOr(a, 10, numberOr(a, 5, 0)), 0, 0, numberOr(a, 7, 0),
-                            !(a.size() > 6 && Boolean.FALSE.equals(a.get(6))), numberOr(a, 8, -1));
+                            !(a.size() > 6 && Boolean.FALSE.equals(a.get(6))), numberOr(a, 8, -1), numberOr(a, 3, -1));
             case "win_hide", "win_close" -> a.isEmpty() ? null : new WinGone(number(a, 0));
             case "hl_attr_define" -> a.size() < 2 ? null : hlAttr(number(a, 0), a.get(1));
             case "default_colors_set" -> a.size() < 2 ? null : new DefaultColors(color(a.get(0)), color(a.get(1)));

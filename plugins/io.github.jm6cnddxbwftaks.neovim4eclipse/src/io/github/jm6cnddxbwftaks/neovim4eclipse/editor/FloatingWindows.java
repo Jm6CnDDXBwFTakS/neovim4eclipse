@@ -17,6 +17,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.events.ControlListener;
 import org.eclipse.swt.events.PaintListener;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Control;
@@ -134,6 +135,9 @@ final class FloatingWindows {
      */
     private final List<Under> under = new ArrayList<>();
 
+    /** The command-line window's canvas, or a {@code null} while it is closed ({@link #commandWindow(Supplier)}). */
+    private Supplier<GridCanvas> commandWindow = () -> null;
+
     /** A child kept under the windows, and whether a click falling through a window onto it stops there. */
     private record Under(Supplier<Control> control, boolean keepsClicks) {
     }
@@ -173,7 +177,7 @@ final class FloatingWindows {
 
     /**
      * Places the windows again: Neovim's leftcol changed and the editor did not scroll (it could
-     * not), so no paint places them. UI thread.
+     * not), so no paint places them; or the command-line window's panel moved. UI thread.
      */
     void placeAgain() {
         if (!shown.isEmpty()) {
@@ -195,6 +199,16 @@ final class FloatingWindows {
     void keepUnder(Supplier<Control> control, boolean keepsClicks) {
         under.add(new Under(control, keepsClicks));
         stack();
+    }
+
+    /**
+     * Names the command-line window's canvas, which floats that hang on that window
+     * ({@link FloatWindow#commandWindow}) are placed by. {@code canvas} is read at each placing and
+     * gives {@code null} while the window is closed: such a float is then placed as any other, until
+     * Neovim's next redraw takes it away.
+     */
+    void commandWindow(Supplier<GridCanvas> canvas) {
+        commandWindow = canvas;
     }
 
     /**
@@ -467,14 +481,25 @@ final class FloatingWindows {
             if (canvas == null || canvas.isDisposed()) {
                 continue;
             }
+            GridCanvas panel = window.commandWindow() == null ? null : commandWindow.get();
+            if (panel != null && !panel.isDisposed()) {
+                Point first = host.getDisplay().map(panel, host, 0, 0);
+                moveTo(canvas, area, FloatPlacement.placeOver(window, panel.metrics(), first.x - area.x, first.y - area.y,
+                        area.width, area.height));
+                continue;
+            }
             CellMetrics cells = window.fromBottom() ? canvas.metrics()
                     : leftcol >= 0 ? canvas.metrics().scrolledBy(scroll, leftcol)
                     : canvas.metrics().scrolledBy(scroll);
-            FloatPlacement.Box box = FloatPlacement.place(window, cells, area.width, area.height, margins);
-            Rectangle bounds = new Rectangle(area.x + box.x(), area.y + box.y(), box.width(), box.height());
-            if (!bounds.equals(canvas.getBounds())) {
-                canvas.setBounds(bounds);
-            }
+            moveTo(canvas, area, FloatPlacement.place(window, cells, area.width, area.height, margins));
+        }
+    }
+
+    /** Puts {@code canvas} at {@code box} of the client area {@code area}, unless it is there already. */
+    private static void moveTo(GridCanvas canvas, Rectangle area, FloatPlacement.Box box) {
+        Rectangle bounds = new Rectangle(area.x + box.x(), area.y + box.y(), box.width(), box.height());
+        if (!bounds.equals(canvas.getBounds())) {
+            canvas.setBounds(bounds);
         }
     }
 

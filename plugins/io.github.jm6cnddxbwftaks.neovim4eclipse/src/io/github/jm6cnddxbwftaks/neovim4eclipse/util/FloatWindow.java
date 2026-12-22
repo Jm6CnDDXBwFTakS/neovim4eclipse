@@ -34,9 +34,20 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  *                 unless Neovim's cursor is already in one (the pager entered with {@code g<}), as
  *                 a click would otherwise enter it. Example: Telescope's results, grid 7: a click on its row 3 is
  *                 {@code ("left", "press", "", 7, 3, col)}.
+ * @param commandWindow where the command-line window ({@code q:}) begins, counted as {@code row}
+ *                 and {@code col} are, when this window hangs on it: the popup menu of a word
+ *                 completed there, a plug-in's float at its cursor, a float that hangs on one of
+ *                 those; else {@code null}. The editor
+ *                 draws that window in a panel of its own, not at Neovim's rows, so such a float is
+ *                 placed by the panel ({@link FloatPlacement#placeOver}). Example: the window from
+ *                 row 14, a list at row 15: right under the panel's first row, wherever the panel lies.
  */
 public record FloatWindow(GridSnapshot grid, int row, int col, int hostRows, int hostCols, int zindex,
-        boolean fromBottom, int mouseGrid) {
+        boolean fromBottom, int mouseGrid, Cell commandWindow) {
+
+    /** A cell counted from the editor's window's first row and column. */
+    public record Cell(int row, int col) {
+    }
 
     /**
      * Whether this is a plug-in's float with Neovim's cursor in it: a picker's prompt,
@@ -58,6 +69,12 @@ public record FloatWindow(GridSnapshot grid, int row, int col, int hostRows, int
      */
     public boolean mouseFallsThrough() {
         return mouseGrid == -1 && !fromBottom && grid.window() != -1;
+    }
+
+    /** A float that does not hang on the command-line window. */
+    public FloatWindow(GridSnapshot grid, int row, int col, int hostRows, int hostCols, int zindex,
+            boolean fromBottom, int mouseGrid) {
+        this(grid, row, col, hostRows, hostCols, zindex, fromBottom, mouseGrid, null);
     }
 
     /** A float that takes no clicks. */

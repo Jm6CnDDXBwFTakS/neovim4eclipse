@@ -86,6 +86,9 @@ final class NeovimWindowPanel {
     /** Told when the panel was made, so that Neovim's floats are put over it ({@link #lieUnder}). */
     private Runnable opened = () -> {
     };
+    /** Told when the panel lies elsewhere, so that the floats that hang on it follow ({@link #lieUnder}). */
+    private Runnable moved = () -> {
+    };
     private final Listener abandonOnFocusElsewhere = this::onFocusAnywhere;
     private final ControlListener repositionOnResize = ControlListener.controlResizedAdapter(e -> reposition());
     private OverlayFrame<GridCanvas> frame;
@@ -147,12 +150,16 @@ final class NeovimWindowPanel {
      * over the command-line window: {@code floats} keeps the panel's frame under its windows
      * (before any child named after this call, such as the status line's row), and stacks again
      * each time the panel opens, since SWT adds a new child below the others (the row too). A click
-     * or the wheel falling through a window over the panel stops there. Both hosts wire it so: a code
+     * or the wheel falling through a window over the panel stops there. The floats that hang on the
+     * command-line window (a completion's list) are placed by the panel's cells, and again when it
+     * moves ({@code FloatPlacement}, "Floats of the command-line window"). Both hosts wire it so: a code
      * editor's {@code NeovimEditorController} and a page's {@code WindowPane}.
      */
     void lieUnder(FloatingWindows floats) {
         floats.keepUnder(this::control, true);
+        floats.commandWindow(this::canvas);
         opened = floats::restack;
+        moved = floats::placeAgain;
     }
 
     /** The panel's frame, a child of the host, or {@code null} while closed: what Neovim's floats lie over. */
@@ -185,7 +192,7 @@ final class NeovimWindowPanel {
         }
     }
 
-    /** The canvas, for tests. */
+    /** The canvas the window's cells are drawn on, or {@code null} while closed. */
     GridCanvas canvas() {
         return canvas;
     }
@@ -283,6 +290,7 @@ final class NeovimWindowPanel {
         Rectangle current = frame.control().getBounds();
         if (current.x != x || current.y != y || current.width != width || current.height != height) {
             frame.control().setBounds(x, y, width, height);
+            moved.run();
         }
     }
 

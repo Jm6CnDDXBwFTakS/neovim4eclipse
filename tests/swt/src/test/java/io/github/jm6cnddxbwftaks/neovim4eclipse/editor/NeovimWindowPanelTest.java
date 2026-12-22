@@ -15,6 +15,7 @@ import java.util.Map;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
@@ -103,6 +104,39 @@ class NeovimWindowPanelTest {
         } finally {
             floats.clear();
         }
+    }
+
+    /**
+     * A completion's list hangs on the panel's own cells, not at Neovim's rows, which lie higher:
+     * right under the line being typed, also after the panel moved. A list shown before the panel
+     * opens goes there once it does.
+     */
+    @Test
+    void aListOfTheWindowHangsOnThePanelsCellsAndFollowsIt() {
+        FloatingWindows floats = new FloatingWindows(host, (grid, button, action, modifier, row, col) -> { },
+                (button, action, modifier, x, y) -> { });
+        panel.lieUnder(floats);
+        GridSnapshot grid = new GridSnapshot(-1, 6, 2, Collections.nCopies(12, "x"), new int[12], Map.of(),
+                new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), -1, -1);
+        floats.show(List.of(new FloatWindow(grid, 9, 3, 18, 40, 250, false, -1, new FloatWindow.Cell(8, 0))));
+        try {
+            panel.show(window());
+            assertUnderTheFirstLine(floats.canvas(-1), "shown before the panel");
+            commandRows = 2;
+            panel.show(window());
+            assertUnderTheFirstLine(floats.canvas(-1), "the panel a row higher");
+            host.setSize(380, 260);
+            assertUnderTheFirstLine(floats.canvas(-1), "the editor resized");
+        } finally {
+            floats.clear();
+        }
+    }
+
+    /** The list's top left cell is the panel's row 1, column 3. */
+    private void assertUnderTheFirstLine(GridCanvas list, String when) {
+        GridCanvas canvas = panel.canvas();
+        Point cell = host.getDisplay().map(canvas, host, canvas.cellX(3), canvas.cellHeight());
+        assertEquals(cell, list.getLocation(), when);
     }
 
     /** The command-line window, 20 columns by 7 rows, its cursor on the last row. */

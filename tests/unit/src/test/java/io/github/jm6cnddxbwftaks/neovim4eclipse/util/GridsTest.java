@@ -165,6 +165,47 @@ class GridsTest {
         grids.apply(new GridEvent.WinPos(grid, win, true, row, col, 0, 0, zindex));
     }
 
+    /**
+     * What hangs on the command-line window (the popup menu of a word completed there, a float at
+     * its cursor, and what hangs on such a float: a list's documentation) says where that window begins, so that the editor places it by the panel; a float
+     * on the screen or on the editor's window does not, and none does once the window is closed. A
+     * list there is drawn also when a config opened it by itself: Eclipse types nothing in it.
+     */
+    @Test
+    void whatHangsOnTheCommandLineWindowSaysWhereThatWindowBegins() {
+        grids.drawFloats(true);
+        grids.apply(new GridEvent.Resize(2, 80, 14));
+        grids.apply(new GridEvent.WinPos(2, 1000, false, 1, 0, 80, 14, 0)); // under a tab line
+        grids.draw(1004);
+        grids.apply(new GridEvent.Resize(4, 80, 7));
+        grids.apply(new GridEvent.WinPos(4, 1004, false, 16, 0, 80, 7, 0));
+        grids.apply(new GridEvent.CursorGoto(4, 0, 3));
+        grids.eclipseTypes(true);
+        int[][] floats = { { 5, -1, 4 }, { 6, 1005, 4 }, { 7, 1006, 1 }, { 8, 1007, 2 },
+                { 9, 1008, 6 }, { 10, 1009, 7 }, { 11, 1010, 12 }, { 12, 1011, 11 } }; // grid, window, what it hangs on
+        for (int[] f : floats) {
+            grids.apply(new GridEvent.Resize(f[0], 6, 2));
+            grids.apply(new GridEvent.Line(f[0], 0, 0, text("hi", 0)));
+            grids.apply(new GridEvent.WinPos(f[0], f[1], true, 17, 2, 0, 0, 50, false, f[0], f[2]));
+        }
+        Map<Integer, FloatWindow.Cell> begins = new HashMap<>();
+        for (FloatWindow f : grids.floatsIfChanged().orElseThrow()) {
+            assertEquals(16, f.row(), "counted from the editor's window all the same");
+            begins.put(f.grid().window(), f.commandWindow());
+        }
+        FloatWindow.Cell commandWindow = new FloatWindow.Cell(15, 0);
+        assertEquals(commandWindow, begins.get(-1), "the list, drawn though Eclipse would type in an editor");
+        assertEquals(commandWindow, begins.get(1005));
+        assertTrue(begins.containsKey(1006) && begins.get(1006) == null, "on the screen: " + begins);
+        assertTrue(begins.containsKey(1007) && begins.get(1007) == null, "on the editor's window: " + begins);
+        assertEquals(commandWindow, begins.get(1008), "on a float that hangs on it");
+        assertTrue(begins.containsKey(1009) && begins.get(1009) == null, "on a float on the screen: " + begins);
+        assertTrue(begins.containsKey(1010) && begins.get(1010) == null, "two that name each other end the walk: " + begins);
+
+        grids.stopDrawing();
+        assertTrue(grids.floatsIfChanged().orElseThrow().stream().allMatch(f -> f.commandWindow() == null), "closed: none");
+    }
+
     @Test
     void aFloatWithoutTheFocusIsDrawnWhereNeovimPutItCountedFromTheEditorsWindow() {
         grids.drawFloats(true);

@@ -7,7 +7,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  * Where a floating window of Neovim goes in the editor, in pixels.
  *
  * <h2>The rule</h2>
- * One rule for every float: the row and column Neovim worked out for it, counted from the editor's
+ * One rule for every float but the command-line window's own (below): the row and column Neovim worked out for it, counted from the editor's
  * window ({@link FloatWindow}), placed on Eclipse's cells ({@link CellMetrics}: column {@code c}
  * where the editor's text layout puts it, row {@code r} at {@code r × the line height}). Neovim's
  * window has the editor's rows and columns ({@code LuaScripts.VIEWPORT}), so a cell of Neovim's is a
@@ -62,6 +62,14 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  * ({@link FloatWindow#fromBottom}) are the exception: they lie on the status line's and the
  * command line's rows, which are drawn across the whole client area from its left edge
  * ({@code editor/StatusLineRow}), so they keep the client area.
+ *
+ * <h2>Floats of the command-line window</h2>
+ * The editor draws the command-line window ({@code q:}) in a panel that ends on the command line's
+ * top ({@code editor/NeovimWindowPanel}), not at Neovim's rows: Neovim counts a status line below
+ * it, which the panel does not draw, and the editor has a part of a row Neovim does not count. So
+ * the panel lies up to two rows lower than Neovim's window, and a float that hangs on that window
+ * ({@link FloatWindow#commandWindow}) is placed by the panel instead ({@link #placeOver}). Example:
+ * a list under the window's first line, placed by Neovim's rows, covered the line being typed.
  *
  * <p>Not corrected: a row of Eclipse's that is higher than a line (a code mining above it) or a
  * line Eclipse wraps at another character than Neovim. A float anchored to a text position can
@@ -118,6 +126,27 @@ public final class FloatPlacement {
         int textHeight = Math.max(0, areaHeight - margins.top());
         Box box = placeIn(window, cells, textWidth, textHeight);
         return new Box(margins.left() + box.x(), margins.top() + box.y(), box.width(), box.height());
+    }
+
+    /**
+     * The rectangle of {@code window}, which hangs on the command-line window
+     * ({@link FloatWindow#commandWindow}), when that window's first cell is drawn at
+     * ({@code left}, {@code top}): as many rows and columns from it as in Neovim, and moved back
+     * into the client area where it would stick out. Example: lines of 17 pixels, the panel's
+     * first cell at (4, 270), a list one row under it: at 287.
+     *
+     * <p>A list Neovim ends on the window's status line, which the panel does not draw, reaches
+     * onto the command line's row; it is not moved up, where it would cover the line being typed.
+     *
+     * @param cells the panel's cells, which never scroll sideways with the editor
+     */
+    public static Box placeOver(FloatWindow window, CellMetrics cells, int left, int top, int areaWidth, int areaHeight) {
+        int width = cells.width(window.grid().width());
+        int height = window.grid().height() * cells.lineHeight();
+        int col = window.col() - window.commandWindow().col();
+        int x = left + (col < 0 ? -cells.x(-col) : cells.x(col));
+        int y = top + (window.row() - window.commandWindow().row()) * cells.lineHeight();
+        return new Box(Math.max(0, Math.min(areaWidth - width, x)), Math.max(0, Math.min(areaHeight - height, y)), width, height);
     }
 
     /** {@link #place} in an area whose cells start at its top left corner. */
