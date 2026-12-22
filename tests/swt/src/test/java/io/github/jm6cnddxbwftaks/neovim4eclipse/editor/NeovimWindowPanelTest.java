@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 
@@ -75,8 +76,37 @@ class NeovimWindowPanelTest {
         shell.dispose();
     }
 
+    /**
+     * Neovim's floats changing while the window is open (ui2's line at a {@code :}, a message)
+     * leave the keyboard with the panel: they are stacked over it without moving it. On macOS a
+     * control moved in the drawing order is taken out of its window and put back, which drops the
+     * focus it holds; this test catches that only there ({@code FloatingWindowsTest} checks on
+     * every system when the panel is moved).
+     */
+    @Test
+    void floatsShownOverTheOpenWindowLeaveItTheKeyboard() {
+        FloatingWindows floats = new FloatingWindows(host, (grid, button, action, modifier, row, col) -> { },
+                (button, action, modifier, x, y) -> { });
+        panel.lieUnder(floats);
+        panel.show(window());
+        KeyboardFocus.require(panel.canvas(), TIMEOUT_MS);
+        try {
+            for (int win = 1002; win <= 1003; win++) {
+                GridSnapshot grid = new GridSnapshot(win, 6, 2, Collections.nCopies(12, "x"), new int[12], Map.of(),
+                        new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), -1, -1);
+                floats.show(List.of(new FloatWindow(grid, 3, 4, 10, 40, 50)));
+                settle();
+                assertTrue(panel.hasFocus(), "the panel keeps the keyboard after window " + win);
+                assertEquals(floats.canvas(win), host.getChildren()[0], "the window over the panel");
+            }
+            assertTrue(calls.isEmpty(), "nothing closed it: " + calls);
+        } finally {
+            floats.clear();
+        }
+    }
+
     /** The command-line window, 20 columns by 7 rows, its cursor on the last row. */
-    private static CommandWindowView window() {
+    static CommandWindowView window() {
         List<String> text = new ArrayList<>(Collections.nCopies(20 * 7, " "));
         text.set(0, "e");
         GridSnapshot grid = new GridSnapshot(1004, 20, 7, text, new int[20 * 7], Map.of(),
@@ -113,7 +143,7 @@ class NeovimWindowPanelTest {
     /**
      * The panel ends where the command line's rows begin, however many there are: two with
      * {@code 'cmdheight'} 2; with 0 the one row ui2 draws its line on, over the editor's last row,
-     * since the line lies under the panel.
+     * so that a one-row line covers none of the window's rows.
      */
     @Test
     void itEndsOnTheCommandLinesTopForEachCmdheight() {

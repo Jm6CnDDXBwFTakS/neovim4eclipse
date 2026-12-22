@@ -388,7 +388,7 @@ class FloatingWindowsTest {
 
     @Test
     void windowsLieInNeovimsOrderUnderTheEditorsOtherChildren() {
-        Label overlay = new Label(host, SWT.NONE); // stands for the : box or the message line
+        Label overlay = new Label(host, SWT.NONE); // a child keepUnder does not name stays on top
         floats.show(List.of(window(1002, 6, 2, 3, 4, 50), window(1003, 6, 2, 3, 4, 1000)));
         List<Control> topFirst = Arrays.asList(host.getChildren());
         assertEquals(List.of(overlay, floats.canvas(1003), floats.canvas(1002)), topFirst,
@@ -402,11 +402,80 @@ class FloatingWindowsTest {
     @Test
     void windowsLieOverTheStatusLinesRow() {
         Label statusRow = new Label(host, SWT.NONE);
-        floats.keepUnder(statusRow);
+        floats.keepUnder(() -> statusRow, false);
         floats.show(List.of(window(1002, 6, 2, 3, 4, 50)));
         floats.show(List.of(window(1002, 6, 2, 3, 4, 50), window(1003, 6, 2, 3, 4, 200)));
         assertEquals(List.of(floats.canvas(1003), floats.canvas(1002), statusRow), Arrays.asList(host.getChildren()),
                 "top first: the windows, then the status line's row");
+    }
+
+    /**
+     * The command-line window's panel lies under every window and over the status line's row, as
+     * a terminal draws a float over the command-line window: a {@code :} line typed in {@code q:}
+     * that wraps, or a message of several lines, shows whole. The panel, made while windows are
+     * shown, lies below the row until {@link FloatingWindows#restack}; closed, it is skipped.
+     */
+    @Test
+    void windowsLieOverTheCommandLineWindowsPanel() {
+        Label[] panel = {null};
+        Label statusRow = new Label(host, SWT.NONE);
+        floats.keepUnder(() -> panel[0], true);
+        floats.keepUnder(() -> statusRow, false);
+        floats.show(List.of(window(1002, 6, 2, 3, 4, 200)));
+        assertEquals(List.of(floats.canvas(1002), statusRow), Arrays.asList(host.getChildren()), "no panel while closed");
+        panel[0] = new Label(host, SWT.NONE); // q: opens: SWT adds a new child below the others
+        floats.restack();
+        assertEquals(List.of(floats.canvas(1002), panel[0], statusRow), Arrays.asList(host.getChildren()),
+                "top first: the window, the panel, the status line's row");
+        floats.show(List.of(window(1002, 6, 2, 3, 4, 200), window(1003, 6, 4, 1, 4, 250)));
+        assertEquals(List.of(floats.canvas(1003), floats.canvas(1002), panel[0], statusRow), Arrays.asList(host.getChildren()),
+                "a window drawn later lies over the panel too");
+    }
+
+    /**
+     * The panel and the status line's row are moved only when out of place, since on macOS a moved
+     * panel loses the keyboard. A window just made does not count: SWT adds it below them, and it is
+     * moved over them.
+     */
+    @Test
+    void aNewWindowLeavesThePanelAndTheStatusRowInPlace() {
+        List<String> kept = List.of("panel", "row");
+        List<String> windows = List.of("float", "new");
+        assertTrue(FloatingWindows.inPlace(List.of("float", "panel", "row", "new"), windows, kept), "the new one at the bottom");
+        assertTrue(FloatingWindows.inPlace(List.of("new", "float", "panel", "row"), windows, kept), "every window over them");
+        assertTrue(FloatingWindows.inPlace(List.of("input", "float", "panel", "row"), windows, kept), "another overlay over them");
+        assertFalse(FloatingWindows.inPlace(List.of("panel", "input", "float", "row"), windows, kept), "the panel over another overlay");
+        assertFalse(FloatingWindows.inPlace(List.of("row", "panel"), windows, kept), "in the wrong order");
+        assertFalse(FloatingWindows.inPlace(List.of("row"), windows, kept), "one not a child of the host");
+        assertTrue(FloatingWindows.inPlace(List.of("new"), windows, List.of()), "none kept: nothing to move");
+    }
+
+    /**
+     * A click that falls through a window taking no mouse (a notification) over the command-line
+     * window's panel stops there: the text the panel covers is not what the user sees, and a click
+     * on the editor would close the window. Over the status line's row, with the panel elsewhere,
+     * it goes on to the text as before.
+     */
+    @Test
+    void aClickThroughAWindowOverThePanelStopsThere() {
+        Label panel = new Label(host, SWT.NONE);
+        panel.setBounds(0, 0, 300, 300);
+        Label statusRow = new Label(host, SWT.NONE);
+        statusRow.setBounds(300, 0, 300, 300);
+        floats.keepUnder(() -> panel, true);
+        floats.keepUnder(() -> statusRow, false);
+        floats.show(List.of(window(1003, 6, 2, 0, 20, 60))); // takes no mouse; at column 20, over the panel
+        GridCanvas note = floats.canvas(1003);
+        assertTrue(panel.getBounds().contains(note.getBounds().x, note.getBounds().y), "the note over the panel");
+        mouse(note, SWT.MouseDown, 0, 0, 1);
+        mouse(note, SWT.MouseUp, 0, 0, 1);
+        assertEquals(List.of(), below, "stopped on the panel");
+        assertEquals(List.of(), sent);
+
+        panel.setBounds(0, 0, 10, 10); // the panel elsewhere, the status line's row under the note
+        statusRow.setBounds(note.getBounds());
+        mouse(note, SWT.MouseDown, 0, 0, 1);
+        assertEquals(List.of("left press"), below, "the status line's row lets it through to the text");
     }
 
     @Test

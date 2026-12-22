@@ -319,7 +319,9 @@ public final class NeovimEditorController implements AutoCloseable {
                 this::abandonLine,
                 () -> !closed && neovimModeActive ? session.pluginFloat() : -1, session::moveOutOfFloatAsync);
         this.statusLineRow = STATUS_ROWS.rowFor(styledText, window, window::winid, new SessionStatusLines(session));
-        floatingWindows.keepUnder(statusLineRow.control());
+        // Under Neovim's floats, highest first: the q: panel, then the status line's row.
+        commandWindowPanel.lieUnder(floatingWindows);
+        floatingWindows.keepUnder(statusLineRow::control, false);
         this.lineInput = new LineInputMethod(styledText, floatingWindows::cursorCell, this::commitComposition,
                 cursorStyle::composing);
         // A press NeovimMouse takes for Neovim no other display filter sees: it also ends the

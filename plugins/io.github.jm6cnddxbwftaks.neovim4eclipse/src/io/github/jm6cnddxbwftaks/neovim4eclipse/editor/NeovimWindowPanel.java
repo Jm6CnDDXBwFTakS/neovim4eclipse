@@ -46,8 +46,12 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.KeyMapping;
  *       the window opens above the command line. What Neovim shows there meanwhile (the last
  *       command, a message, {@code -- INSERT --}, a {@code :} line typed from the window) stays
  *       whole. With {@code 'cmdheight'} 0 the editor keeps no row for the line, and ui2 draws it,
- *       when it opens, over the editor's last row: the panel ends above that row too, since
- *       Neovim's floats, ui2's line among them, lie under the panel ({@code FloatingWindows}).</li>
+ *       when it opens, over the editor's last row: the panel ends above that row too, so that a
+ *       one-row line covers none of the window's rows.</li>
+ *   <li>Neovim's floats lie over the panel ({@code FloatingWindows.keepUnder}, {@link
+ *       #lieUnder}), as a terminal draws a float over the command-line window: a {@code :} line
+ *       typed in it that wraps, a message of several lines or a plug-in's window cover the panel's
+ *       bottom rows while they show. The keys stay with the panel; a float takes no focus.</li>
  * </ul>
  * Example: {@code q:}, {@code k}, {@code Enter} runs the command before the last; {@code q:} and a
  * click into the Package Explorer closes it and runs nothing.
@@ -79,6 +83,9 @@ final class NeovimWindowPanel {
     private final Commands commands;
     private final IntSupplier commandRows;
     private final Runnable stateListener;
+    /** Told when the panel was made, so that Neovim's floats are put over it ({@link #lieUnder}). */
+    private Runnable opened = () -> {
+    };
     private final Listener abandonOnFocusElsewhere = this::onFocusAnywhere;
     private final ControlListener repositionOnResize = ControlListener.controlResizedAdapter(e -> reposition());
     private OverlayFrame<GridCanvas> frame;
@@ -135,6 +142,24 @@ final class NeovimWindowPanel {
         }
     }
 
+    /**
+     * Puts the panel under Neovim's floats drawn over the same host, as a terminal draws a float
+     * over the command-line window: {@code floats} keeps the panel's frame under its windows
+     * (before any child named after this call, such as the status line's row), and stacks again
+     * each time the panel opens, since SWT adds a new child below the others (the row too). A click
+     * or the wheel falling through a window over the panel stops there. Both hosts wire it so: a code
+     * editor's {@code NeovimEditorController} and a page's {@code WindowPane}.
+     */
+    void lieUnder(FloatingWindows floats) {
+        floats.keepUnder(this::control, true);
+        opened = floats::restack;
+    }
+
+    /** The panel's frame, a child of the host, or {@code null} while closed: what Neovim's floats lie over. */
+    Control control() {
+        return frame == null || frame.isDisposed() ? null : frame.control();
+    }
+
     boolean isOpen() {
         return canvas != null;
     }
@@ -177,6 +202,7 @@ final class NeovimWindowPanel {
         canvas.addListener(SWT.FocusOut, e -> stateListener.run());
         host.addControlListener(repositionOnResize);
         reposition();
+        opened.run(); // Neovim's floats over the new frame
         canvas.setFocus();
         display.addFilter(SWT.FocusIn, abandonOnFocusElsewhere);
         stateListener.run();

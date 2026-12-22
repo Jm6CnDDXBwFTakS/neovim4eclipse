@@ -6,6 +6,10 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.type;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Arrays;
+import java.util.List;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
@@ -62,6 +66,15 @@ class CommandWindowEndToEndTest extends EndToEndTestBase {
             return canvas == null ? "; no panel" : "; it shows " + rowsOf(canvas.grid());
         });
         return canvasOf(widget);
+    }
+
+    /** The panel's frame: the editor's child that holds the panel's canvas. */
+    private Control frameOf(GridCanvas canvas) {
+        Control control = canvas;
+        while (control.getParent() != widget) {
+            control = control.getParent();
+        }
+        return control;
     }
 
     private static void key(Control control, int keyCode, char character, int stateMask) {
@@ -126,6 +139,74 @@ class CommandWindowEndToEndTest extends EndToEndTestBase {
             return canvasOf(widget) == null;
         });
         waitUntil("the editor has the focus back", TIMEOUT_MS, widget::isFocusControl);
+    }
+
+    /**
+     * A {@code :} line typed in the window that wraps to two rows lies over the window, as a
+     * terminal draws a float over the command-line window: its first row, the one being typed,
+     * shows.
+     */
+    @Test
+    void aWrappedColonLineTypedInTheWindowLiesOverIt() {
+        type(widget, "q:");
+        GridCanvas canvas = panelShowing("");
+        UiTestSupport.requireKeyboardFocus(canvas, TIMEOUT_MS);
+        keys(canvas, ":echo '" + "x".repeat(300) + "'"); // wider than any editor's columns
+        Control frame = frameOf(canvas);
+        waitUntil("ui2's two-row line over the window", TIMEOUT_MS, () -> {
+            settle();
+            for (Control child : widget.getChildren()) { // top first
+                if (child == frame) {
+                    return false;
+                }
+                if (child instanceof GridCanvas line && line.grid() != null && line.grid().height() >= 2
+                        && rowsOf(line.grid()).contains(":echo 'x")) {
+                    return true;
+                }
+            }
+            return false;
+        }, () -> "; children top first: " + Arrays.toString(widget.getChildren()));
+        key(canvas, SWT.ESC, (char) SWT.ESC, 0);
+    }
+
+    /**
+     * A plug-in's window open before {@code q:} lies over the panel once it opens. The panel, a new
+     * child of the editor, is put over the status line's row and under the floats when it opens
+     * ({@code NeovimWindowPanel.lieUnder}), and again at Neovim's next change of its windows,
+     * which opening the window brings too, so this checks the outcome, not which of the two did it
+     * ({@code FloatingWindowsTest} checks the restack itself).
+     */
+    @Test
+    void aWindowOpenBeforeQColonLiesOverThePanel() {
+        SessionProbe.lua(session, """
+                local buf = vim.api.nvim_create_buf(false, true)
+                vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'note' })
+                vim.g.n4e_note = vim.api.nvim_open_win(buf, false,
+                  { relative = 'editor', row = 1, col = 1, width = 10, height = 1, focusable = false })""");
+        try {
+            waitUntil("the note drawn", TIMEOUT_MS, () -> {
+                settle();
+                return !pluginFloats(widget).isEmpty();
+            });
+            GridCanvas note = pluginFloats(widget).get(0);
+            type(widget, "q:");
+            // Not panelShowing: the note is a canvas over the editor too, and could pass for the panel.
+            Control[] frame = {null};
+            waitUntil("the panel open", TIMEOUT_MS, () -> {
+                settle();
+                for (Control child : widget.getChildren()) {
+                    if (child instanceof Composite composite && !(child instanceof GridCanvas) && canvasOf(composite) != null) {
+                        frame[0] = child;
+                    }
+                }
+                return frame[0] != null;
+            });
+            List<Control> topFirst = List.of(widget.getChildren());
+            assertTrue(topFirst.indexOf(note) >= 0 && topFirst.indexOf(note) < topFirst.indexOf(frame[0]),
+                    "the note over the panel: note at " + topFirst.indexOf(note) + ", panel at " + topFirst.indexOf(frame[0]));
+        } finally {
+            SessionProbe.lua(session, "pcall(vim.api.nvim_win_close, vim.g.n4e_note, true)");
+        }
     }
 
     @Test

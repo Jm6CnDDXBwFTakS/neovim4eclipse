@@ -28,6 +28,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   Neovim shows there while the window is open (the last command, a message, `-- INSERT --`) stays
   whole. The window now ends on the command line's rows, as many as `'cmdheight'` (one with
   `'cmdheight'` 0, where the line opens over the editor's last row).
+- In the command-line window (`q:`), a `:` line that wraps, a message of several lines and a
+  plug-in's window now show whole, over the window's bottom rows, as in a terminal. They
+  were hidden under the window, a `:` line or message all but its last row.
 - On macOS, Neovim's command line, status line, floating windows and page editors are drawn faster: a
   word at a time instead of a character at a time. While they were on screen, a key could take a
   quarter of a second or more.

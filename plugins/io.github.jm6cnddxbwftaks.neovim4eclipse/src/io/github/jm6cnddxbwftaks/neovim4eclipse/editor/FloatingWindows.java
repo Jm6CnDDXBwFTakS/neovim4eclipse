@@ -5,11 +5,13 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
@@ -58,16 +60,21 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
  * clicks is not there for the mouse, as in Neovim ({@link FloatWindow#mouseFallsThrough}: a
  * plug-in's {@code mouse = false}): the click goes to the highest window under it that takes one,
  * else to the text ({@link Below}), and the drag and release of that press follow it there. A
- * notification over the code does not stop a click on the code. Neovim's own windows that take
+ * notification over the code does not stop a click on the code; over the command-line window's
+ * panel a click or the wheel stops there and nothing happens, rather than reaching the text the
+ * panel covers ({@link #keepUnder}). Neovim's own windows that take
  * none (ui2's, unless the cursor is in one; the popup menu) keep it. Ctrl+click and Cmd+click are left out, as in the
  * editor's text.
  *
  * <h2>Stacking</h2>
- * The windows lie under the plug-in's own overlays (the command-line
- * window's panel), among themselves in Neovim's drawing order ({@code zindex}, then
- * {@code compindex}: {@code util/GridEvent.WinPos}), and over the status line's
- * row ({@link #keepUnder}), as Neovim draws a float over a status line: ui2's prompt and pager
- * windows reach it, and with {@code 'cmdheight'} 0 ui2's {@code :} line lies on it. Neovim's own command
+ * The windows lie among themselves in Neovim's drawing order ({@code zindex}, then
+ * {@code compindex}: {@code util/GridEvent.WinPos}), and over the host's other children that
+ * {@link #keepUnder} names, in its order: the command-line window's panel ({@code q:}), then the
+ * status line's row. As in a terminal, where a float lies over every window, the command-line
+ * window included, and over a status line: a {@code :} line typed in {@code q:} that wraps, a
+ * message of several lines or a plug-in's window cover the panel's bottom rows while they show,
+ * and the keys stay with the panel; ui2's prompt and pager windows reach the status line, and
+ * with {@code 'cmdheight'} 0 ui2's {@code :} line lies on it. Neovim's own command
  * line, prompts, pager and messages (ui2) are floats too, drawn like the others; the one with
  * Neovim's cursor is drawn with it ({@link #cursorCell}). While a plug-in's window has the cursor
  * ({@link #hasFocusedFloat}), the editor hides its own caret, so that one cursor shows where the
@@ -94,7 +101,10 @@ final class FloatingWindows {
 
     /** {@link #pressWentTo}: the press went to what lies below every window. */
     private static final int TO_BELOW = -2;
-    /** {@link #pressWentTo}: the press went nowhere (Neovim's own window kept it). */
+    /**
+     * {@link #pressWentTo}: the press went nowhere (Neovim's own window kept it, or it fell through
+     * onto the command-line window's panel, {@link #keepUnder}).
+     */
     private static final int NOWHERE = -3;
 
     private final Canvas host;
@@ -117,8 +127,16 @@ final class FloatingWindows {
     private final ControlListener placeOnResize = ControlListener.controlResizedAdapter(e -> place());
     private final PaintListener placeOnPaint = e -> place();
     private boolean listening;
-    /** A child of the host kept under every window drawn: the status line's row, or {@code null}. */
-    private Control under;
+    /**
+     * The host's children kept under every window drawn, the highest first, each read at each
+     * stacking (a panel is there only while open): the command-line window's panel, the status
+     * line's row. One that keeps clicks takes those that fall through a window over it.
+     */
+    private final List<Under> under = new ArrayList<>();
+
+    /** A child kept under the windows, and whether a click falling through a window onto it stops there. */
+    private record Under(Supplier<Control> control, boolean keepsClicks) {
+    }
     /** Whether Neovim is in Insert or Replace mode: a cursor in a drawn window is a bar then. */
     private boolean insert;
     /** Neovim's leftcol while the editor could not scroll to it ({@link #followNeovimLeftCol}). */
@@ -163,9 +181,27 @@ final class FloatingWindows {
         }
     }
 
-    /** Keeps {@code control}, a child of the host, under every window drawn (the status line's row). */
-    void keepUnder(Control control) {
-        under = control;
+    /**
+     * Keeps a child of the host under every window drawn, below the ones named before: first the
+     * command-line window's panel, then the status line's row. {@code control} is read at each
+     * stacking and at each click, and may give {@code null} (a panel that is closed).
+     *
+     * @param keepsClicks whether a click that falls through a window that takes none
+     *                    ({@link FloatWindow#mouseFallsThrough}) stops where this child lies,
+     *                    instead of reaching the text below it: the panel's, since the text it
+     *                    covers is not what the user sees there, and a click on the editor would
+     *                    close the window; not the status line's row, which the text ends above
+     */
+    void keepUnder(Supplier<Control> control, boolean keepsClicks) {
+        under.add(new Under(control, keepsClicks));
+        stack();
+    }
+
+    /**
+     * Stacks the children again: a control {@link #keepUnder} names that was just made (the
+     * panel, when {@code q:} opens) is where SWT puts a new child until then, below the others.
+     */
+    void restack() {
         stack();
     }
 
@@ -290,6 +326,12 @@ final class FloatingWindows {
             }
             if (!window.mouseFallsThrough()) {
                 return NOWHERE; // Neovim's own window: it keeps the click
+            }
+        }
+        for (Under each : under) {
+            Control control = each.keepsClicks() ? each.control().get() : null;
+            if (control != null && !control.isDisposed() && control.getBounds().contains(x, y)) {
+                return NOWHERE; // the command-line window's panel: not the text it covers
             }
         }
         return TO_BELOW;
@@ -437,19 +479,61 @@ final class FloatingWindows {
     }
 
     /**
-     * Puts the canvases in Neovim's order under the editor's other children: the highest is moved
-     * to the bottom first, then each lower one below it. Only when the windows change, not at a
+     * Puts the canvases in Neovim's order under the editor's other children and over the ones
+     * {@link #keepUnder} names: those at the bottom, in their order, then the lowest window right
+     * above them and each higher one above the one before. Only when the windows change, not at a
      * paint: a change of order repaints, and would paint again without end.
+     *
+     * <p>The named children are moved only when they are out of place ({@link #inPlace}: a panel
+     * just made, below the status line's row). Why: the panel holds the keyboard focus, and on macOS a
+     * control moved in the drawing order is taken out of its window and put back
+     * ({@code Control.setZOrder}), which drops the focus it holds: no control has it then, and the
+     * next keys go nowhere. The windows, which never take the focus, are the ones moved at each
+     * change.
      */
     private void stack() {
-        for (int i = shown.size() - 1; i >= 0; i--) {
-            GridCanvas canvas = canvases.get(shown.get(i).grid().window());
-            if (canvas != null && !canvas.isDisposed()) {
-                canvas.moveBelow(null);
+        List<Control> kept = new ArrayList<>();
+        for (Under each : under) {
+            Control control = each.control().get();
+            if (control != null && !control.isDisposed()) {
+                kept.add(control);
             }
         }
-        if (under != null && !under.isDisposed()) {
-            under.moveBelow(null);
+        if (!inPlace(Arrays.asList(host.getChildren()), canvases.values(), kept)) {
+            for (Control control : kept) {
+                control.moveBelow(null);
+            }
         }
+        Control below = kept.isEmpty() ? null : kept.get(0);
+        for (FloatWindow window : shown) { // lowest first
+            GridCanvas canvas = canvases.get(window.grid().window());
+            if (canvas == null || canvas.isDisposed()) {
+                continue;
+            }
+            if (below == null) {
+                canvas.moveBelow(null);
+            } else {
+                canvas.moveAbove(below);
+            }
+            below = canvas;
+        }
+    }
+
+    /**
+     * Whether the children {@code kept} lie at the bottom in their order, the windows' canvases
+     * left out: those are moved over them anyway. Left out because SWT adds a new child below the
+     * others: counted, every new window would make the panel seem out of place, and moving it
+     * would take the keyboard from it on macOS. Example, a window just made:
+     * {@code [panel, statusRow, canvas]}, the panel and the row in place.
+     *
+     * @param topFirst the host's children, the highest first ({@code Composite.getChildren})
+     * @param windows  the canvases of the windows drawn
+     * @param kept     the children kept under them, the highest first
+     */
+    static <T> boolean inPlace(List<? extends T> topFirst, Collection<? extends T> windows, List<? extends T> kept) {
+        List<T> others = new ArrayList<>(topFirst);
+        others.removeAll(windows);
+        int above = others.size() - kept.size();
+        return above >= 0 && others.subList(above, others.size()).equals(kept);
     }
 }

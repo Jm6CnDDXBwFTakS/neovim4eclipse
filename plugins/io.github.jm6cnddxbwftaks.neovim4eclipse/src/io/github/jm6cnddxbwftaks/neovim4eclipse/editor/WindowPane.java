@@ -257,11 +257,13 @@ final class WindowPane {
                 session.pageMouseAsync(window, button, action, modifier, cell[0], cell[1]);
             }
         });
-        floats.keepUnder(statusRow);
         commandWindowPanel = new NeovimWindowPanel(canvas, new NeovimEditorController.PanelCommands(session),
                 () -> session.bottomRows().command(), () -> {
             // nothing to update: a page has no Ctrl-key context of its own
         });
+        // Under Neovim's floats, highest first: the q: panel, then the status line's row.
+        commandWindowPanel.lieUnder(floats);
+        floats.keepUnder(() -> statusRow, false);
         session.addPageGridListener(gridListener);
         session.addPageStatusListener(statusListener);
         session.addPageClosedListener(closedListener);
