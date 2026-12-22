@@ -1366,6 +1366,112 @@ t.test("a float entered in another float's insert is reported: a click from a pr
   t.eq({ true }, entered_floats())
 end)
 
+-- A click on a float over q: during an insert there: the insert goes on in the float, as in a
+-- terminal, and leaving the float ends it, or the next letters would be typed into the document.
+t.test("a float entered in the command-line window's insert is reported, and leaving it ends the insert", function()
+  local win = commands()
+  local doc = vim.api.nvim_win_get_buf(win)
+  local text = vim.api.nvim_buf_get_lines(doc, 0, -1, false)
+  local b = buffer(1)
+  local float = vim.api.nvim_open_win(b, false, { relative = 'editor', row = 1, col = 1, width = 5, height = 1 })
+  local before = vim.api.nvim_buf_get_lines(b, 0, -1, false)
+  flush()
+  local windows = package.loaded['neovim4eclipse.windows']
+  t.type('q:')
+  t.eq('command', vim.fn.win_gettype())
+  local mode, entered
+  vim.keymap.set('i', '<F5>', function()
+    t.forget()
+    vim.api.nvim_set_current_win(float)
+  end)
+  vim.keymap.set('i', '<F6>', function()
+    mode, entered = vim.api.nvim_get_mode().mode, entered_floats()
+    t.eq(true, windows.end_float_insert('move', -1), 'the first step ends the insert in the float')
+  end)
+  vim.keymap.set('n', '<F7>', function() windows.move_out_of_float(-1) end)
+  vim.api.nvim_feedkeys(vim.keycode('i<F5>z<F6><F7>'), 'mx', false)
+  vim.keymap.del('i', '<F5>')
+  vim.keymap.del('i', '<F6>')
+  vim.keymap.del('n', '<F7>')
+  t.eq({ true }, entered)
+  t.eq('i', mode, 'the insert went on in the float')
+  t.eq({ 'z' .. before[1] }, vim.api.nvim_buf_get_lines(b, 0, -1, false))
+  t.eq(win, vim.api.nvim_get_current_win(), "back in the editor's window")
+  t.eq('n', vim.api.nvim_get_mode().mode, 'the insert over')
+  t.eq(text, vim.api.nvim_buf_get_lines(doc, 0, -1, false), 'nothing typed into the document')
+end)
+
+--- Runs `ways_out` from an insert begun in q: that goes on in a float over it (the last of `count`,
+--- each entered in turn), after typing `again` there, if given, which begins the insert anew. Checks
+--- that Neovim, in the editor's window then, is in Normal mode, with q: closed.
+local function out_of_a_float_over_cmdwin(count, ways_out, again)
+  local win = commands()
+  local doc = vim.api.nvim_win_get_buf(win)
+  local text = vim.api.nvim_buf_get_lines(doc, 0, -1, false)
+  local at = vim.api.nvim_win_get_cursor(win)
+  local floats = {}
+  for i = 1, count do
+    floats[i] = vim.api.nvim_open_win(buffer(1), false, { relative = 'editor', row = i, col = 1, width = 5, height = 1 })
+  end
+  flush()
+  t.type('q:')
+  local cmdwin = vim.api.nvim_get_current_win()
+  vim.keymap.set('i', '<F5>', function()
+    for _, float in ipairs(floats) do
+      vim.api.nvim_set_current_win(float)
+    end
+  end)
+  vim.keymap.set('i', '<F6>', function() ways_out(floats, cmdwin, win) end)
+  vim.api.nvim_feedkeys(vim.keycode('i<F5>' .. (again or '') .. '<F6>'), 'mx!', false)
+  vim.keymap.del('i', '<F5>')
+  vim.keymap.del('i', '<F6>')
+  t.wait_for('q: closed', function() return vim.fn.getcmdwintype() == '' end)
+  t.eq(win, vim.api.nvim_get_current_win(), "Neovim in the editor's window")
+  t.eq('n', vim.api.nvim_get_mode().mode, 'the insert over')
+  t.eq(at, vim.api.nvim_win_get_cursor(win), "the document's cursor stays")
+  t.eq(text, vim.api.nvim_buf_get_lines(doc, 0, -1, false), 'the document as it was')
+end
+
+for _, again in ipairs({ '', '<Esc>i', '<C-o>0' }) do
+  t.test('q: closed by a plug-in while an insert goes on in a float over it: the insert ends ' .. again, function()
+    out_of_a_float_over_cmdwin(1, function(_, cmdwin) vim.api.nvim_win_close(cmdwin, true) end, again)
+  end)
+end
+
+t.test("a plug-in closes its two floats over q:, and Neovim lands in the editor: q: and the insert end", function()
+  out_of_a_float_over_cmdwin(2, function(floats)
+    vim.api.nvim_win_close(floats[2], true)
+    vim.api.nvim_win_close(floats[1], true)
+  end)
+end)
+
+t.test("Neovim enters the editor's window while q: is open: q: closes, in Normal mode too", function()
+  local win = commands()
+  t.type('q:')
+  vim.api.nvim_set_current_win(win)
+  t.wait_for('q: closed', function() return vim.fn.getcmdwintype() == '' end)
+  t.eq(win, vim.api.nvim_get_current_win())
+end)
+
+t.test("a plug-in in the editor's window only for a moment leaves q: open, its insert ended", function()
+  local win = commands()
+  t.type('q:')
+  local cmdwin = vim.api.nvim_get_current_win()
+  local function visit()
+    vim.api.nvim_set_current_win(win)
+    vim.api.nvim_set_current_win(cmdwin)
+  end
+  visit()
+  flush()
+  t.eq(':', vim.fn.getcmdwintype())
+  t.eq(cmdwin, vim.api.nvim_get_current_win())
+  vim.keymap.set('i', '<F6>', visit)
+  vim.api.nvim_feedkeys(vim.keycode('i<F6>'), 'mx!', false)
+  vim.keymap.del('i', '<F6>')
+  flush()
+  t.eq({ ':', cmdwin, 'n' }, { vim.fn.getcmdwintype(), vim.api.nvim_get_current_win(), vim.api.nvim_get_mode().mode })
+end)
+
 t.test("a float entered in the editor's insert is not: that insert is Eclipse's", function()
   commands()
   local float = vim.api.nvim_open_win(buffer(1), false, { relative = 'editor', row = 1, col = 1, width = 5, height = 1 })

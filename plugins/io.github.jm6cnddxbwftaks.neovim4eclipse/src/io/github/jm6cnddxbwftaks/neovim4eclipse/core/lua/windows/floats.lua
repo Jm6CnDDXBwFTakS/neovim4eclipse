@@ -120,9 +120,11 @@ end
 --- (insert_float, set at InsertEnter; not the previous window, which a plug-in can pass
 --- through without an autocommand): a click from a picker's prompt on a second float
 --- enters that one still in Insert mode, and sent back, the next letters would land in
---- the file. Leaving the editor moves Neovim out of the float (M.move_out_of_float). Whether
---- the editor draws it is not asked here: one it does not draw (hidden, past the limits)
---- is closed in the one place that decides it, M.close_undrawn.
+--- the file. The same for a click on a float from an insert in the command-line window (q:):
+--- the insert goes on in the float, as in a terminal. Leaving the editor moves Neovim out of
+--- the float (M.move_out_of_float). Whether the editor draws it is not asked here: one it does
+--- not draw (hidden, past the limits) is closed in the one place that decides it,
+--- M.close_undrawn.
 function M.entered_float(win)
   if not M.focused_float(win) or win ~= vim.api.nvim_get_current_win() then
     return false
@@ -350,12 +352,46 @@ function M.end_float_insert(route, ...)
   vim.cmd.stopinsert()
   return true
 end
--- Where each insert begins (S.insert_float, init.lua).
+-- Where each insert begins (S.insert_float, init.lua): in a float or the command-line window,
+-- both drawn apart from the document, or in an editor's window.
 vim.api.nvim_create_autocmd('InsertEnter', {
   group = group,
   callback = function()
     local w = vim.api.nvim_get_current_win()
-    S.insert_float = M.focused_float(w) and w or nil
+    S.insert_over_cmdwin = not own[w] and vim.fn.getcmdwintype() ~= ''
+    S.insert_float = (M.focused_float(w) or vim.fn.win_gettype(w) == 'command') and w or nil
     S.insert_seq = S.insert_seq + 1
+  end,
+})
+-- The guard of the command-line window (q:): the keys typed in it never reach a document. Eclipse
+-- sends them to Neovim as long as the window is open, so once Neovim enters an editor's or a
+-- page's window, an insert begun in q: or in a float over it ends there, and q: closes if it is
+-- still open, which gives the keyboard back to the editor. The one check, where every way out
+-- ends, for the ways Neovim takes by itself; where the user leaves q: in Eclipse, q: has closed by
+-- then, and this finds nothing to do.
+-- Examples: a click on a float that shows a file goes back to that file's editor, and dd typed next
+-- would delete a line in it, unseen by the user, who looks at q:; a plug-in closes q:, or the last
+-- of its floats, while the insert goes on in the float.
+-- The close waits until the autocommands are over (closing is refused in some, E1312), and looks
+-- again: a plug-in that entered the window only for a moment is back in q: by then, and q: stays
+-- open. An insert ends even so: it is stopped at once, before a letter already typed can reach the
+-- document, and Neovim cannot take the stop back.
+vim.api.nvim_create_autocmd('WinEnter', {
+  group = group,
+  desc = "q: and its insert end when Neovim enters an editor's window",
+  callback = function()
+    if not own[vim.api.nvim_get_current_win()] then
+      return
+    end
+    if S.insert_over_cmdwin and S.in_insert() then
+      S.stop_insert_in_place()
+    end
+    if vim.fn.getcmdwintype() ~= '' then
+      vim.schedule(function()
+        if own[vim.api.nvim_get_current_win()] then
+          package.loaded['neovim4eclipse.cmdwin'].close()
+        end
+      end)
+    end
   end,
 })

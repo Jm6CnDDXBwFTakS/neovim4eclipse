@@ -580,7 +580,7 @@ goes to Neovim, in every mode: move with `j` and `k`, search with `/`, edit a li
 and press Enter to run the line under the cursor; `:q` closes it without running anything.
 `Ctrl-W` and its window commands stay Eclipse's there, as in an editor's own window. A click
 anywhere else in Eclipse closes it too, without running anything; the click goes where it was
-aimed. Its colors are the editor's, with Neovim's highlight groups on top; Neovim's `'background'`
+aimed (a click on a plug-in's window over it goes to that window: [Floating windows](#floating-windows), "The mouse"). Its colors are the editor's, with Neovim's highlight groups on top; Neovim's `'background'`
 follows Eclipse's theme (light or dark), so a colorscheme with both variants picks the one that
 matches; when Eclipse changes it, Neovim reloads the colorscheme, so highlight changes your
 config makes after its `:colorscheme` are lost then (make them in a `ColorScheme` autocommand to
@@ -906,7 +906,11 @@ It draws them all, one that takes the keyboard (a picker's prompt) with Neovim's
   the keyboard in a window of messages. Ctrl+click,
   Cmd+click and the wheel with either held do nothing on a floating window, the `q:` window or a
   page editor, the right button neither (Neovim's answer to it is a menu that waits for a key),
-  and during an insert Eclipse types the mouse is not sent.
+  and during an insert Eclipse types the mouse is not sent. A window lying over the open `q:` window
+  takes the mouse in every mode `'mouse'` enables: clicked during an insert in `q:`, it gets the keys,
+  still in Insert mode, as in a terminal; a click on the `q:` window goes back to it. A window that
+  shows a file does not take the keys: the click closes `q:` and goes back to the editor. Over Ex mode
+  (`1q:`) a click on any window ends Ex mode.
 - **A window that takes the keyboard** (a picker's prompt, hover documentation entered
   with a second `K`, with Neovim's own `K`: `vim.g.neovim4eclipse_ide_keys = 0`) is drawn with Neovim's cursor in it, a bar in Insert mode, and the editor's
   caret is hidden meanwhile: your keys go to that window, as in Neovim, Esc and Enter included. A

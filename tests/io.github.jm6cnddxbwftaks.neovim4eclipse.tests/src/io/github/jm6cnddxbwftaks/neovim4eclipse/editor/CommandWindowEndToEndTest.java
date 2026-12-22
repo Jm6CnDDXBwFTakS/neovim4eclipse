@@ -262,6 +262,106 @@ class CommandWindowEndToEndTest extends EndToEndTestBase {
         }, () -> "; children: " + Arrays.toString(widget.getChildren()) + ", the panel's: " + rowsOf(canvas.grid()));
     }
 
+    /**
+     * A plug-in's window over {@code q:} takes the mouse as in a terminal: the wheel scrolls it, and
+     * a click right behind the {@code i} (before Eclipse hears of the insert) moves the keys there
+     * with the insert going on. Nothing is typed into the document, and a click in the text ends
+     * the insert.
+     */
+    @Test
+    void aClickOnAWindowOverQColonDuringAnInsertMovesTheKeysThere() {
+        String document = widget.getText();
+        type(widget, "q:");
+        GridCanvas canvas = panelShowing("");
+        UiTestSupport.requireKeyboardFocus(canvas, TIMEOUT_MS);
+        SessionProbe.lua(session, """
+                local buf = vim.api.nvim_create_buf(false, true)
+                local lines = {}
+                for i = 1, 30 do lines[i] = 'item ' .. i end
+                vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+                vim.g.n4e_note = vim.api.nvim_open_win(buf, false,
+                  { relative = 'editor', row = 1, col = 1, width = 12, height = 3 })""");
+        try {
+            waitUntil("the window drawn", TIMEOUT_MS, () -> {
+                settle();
+                return !pluginFloats(widget).isEmpty();
+            });
+            GridCanvas list = pluginFloats(widget).get(0);
+            Event wheel = new Event();
+            wheel.count = -3; // toward the user: down
+            wheel.x = 5;
+            wheel.y = 5;
+            wheel.doit = true;
+            list.notifyListeners(SWT.MouseVerticalWheel, wheel);
+            waitUntil("the window scrolled", TIMEOUT_MS,
+                    () -> !Long.valueOf(1).equals(SessionProbe.lua(session, "return vim.fn.line('w0', vim.g.n4e_note)")));
+
+            keys(canvas, "i");
+            Event press = new Event();
+            press.button = 1;
+            press.x = 5;
+            press.y = list.cellHeight() + 2;
+            list.notifyListeners(SWT.MouseDown, press);
+            list.notifyListeners(SWT.MouseUp, press);
+            keys(canvas, "zy");
+            waitUntil("the letters typed in the window clicked", TIMEOUT_MS, () -> {
+                settle();
+                return Boolean.TRUE.equals(SessionProbe.lua(session, "return vim.api.nvim_get_current_win() == vim.g.n4e_note"
+                        + " and vim.api.nvim_get_current_line():find('zy', 1, true) ~= nil"));
+            }, () -> "; Neovim is in " + SessionProbe.lua(session, "return vim.api.nvim_buf_get_name(0) .. ' ' .. vim.api.nvim_get_mode().mode"));
+            assertTrue(canvas.isFocusControl(), "the panel keeps the keyboard");
+            assertEquals(document, widget.getText(), "nothing typed into the editor");
+
+            UiTestSupport.requireKeyboardFocus(widget, TIMEOUT_MS); // a click into the editor
+            waitUntil("q: closed and the insert over, in the editor's window", TIMEOUT_MS, () -> {
+                settle();
+                return !session.isCommandWindowOpen() && "n".equals(session.getMode())
+                        && Boolean.TRUE.equals(SessionProbe.lua(session, "return vim.api.nvim_get_current_win() ~= vim.g.n4e_note"));
+            });
+            assertEquals(document, widget.getText(), "nor after the way back");
+        } finally {
+            SessionProbe.lua(session, "pcall(vim.api.nvim_win_close, vim.g.n4e_note, true)");
+        }
+    }
+
+    /**
+     * A click on a window over {@code q:} that shows a file goes back to that file's editor, as any
+     * enter of a file does; {@code q:} closes then, so that the keyboard goes where Neovim is and no
+     * key meant for {@code q:} runs in the document unseen.
+     */
+    @Test
+    void aClickOnAWindowShowingTheFileOverQColonClosesQColon() {
+        String document = widget.getText();
+        SessionProbe.lua(session, "vim.g.n4e_doc = vim.api.nvim_get_current_buf() return 0");
+        type(widget, "q:");
+        GridCanvas canvas = panelShowing("");
+        UiTestSupport.requireKeyboardFocus(canvas, TIMEOUT_MS);
+        SessionProbe.lua(session, """
+                vim.g.n4e_note = vim.api.nvim_open_win(vim.g.n4e_doc, false,
+                  { relative = 'editor', row = 1, col = 1, width = 12, height = 2 })""");
+        try {
+            waitUntil("the window drawn", TIMEOUT_MS, () -> {
+                settle();
+                return !pluginFloats(widget).isEmpty();
+            });
+            keys(canvas, "i");
+            GridCanvas peek = pluginFloats(widget).get(0);
+            Event press = new Event();
+            press.button = 1;
+            press.x = 5;
+            press.y = 2;
+            peek.notifyListeners(SWT.MouseDown, press);
+            peek.notifyListeners(SWT.MouseUp, press);
+            waitUntil("q: closed, the editor with the keyboard, in Normal mode", TIMEOUT_MS, () -> {
+                settle();
+                return !session.isCommandWindowOpen() && widget.isFocusControl() && "n".equals(session.getMode());
+            });
+            assertEquals(document, widget.getText(), "the file as it was");
+        } finally {
+            SessionProbe.lua(session, "pcall(vim.api.nvim_win_close, vim.g.n4e_note, true)");
+        }
+    }
+
     @Test
     void insertModeInTheWindowTypesIntoNeovimNotTheEditor() {
         String document = widget.getText();

@@ -1170,11 +1170,16 @@ public final class NeovimEditorController implements AutoCloseable {
      * ({@link #neovimHandlesMouse}), and only while this editor has the keyboard: Neovim's windows
      * are this editor's then. Not during an insert Eclipse types, even with the cursor in a float
      * (one a mapping entered on the same buffer): Neovim's text is behind Eclipse's until Esc.
+     * While the command-line window ({@code q:}) has the keyboard, in every mode: all its keys are
+     * Neovim's, an insert there too, and a click on a float over it enters that float with the
+     * insert going on, as in a terminal ({@code entered_float} in {@code core/lua/windows/floats.lua}
+     * lets Neovim stay there). Neovim decides that from its own state at the click, not Eclipse from
+     * the mode it last heard of, which is behind when the click comes right after the {@code i}.
      * Unlike a click in the text it leaves nothing: the picker stays open. UI thread.
      */
     private void floatMouse(int grid, String button, String action, String modifier, int row, int col) {
         boolean eclipseTypes = VimModes.isTyping(session.getMode()) && !session.isNeovimDrivenInsert();
-        if (styledText.isFocusControl() && neovimHandlesMouse() && !eclipseTypes) {
+        if (commandLineHasFocus() || (styledText.isFocusControl() && neovimHandlesMouse() && !eclipseTypes)) {
             session.floatMouseAsync(grid, button, action, modifier, row, col);
         }
     }

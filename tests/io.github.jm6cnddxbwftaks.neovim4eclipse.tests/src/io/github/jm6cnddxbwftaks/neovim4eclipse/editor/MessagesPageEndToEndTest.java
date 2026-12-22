@@ -462,6 +462,58 @@ class MessagesPageEndToEndTest extends EndToEndTestBase {
         waitUntil("the text typed in the code", TIMEOUT_MS, () -> document.get().contains("after q colon"));
     }
 
+    /**
+     * A click on a plug-in's window over {@code q:}, during an insert there, moves the keys to that
+     * window over a page too; Neovim went back to the page's window, and the keys were lost.
+     */
+    @Test
+    void aClickOnAWindowOverQColonOverThePageMovesTheKeysThere() {
+        NeovimPageEditor page = messagesShowing("q colon then a window");
+        UiTestSupport.requireKeyboardFocus(page.canvasForTests(), TIMEOUT_MS);
+        waitUntil("Neovim in the page", TIMEOUT_MS, () -> currentWin() == page.windowPane().window());
+        SessionProbe.lua(session, "vim.api.nvim_feedkeys('q:', 'n', false) return 0");
+        waitUntil("the command-line window over the page, with the keyboard", TIMEOUT_MS, () -> {
+            settle();
+            return session.isCommandWindowOpen() && !page.canvasForTests().isFocusControl()
+                    && page.canvasForTests().getDisplay().getFocusControl() instanceof GridCanvas;
+        });
+        Control panel = page.canvasForTests().getDisplay().getFocusControl();
+        SessionProbe.lua(session, """
+                local buf = vim.api.nvim_create_buf(false, true)
+                vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'item 1', 'item 2' })
+                vim.g.n4e_note = vim.api.nvim_open_win(buf, false,
+                  { relative = 'editor', row = 1, col = 1, width = 12, height = 2 })""");
+        try {
+            GridCanvas[] list = new GridCanvas[1];
+            waitUntil("the window drawn", TIMEOUT_MS, () -> {
+                settle();
+                for (Control child : page.canvasForTests().getChildren()) {
+                    if (child instanceof GridCanvas canvas && canvas.grid() != null && canvas.grid().row(0).contains("item 1")) {
+                        list[0] = canvas;
+                    }
+                }
+                return list[0] != null;
+            });
+            key(panel, 'i');
+            Event press = new Event();
+            press.button = 1;
+            press.x = 5;
+            press.y = 2;
+            list[0].notifyListeners(SWT.MouseDown, press);
+            list[0].notifyListeners(SWT.MouseUp, press);
+            key(panel, 'z');
+            waitUntil("the letter typed in the window clicked", TIMEOUT_MS, () -> {
+                settle();
+                return Boolean.TRUE.equals(SessionProbe.lua(session, "return vim.api.nvim_get_current_win() == vim.g.n4e_note"
+                        + " and vim.api.nvim_get_current_line():find('z', 1, true) ~= nil"));
+            });
+        } finally {
+            SessionProbe.lua(session, "vim.cmd.stopinsert() pcall(vim.api.nvim_win_close, vim.g.n4e_note, true) return 0");
+            session.closeCommandWindowAsync();
+            settle();
+        }
+    }
+
     /** {@code :b} of the code's own buffer in the page: back to the code editor. */
     @Test
     void theCodesOwnBufferEnteredInThePageGoesBackToTheCode() {

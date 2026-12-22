@@ -262,7 +262,7 @@ project's file as a workspace file, any other by its location, as *File › Open
 followed the same way; a switch to any other buffer (`:help`, a scratch buffer) is undone
 (`returnToAttachedBufferAsync`), except in a plug-in's float with the cursor, as a picker's prompt
 (`LuaScripts.WINDOWS`' `entered_float`, sent with the `BufEnter` report: a plug-in's float
-entered outside an insert, showing no document or project file), where
+entered outside an insert, or in one begun in a float or in `q:`, showing no document or project file), where
 Neovim is left, so that the insert the picker starts begins there. Leaving the editor moves Neovim
 out of the float, which stays open unless its plug-in closes it on `BufLeave`, as in a terminal
 (`WINDOWS`' `move_out_of_float`). The leave comes from the two places every leave passes:
@@ -1474,7 +1474,7 @@ NeovimEditorController ── UI thread ──▶ editor/FloatingWindows
   or nowhere over the open `q:` panel (above, "Under Neovim's floats"), and
   the press decides where, so its drag and release follow. All of it under the gate of a click in the text
   (`NeovimEditorController.neovimHandlesMouse`), not in an insert Eclipse types, and only while the
-  editor has the keyboard. Ctrl+click and Cmd+click are left out, as in the text (`<C-LeftMouse>`
+  editor has the keyboard; or the open `q:` window, then in every mode `'mouse'` enables, since its keys are all Neovim's. Ctrl+click and Cmd+click are left out, as in the text (`<C-LeftMouse>`
   toggles a multicursor in Neovim 0.13, `:help mcursor-mouse`). `'mouse'` is honored before the send, for floats, `q:` and pages in one place
   (`NeovimSession.gridMouse`, `util/MouseOption`): `nvim_get_mode` is answered even while Neovim
   waits for a key, and the option is a copy `LuaScripts.WINDOWS` reports at each change and looks
@@ -1485,7 +1485,15 @@ NeovimEditorController ── UI thread ──▶ editor/FloatingWindows
   stands until the next mode change. Not read at the click: Neovim holds an option read while it
   waits for a key (after `f` or `r`). Not dropped in `vim.on_key`: that runs after mappings, and dropping
   the first key of a mapping's right-hand side would run the rest as commands on the text. Unlike a click in the text it leaves nothing, so a picker stays; a click into
-  a second float from a prompt's insert stays there (`entered_float`). A click after the window closed names
+  a second float from a prompt's insert stays there (`entered_float`), and so does one on a float over
+  `q:` from an insert in that window (`S.insert_float` names the float or the command-line window an
+  insert began in): the insert goes on in the float, as in a terminal. Decided in Neovim, at the
+  click: Eclipse's copy of the mode is behind when the click comes right after the `i`, and a float
+  entered then and left again would take the insert into the document's window. Where Neovim enters an
+  editor's or a page's window all the same (a clicked float that shows a file, a plug-in closing `q:` or its
+  floats), one guard in Neovim ends an insert begun in `q:` or in a float over it and closes `q:` (`windows/floats.lua`, `WinEnter`),
+  so that keys typed for it never reach a document. Over Ex mode (`1q:`) such a click ends Ex mode, by its
+  own guard (`ex_mode/init.lua`, rule 3). A click after the window closed names
   a grid no window has, and Neovim drops it, as for the command-line window. While the cursor is
   in such a float every Ctrl letter is Neovim's (`util/KeyContextRule.toNeovim`); the contexts are
   applied again at each change of the floats (`showFloats`; a page editor: `floatKeys`). Among themselves in Neovim's

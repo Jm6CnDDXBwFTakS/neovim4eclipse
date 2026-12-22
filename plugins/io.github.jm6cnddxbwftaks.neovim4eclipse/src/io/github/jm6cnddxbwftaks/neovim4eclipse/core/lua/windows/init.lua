@@ -79,9 +79,16 @@ local S = {
   home_buf = tonumber((select(1, ...))),
   -- The home window: the one the plug-in started in (M.home opens it again if closed).
   home = vim.api.nvim_get_current_win(),
-  -- The plug-in's float the current insert began in, or nil (InsertEnter, floats.lua): leaving
-  -- ends that insert (M.leave_float), not one begun elsewhere since.
+  -- The window the current insert began in when that is a plug-in's float or the command-line
+  -- window (q:), whose keys are Neovim's, or nil for one begun in an editor's or a page's window
+  -- (InsertEnter, floats.lua): leaving ends that insert (M.leave_float), not one begun elsewhere
+  -- since.
   insert_float = nil,
+  -- Whether the current insert began while the command-line window (q:) was open, in it or in a
+  -- float over it (InsertEnter, floats.lua; begun again there after a Ctrl-O or an Esc too): such an
+  -- insert ends wherever Neovim enters an editor's or a page's window with it (the WinEnter guard
+  -- there). Kept as it begins, since q: may be gone by then.
+  insert_over_cmdwin = false,
   -- Counts the inserts begun (InsertEnter, floats.lua), so that a stop asked for in this
   -- insert is told from one left over from an earlier insert (stop_insert_in_place).
   insert_seq = 0,
