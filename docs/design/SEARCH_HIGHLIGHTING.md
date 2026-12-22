@@ -234,9 +234,10 @@ Two more kinds of highlight users set up in their `init.lua` reach the editor th
 **Colors: the group's own.** Unlike search matches, which have a color of the plug-in's own, these
 are the user's: the group's colors, its links followed (`nvim_get_hl` with `link = false`). The
 background always; the text color too when the group sets one, as Neovim pairs them. Example: the
-default `IncSearch` is a light yellow (`#FCE094`) with dark text (`#07080D`); under a dark Eclipse
-theme's light syntax colors that background alone could not be read, with its own text color it
-can, and a flash is gone after 150 ms anyway. A group with a background alone (a `:match` group the
+default `IncSearch` under a dark Eclipse theme (the plug-in sets `'background'` to `dark` there) is
+a light yellow (`#FCE094`) with dark text (`#07080D`); under that theme's light syntax colors the
+background alone could not be read, with its own text color it can, and a flash is gone after
+150 ms anyway. Under a light theme the same group is a dark olive with light text. A group with a background alone (a `:match` group the
 user defines, `Mine guibg=#112233`) keeps the editor's syntax colors. A group without a 24-bit
 background (`ErrorMsg`, which sets only a text color, or a colorscheme for terminals only) is not
 shown. The colors are read at each update, not kept: `:highlight Mine guibg=#445566` after the

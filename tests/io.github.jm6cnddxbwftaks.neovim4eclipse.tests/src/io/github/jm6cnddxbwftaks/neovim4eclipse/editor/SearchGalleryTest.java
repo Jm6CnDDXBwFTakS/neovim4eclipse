@@ -84,10 +84,13 @@ class SearchGalleryTest extends EndToEndTestBase {
                             + "background, and stay readable; the match under the caret, in the comment, has a box "
                             + "and its text reads as well as the others."),
             new Picture("neovim", "Neovim's own highlights in the Java editor",
-                    "The flash of a yank over the class line (Neovim's IncSearch: a light yellow with its own dark text) "
-                            + "and :match Error on count (a dark red with light text) read in both themes, over the "
-                            + "fox matches where they meet. Their colors are Neovim's default colorscheme's, the same "
-                            + "in both themes (docs/design/SEARCH_HIGHLIGHTING.md, \"The yank flash and window matches\")."),
+                    "The flash of a yank over the class line (Neovim's IncSearch) and :match Error on count read in "
+                            + "both themes, over the fox matches where they meet, each with its own text color. Their "
+                            + "colors are Neovim's default colorscheme's, which follow 'background' and so the theme: "
+                            + "in the dark theme the flash is a light yellow with dark text and Error a dark red with "
+                            + "light text; in the light theme the flash is a dark olive with light text and Error a pale "
+                            + "red with dark text (docs/design/SEARCH_HIGHLIGHTING.md, \"The yank flash and window "
+                            + "matches\")."),
             new Picture("cmdwin", "Neovim's command-line window (q:)",
                     "The window covers the editor's bottom rows, framed: the history, one command a "
                             + "line, in the editor's own background and text colors, with Neovim's syntax colors for "
@@ -530,13 +533,18 @@ class SearchGalleryTest extends EndToEndTestBase {
         return found[0];
     }
 
-    /** Pictures a page editor's canvas: at most a page column wide, its first 14 rows. */
+    /**
+     * Pictures a page editor's canvas: its whole width, its first 14 rows. Not cut to a page column
+     * like the editor's pictures: the status line's ruler ({@code All}, {@code Top}) is in the last
+     * columns, and a canvas wider than the cut (Windows' text font is wider) would lose it. The
+     * page scales a wider picture down.
+     */
     private void takeView(NeovimPageEditor view, String name) {
         GridCanvas canvas = view.canvasForTests();
         GalleryCamera.drain(canvas.getDisplay());
         Rectangle area = canvas.getClientArea();
         int height = Math.min(area.height, 14 * canvas.cellHeight());
-        GalleryCamera.save(canvas, new Rectangle(0, 0, Math.min(area.width, 720), height), out.resolve(file(theme, name)),
+        GalleryCamera.save(canvas, new Rectangle(0, 0, area.width, height), out.resolve(file(theme, name)),
                 name + " (" + theme + ")");
     }
 
