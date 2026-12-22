@@ -240,8 +240,8 @@ public final class Grids {
      * (Eclipse hands the typed text over at the next sync point), so a list a config opened as text
      * arrives would hang in the wrong place. A list the user asked for ({@code Ctrl-N}) is typed by
      * Neovim, and drawn. Example: {@code vim.fn.complete()} from an autocmd while Eclipse types.
-     * Not a list that hangs on the drawn command-line window, though the session says Eclipse types
-     * for an insert there too: every key in that window is Neovim's.
+     * Never on while the command-line window is open: every key is Neovim's then
+     * ({@code NeovimSession}'s grid events).
      */
     public void eclipseTypes(boolean on) {
         if (on != eclipseTypes) {
@@ -516,7 +516,7 @@ public final class Grids {
         for (Map.Entry<Integer, GridEvent.WinPos> e : placeOfGrid.entrySet()) {
             GridEvent.WinPos place = e.getValue();
             boolean always = alwaysDrawn(e.getKey());
-            if (place.win() == -1 && eclipseTypes && !inCommandLine && !hangsOn(place, commandWindow)) {
+            if (place.win() == -1 && eclipseTypes && !inCommandLine) {
                 continue; // Neovim's popup menu in an insert Eclipse types: see eclipseTypes
             }
             if (overlay && cmdWindow > 0 && place.win() == cmdWindow

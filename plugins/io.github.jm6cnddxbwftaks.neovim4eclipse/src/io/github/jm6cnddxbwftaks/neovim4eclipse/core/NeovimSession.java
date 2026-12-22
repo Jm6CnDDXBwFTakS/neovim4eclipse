@@ -3222,7 +3222,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             // Read once per batch, here on the grids' own thread: the drawing and the check for an
             // undrawn float (Grids.unseenCursor) both follow it. False until the start is done.
             grids.drawFloats(floatingWindowsDrawn());
-            grids.eclipseTypes(isTypingMode() && !isNeovimDrivenInsert());
+            // Not while the command-line window is open: every key is Neovim's then, an insert there or
+            // in a float over it too, though it is none the session drives.
+            grids.eclipseTypes(isTypingMode() && !isNeovimDrivenInsert() && !isCommandWindowOpen());
             for (GridEvent event : gridEvents) {
                 // While a search is typed, Neovim's view follows the match ('incsearch'); the attached
                 // editor's window's cursor (not ui2's windows', which come in the same redraw) goes to

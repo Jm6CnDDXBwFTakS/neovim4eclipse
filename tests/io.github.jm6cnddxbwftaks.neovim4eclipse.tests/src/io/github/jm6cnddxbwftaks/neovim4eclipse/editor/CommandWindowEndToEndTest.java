@@ -325,6 +325,55 @@ class CommandWindowEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code Ctrl-N} in a window clicked during an insert in {@code q:} draws Neovim's list, as in
+     * {@code q:} itself: every key is Neovim's there.
+     */
+    @Test
+    void ctrlNInAWindowClickedOverQColonDrawsTheList() {
+        type(widget, "q:");
+        GridCanvas canvas = panelShowing("");
+        UiTestSupport.requireKeyboardFocus(canvas, TIMEOUT_MS);
+        SessionProbe.lua(session, """
+                local buf = vim.api.nvim_create_buf(false, true)
+                vim.api.nvim_buf_set_lines(buf, 0, -1, false, { '', 'n4e_first n4e_second' })
+                vim.g.n4e_note = vim.api.nvim_open_win(buf, false,
+                  { relative = 'editor', row = 1, col = 1, width = 24, height = 2 })""");
+        try {
+            waitUntil("the window drawn", TIMEOUT_MS, () -> {
+                settle();
+                return !pluginFloats(widget).isEmpty();
+            });
+            keys(canvas, "i");
+            // Eclipse would type such an insert in an editor, and the list was not drawn then.
+            waitUntil("an insert Eclipse would type in an editor", TIMEOUT_MS, () -> {
+                settle();
+                return session.isTypingMode() && session.isEclipseTypingReady() && !session.isNeovimDrivenInsert();
+            });
+            GridCanvas note = pluginFloats(widget).get(0);
+            Event press = new Event();
+            press.button = 1;
+            press.x = 5;
+            press.y = 2;
+            note.notifyListeners(SWT.MouseDown, press);
+            note.notifyListeners(SWT.MouseUp, press);
+            keys(canvas, "n4e");
+            key(canvas, 'n', (char) ('n' & 0x1f), SWT.CTRL);
+            waitUntil("the list drawn", TIMEOUT_MS, () -> {
+                settle();
+                for (Control child : widget.getChildren()) {
+                    if (child instanceof GridCanvas list && list.grid() != null && list.grid().window() == -1
+                            && rowsOf(list.grid()).contains("n4e_second")) {
+                        return true;
+                    }
+                }
+                return false;
+            });
+        } finally {
+            SessionProbe.lua(session, "vim.cmd.stopinsert() pcall(vim.api.nvim_win_close, vim.g.n4e_note, true) return 0");
+        }
+    }
+
+    /**
      * A click on a window over {@code q:} that shows a file goes back to that file's editor, as any
      * enter of a file does; {@code q:} closes then, so that the keyboard goes where Neovim is and no
      * key meant for {@code q:} runs in the document unseen.

@@ -168,8 +168,7 @@ class GridsTest {
     /**
      * What hangs on the command-line window (the popup menu of a word completed there, a float at
      * its cursor, and what hangs on such a float: a list's documentation) says where that window begins, so that the editor places it by the panel; a float
-     * on the screen or on the editor's window does not, and none does once the window is closed. A
-     * list there is drawn also when a config opened it by itself: Eclipse types nothing in it.
+     * on the screen or on the editor's window does not, and none does once the window is closed.
      */
     @Test
     void whatHangsOnTheCommandLineWindowSaysWhereThatWindowBegins() {
@@ -180,7 +179,6 @@ class GridsTest {
         grids.apply(new GridEvent.Resize(4, 80, 7));
         grids.apply(new GridEvent.WinPos(4, 1004, false, 16, 0, 80, 7, 0));
         grids.apply(new GridEvent.CursorGoto(4, 0, 3));
-        grids.eclipseTypes(true);
         int[][] floats = { { 5, -1, 4 }, { 6, 1005, 4 }, { 7, 1006, 1 }, { 8, 1007, 2 },
                 { 9, 1008, 6 }, { 10, 1009, 7 }, { 11, 1010, 12 }, { 12, 1011, 11 } }; // grid, window, what it hangs on
         for (int[] f : floats) {
@@ -194,7 +192,7 @@ class GridsTest {
             begins.put(f.grid().window(), f.commandWindow());
         }
         FloatWindow.Cell commandWindow = new FloatWindow.Cell(15, 0);
-        assertEquals(commandWindow, begins.get(-1), "the list, drawn though Eclipse would type in an editor");
+        assertEquals(commandWindow, begins.get(-1), "the list");
         assertEquals(commandWindow, begins.get(1005));
         assertTrue(begins.containsKey(1006) && begins.get(1006) == null, "on the screen: " + begins);
         assertTrue(begins.containsKey(1007) && begins.get(1007) == null, "on the editor's window: " + begins);
@@ -204,6 +202,17 @@ class GridsTest {
 
         grids.stopDrawing();
         assertTrue(grids.floatsIfChanged().orElseThrow().stream().allMatch(f -> f.commandWindow() == null), "closed: none");
+    }
+
+    /** The popup menu is left out while Eclipse types the insert, and drawn once it does not. */
+    @Test
+    void thePopupMenuIsLeftOutWhileEclipseTypes() {
+        editorWindow();
+        floatAt(9, -1, 5, 4, 250);
+        grids.eclipseTypes(true);
+        assertTrue(grids.floatsIfChanged().orElse(List.of()).isEmpty());
+        grids.eclipseTypes(false);
+        assertEquals(1, grids.floatsIfChanged().orElseThrow().size());
     }
 
     @Test

@@ -1356,8 +1356,8 @@ focus elsewhere ── closeCommandWindowAsync ── <C-\><C-N> twice, then cmd
   hangs on (`anchor_grid` of `win_float_pos`) is the window's, or that of a float that hangs on it
   (a list's scroll bar and documentation go with the list; `Grids.hangsOn`). The list is
   drawn however it opened, by `Ctrl-N`, `Tab` or a config (`vim.fn.complete()`): in an editor it is
-  left out while Eclipse types the insert (`Grids.eclipseTypes`), and an insert in this window
-  counts as one to the session, but here every key is Neovim's. Not followed: a float a plug-in places by the screen
+  left out while Eclipse types the insert (`Grids.eclipseTypes`), but while this window is open every
+  key is Neovim's, in it and in a plug-in's float over it. Not followed: a float a plug-in places by the screen
   (`relative = 'editor'`, as nvim-cmp computes its list's place, and Neovim's box with a
   candidate's documentation), which keeps Neovim's rows; Neovim does not say that it belongs to the
   window, and moving every float would take a notification elsewhere from its place.
