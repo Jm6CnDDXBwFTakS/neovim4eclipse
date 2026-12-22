@@ -374,6 +374,112 @@ class CommandWindowEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A line of Ex mode that asks ({@code :s///c}) runs in the document's window and waits for the
+     * answer there: Ex mode stays open, for the next line.
+     */
+    @Test
+    void anExModeLineThatAsksKeepsExModeOpen() {
+        document.set("one two\n");
+        settle();
+        type(widget, "1q:");
+        waitUntil("Ex mode open, with the keyboard", TIMEOUT_MS, () -> {
+            settle();
+            return session.isCommandWindowOpen() && canvasOf(widget) != null && canvasOf(widget).isFocusControl();
+        });
+        GridCanvas canvas = canvasOf(widget);
+        keys(canvas, "s/one/1/c");
+        key(canvas, SWT.CR, SWT.CR, 0);
+        waitUntil("the question", TIMEOUT_MS, () -> {
+            settle();
+            return Arrays.stream(widget.getChildren()).anyMatch(child -> child instanceof GridCanvas asks
+                    && asks.grid() != null && rowsOf(asks.grid()).contains("replace with"));
+        });
+        keys(canvas, "y");
+        waitUntil("replaced", TIMEOUT_MS, () -> {
+            settle();
+            return document.get().startsWith("1 two");
+        });
+        assertEquals(":", SessionProbe.lua(session, "return vim.fn.getcmdwintype()"), "Ex mode still open");
+        assertEquals("command", SessionProbe.lua(session, "return vim.fn.win_gettype()"), "and Neovim in it");
+    }
+
+    /**
+     * {@code q:} closed with no autocommands leaves Neovim's {@code getcmdwintype()} set until the
+     * next {@code q:}, with no window to close: the guard that closes {@code q:} when Neovim is in the
+     * editor's window finds nothing to try.
+     */
+    @Test
+    void qColonClosedWithoutAutocommandsStartsNoEndlessRound() {
+        assertClosesTriedAtMost(0, "return close()", "vim.cmd('noautocmd close')");
+    }
+
+    /**
+     * A close Neovim refuses is tried once as Neovim enters the editor's window and once as it waits
+     * there, not at every wait for a key: each try brings the next wait, so that never ended.
+     */
+    @Test
+    void aRefusedCloseOfQColonIsNotTriedForEver() {
+        assertClosesTriedAtMost(2, "", """
+                for _, win in ipairs(vim.api.nvim_list_wins()) do
+                  if vim.api.nvim_win_get_buf(win) == vim.g.n4e_doc and vim.fn.win_gettype(win) == '' then
+                    vim.api.nvim_set_current_win(win)
+                  end
+                end""");
+    }
+
+    /** Opens {@code q:}, lets {@code leave} take Neovim out of it, and counts the guard's closes, done by {@code close}. */
+    private void assertClosesTriedAtMost(int most, String close, String leave) {
+        SessionProbe.lua(session, "vim.g.n4e_doc = vim.api.nvim_get_current_buf() return 0");
+        type(widget, "q:");
+        GridCanvas canvas = panelShowing("");
+        UiTestSupport.requireKeyboardFocus(canvas, TIMEOUT_MS);
+        SessionProbe.lua(session, """
+                local cmdwin = package.loaded['neovim4eclipse.cmdwin']
+                vim.g.n4e_closes = 0
+                local close = cmdwin.close
+                cmdwin.close = function() vim.g.n4e_closes = vim.g.n4e_closes + 1 %s end
+                package.loaded['n4e_close'] = close
+                %s
+                return 0""".formatted(close, leave));
+        try {
+            for (int round = 0; round < 5; round++) { // each answer comes after a wait for a key
+                SessionProbe.lua(session, "return 0");
+                settle();
+            }
+            assertTrue(((Number) g("n4e_closes")).intValue() <= most, "closes tried: " + g("n4e_closes"));
+        } finally {
+            SessionProbe.lua(session, "package.loaded['neovim4eclipse.cmdwin'].close = package.loaded['n4e_close']"
+                    + " package.loaded['n4e_close'] = nil require('vim._core.cmdwin')._cleanup() return 0");
+        }
+    }
+
+    /**
+     * A plug-in closes {@code q:} while the user types in it: the insert ends with it, and what is
+     * typed next is no text in the document.
+     */
+    @Test
+    void qColonClosedByAPluginDuringAnInsertEndsTheInsert() {
+        String document = widget.getText();
+        type(widget, "q:");
+        GridCanvas canvas = panelShowing("");
+        UiTestSupport.requireKeyboardFocus(canvas, TIMEOUT_MS);
+        keys(canvas, "iabc");
+        panelShowing("abc");
+        SessionProbe.lua(session, "vim.api.nvim_win_close(vim.api.nvim_get_current_win(), true) return 0");
+        waitUntil("q: closed, the editor with the keyboard, in Normal mode", TIMEOUT_MS, () -> {
+            settle();
+            return !session.isCommandWindowOpen() && widget.isFocusControl() && "n".equals(session.getMode())
+                    && "n".equals(SessionProbe.lua(session, "return vim.api.nvim_get_mode().mode"));
+        });
+        type(widget, "l"); // a letter in an insert, a motion in Normal mode
+        waitUntil("the l handled", TIMEOUT_MS, () -> {
+            settle();
+            return Long.valueOf(1).equals(SessionProbe.lua(session, "return vim.api.nvim_win_get_cursor(0)[2]"));
+        });
+        assertEquals(document, widget.getText());
+    }
+
+    /**
      * A click on a window over {@code q:} that shows a file goes back to that file's editor, as any
      * enter of a file does; {@code q:} closes then, so that the keyboard goes where Neovim is and no
      * key meant for {@code q:} runs in the document unseen.

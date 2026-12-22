@@ -36,6 +36,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - In the command-line window (`q:`), the list of a completion (`Tab`, `Ctrl-N`) lies right at the
   word being typed. It showed only after quick typing, one or two rows too high and mostly under the
   window. A list a config opens by itself (`vim.fn.complete()`) shows there too.
+- A plug-in closing the command-line window (`q:`) while you type in it no longer leaves Neovim in
+  Insert mode in the file, where your next letters went.
 - On macOS, Neovim's command line, status line, floating windows and page editors are drawn faster: a
   word at a time instead of a character at a time. While they were on screen, a key could take a
   quarter of a second or more.

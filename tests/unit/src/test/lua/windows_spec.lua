@@ -1438,6 +1438,20 @@ for _, again in ipairs({ '', '<Esc>i', '<C-o>0' }) do
   end)
 end
 
+t.test('q: closed by a plug-in while Neovim is in it, inserting: the insert ends, though no WinEnter fires', function()
+  out_of_a_float_over_cmdwin(0, function(_, cmdwin) vim.api.nvim_win_close(cmdwin, true) end)
+end)
+
+t.test("a plug-in's autocommand that is not ++nested closes its floats over q:: q: and the insert end", function()
+  out_of_a_float_over_cmdwin(2, function(floats)
+    vim.api.nvim_create_autocmd('User', { pattern = 'N4eQuiet', once = true, callback = function()
+      vim.api.nvim_win_close(floats[2], true)
+      vim.api.nvim_win_close(floats[1], true)
+    end })
+    vim.cmd('doautocmd User N4eQuiet')
+  end)
+end)
+
 t.test("a plug-in closes its two floats over q:, and Neovim lands in the editor: q: and the insert end", function()
   out_of_a_float_over_cmdwin(2, function(floats)
     vim.api.nvim_win_close(floats[2], true)

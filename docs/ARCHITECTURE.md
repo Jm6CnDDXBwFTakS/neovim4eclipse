@@ -1491,8 +1491,10 @@ NeovimEditorController ── UI thread ──▶ editor/FloatingWindows
   click: Eclipse's copy of the mode is behind when the click comes right after the `i`, and a float
   entered then and left again would take the insert into the document's window. Where Neovim enters an
   editor's or a page's window all the same (a clicked float that shows a file, a plug-in closing `q:` or its
-  floats), one guard in Neovim ends an insert begun in `q:` or in a float over it and closes `q:` (`windows/floats.lua`, `WinEnter`),
-  so that keys typed for it never reach a document. Over Ex mode (`1q:`) such a click ends Ex mode, by its
+  floats), one guard in Neovim ends an insert begun in `q:` or in a float over it and closes `q:` (`windows/floats.lua`: at
+  `WinEnter`, and at `SafeState` for the ways in that fire none, such as `q:` closed while Neovim is in it;
+  not at a prompt, since a line of Ex mode asks from the document's window),
+  so that keys typed for it do not go on into a document. Over Ex mode (`1q:`) such a click ends Ex mode, by its
   own guard (`ex_mode/init.lua`, rule 3). A click after the window closed names
   a grid no window has, and Neovim drops it, as for the command-line window. While the cursor is
   in such a float every Ctrl letter is Neovim's (`util/KeyContextRule.toNeovim`); the contexts are

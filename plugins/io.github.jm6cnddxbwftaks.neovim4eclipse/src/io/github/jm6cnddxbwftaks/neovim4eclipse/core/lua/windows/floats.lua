@@ -376,19 +376,53 @@ vim.api.nvim_create_autocmd('InsertEnter', {
 -- again: a plug-in that entered the window only for a moment is back in q: by then, and q: stays
 -- open. An insert ends even so: it is stopped at once, before a letter already typed can reach the
 -- document, and Neovim cannot take the stop back.
-vim.api.nvim_create_autocmd('WinEnter', {
+-- Again as Neovim is about to wait for a key (SafeState), since WinEnter does not come for every
+-- way in: q: closed while Neovim is in it goes back without one (setup.lua's CmdwinLeave closes its
+-- windows inside an autocommand), and so does a float closed by a plug-in's autocommand that is not
+-- ++nested. Example: a plug-in closes q: while the user types in it: without this the next letters
+-- went into the document. Letters Neovim has already when it comes there are still typed: it waits
+-- for a key only after them.
+-- Not on a command line or at a prompt: a line of Ex mode (1q:) runs in the document's window
+-- (nvim_win_call), and one that asks (:%s/a/b/c, input()) waits for its answer there; Neovim goes
+-- back when it is over, or the next wait in Normal or Insert mode finds it here.
+-- And one try per q: window, until the next WinEnter: what is scheduled there brings the next SafeState, so a
+-- close that Neovim refuses, tried each time, would go round for ever. For the same reason the
+-- window is looked for, not getcmdwintype(), which stays set after a `:noautocmd close` of q:.
+local function rests_in_own()
+  return own[vim.api.nvim_get_current_win()] and not vim.api.nvim_get_mode().mode:match('^[cr]')
+end
+local function cmdwin_window()
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if vim.fn.win_gettype(win) == 'command' then
+      return win
+    end
+  end
+end
+local tried -- the q: window whose close was tried since Neovim entered this window
+vim.api.nvim_create_autocmd({ 'WinEnter', 'SafeState' }, {
   group = group,
-  desc = "q: and its insert end when Neovim enters an editor's window",
-  callback = function()
-    if not own[vim.api.nvim_get_current_win()] then
+  desc = "q: and its insert end when Neovim is in an editor's window",
+  callback = function(ev)
+    if ev.event == 'WinEnter' then
+      tried = nil
+    end
+    if not rests_in_own() then
       return
     end
-    if S.insert_over_cmdwin and S.in_insert() then
-      S.stop_insert_in_place()
+    if S.insert_over_cmdwin then
+      if S.in_insert() then
+        S.stop_insert_in_place()
+        vim.schedule(function() end) -- :stopinsert takes effect at the next event or key
+      elseif ev.event == 'SafeState' and vim.api.nvim_get_mode().mode == 'n' then
+        S.insert_over_cmdwin = false -- over: the next insert is another one
+      end
     end
-    if vim.fn.getcmdwintype() ~= '' then
+    -- getcmdwintype() first: it is '' at almost every key, and costs less than the windows' list
+    local win = vim.fn.getcmdwintype() ~= '' and cmdwin_window()
+    if win and win ~= tried then
       vim.schedule(function()
-        if own[vim.api.nvim_get_current_win()] then
+        if rests_in_own() then
+          tried = win
           package.loaded['neovim4eclipse.cmdwin'].close()
         end
       end)

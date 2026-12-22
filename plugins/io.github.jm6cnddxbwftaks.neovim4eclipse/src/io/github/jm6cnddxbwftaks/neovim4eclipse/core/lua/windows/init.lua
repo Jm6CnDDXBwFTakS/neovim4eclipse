@@ -86,7 +86,7 @@ local S = {
   insert_float = nil,
   -- Whether the current insert began while the command-line window (q:) was open, in it or in a
   -- float over it (InsertEnter, floats.lua; begun again there after a Ctrl-O or an Esc too): such an
-  -- insert ends wherever Neovim enters an editor's or a page's window with it (the WinEnter guard
+  -- insert ends wherever Neovim enters an editor's or a page's window with it (the guard of q:
   -- there). Kept as it begins, since q: may be gone by then.
   insert_over_cmdwin = false,
   -- Counts the inserts begun (InsertEnter, floats.lua), so that a stop asked for in this
