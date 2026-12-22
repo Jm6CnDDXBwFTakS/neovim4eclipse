@@ -5,6 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -127,6 +128,38 @@ class NeovimWindowPanelTest {
             assertUnderTheFirstLine(floats.canvas(-1), "the panel a row higher");
             host.setSize(380, 260);
             assertUnderTheFirstLine(floats.canvas(-1), "the editor resized");
+        } finally {
+            floats.clear();
+        }
+    }
+
+    /**
+     * The editor scrolled while the window is open (the wheel over the code during an insert, the
+     * scroll bar) moves its children along; the panel goes back to the command line's top, and a
+     * completion's list with it.
+     */
+    @Test
+    void theScrolledEditorLeavesThePanelAndItsListInPlace() throws Exception {
+        host.setText("line\n".repeat(200));
+        FloatingWindows floats = new FloatingWindows(host, (grid, button, action, modifier, row, col) -> { },
+                (button, action, modifier, x, y) -> { });
+        panel.lieUnder(floats);
+        panel.show(window());
+        GridSnapshot grid = new GridSnapshot(-1, 6, 2, Collections.nCopies(12, "x"), new int[12], Map.of(),
+                new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), -1, -1);
+        floats.show(List.of(new FloatWindow(grid, 9, 3, 18, 40, 250, false, -1, new FloatWindow.Cell(8, 0))));
+        Rectangle before = panel.control().getBounds();
+        try {
+            for (int top : new int[] {5, 2}) { // down, then up
+                host.setTopIndex(top);
+                assertEquals(top, host.getTopIndex(), "the editor scrolled");
+                assertNotEquals(before, panel.control().getBounds(), "and moved its children, at top line " + top);
+                TestWait.until("the panel put back by the repaint, at top line " + top, () -> {
+                    settle();
+                    return before.equals(panel.control().getBounds());
+                }, () -> "it lies at " + panel.control().getBounds() + ", not " + before);
+                assertUnderTheFirstLine(floats.canvas(-1), "the list, at top line " + top);
+            }
         } finally {
             floats.clear();
         }

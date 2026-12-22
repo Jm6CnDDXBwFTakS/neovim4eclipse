@@ -9,6 +9,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.ControlListener;
 import org.eclipse.swt.events.KeyEvent;
 import org.eclipse.swt.events.KeyListener;
+import org.eclipse.swt.events.PaintListener;
 import org.eclipse.swt.events.TraverseEvent;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
@@ -38,7 +39,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.KeyMapping;
  *       window without running its line ({@link Commands#close}), as it does for Neovim's {@code :}
  *       line; the click goes where it was aimed. A command line Neovim opens from it ({@code :}
  *       typed in it) moves no focus: the keys stay with the panel, which sends them to Neovim, and
- *       Neovim types them into ui2's line, a float below the panel. A control over the same editor
+ *       Neovim types them into ui2's line, on the rows under the panel. A control over the same editor
  *       (one of its children, as the panel is) is not elsewhere either. The focus leaving Eclipse
  *       altogether keeps it open.</li>
  *   <li>The editor keeps its size: the panel covers its bottom rows, down to the top of the
@@ -57,7 +58,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.KeyMapping;
  * click into the Package Explorer closes it and runs nothing.
  *
  * <p>UI thread only. A child of the host (the editor's {@code StyledText}, or a page editor's
- * canvas), in an {@link OverlayFrame}, repositioned when the host is resized.
+ * canvas), in an {@link OverlayFrame}, repositioned when the host is resized and at each of its paints.
  */
 final class NeovimWindowPanel {
 
@@ -91,6 +92,12 @@ final class NeovimWindowPanel {
     };
     private final Listener abandonOnFocusElsewhere = this::onFocusAnywhere;
     private final ControlListener repositionOnResize = ControlListener.controlResizedAdapter(e -> reposition());
+    /**
+     * When the text scrolls (the wheel over the code above the panel during an insert, the scroll
+     * bar), {@code StyledText} moves its children along; a scroll repaints, so the paint puts the
+     * panel back, as {@code FloatingWindows} does for its windows.
+     */
+    private final PaintListener repositionOnPaint = e -> reposition();
     private OverlayFrame<GridCanvas> frame;
     private GridCanvas canvas;
     private boolean insert;
@@ -208,6 +215,7 @@ final class NeovimWindowPanel {
         canvas.addListener(SWT.FocusIn, e -> stateListener.run());
         canvas.addListener(SWT.FocusOut, e -> stateListener.run());
         host.addControlListener(repositionOnResize);
+        host.addPaintListener(repositionOnPaint);
         reposition();
         opened.run(); // Neovim's floats over the new frame
         canvas.setFocus();
@@ -317,6 +325,7 @@ final class NeovimWindowPanel {
         display.removeFilter(SWT.FocusIn, abandonOnFocusElsewhere);
         if (!host.isDisposed()) {
             host.removeControlListener(repositionOnResize);
+            host.removePaintListener(repositionOnPaint);
         }
         OverlayFrame<GridCanvas> old = frame;
         frame = null;

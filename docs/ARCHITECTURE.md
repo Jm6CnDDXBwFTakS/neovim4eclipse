@@ -1342,6 +1342,9 @@ focus elsewhere ── closeCommandWindowAsync ── <C-\><C-N> twice, then cmd
   text the panel covers, which would close the window. A `:` line typed in the window that wraps, a message of several lines (ui2's line
   grows upward) or a plug-in's window cover the panel's bottom rows while they show; the keys stay
   with the panel, as a float takes no focus.
+- **It stays there when the text scrolls:** `StyledText` moves its children along with the text (the
+  wheel over the code during an insert, the scroll bar), so the panel is put back at each paint, as
+  the floats are.
 - **Its own floats go by the panel:** the popup menu of a word completed in the window, or a
   plug-in's float at its cursor, is placed as many rows and columns from the panel's first cell as
   it is from the window's in Neovim (`FloatWindow.commandWindow`, `FloatPlacement.placeOver`). By
