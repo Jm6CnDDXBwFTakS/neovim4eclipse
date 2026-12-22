@@ -1138,7 +1138,9 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   (every system opens the candidate list at the widget's caret, whatever `COMPOSITION_OFFSET`
   answers; in a plug-in's float, where Eclipse's caret is hidden and the widget has none,
   `CursorStyleController.composing` gives it a thin stand-in for the composition, under the
-  composing text's box; and put back there at each repaint while composing, since StyledText
+  composing text's box (which goes back over Neovim's windows each time they are drawn, since
+  under Wayland SWT raises a window it restacks over every other child: `LineInputMethod.raise`);
+  and put back there at each repaint while composing, since StyledText
   moves its caret to the text whenever the text is redrawn meanwhile: new highlights, a scroll;
   not a move of the caret offset alone on Windows, which repaints nothing), macOS's selection request is answered (SWT 3.128's Cocoa side throws without one), and
   at the commit the committed text goes to Neovim's line as a paste. The filter clears the event's
@@ -1496,7 +1498,7 @@ NeovimEditorController ── UI thread ──▶ editor/FloatingWindows
 - **Placed again at each paint of the editor**, not only at a resize: `StyledText` moves its
   children along when the text scrolls, and a float that does not hang on text must stay put; a
   scroll repaints, as a font change does. Only a canvas that is
-  somewhere else is moved, and the order is set only when the windows change, so a paint causes
+  somewhere else is moved, and the order is set only when it changed, so a paint causes
   no further paint.
 - **A newly attached editor** asks the session for the floats as last reported
   (`NeovimSession.floatingWindows`): the report for its tab page may have come before it listened.

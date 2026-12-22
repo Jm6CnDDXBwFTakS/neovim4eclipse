@@ -326,6 +326,18 @@ final class LineInputMethod {
         box.redraw();
     }
 
+    /**
+     * Puts the composing text back over Neovim's windows, after they were stacked
+     * ({@code FloatingWindows}). Why: under Wayland, SWT raises a control asked to lie above one
+     * sibling over all of them, so a window drawn while the user composes would cover the text.
+     * Elsewhere it is on top already.
+     */
+    void raise() {
+        if (box != null && !box.isDisposed() && box.getVisible()) {
+            box.moveAbove(null);
+        }
+    }
+
     /** The composing text, in the editor's colors and font, underlined as input methods mark it. */
     private void paintBox(Event e) {
         Rectangle area = box.getClientArea();

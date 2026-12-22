@@ -37,8 +37,10 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
  * <h2>How</h2>
  * One {@link GridCanvas} per window, a child of the editor's {@code StyledText}, so the editor's
  * edges cut off what does not fit. Each is placed by
- * {@link FloatPlacement} from the row and column Neovim gave the window, and placed again when
- * the editor is resized or paints itself, and after each report of Neovim's view
+ * {@link FloatPlacement} from the row and column Neovim gave the window (one that hangs on the
+ * command-line window, such as a completion's list there, from that window's panel:
+ * {@link #commandWindow(Supplier)}), and placed again when
+ * the editor is resized or paints itself, when that panel moves, and after each report of Neovim's view
  * ({@link #placeAgain}: where the editor cannot scroll as far as Neovim, the report moves no pixel
  * and nothing repaints). Why at a paint: when the text scrolls, {@code StyledText}
  * moves its children along with it ({@code scroll(..., all = true)}), and a float that does not
@@ -506,15 +508,16 @@ final class FloatingWindows {
     /**
      * Puts the canvases in Neovim's order under the editor's other children and over the ones
      * {@link #keepUnder} names: those at the bottom, in their order, then the lowest window right
-     * above them and each higher one above the one before. Only when the windows change, not at a
-     * paint: a change of order repaints, and would paint again without end.
+     * above them and each higher one above the one before. Nothing is moved when they lie so already,
+     * as when only a window's text changed. Not called at a paint: a change of order repaints, and
+     * would paint again without end.
      *
      * <p>The named children are moved only when they are out of place ({@link #inPlace}: a panel
      * just made, below the status line's row). Why: the panel holds the keyboard focus, and on macOS a
      * control moved in the drawing order is taken out of its window and put back
      * ({@code Control.setZOrder}), which drops the focus it holds: no control has it then, and the
-     * next keys go nowhere. The windows, which never take the focus, are the ones moved at each
-     * change.
+     * next keys go nowhere. The windows, which never take the focus, are the ones moved when the
+     * order changes.
      */
     private void stack() {
         List<Control> kept = new ArrayList<>();
@@ -523,6 +526,16 @@ final class FloatingWindows {
             if (control != null && !control.isDisposed()) {
                 kept.add(control);
             }
+        }
+        List<Control> topFirst = new ArrayList<>(kept);
+        for (FloatWindow window : shown) {
+            GridCanvas canvas = canvases.get(window.grid().window());
+            if (canvas != null && !canvas.isDisposed()) {
+                topFirst.add(0, canvas);
+            }
+        }
+        if (inPlace(Arrays.asList(host.getChildren()), List.of(), topFirst)) {
+            return;
         }
         if (!inPlace(Arrays.asList(host.getChildren()), canvases.values(), kept)) {
             for (Control control : kept) {
@@ -552,7 +565,7 @@ final class FloatingWindows {
      * {@code [panel, statusRow, canvas]}, the panel and the row in place.
      *
      * @param topFirst the host's children, the highest first ({@code Composite.getChildren})
-     * @param windows  the canvases of the windows drawn
+     * @param windows  the canvases left out
      * @param kept     the children kept under them, the highest first
      */
     static <T> boolean inPlace(List<? extends T> topFirst, Collection<? extends T> windows, List<? extends T> kept) {

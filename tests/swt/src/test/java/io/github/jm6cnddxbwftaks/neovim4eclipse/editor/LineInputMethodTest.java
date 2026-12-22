@@ -25,6 +25,7 @@ import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Caret;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -92,6 +93,18 @@ class LineInputMethodTest {
         assertTrue(line.boxForTests().getVisible(), "the composing text is shown");
         assertEquals(CURSOR.x, line.boxForTests().getBounds().x, "at the line's cursor");
         assertEquals(CURSOR.y, line.boxForTests().getBounds().y);
+    }
+
+    /** A window of Neovim's stacked over the composing text (as SWT does under Wayland) does not stay over it. */
+    @Test
+    void theComposingTextGoesBackOverAWindowDrawnOverIt() {
+        line.raise(); // nothing composing yet: nothing to raise
+        line.lineOpen(true);
+        composition("か");
+        Label window = new Label(widget, SWT.NONE);
+        window.moveAbove(null);
+        line.raise();
+        assertSame(line.boxForTests(), widget.getChildren()[0], "the composing text on top");
     }
 
     /** The commit goes to Neovim's line once; the key press that repeats it is dropped, the next key is not. */
