@@ -166,14 +166,6 @@ final class OverlayFrame<T extends Control> {
     }
 
     /**
-     * Space left between the bottom edge of the editor and the lowest overlay: about half the height
-     * of a one-line command line, so that the overlay stays clear of the horizontal scroll bar.
-     */
-    static int bottomGap(Canvas host) {
-        return Math.max(SIDE_PADDING, outerHeight(OverlayFrame.lineHeight(host)) / 2);
-    }
-
-    /**
      * Where the cells lie in {@code host} ({@link CellMetrics}), as {@link #lineHeight} a line's
      * height: a page's grid cells, or the host font's columns as its text layout puts them
      * ({@link TextColumns}; a text editor's text font). Example: {@code 5 Ctrl-W >} from the messages page widens its tab group by five of its

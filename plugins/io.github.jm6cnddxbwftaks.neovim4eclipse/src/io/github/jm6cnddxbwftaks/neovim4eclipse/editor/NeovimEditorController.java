@@ -309,7 +309,7 @@ public final class NeovimEditorController implements AutoCloseable {
         this.commandLineEdits = new CommandLineEditHandlers(
                 editor.getSite().getService(IHandlerService.class), this::pasteIntoCommandLine);
         this.commandWindowPanel = new NeovimWindowPanel(styledText, new PanelCommands(session),
-                this::onCommandLineStateChanged);
+                () -> session.bottomRows().command(), this::onCommandLineStateChanged);
         this.floatingWindows = new FloatingWindows(styledText, this::floatMouse, this::mouseThroughFloat);
         // Neovim's floats count their columns from Neovim's leftcol, which the editor cannot always
         // scroll to (docs/design/VIEWPORT.md, "Where Eclipse cannot follow"); the follower knows it.

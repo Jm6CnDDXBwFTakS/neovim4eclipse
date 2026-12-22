@@ -24,6 +24,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- The command-line window (`q:`) no longer covers the top half of Neovim's command line: what
+  Neovim shows there while the window is open (the last command, a message, `-- INSERT --`) stays
+  whole. The window now ends on the command line's rows, as many as `'cmdheight'` (one with
+  `'cmdheight'` 0, where the line opens over the editor's last row).
 - On macOS, Neovim's command line, status line, floating windows and page editors are drawn faster: a
   word at a time instead of a character at a time. While they were on screen, a key could take a
   quarter of a second or more.

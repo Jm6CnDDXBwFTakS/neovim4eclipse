@@ -4,7 +4,6 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Font;
@@ -50,7 +49,6 @@ class OverlayOverPageTest {
     @Test
     void anOverlayIsSizedByThePagesRow() {
         assertEquals(page.cellHeight(), OverlayFrame.lineHeight(page));
-        assertTrue(OverlayFrame.bottomGap(page) > 0);
     }
 
     @Test

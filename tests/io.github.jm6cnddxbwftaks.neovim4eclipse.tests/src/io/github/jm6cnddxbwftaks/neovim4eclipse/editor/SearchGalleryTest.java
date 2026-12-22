@@ -95,7 +95,8 @@ class SearchGalleryTest extends EndToEndTestBase {
                     "The window covers the editor's bottom rows, framed: the history, one command a "
                             + "line, in the editor's own background and text colors, with Neovim's syntax colors for "
                             + "Vim script on top, readable in both themes (Neovim's 'background' follows the theme). "
-                            + "The cursor is a block on the last, empty line."),
+                            + "The cursor is a block on the last, empty line. Under the window, Neovim's command line "
+                            + "keeps its whole row, the last command still on it."),
             new Picture("float", "Neovim's floating windows without the focus",
                     "Two windows a plug-in could open without entering them, drawn over the text: a panel of key "
                             + "hints right above the status line, and a note with a border and a title higher up. "

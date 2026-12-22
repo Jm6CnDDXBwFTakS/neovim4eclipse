@@ -67,11 +67,4 @@ class OverlayFrameTest {
         assertTrue(frame.isDisposed());
         assertTrue(content.isDisposed());
     }
-
-    @Test
-    void bottomGapIsAboutHalfACommandLine() {
-        int gap = OverlayFrame.bottomGap(host);
-        assertTrue(gap >= OverlayFrame.SIDE_PADDING);
-        assertTrue(gap <= OverlayFrame.outerHeight(host.getLineHeight()), "gap " + gap);
-    }
 }

@@ -40,6 +40,8 @@ class NeovimWindowPanelTest {
     private Shell shell;
     private StyledText host;
     private NeovimWindowPanel panel;
+    /** The command line's rows the editor keeps at its bottom ({@code 'cmdheight'}); 1 by default. */
+    private int commandRows = 1;
 
     @BeforeEach
     void create() {
@@ -64,7 +66,7 @@ class NeovimWindowPanelTest {
             public void close() {
                 calls.add("close");
             }
-        }, () -> stateChanges++);
+        }, () -> commandRows, () -> stateChanges++);
     }
 
     @AfterEach
@@ -97,7 +99,8 @@ class NeovimWindowPanelTest {
         Rectangle bounds = panel.canvas().getParent().getBounds();
         Rectangle area = host.getClientArea();
         assertEquals(OverlayFrame.outerHeight(7 * host.getLineHeight()), bounds.height, "as high as the window's 7 rows");
-        assertEquals(area.y + area.height - OverlayFrame.bottomGap(host), bounds.y + bounds.height, "at the bottom, as the : box");
+        assertEquals(area.y + area.height - host.getLineHeight(), bounds.y + bounds.height,
+                "at the bottom, on the command line's top: the line's row stays whole");
         assertTrue(stateChanges > 0);
 
         panel.show(CommandWindowView.CLOSED);
@@ -105,6 +108,35 @@ class NeovimWindowPanelTest {
         assertTrue(calls.isEmpty(), "Neovim closed it: nothing to ask: " + calls);
         settle();
         assertTrue(host.isFocusControl(), "the editor has the focus back");
+    }
+
+    /**
+     * The panel ends where the command line's rows begin, however many there are: two with
+     * {@code 'cmdheight'} 2; with 0 the one row ui2 draws its line on, over the editor's last row,
+     * since the line lies under the panel.
+     */
+    @Test
+    void itEndsOnTheCommandLinesTopForEachCmdheight() {
+        Rectangle area = host.getClientArea();
+        int line = host.getLineHeight();
+        for (int rows : new int[] {0, 2}) {
+            commandRows = rows;
+            panel.show(window());
+            Rectangle bounds = panel.canvas().getParent().getBounds();
+            assertEquals(area.y + area.height - Math.max(1, rows) * line, bounds.y + bounds.height, "'cmdheight' " + rows);
+            assertEquals(OverlayFrame.outerHeight(7 * line), bounds.height, "still the window's 7 rows, 'cmdheight' " + rows);
+            panel.show(CommandWindowView.CLOSED);
+        }
+    }
+
+    /** Where the panel ends, as numbers: the line's rows at the bottom, never above the top. */
+    @Test
+    void theBottomLeavesTheCommandLinesRows() {
+        assertEquals(369, NeovimWindowPanel.bottom(0, 386, 17, 1));
+        assertEquals(369, NeovimWindowPanel.bottom(0, 386, 17, 0), "'cmdheight' 0: ui2's line, lifted onto the last row");
+        assertEquals(352, NeovimWindowPanel.bottom(0, 386, 17, 2));
+        assertEquals(379, NeovimWindowPanel.bottom(10, 386, 17, 1), "counted from the area's top");
+        assertEquals(5, NeovimWindowPanel.bottom(5, 30, 17, 3), "an editor lower than the line: its top");
     }
 
     @Test

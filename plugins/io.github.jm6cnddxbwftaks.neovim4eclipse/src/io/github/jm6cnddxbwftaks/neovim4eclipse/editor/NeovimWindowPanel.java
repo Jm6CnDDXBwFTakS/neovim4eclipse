@@ -3,6 +3,8 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import java.util.function.IntSupplier;
+
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.ControlListener;
 import org.eclipse.swt.events.KeyEvent;
@@ -21,7 +23,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.KeyMapping;
 
 /**
  * Neovim's command-line window ({@code q:}, {@code q/}, {@code q?}, {@code Ctrl-F} on the command
- * line), drawn over the bottom rows of the editor, where the {@code :} box opens. It is a window of
+ * line), drawn over the bottom rows of the editor, right above Neovim's command line. It is a window of
  * Neovim's own, with no document behind it, so Eclipse draws it from Neovim's grid ({@link
  * GridCanvas}) rather than showing it in an editor.
  *
@@ -33,17 +35,25 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.KeyMapping;
  *       ({@link Commands#type}), in every mode: Eclipse never types into it, not even in Insert
  *       mode, where it types into the editor.</li>
  *   <li>The focus moving elsewhere in Eclipse (a click into the editor or another view) closes the
- *       window without running its line ({@link Commands#close}), as it does for the {@code :} box;
- *       the click goes where it was aimed. A command line Neovim opens on top of it ({@code :} typed
- *       in it) takes the focus into the {@code :} box, which is not elsewhere. The focus leaving
- *       Eclipse altogether keeps it open.</li>
- *   <li>The editor keeps its size: the panel covers its bottom rows.</li>
+ *       window without running its line ({@link Commands#close}), as it does for Neovim's {@code :}
+ *       line; the click goes where it was aimed. A command line Neovim opens from it ({@code :}
+ *       typed in it) moves no focus: the keys stay with the panel, which sends them to Neovim, and
+ *       Neovim types them into ui2's line, a float below the panel. A control over the same editor
+ *       (one of its children, as the panel is) is not elsewhere either. The focus leaving Eclipse
+ *       altogether keeps it open.</li>
+ *   <li>The editor keeps its size: the panel covers its bottom rows, down to the top of the
+ *       command line's rows ({@code 'cmdheight'}, {@code util/BottomRows}), as in a terminal, where
+ *       the window opens above the command line. What Neovim shows there meanwhile (the last
+ *       command, a message, {@code -- INSERT --}, a {@code :} line typed from the window) stays
+ *       whole. With {@code 'cmdheight'} 0 the editor keeps no row for the line, and ui2 draws it,
+ *       when it opens, over the editor's last row: the panel ends above that row too, since
+ *       Neovim's floats, ui2's line among them, lie under the panel ({@code FloatingWindows}).</li>
  * </ul>
  * Example: {@code q:}, {@code k}, {@code Enter} runs the command before the last; {@code q:} and a
  * click into the Package Explorer closes it and runs nothing.
  *
- * <p>UI thread only. A child of the editor's {@code StyledText}, in an {@link OverlayFrame} like the
- * {@code :} box's, repositioned when the editor is resized.
+ * <p>UI thread only. A child of the host (the editor's {@code StyledText}, or a page editor's
+ * canvas), in an {@link OverlayFrame}, repositioned when the host is resized.
  */
 final class NeovimWindowPanel {
 
@@ -67,6 +77,7 @@ final class NeovimWindowPanel {
     private final Canvas host;
     private final Display display;
     private final Commands commands;
+    private final IntSupplier commandRows;
     private final Runnable stateListener;
     private final Listener abandonOnFocusElsewhere = this::onFocusAnywhere;
     private final ControlListener repositionOnResize = ControlListener.controlResizedAdapter(e -> reposition());
@@ -82,13 +93,18 @@ final class NeovimWindowPanel {
     private boolean abandoned;
 
     /**
+     * @param commandRows   the command line's rows the host keeps at its bottom, the session's
+     *                      {@code BottomRows.command()} (1 by default, 0 with {@code 'cmdheight'} 0),
+     *                      read at each placement, not kept: the value is the session's, held on its
+     *                      side, so reading it asks Neovim nothing
      * @param stateListener told when the panel opens, closes, or gains or loses the focus: the Vim
      *                      Ctrl-key contexts follow ({@code EditorKeyContext})
      */
-    NeovimWindowPanel(Canvas host, Commands commands, Runnable stateListener) {
+    NeovimWindowPanel(Canvas host, Commands commands, IntSupplier commandRows, Runnable stateListener) {
         this.host = host;
         this.display = host.getDisplay();
         this.commands = commands;
+        this.commandRows = commandRows;
         this.stateListener = stateListener;
     }
 
@@ -127,7 +143,10 @@ final class NeovimWindowPanel {
         return canvas != null && !canvas.isDisposed() && canvas.isFocusControl();
     }
 
-    /** Takes the focus back, after the {@code :} box Neovim opened on top of it closed. */
+    /**
+     * Takes the focus back when a {@code :} line typed in the window ends, should anything have
+     * taken it meanwhile ({@code NeovimEditorController.onCmdlineType}).
+     */
     void focus() {
         if (canvas != null && !canvas.isDisposed()) {
             canvas.setFocus();
@@ -186,10 +205,10 @@ final class NeovimWindowPanel {
     }
 
     /**
-     * The focus went somewhere: unless it is the panel, or the {@code :} box over the same editor
-     * (a child of the editor, as the panel is), the window is closed. Checked once the focus has
-     * settled ({@code asyncExec}): the {@code :} box going away gives the focus to the editor for a
-     * moment before it comes back here ({@link #focus}).
+     * The focus went somewhere: unless it is the panel, or another control over the same editor (a
+     * child of the editor, as the panel is), the window is closed. Checked once the focus has
+     * settled ({@code asyncExec}): a control that hands the focus on passes it through the editor
+     * for a moment before it comes back here ({@link #focus}).
      */
     private void onFocusAnywhere(Event event) {
         if (isOpen()) {
@@ -203,7 +222,7 @@ final class NeovimWindowPanel {
         }
         Control focus = display.getFocusControl();
         if (focus == null || focus == canvas || isOverlayOfHost(focus)) {
-            return; // nothing in Eclipse has it (another application), the panel, or a float over the editor (ui2's line)
+            return; // nothing in Eclipse has it (another application), the panel, or another control over the same editor
         }
         abandoned = true;
         commands.close();
@@ -220,21 +239,39 @@ final class NeovimWindowPanel {
         return false;
     }
 
-    /** Covers the editor's bottom rows, as high as the grid ({@code 'cmdwinheight'} rows). */
+    /**
+     * Covers the editor's bottom rows, as high as the grid ({@code 'cmdwinheight'} rows), and ends
+     * where the command line's rows begin ({@link #bottom}).
+     */
     private void reposition() {
         if (!isOpen() || host.isDisposed() || frame.isDisposed()) {
             return;
         }
         Rectangle area = host.getClientArea();
         Point grid = canvas.gridSize();
+        int bottom = bottom(area.y, area.height, OverlayFrame.lineHeight(host), commandRows.getAsInt());
         int width = Math.max(10, area.width - 2 * OverlayFrame.SIDE_PADDING);
-        int height = Math.min(OverlayFrame.outerHeight(grid.y), Math.max(10, area.height - OverlayFrame.bottomGap(host)));
+        int height = Math.min(OverlayFrame.outerHeight(grid.y), Math.max(10, bottom - area.y));
         int x = area.x + OverlayFrame.SIDE_PADDING;
-        int y = area.y + area.height - height - OverlayFrame.bottomGap(host);
+        int y = bottom - height;
         Rectangle current = frame.control().getBounds();
         if (current.x != x || current.y != y || current.width != width || current.height != height) {
             frame.control().setBounds(x, y, width, height);
         }
+    }
+
+    /**
+     * Where the panel ends: the top of the rows ui2 draws its line on, at the host's bottom, one
+     * line high each. With {@code 'cmdheight'} 1 or more they are the command line's rows the host
+     * keeps ({@code StatusLineRow}, {@code WindowPane}); with 0 the host keeps none, and the line,
+     * one row, is drawn over the host's last row ({@code util/Grids}, lifted;
+     * {@code util/FloatPlacement}, counted from the bottom edge). So at least one row. Never above
+     * the host's top. Example: an editor 386 pixels high with lines of 17 ends the panel at 369
+     * with {@code 'cmdheight'} 1 or 0, ui2's line keeping 369 to 385; at 352 with 2.
+     */
+    static int bottom(int areaY, int areaHeight, int lineHeight, int commandRows) {
+        int rows = Math.max(1, commandRows);
+        return areaY + Math.max(0, areaHeight - rows * Math.max(0, lineHeight));
     }
 
     /** @param refocusEditor whether the editor takes the focus back (not when it went elsewhere) */

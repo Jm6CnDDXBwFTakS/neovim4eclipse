@@ -258,7 +258,8 @@ final class WindowPane {
             }
         });
         floats.keepUnder(statusRow);
-        commandWindowPanel = new NeovimWindowPanel(canvas, new NeovimEditorController.PanelCommands(session), () -> {
+        commandWindowPanel = new NeovimWindowPanel(canvas, new NeovimEditorController.PanelCommands(session),
+                () -> session.bottomRows().command(), () -> {
             // nothing to update: a page has no Ctrl-key context of its own
         });
         session.addPageGridListener(gridListener);
