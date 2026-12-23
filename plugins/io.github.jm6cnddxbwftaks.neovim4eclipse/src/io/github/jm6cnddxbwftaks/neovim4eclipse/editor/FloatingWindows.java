@@ -485,7 +485,7 @@ final class FloatingWindows {
             }
             GridCanvas panel = window.commandWindow() == null ? null : commandWindow.get();
             if (panel != null && !panel.isDisposed()) {
-                Point first = host.getDisplay().map(panel, host, 0, 0);
+                Point first = locationIn(host, panel);
                 moveTo(canvas, area, FloatPlacement.placeOver(window, panel.metrics(), first.x - area.x, first.y - area.y,
                         area.width, area.height));
                 continue;
@@ -495,6 +495,28 @@ final class FloatingWindows {
                     : canvas.metrics().scrolledBy(scroll);
             moveTo(canvas, area, FloatPlacement.place(window, cells, area.width, area.height, margins));
         }
+    }
+
+    /**
+     * Where {@code control}, a descendant of {@code host}, has its top left corner in the host:
+     * each control's location in its parent, added up to the host. Not {@code Display.map}, which
+     * reads where the native window lies now: on Windows a child moved while its parent handles a
+     * resize is moved only when that resize ends (SWT defers the window positions), and only
+     * {@code getLocation} or {@code getBounds} on the child itself moves it at once. Example: the
+     * editor made 40 pixels lower with {@code q:} open; the panel moves up 40 in the editor's resize
+     * and places its list again ({@code NeovimWindowPanel}'s {@code moved}), which, mapped, went to
+     * the panel's old place. The panel's frame and canvas have no trim, so a location is where the
+     * parent's client area begins.
+     */
+    private static Point locationIn(Control host, Control control) {
+        int x = 0;
+        int y = 0;
+        for (Control c = control; c != null && c != host; c = c.getParent()) {
+            Point at = c.getLocation();
+            x += at.x;
+            y += at.y;
+        }
+        return new Point(x, y);
     }
 
     /** Puts {@code canvas} at {@code box} of the client area {@code area}, unless it is there already. */
