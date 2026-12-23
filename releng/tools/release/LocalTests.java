@@ -12,7 +12,7 @@ import common.ToolFailure;
 /**
  * The {@code tests} setting of the Release tool: the arguments {@code check} passes to
  * {@code releng/tools/ci/LikeCi.java} for its local test run, and prints for macOS and Windows.
- * {@code settings.properties} gives {@code --all --download}; a {@code local.properties} may give
+ * {@code settings.properties} gives {@code --all --download --clipboard}; a {@code local.properties} may give
  * another, such as {@code --all} or nothing (only what CI runs) on a machine without a network.
  *
  * <p>Two rules, each checked in one place:
@@ -23,7 +23,8 @@ import common.ToolFailure;
  *       a commit as tested that no test ran on.</li>
  *   <li><b>A release without the download says so</b> ({@link #missingDownload}): the download
  *       test runs only with {@code --download} (CONTRIBUTING.md, "The download test"), so a setting
- *       without it is allowed but named, as a warning, before and after the test run.</li>
+ *       without it is allowed but named, as a warning, before and after the test run. The same
+ *       holds for {@code --clipboard} ({@link #missingClipboard}).</li>
  * </ul>
  *
  * @param setting the setting as LikeCi gets it, its arguments one space apart, for messages and the record
@@ -41,8 +42,8 @@ public record LocalTests(String setting, List<String> args, LikeCi.Options optio
         List<String> args = text.isEmpty() ? List.of() : List.of(text.split("\\s+"));
         Optional<LikeCi.Options> options = LikeCi.Options.parse(args.toArray(String[]::new));
         if (options.isEmpty()) {
-            throw new ToolFailure("the tests setting \"" + text + "\" is not a LikeCi test run (it takes --all, --clean"
-                    + " and --download, each once); fix it in releng/tools/release/local.properties or settings.properties");
+            throw new ToolFailure("the tests setting \"" + text + "\" is not a LikeCi test run (it takes --all, --clean,"
+                    + " --download and --clipboard, each once); fix it in releng/tools/release/local.properties or settings.properties");
         }
         // The setting as the run takes it, one space between arguments: a setting written across
         // lines (a properties file's \n) is recorded and shown on one line.
@@ -61,6 +62,18 @@ public record LocalTests(String setting, List<String> args, LikeCi.Options optio
         return Optional.of("the tests setting (" + describe() + ") has no --download, so this release does not test Get Neovim's"
                 + " real download from GitHub (most likely a releng/tools/release/local.properties sets it). Add --download"
                 + " there, or run the download test alone: ./mvnw test -f tests/unit/pom.xml -Pnetwork");
+    }
+
+    /**
+     * The warning when this run leaves out the tests that use the computer's clipboard, or nothing. The
+     * check prints this setting for macOS and Windows, where they run only with {@code --clipboard}.
+     */
+    public Optional<String> missingClipboard() {
+        if (options.clipboard()) {
+            return Optional.empty();
+        }
+        return Optional.of("the tests setting (" + describe() + ") has no --clipboard, so on macOS and Windows this release does not"
+                + " test the computer's own clipboard (most likely a releng/tools/release/local.properties sets it). Add --clipboard there");
     }
 
     /** The setting for a message: {@code "--all --download"}, or for an empty one {@code "with no options: only what CI runs"}. */

@@ -8,9 +8,6 @@ import org.eclipse.jface.layout.GridDataFactory;
 import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.dnd.Clipboard;
-import org.eclipse.swt.dnd.TextTransfer;
-import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
@@ -20,6 +17,8 @@ import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort.Selection;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ProblemReport;
 
 /**
@@ -137,12 +136,7 @@ public class ProblemReportDialog extends MessageDialog {
 
     /** Puts the report on the system clipboard as text, as the field shows it. */
     private void copy() {
-        Clipboard clipboard = new Clipboard(getShell().getDisplay());
-        try {
-            clipboard.setContents(new Object[] {shown}, new Transfer[] {TextTransfer.getInstance()});
-        } finally {
-            clipboard.dispose();
-        }
+        SystemClipboard.INSTANCE.copy(Selection.CLIPBOARD, shown);
     }
 
     /** The report's text field (tests). */

@@ -15,15 +15,18 @@ import java.util.logging.Level;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Display;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort.Selection;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ClipboardForEachTest;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
 /**
  * The real system clipboard through SWT: what is copied can be pasted, a paste from the RPC thread
  * waits for the UI thread, and gives up when the UI thread is busy. The test thread is the UI thread.
+ * All but one use the computer's clipboard, so they are tagged (CONTRIBUTING.md, "The clipboard in tests").
  */
 class ClipboardBridgeTest {
 
@@ -37,6 +40,7 @@ class ClipboardBridgeTest {
     private final ClipboardBridge bridge = new ClipboardBridge(TIMEOUT_MS, ClipboardBridgeTest::testDisplay);
 
     @Test
+    @Tag(ClipboardForEachTest.SYSTEM_CLIPBOARD)
     void copiedTextCanBePasted() {
         String expected = "copied " + System.nanoTime(); // unique, so an earlier run cannot pass it
         bridge.copy(Selection.CLIPBOARD, expected);
@@ -44,6 +48,7 @@ class ClipboardBridgeTest {
     }
 
     @Test
+    @Tag(ClipboardForEachTest.SYSTEM_CLIPBOARD)
     void aPasteFromAnotherThreadWaitsForTheUiThread() throws Exception {
         bridge.copy(Selection.CLIPBOARD, "from the UI thread");
         waitUntil("the copy", () -> bridge.paste(Selection.CLIPBOARD).equals(Optional.of("from the UI thread")));
@@ -54,6 +59,7 @@ class ClipboardBridgeTest {
     }
 
     @Test
+    @Tag(ClipboardForEachTest.SYSTEM_CLIPBOARD)
     void aPasteGivesUpWhenTheUiThreadIsBusy() throws Exception {
         ClipboardBridge impatient = new ClipboardBridge(200, ClipboardBridgeTest::testDisplay);
         try (ExpectedLog log = ExpectedLog.of(ClipboardBridge.class)) {
@@ -86,6 +92,7 @@ class ClipboardBridgeTest {
     }
 
     @Test
+    @Tag(ClipboardForEachTest.SYSTEM_CLIPBOARD)
     void thePrimarySelectionIsSeparateOnLinux() {
         assumeTrue("gtk".equals(SWT.getPlatform()), "only GTK has a primary selection");
         bridge.copy(Selection.CLIPBOARD, "clipboard");
@@ -96,6 +103,7 @@ class ClipboardBridgeTest {
     }
 
     @Test
+    @Tag(ClipboardForEachTest.SYSTEM_CLIPBOARD)
     void elsewhereStarIsTheOneClipboard() {
         assumeTrue(!"gtk".equals(SWT.getPlatform()), "Windows and macOS have one clipboard");
         bridge.copy(Selection.PRIMARY, "star");

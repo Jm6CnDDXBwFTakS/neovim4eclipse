@@ -9,12 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.dnd.Clipboard;
-import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
@@ -26,6 +25,8 @@ import org.eclipse.swt.widgets.Text;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort.Selection;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage.Point;
 
@@ -95,12 +96,7 @@ class HeadedMessageDialogTest {
         Button copy = find(Button.class).stream().filter(b -> b.getText().equals("Copy")).findFirst().orElseThrow();
         copy.notifyListeners(SWT.Selection, new Event());
         assertEquals("Copied", copy.getText());
-        Clipboard clipboard = new Clipboard(Display.getDefault());
-        try {
-            assertEquals(HASH, clipboard.getContents(TextTransfer.getInstance()));
-        } finally {
-            clipboard.dispose();
-        }
+        assertEquals(Optional.of(HASH), SystemClipboard.INSTANCE.paste(Selection.CLIPBOARD));
     }
 
     /**

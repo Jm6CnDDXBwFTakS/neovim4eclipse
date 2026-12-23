@@ -19,9 +19,6 @@ import java.nio.file.Path;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.swt.custom.StyledText;
-import org.eclipse.swt.dnd.Clipboard;
-import org.eclipse.swt.dnd.TextTransfer;
-import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IURIEditorInput;
 import org.eclipse.ui.ide.IDE;
@@ -29,6 +26,8 @@ import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort.Selection;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimCtrlKeys;
 
@@ -69,17 +68,6 @@ class CommandBoxEndToEndTest extends EndToEndTestBase {
     @FunctionalInterface
     private interface ThrowingRunnable {
         void run() throws Exception;
-    }
-
-    /** The text on the system clipboard, or "" when it holds none. */
-    private String clipboardText() {
-        Clipboard clipboard = new Clipboard(widget.getDisplay());
-        try {
-            Object text = clipboard.getContents(TextTransfer.getInstance());
-            return text instanceof String string ? string : "";
-        } finally {
-            clipboard.dispose();
-        }
     }
 
     /**
@@ -442,27 +430,16 @@ class CommandBoxEndToEndTest extends EndToEndTestBase {
     @Test
     void pasteWithTheLineOpenPastesIntoTheLine() throws Exception {
         openCommandLine(widget, "");
-        Clipboard clipboard = new Clipboard(widget.getDisplay());
-        try {
-            // Not a :s, whose 'inccommand' preview would change the buffer before Enter.
-            clipboard.setContents(new Object[] { "2delete" }, new Transfer[] { TextTransfer.getInstance() });
-        } finally {
-            clipboard.dispose();
-        }
-
-        String beforePaste = clipboardText();
+        // Not a :s, whose 'inccommand' preview would change the buffer before Enter.
+        SystemClipboard.INSTANCE.copy(Selection.CLIPBOARD, "2delete");
         // The editor hears of the open line after Neovim reports it, and only then activates the
         // Paste handler of its own (CommandLineEditHandlers): the report is waited for first.
         settle();
         runCommand("org.eclipse.ui.edit.paste");
 
-        // The system clipboard is shared: in a virtual machine with clipboard sharing, the host's
-        // clipboard can replace "2delete" before the paste (CONTRIBUTING.md, "Tests on a virtual
-        // machine"). The message says what the clipboard held, so that case is recognized at once.
         String[] line = { "" };
         waitUntil("Neovim's line to read :2delete", TIMEOUT_MS, () -> ":2delete".equals(line[0] = commandLine()),
-                () -> "; it reads \"" + line[0] + "\"; the clipboard held \"" + beforePaste
-                        + "\" before the paste and holds \"" + clipboardText() + "\" now");
+                () -> "; it reads \"" + line[0] + "\"");
         expectText("alpha\nbeta\ngamma\n"); // the file is untouched
         pressEnter(widget);
         expectText("alpha\ngamma\n");

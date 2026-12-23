@@ -131,11 +131,17 @@ t.test('"+p asks Eclipse for the text and pastes it with its kind', function()
 end)
 
 t.test('a user\'s own g:clipboard is kept: Eclipse is no provider then', function()
-  vim.g.clipboard = false -- Neovim's "use the built-in tools" setting; any g:clipboard counts
+  -- One in memory. Never Neovim's "use the built-in tools" (false): "+yy would then replace what the
+  -- developer copied (CONTRIBUTING.md, "The clipboard in tests").
+  local copied = {}
+  local function copy(lines) copied[#copied + 1] = lines end
+  local function paste() return { '' } end
+  vim.g.clipboard = { name = 'mine', copy = { ['+'] = copy, ['*'] = copy }, paste = { ['+'] = paste, ['*'] = paste } }
   t.setup()
-  t.eq(false, vim.g.clipboard)
+  t.eq('mine', vim.g.clipboard.name)
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'abc' })
-  pcall(t.type, '"+yy') -- the built-in tools may be missing on a test machine: that error is fine
+  t.type('"+yy')
+  t.eq({ { 'abc', '' } }, copied, 'the user\'s provider gets the yank')
   t.eq({}, t.sent('eclipse_clipboard_copy'))
 end)
 

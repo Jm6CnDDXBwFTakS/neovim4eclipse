@@ -1,0 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Jm6CnDDXBwFTakS
+# SPDX-License-Identifier: EPL-2.0
+# Applied to every test (junit-platform.properties beside META-INF).
+io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ClipboardForEachTest

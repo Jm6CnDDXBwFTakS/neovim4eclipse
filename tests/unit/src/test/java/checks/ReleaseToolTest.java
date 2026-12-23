@@ -165,6 +165,8 @@ class ReleaseToolTest {
         LocalTests release = LocalTests.parse("--all --download");
         assertEquals(List.of("--all", "--download"), release.args());
         assertTrue(release.missingDownload().isEmpty());
+        assertTrue(release.missingClipboard().orElseThrow().contains("has no --clipboard"));
+        assertTrue(LocalTests.parse("--all --download --clipboard").missingClipboard().isEmpty());
         assertEquals(List.of(), LocalTests.parse("").args(), "empty: what CI runs");
         assertEquals(List.of("--all"), LocalTests.parse("  --all  ").args());
         for (String withoutDownload : List.of("", "--all", "--clean --all")) {

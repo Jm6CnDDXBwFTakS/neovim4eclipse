@@ -8,9 +8,6 @@ import org.eclipse.jface.layout.GridLayoutFactory;
 import org.eclipse.jface.layout.PixelConverter;
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.dnd.Clipboard;
-import org.eclipse.swt.dnd.TextTransfer;
-import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.events.SelectionListener;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.widgets.Button;
@@ -19,6 +16,9 @@ import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.swt.widgets.Text;
+
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort.Selection;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 
 /**
  * A value to copy: a read-only field in the text font, and a <em>Copy</em> button that puts the
@@ -68,7 +68,7 @@ public final class CopyField {
                 SWT.DEFAULT).x, textWidthOf(copy, COPIED) + dlus.convertHorizontalDLUsToPixels(8)));
         GridDataFactory.fillDefaults().align(SWT.END, SWT.CENTER).hint(buttonWidth, SWT.DEFAULT).applyTo(copy);
         copy.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
-            copyToClipboard(copy, value);
+            SystemClipboard.INSTANCE.copy(Selection.CLIPBOARD, value);
             copy.setText(COPIED);
         }));
         return row;
@@ -110,15 +110,6 @@ public final class CopyField {
                 }
             });
         });
-    }
-
-    private static void copyToClipboard(Control control, String text) {
-        Clipboard clipboard = new Clipboard(control.getDisplay());
-        try {
-            clipboard.setContents(new Object[] { text }, new Transfer[] { TextTransfer.getInstance() });
-        } finally {
-            clipboard.dispose();
-        }
     }
 
     /** The width of {@code text} in {@code control}'s font, in pixels. */

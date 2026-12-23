@@ -53,12 +53,14 @@ class SpdxHeaderTest {
 
     /**
      * Files with no extension that need the header: Git's and the editors' settings, and the Neovim
-     * for Eclipse Prompt's zsh launcher and start-up files, which take {@code #} comments. Paths
+     * for Eclipse Prompt's zsh launcher and start-up files, and a Java service list (its "extension"
+     * is part of the service's name), which take {@code #} comments. Paths
      * relative to the root, with {@code /}.
      */
     private static final Set<String> NEED_HEADER_FILES = Set.of(".editorconfig", ".gitattributes", ".gitignore",
             "releng/tools/shell/n4e-shell", "releng/tools/shell/n4e-bashrc", "releng/tools/shell/n4e-zshrc",
-            "releng/tools/shell/zdotdir/.zshenv");
+            "releng/tools/shell/zdotdir/.zshenv",
+            "tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/shared-swt/META-INF/services/org.junit.jupiter.api.extension.Extension");
 
     /**
      * Kinds that have no header, and why: Markdown by the project's rule; pictures but SVG (binary);

@@ -36,9 +36,6 @@ import org.eclipse.jface.text.link.LinkedPositionGroup;
 import org.eclipse.jface.text.link.LinkedModeUI;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
-import org.eclipse.swt.dnd.Clipboard;
-import org.eclipse.swt.dnd.TextTransfer;
-import org.eclipse.swt.dnd.Transfer;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Display;
@@ -60,12 +57,17 @@ import org.eclipse.ui.contexts.IContextService;
 import org.eclipse.ui.handlers.IHandlerService;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.eclipse.ui.texteditor.ITextEditorActionDefinitionIds;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort.Selection;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.PreferenceConstants;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ClipboardForEachTest;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.MemoryClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimCtrlKeys;
 
 /**
@@ -1026,41 +1028,36 @@ class EditorEndToEndTest extends EndToEndTestBase {
         }
     }
 
-    // The system clipboard (Eclipse is Neovim's clipboard provider; see core/ClipboardRegisters).
-    // No g:clipboard of the developer's can interfere: the UI tests read no personal Neovim config.
-    // Clipboard sharing with a virtual machine's host can (CONTRIBUTING.md, "Tests on a virtual machine").
+    // The clipboard (Eclipse is Neovim's clipboard provider; see core/ClipboardRegisters), in memory here
+    // (ClipboardForEachTest); the real one is ClipboardBridgeTest's. No g:clipboard of the developer's
+    // can interfere: the UI tests read no personal Neovim config.
+
+    /**
+     * JUnit applied ClipboardForEachTest in the test Eclipse too. Were its registration lost, every other
+     * clipboard test here would still pass, on the computer's clipboard.
+     */
+    @Test
+    void theTestsHaveAClipboardOfTheirOwn() {
+        assertTrue(SystemClipboard.INSTANCE.inUse() instanceof MemoryClipboard, "not the computer's clipboard");
+    }
 
     @Test
     void plusPPastesTextCopiedInAnotherProgram() {
-        setSystemClipboard("copied ");
+        setClipboard("copied ");
         type(widget, "\"+P");
         expectText("copied alpha\nbeta\ngamma\n");
     }
 
     @Test
     void plusYyCopiesTheLineToTheSystemClipboard() {
-        setSystemClipboard("before");
+        setClipboard("before");
         type(widget, "j\"+yy");
         settle();
-        waitUntil("the copy", TIMEOUT_MS, () -> ("beta" + System.lineSeparator()).equals(systemClipboard()));
+        waitUntil("the copy", TIMEOUT_MS, () -> ("beta" + System.lineSeparator()).equals(SystemClipboard.INSTANCE.paste(Selection.CLIPBOARD).orElse("")));
     }
 
-    private static void setSystemClipboard(String text) {
-        Clipboard clipboard = new Clipboard(Display.getCurrent());
-        try {
-            clipboard.setContents(new Object[] { text }, new Transfer[] { TextTransfer.getInstance() });
-        } finally {
-            clipboard.dispose();
-        }
-    }
-
-    private static String systemClipboard() {
-        Clipboard clipboard = new Clipboard(Display.getCurrent());
-        try {
-            return (String) clipboard.getContents(TextTransfer.getInstance());
-        } finally {
-            clipboard.dispose();
-        }
+    private static void setClipboard(String text) {
+        SystemClipboard.INSTANCE.copy(Selection.CLIPBOARD, text);
     }
 
     /**
@@ -1503,23 +1500,40 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * Eclipse's own shortcuts still work while Eclipse types for Neovim's insert mode (the manual
-     * check ck-eclipse-keys): Paste (M1+V) inserts the clipboard, Save (M1+S) saves, Content Assist
-     * (Ctrl+Space) is asked for, and the insert goes on throughout. The keys go through the
-     * workbench's key bindings ({@code UiTestSupport.m1Key}): Ctrl on Linux and Windows, Command on
-     * macOS.
+     * Eclipse's Paste key (M1+V: Ctrl+V, on macOS Command+V) while Eclipse types for Neovim's insert
+     * mode inserts the clipboard, and the insert goes on (the manual check ck-eclipse-keys). The
+     * computer's clipboard: the editor's own Paste is Eclipse's, which reads no other.
      */
     @Test
-    void eclipsesPasteSaveAndContentAssistKeysWorkWhileEclipseTypes() {
+    @Tag(ClipboardForEachTest.SYSTEM_CLIPBOARD)
+    void eclipsesPasteKeyWorksWhileEclipseTypes() {
+        type(widget, "gg");
+        type(widget, 'A');
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        setClipboard(" pasted");
+        UiTestSupport.m1Key(widget, 'v');
+        expectText("alpha pasted\nbeta\ngamma\n");
+        assertTrue(session.isTypingMode(), "still in the insert after the paste");
+        escape(widget);
+        waitUntil("normal mode", TIMEOUT_MS, () -> !session.isTypingMode());
+        expectText("alpha pasted\nbeta\ngamma\n");
+    }
+
+    /**
+     * Eclipse's own shortcuts still work while Eclipse types for Neovim's insert mode (the manual
+     * check ck-eclipse-keys): Save (M1+S) saves, Content Assist (Ctrl+Space) is asked for, and the
+     * insert goes on throughout. The keys go through the workbench's key bindings
+     * ({@code UiTestSupport.m1Key}): Ctrl on Linux and Windows, Command on macOS.
+     */
+    @Test
+    void eclipsesSaveAndContentAssistKeysWorkWhileEclipseTypes() {
         try (CommandLog log = new CommandLog()) {
             List<String> run = log.run;
-            setSystemClipboard(" pasted");
             type(widget, "gg");
             type(widget, 'A');
             waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
-            UiTestSupport.m1Key(widget, 'v');
-            expectText("alpha pasted\nbeta\ngamma\n");
-            assertTrue(session.isTypingMode(), "still in the insert after the paste");
+            type(widget, " typed");
+            expectText("alpha typed\nbeta\ngamma\n");
 
             UiTestSupport.m1Key(widget, 's');
             waitUntil("the save", TIMEOUT_MS, () -> !editor.isDirty());
@@ -1537,7 +1551,7 @@ class EditorEndToEndTest extends EndToEndTestBase {
             escape(widget); // closes Content Assist's popup if one opened
             escape(widget);
             waitUntil("normal mode", TIMEOUT_MS, () -> !session.isTypingMode());
-            expectText("alpha pasted\nbeta\ngamma\n");
+            expectText("alpha typed\nbeta\ngamma\n");
         }
     }
 

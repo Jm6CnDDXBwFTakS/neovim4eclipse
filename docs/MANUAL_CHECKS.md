@@ -799,8 +799,9 @@ java releng/tools/release/Release.java check
 ```
 
 **Expect:** every module passes, on the commit that will be released (the Release tool's `check`
-runs `LikeCi.java --all --download` and records the commit for `promote`). A `warning:` line about
-`--download` means the download test did not run: a `local.properties` changed the `tests` setting.
+runs `LikeCi.java --all --download --clipboard` and records the commit for `promote`). A `warning:` line about
+`--download` or `--clipboard` means the download test, or on macOS and Windows the tests of the
+computer's clipboard, did not run: a `local.properties` changed the `tests` setting.
 
 ### `rl-pall-macos` Every test on macOS
 
@@ -809,10 +810,12 @@ runs `LikeCi.java --all --download` and records the commit for `promote`). A `wa
 - **Areas:** always
 
 ```sh
-java releng/tools/ci/LikeCi.java --all --download
+java releng/tools/ci/LikeCi.java --all --download --clipboard
 ```
 
-**Expect:** every module passes, on the commit `check` printed. Without the Accessibility
+**Expect:** every module passes, on the commit `check` printed. Copy nothing while it runs, here or
+in a virtual machine that shares its clipboard: `--clipboard` adds the tests that use the computer's
+own (CONTRIBUTING.md, "The clipboard in tests"). Without the Accessibility
 permission the tests that send real keys and clicks are skipped; card `rl-real-input-macos` runs
 them.
 
@@ -856,10 +859,11 @@ grep -l "Accessibility not granted" tests/io.github.jm6cnddxbwftaks.neovim4eclip
 In Git Bash:
 
 ```sh
-java releng/tools/ci/LikeCi.java --all --download
+java releng/tools/ci/LikeCi.java --all --download --clipboard
 ```
 
-**Expect:** every module passes, on the commit `check` printed.
+**Expect:** every module passes, on the commit `check` printed. Copy nothing while it runs, as in
+`rl-pall-macos`, and do not run the two at the same time where they share a clipboard.
 
 ### `rl-pall-windows-1core` Every test on Windows, on one core
 

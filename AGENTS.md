@@ -69,7 +69,8 @@ Read first: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (design), [docs/LEARNIN
 java releng/tools/ci/LikeCi.java                  # BEFORE A PUSH: the tests as the Build workflow runs them (pinned Neovim, xvfb-run)
 java releng/tools/ci/LikeCi.java --all            # the same with every test group but the download test (-Pall; the unit tests beside the rest on 4 or more processors)
 java releng/tools/ci/LikeCi.java --all --clean    # the same from an empty build (not while a runtime Eclipse is open)
-java releng/tools/ci/LikeCi.java --all --download # right before a release only: also downloads the pinned Neovim from GitHub (NeovimDownloadLiveTest)
+java releng/tools/ci/LikeCi.java --all --clipboard # also the tests that use the computer's own clipboard (macOS, Windows; under xvfb-run they always run)
+java releng/tools/ci/LikeCi.java --all --download --clipboard # right before a release only: also downloads the pinned Neovim from GitHub (NeovimDownloadLiveTest)
 java releng/tools/ci/LikeCi.java --text-stack     # this machine's fonts and text libraries, as the Build prints the runner's (Debian, Ubuntu)
 ./mvnw verify -Pall -Dnvim.path=/usr/bin/nvim     # the same groups by hand (integration, heavyJava, timeoutReliant; not screenshots, not the download test); slow
 ./mvnw verify -Pui -Dnvim.path=/usr/bin/nvim      # as CI: plug-in, unit, text, SWT and UI tests, feature, ZIP (not integration: add the -Pintegration line)
@@ -127,6 +128,9 @@ Follow [docs/UPGRADING.md](docs/UPGRADING.md). In short:
   waits at most 1 s before a project delete, and the first editor's attach (and the next one
   after a restart) starts the editing Neovim synchronously (`util/BusyStart`), so that keys
   typed meanwhile reach it in order.
+- Copy and paste only through `core/SystemClipboard` (the tests put a clipboard in memory there), never
+  SWT's `Clipboard`; `ClipboardLookupTest` checks. A test that needs the real one, Eclipse's own Paste
+  in an editor included, is tagged `systemClipboard` (CONTRIBUTING.md, "The clipboard in tests").
 - Never `Display.getDefault()` in the plug-in: it makes a display when Eclipse's is gone (at exit,
   macOS then logs "Invalid thread access"). Nor `getWorkbench().getDisplay()` outside
   `SwtUiExecutor`: it returns a disposed display at exit. Use `SwtUiExecutor` (`INSTANCE` for work,

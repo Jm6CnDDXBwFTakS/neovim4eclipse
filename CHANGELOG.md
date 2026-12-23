@@ -12,6 +12,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Changed
+
+- For contributors: the tests no longer use the computer's clipboard, so a run on macOS or Windows
+  leaves what you copied alone. The few tests about the real one run in CI, on Linux, and with
+  `LikeCi --clipboard` (CONTRIBUTING.md, "The clipboard in tests").
+
 ## [0.4.2] - 2026-12-23
 
 ### Changed

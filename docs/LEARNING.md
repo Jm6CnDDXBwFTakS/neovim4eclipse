@@ -1140,7 +1140,7 @@ depends on, and a fake only has to implement those few methods. The ports in thi
 | `HostCommandRunner.Ide` | `util/HostCommandRunner` | a record inside `editor/HostCommands` |
 | `DocumentPush.Neovim`, `DocumentPush.Mirror`, `DocumentPush.Caret` | `sync/DocumentPush` | a record in `NeovimEditorController`; `BufferSynchronizer`; `editor/CaretSync` |
 | `BlockHighlight` | `VisualSelectionView` | `editor/BlockOverlay` (a fake that keeps the ranges in tests) |
-| `ClipboardPort` | `core/ClipboardRegisters` | `editor/ClipboardBridge` (`ClipboardPort.NONE`, or a fake that keeps one text per selection, in tests) |
+| `ClipboardPort` | `core/ClipboardRegisters` | `editor/ClipboardBridge` (`ClipboardPort.NONE`, or a fake that keeps one text per selection, in tests), reached through `core/SystemClipboard` |
 
 A port is not the only way to keep Eclipse out of a class. When the class only *stores* Eclipse
 objects and compares them, never calls them, type parameters are enough. `core/EditorBuffers<D, E>`

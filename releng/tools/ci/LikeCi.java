@@ -26,6 +26,7 @@ import java.util.stream.Stream;
  *   java releng/tools/ci/LikeCi.java --all    every test group but the download (-Pall)
  *   java releng/tools/ci/LikeCi.java --clean  first deletes the build output; goes with the others
  *   java releng/tools/ci/LikeCi.java --all --download   also Get Neovim's real download: before a release
+ *   java releng/tools/ci/LikeCi.java --all --clipboard   also the tests that use this computer's clipboard
  *   java releng/tools/ci/LikeCi.java --text-stack   only prints this machine's fonts and text libraries
  * </pre>
  *
@@ -42,6 +43,12 @@ import java.util.stream.Stream;
  * answer changes only with the pin or with Get Neovim's code. So it runs right before a release,
  * once per system ({@code Release.java check} passes it; docs/MANUAL_CHECKS.md, "rl-pall-macos" and
  * "rl-pall-windows"). The download code itself is tested in every run, against a local server.
+ *
+ * <p>{@code --clipboard} adds {@link #CLIPBOARD}: the few tests that use the computer's own clipboard.
+ * Every other test has a clipboard in memory (CONTRIBUTING.md, "The clipboard in tests"), so without
+ * the switch a run on macOS or Windows leaves what you copied alone, and copying something meanwhile
+ * fails no test. Under {@code xvfb-run} (Linux) they always run, as in CI: the virtual screen has a
+ * clipboard of its own. A release passes the switch on every system.
  *
  * <p>Without {@code --clean} a run builds on the {@code target/} folders already there, which is
  * faster but can test stale code: javac does not recompile a class whose source did not change,
@@ -156,6 +163,13 @@ public final class LikeCi {
     /** The test that downloads the pinned Neovim from GitHub, for {@code --download}; not a CI command. */
     public static final String DOWNLOAD = "-B -ntp test -f tests/unit/pom.xml -Pnetwork";
 
+    /**
+     * The Maven profile that adds the tests that use the computer's clipboard to {@link #UI}, {@link
+     * #ALL} and {@link #ALL_BUT_UNIT}. Not part of those commands: CI's runners turn it on by themselves
+     * (the root {@code pom.xml}: {@code CI=true}).
+     */
+    public static final String CLIPBOARD = "-PsystemClipboard";
+
     /** Deletes every module's build output, for {@code --clean}; not a CI command (a runner starts empty). */
     public static final String CLEAN = "-B -ntp clean";
 
@@ -177,8 +191,9 @@ public final class LikeCi {
      * @param all      run every test group but the download ({@code --all})
      * @param clean    delete the build output first ({@code --clean})
      * @param download run the test that downloads Neovim from GitHub too ({@code --download})
+     * @param clipboard run the tests that use the computer's clipboard on a real screen too ({@code --clipboard})
      */
-    public record Options(boolean all, boolean clean, boolean download) {
+    public record Options(boolean all, boolean clean, boolean download, boolean clipboard) {
 
         /**
          * The options in {@code args}, in any order; empty for an unknown or repeated argument, so
@@ -189,8 +204,9 @@ public final class LikeCi {
             boolean all = given.contains("--all");
             boolean clean = given.contains("--clean");
             boolean download = given.contains("--download");
-            return given.size() == (all ? 1 : 0) + (clean ? 1 : 0) + (download ? 1 : 0)
-                    ? Optional.of(new Options(all, clean, download)) : Optional.empty();
+            boolean clipboard = given.contains("--clipboard");
+            return given.size() == (all ? 1 : 0) + (clean ? 1 : 0) + (download ? 1 : 0) + (clipboard ? 1 : 0)
+                    ? Optional.of(new Options(all, clean, download, clipboard)) : Optional.empty();
         }
 
         /**
@@ -249,7 +265,7 @@ public final class LikeCi {
         }
         Optional<Options> parsed = Options.parse(args);
         if (parsed.isEmpty()) {
-            System.err.println("Usage: java releng/tools/ci/LikeCi.java [--all] [--clean] [--download] | --text-stack");
+            System.err.println("Usage: java releng/tools/ci/LikeCi.java [--all] [--clean] [--download] [--clipboard] | --text-stack");
             System.exit(2);
         }
         Options options = parsed.get();
@@ -265,14 +281,17 @@ public final class LikeCi {
         if (fetchPlugins(root) != 0) {
             failed.add(PLUGINS);
         }
-        if (options.clean() && run(root, CLEAN, nvim) != 0) {
+        if (options.clean() && run(root, CLEAN, nvim, false) != 0) {
             fail("failed: " + CLEAN);
         }
         long started = System.currentTimeMillis();
         for (List<String> step : options.mavenRuns(Runtime.getRuntime().availableProcessors())) {
-            failed.addAll(runTogether(root, step, nvim));
+            failed.addAll(runTogether(root, step, nvim, options.clipboard()));
         }
         printSkips(root, started);
+        if (!runsClipboardTests(options.clipboard())) {
+            System.out.println("LikeCi: the tests that use this computer's clipboard did not run (--clipboard adds them)");
+        }
         if (!failed.isEmpty()) {
             fail("failed: " + String.join("; ", failed));
         }
@@ -345,17 +364,17 @@ public final class LikeCi {
      * once it has ended and the first one too: two outputs mixed line by line could not be read, and
      * a failure's stack trace would be torn apart.
      */
-    private static List<String> runTogether(Path root, List<String> step, String nvim) throws Exception {
+    private static List<String> runTogether(Path root, List<String> step, String nvim, boolean clipboard) throws Exception {
         List<Process> processes = new ArrayList<>();
         List<Path> logs = new ArrayList<>();
         for (int i = 1; i < step.size(); i++) {
             Path log = root.resolve(LIKE_CI).resolve("beside-" + i + ".log");
             System.out.println("LikeCi: at the same time, its output in " + root.relativize(log) + " and here at the end:");
-            processes.add(start(root, step.get(i), nvim, ProcessBuilder.Redirect.to(log.toFile())));
+            processes.add(start(root, step.get(i), nvim, clipboard, ProcessBuilder.Redirect.to(log.toFile())));
             logs.add(log);
         }
         List<String> failed = new ArrayList<>();
-        if (run(root, step.get(0), nvim) != 0) {
+        if (run(root, step.get(0), nvim, clipboard) != 0) {
             failed.add(step.get(0));
         }
         for (int i = 0; i < processes.size(); i++) {
@@ -371,34 +390,49 @@ public final class LikeCi {
     }
 
     /** Runs the Maven wrapper with {@code arguments} and {@code -Dnvim.path}, its output shown here; its exit status. */
-    private static int run(Path root, String arguments, String nvim) throws Exception {
-        return start(root, arguments, nvim, ProcessBuilder.Redirect.INHERIT).waitFor();
+    private static int run(Path root, String arguments, String nvim, boolean clipboard) throws Exception {
+        return start(root, arguments, nvim, clipboard, ProcessBuilder.Redirect.INHERIT).waitFor();
     }
 
     /** Starts the Maven wrapper with {@code arguments} and {@code -Dnvim.path}, its output and errors going to {@code output}. */
-    private static Process start(Path root, String arguments, String nvim, ProcessBuilder.Redirect output) throws IOException {
+    private static Process start(Path root, String arguments, String nvim, boolean clipboard, ProcessBuilder.Redirect output) throws IOException {
         List<String> command = new ArrayList<>();
+        // The unit module's own runs, the download test and clean open no window and need no display.
+        boolean ui = arguments.equals(UI) || arguments.equals(ALL) || arguments.equals(ALL_BUT_UNIT);
         if (WINDOWS) {
             // .\ as in a shell: cmd does not look in the current folder when
             // NoDefaultCurrentDirectoryInExePath is set, as some shells and tools set it (Claude
             // Code's does). Not root.resolve("mvnw.cmd"): cmd would quote it once the path has a space.
             command.addAll(List.of("cmd", "/c", ".\\mvnw.cmd"));
         } else {
-            // As the Linux build job: the UI tests (and -Pall, which has them) under xvfb-run; the
-            // unit module's own runs, the download test and clean open no window and need no display.
-            boolean ui = arguments.equals(UI) || arguments.equals(ALL) || arguments.equals(ALL_BUT_UNIT);
-            if (ui && System.getProperty("os.name").startsWith("Linux") && onPath("xvfb-run")) {
+            // As the Linux build job: the UI tests (and -Pall, which has them) under xvfb-run.
+            if (ui && onVirtualScreen()) {
                 command.addAll(List.of("xvfb-run", "-a", "-s", SCREEN));
+                // On a Wayland desktop GTK would otherwise take the desktop's screen, and its clipboard.
+                command.addAll(List.of("env", "GDK_BACKEND=x11"));
             } else if (ui && System.getProperty("os.name").startsWith("Linux")) {
                 System.err.println("LikeCi: no xvfb-run, so the UI tests use this desktop (CI uses xvfb-run)");
             }
             command.add("./mvnw");
         }
         command.addAll(List.of(arguments.split(" ")));
+        if (ui && runsClipboardTests(clipboard)) {
+            command.add(CLIPBOARD);
+        }
         command.add("-Dnvim.path=" + nvim);
         System.out.println("LikeCi: " + String.join(" ", command));
         return new ProcessBuilder(command).directory(root.toFile()).inheritIO().redirectErrorStream(true)
                 .redirectOutput(output).start();
+    }
+
+    /** Whether the UI tests run under {@code xvfb-run}: on Linux, where it is installed. */
+    private static boolean onVirtualScreen() {
+        return System.getProperty("os.name").startsWith("Linux") && onPath("xvfb-run");
+    }
+
+    /** Whether {@link #CLIPBOARD} is passed: asked for, or where the clipboard is the tests' own. */
+    private static boolean runsClipboardTests(boolean asked) {
+        return asked || onVirtualScreen();
     }
 
     /**

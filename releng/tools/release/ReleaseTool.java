@@ -61,7 +61,7 @@ import maven.MavenFiles;
  *       Maven plug-in or an action has ({@code Dependencies.java}), and one when the Marketplace
  *       listing's facts differ from the one last submitted ({@code Marketplace.java}); the manual checks due
  *       ({@code ManualChecks.java due}). Then every test on this machine ({@code LikeCi.java
- *       --all --download}, the one run that also tests Get Neovim's real download; another
+ *       --all --download --clipboard}, the one run that also tests Get Neovim's real download; another
  *       {@code tests} setting is checked and warned about, {@link LocalTests}):
  *       the commit that passes is written to {@code .tool-cache/release-tool/tested}, with the setting
  *       the run used ({@link TestedRecord}), and {@code promote} wants it. It prints the same test
@@ -347,7 +347,7 @@ public final class ReleaseTool {
         }
 
         System.out.println();
-        warnIfNoDownload(tests);
+        warnOfMissingTests(tests);
         if (options.noTests()) {
             System.out.println("Local tests skipped (--no-tests); promote will want them.");
         } else if (options.mode() == Ask.Mode.DRY_RUN) {
@@ -366,15 +366,16 @@ public final class ReleaseTool {
                 + Shell.display(List.of("git", "switch", "--detach", head.substring(0, 12))));
         System.out.println("  " + Shell.display(likeCiLine(tests)));
         // Again after LikeCi's thousands of lines, beside the command the other systems run.
-        warnIfNoDownload(tests);
+        warnOfMissingTests(tests);
     }
 
-    /** {@link LocalTests#missingDownload}'s warning, when there is one. */
-    private static void warnIfNoDownload(LocalTests tests) {
+    /** What the {@code tests} setting leaves out of a release's tests, a warning each. */
+    private static void warnOfMissingTests(LocalTests tests) {
         tests.missingDownload().ifPresent(w -> System.out.println("  warning: " + w));
+        tests.missingClipboard().ifPresent(w -> System.out.println("  warning: " + w));
     }
 
-    /** LikeCi with the {@code tests} setting, as a person types it: {@code java releng/tools/ci/LikeCi.java --all --download}. */
+    /** LikeCi with the {@code tests} setting, as a person types it: {@code java releng/tools/ci/LikeCi.java --all --download --clipboard}. */
     private static List<String> likeCiLine(LocalTests tests) {
         List<String> line = new ArrayList<>(List.of("java", "releng/tools/ci/LikeCi.java"));
         line.addAll(tests.args());

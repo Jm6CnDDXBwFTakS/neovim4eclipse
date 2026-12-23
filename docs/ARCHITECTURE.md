@@ -494,7 +494,8 @@ whose copy sends the `eclipse_clipboard_copy` notification and whose paste is th
 `eclipse_clipboard_paste` *request*: Neovim waits for its answer. `core/ClipboardRegisters` maps `"+`
 to the clipboard and `"*` to the primary selection, joins and splits lines, and remembers what Neovim
 copied so that it pastes back with its type (lines, characters, block). `editor/ClipboardBridge`
-reads and writes SWT's `Clipboard` on the UI thread.
+reads and writes SWT's `Clipboard` on the UI thread. Everything in the plug-in that copies or pastes,
+dialogs included, reaches it through `core/SystemClipboard`, where the tests put a clipboard in memory.
 
 A paste is the one place where Neovim waits for Eclipse, and the answer needs the UI thread. So the
 request runs on the RPC thread and waits for the UI thread at most 2 s; after that it answers "nothing

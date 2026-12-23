@@ -21,14 +21,16 @@ import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.widgets.Display;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 
 /**
  * The system clipboard through SWT (the SWT implementation of {@link ClipboardPort}): text yanked in
- * Neovim is copied to it, and Neovim's {@code "+p} and {@code "*p} read it.
+ * Neovim is copied to it, and Neovim's {@code "+p} and {@code "*p} read it. The plug-in reaches it
+ * through {@link SystemClipboard} only.
  *
  * <p><b>Threads.</b> SWT's {@link Clipboard} may only be used on the UI thread, but Neovim's
- * copies and pastes arrive on the RPC thread. A copy is queued ({@code asyncExec}) and returns at
- * once. A paste must return the text, so it queues the read and waits for it, at most
+ * copies and pastes arrive on the RPC thread. A copy from there is queued ({@code asyncExec}) and
+ * returns at once; one from the UI thread itself (a dialog's <em>Copy</em> button) is made at once. A paste must return the text, so it queues the read and waits for it, at most
  * {@value #PASTE_TIMEOUT_MS} ms. The wait is bounded because Neovim waits for the paste too: if the
  * UI thread were itself waiting for Neovim, neither would ever go on. After the timeout the paste
  * returns nothing, Neovim reports an empty register, and both carry on.
@@ -75,7 +77,7 @@ public final class ClipboardBridge implements ClipboardPort {
         return LiveDisplay.find(workbenchDisplay);
     }
 
-    /** Safe from any thread: the SWT work is queued to the UI thread. */
+    /** Safe from any thread: the SWT work is done on the UI thread, queued to it from another. */
     @Override
     public void copy(Selection selection, String text) {
         if (text == null) {
@@ -85,12 +87,12 @@ public final class ClipboardBridge implements ClipboardPort {
         if (display == null) {
             return;
         }
+        if (LiveDisplay.isUiThread(display)) {
+            write(display, selection, text);
+            return;
+        }
         try {
-            display.asyncExec(() -> withClipboard(display, clipboard -> {
-                clipboard.setContents(new Object[] { text }, new TextTransfer[] { TextTransfer.getInstance() },
-                        clipboardType(selection));
-                return null;
-            }));
+            display.asyncExec(() -> write(display, selection, text));
         } catch (SWTException e) {
             LOG.log(Level.FINE, "Clipboard copy failed (display disposed)", e);
         }
@@ -125,6 +127,15 @@ public final class ClipboardBridge implements ClipboardPort {
             LOG.log(Level.FINE, "Clipboard paste failed", e);
         }
         return Optional.empty();
+    }
+
+    /** On the UI thread. */
+    private static void write(Display display, Selection selection, String text) {
+        withClipboard(display, clipboard -> {
+            clipboard.setContents(new Object[] { text }, new TextTransfer[] { TextTransfer.getInstance() },
+                    clipboardType(selection));
+            return null;
+        });
     }
 
     /** On the UI thread: the clipboard's text, or {@code null} if it holds none. */

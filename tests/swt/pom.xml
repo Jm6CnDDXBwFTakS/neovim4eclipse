@@ -164,6 +164,26 @@
               </resources>
             </configuration>
           </execution>
+          <!-- The shared helpers' registration with JUnit: ClipboardForEachTest runs around every test. -->
+          <execution>
+            <id>copy-junit-registration</id>
+            <phase>process-test-resources</phase>
+            <goals>
+              <goal>copy-resources</goal>
+            </goals>
+            <configuration>
+              <outputDirectory>${project.build.testOutputDirectory}</outputDirectory>
+              <resources>
+                <resource>
+                  <directory>${project.basedir}/../io.github.jm6cnddxbwftaks.neovim4eclipse.tests/shared-swt</directory>
+                  <includes>
+                    <include>junit-platform.properties</include>
+                    <include>META-INF/services/*</include>
+                  </includes>
+                </resource>
+              </resources>
+            </configuration>
+          </execution>
         </executions>
       </plugin>
       <plugin>
@@ -171,13 +191,15 @@
         <artifactId>maven-compiler-plugin</artifactId>
         <configuration>
           <!-- The classes under test, one by one (editor/ also holds workbench code), and the util/
-               and core/ classes they use (core/ClipboardPort: the interface ClipboardBridge implements;
+               and core/ classes they use (core/ClipboardPort, core/SystemClipboard: what copies text, and what
+               ClipboardBridge implements;
                core/MouseInput: what NeovimMouse sends; core/UiExecutor: how FoldMirror coalesces its sends). -->
           <includes>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/util/**/*.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/dialogs/**/*.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/core/ClipboardPort.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/core/MouseInput.java</include>
+            <include>io/github/jm6cnddxbwftaks/neovim4eclipse/core/SystemClipboard.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/core/UiExecutor.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/EditorCaret.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/StyledTextCaret.java</include>
@@ -280,6 +302,8 @@
         <configuration>
           <!-- @{argLine} keeps the JaCoCo agent that prepare-agent put there. -->
           <argLine>@{argLine} ${swt.jvmArgs}</argLine>
+          <!-- The tests that use the computer's clipboard, unless -PsystemClipboard (the root pom.xml). -->
+          <excludedGroups>${clipboard.excludedGroups}</excludedGroups>
           <systemPropertyVariables>
             <!-- How long a test waits; see testing/TestWait (the UI test fragment's shared/). -->
             <test.wait.seconds>${test.wait.seconds}</test.wait.seconds>

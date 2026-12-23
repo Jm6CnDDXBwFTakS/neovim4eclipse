@@ -60,13 +60,14 @@ class LikeCiTest {
 
     @Test
     void optionsComeInAnyOrder() {
-        assertEquals(Optional.of(new LikeCi.Options(false, false, false)), LikeCi.Options.parse());
-        assertEquals(Optional.of(new LikeCi.Options(true, false, false)), LikeCi.Options.parse("--all"));
-        assertEquals(Optional.of(new LikeCi.Options(false, true, false)), LikeCi.Options.parse("--clean"));
-        assertEquals(Optional.of(new LikeCi.Options(false, false, true)), LikeCi.Options.parse("--download"));
-        assertEquals(Optional.of(new LikeCi.Options(true, true, false)), LikeCi.Options.parse("--all", "--clean"));
-        assertEquals(Optional.of(new LikeCi.Options(true, true, false)), LikeCi.Options.parse("--clean", "--all"));
-        assertEquals(Optional.of(new LikeCi.Options(true, true, true)), LikeCi.Options.parse("--download", "--clean", "--all"));
+        assertEquals(Optional.of(new LikeCi.Options(false, false, false, false)), LikeCi.Options.parse());
+        assertEquals(Optional.of(new LikeCi.Options(true, false, false, false)), LikeCi.Options.parse("--all"));
+        assertEquals(Optional.of(new LikeCi.Options(false, true, false, false)), LikeCi.Options.parse("--clean"));
+        assertEquals(Optional.of(new LikeCi.Options(false, false, true, false)), LikeCi.Options.parse("--download"));
+        assertEquals(Optional.of(new LikeCi.Options(true, true, false, false)), LikeCi.Options.parse("--all", "--clean"));
+        assertEquals(Optional.of(new LikeCi.Options(true, true, false, false)), LikeCi.Options.parse("--clean", "--all"));
+        assertEquals(Optional.of(new LikeCi.Options(true, true, true, false)), LikeCi.Options.parse("--download", "--clean", "--all"));
+        assertEquals(Optional.of(new LikeCi.Options(true, false, false, true)), LikeCi.Options.parse("--clipboard", "--all"));
     }
 
     /** Only {@code --download} fetches Neovim from GitHub for the test, and it comes last. */
@@ -74,11 +75,11 @@ class LikeCiTest {
     void onlyTheDownloadSwitchRunsTheDownload() {
         for (int processors : List.of(1, 10)) {
             for (boolean all : List.of(false, true)) {
-                List<List<String>> without = new LikeCi.Options(all, false, false).mavenRuns(processors);
+                List<List<String>> without = new LikeCi.Options(all, false, false, false).mavenRuns(processors);
                 assertFalse(without.stream().flatMap(List::stream).anyMatch(LikeCi.DOWNLOAD::equals), "no download in " + without);
                 List<List<String>> with = new ArrayList<>(without);
                 with.add(List.of(LikeCi.DOWNLOAD));
-                assertEquals(with, new LikeCi.Options(all, false, true).mavenRuns(processors));
+                assertEquals(with, new LikeCi.Options(all, false, true, false).mavenRuns(processors));
             }
         }
     }
@@ -90,10 +91,10 @@ class LikeCiTest {
      */
     @Test
     void onlyAllRunsSideBySideAndOnlyWithRoom() {
-        LikeCi.Options all = new LikeCi.Options(true, true, false);
+        LikeCi.Options all = new LikeCi.Options(true, true, false, false);
         assertEquals(List.of(List.of(LikeCi.ALL_BUT_UNIT, LikeCi.UNIT), List.of(LikeCi.TIMED)), all.mavenRuns(4));
         assertEquals(List.of(List.of(LikeCi.ALL)), all.mavenRuns(3));
-        assertEquals(List.of(List.of(LikeCi.UI), List.of(LikeCi.INTEGRATION)), new LikeCi.Options(false, false, false).mavenRuns(10));
+        assertEquals(List.of(List.of(LikeCi.UI), List.of(LikeCi.INTEGRATION)), new LikeCi.Options(false, false, false, false).mavenRuns(10));
     }
 
     /**
@@ -152,17 +153,18 @@ class LikeCiTest {
     }
 
     /**
-     * No routine run has the download, so a release must ask for it: in the Release tool's
+     * No routine run has the download, nor on macOS and Windows the tests that use the computer's
+     * clipboard, so a release must ask for both: in the Release tool's
      * {@code tests} setting, which {@code check} also prints for macOS and Windows, and in those
-     * two systems' cards. Without this check, a lost {@code --download} would go unnoticed.
+     * two systems' cards. Without this check, a lost switch would go unnoticed.
      */
     @Test
-    void aReleaseRunsTheDownload() throws IOException {
+    void aReleaseRunsTheDownloadAndTheClipboardTests() throws IOException {
         // The tracked file only, read with the Release tool's own parsers: a developer's git-ignored
         // local.properties may set another tests value (check then warns), and must not fail this.
         String tests = Settings.of(Files.readString(root().resolve("releng/tools/release/settings.properties"))).get("tests");
         LikeCi.Options options = LocalTests.parse(tests).options();
-        assertTrue(options.all() && options.download(), "tests=" + tests);
+        assertTrue(options.all() && options.download() && options.clipboard(), "tests=" + tests);
 
         String cards = Files.readString(root().resolve("docs/MANUAL_CHECKS.md"));
         for (String card : List.of("### `rl-pall-macos`", "### `rl-pall-windows`")) {
@@ -180,6 +182,7 @@ class LikeCiTest {
         assertEquals(Optional.empty(), LikeCi.Options.parse("--clean", "--clean"));
         assertEquals(Optional.empty(), LikeCi.Options.parse("--all", "--all"));
         assertEquals(Optional.empty(), LikeCi.Options.parse("--download", "--download"));
+        assertEquals(Optional.empty(), LikeCi.Options.parse("--clipboard", "--clipboard"));
         assertEquals(Optional.empty(), LikeCi.Options.parse("--all", "extra"));
     }
 }

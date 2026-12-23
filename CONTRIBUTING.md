@@ -33,7 +33,8 @@ that does not compile included. `--all` runs every test group but one (`-Pall`) 
 machine with four processors or more it runs the unit tests beside the other modules
 ("[What runs at the same time](#what-runs-at-the-same-time)").
 `--download` adds that one, the test that downloads the pinned Neovim from GitHub: only right before a
-release ("The download test", below). `--clean`, alone or with the others, first deletes the build
+release ("The download test", below). `--clipboard` adds the few tests that use the computer's own
+clipboard, on macOS and Windows ("[The clipboard in tests](#the-clipboard-in-tests)"). `--clean`, alone or with the others, first deletes the build
 output, as a runner starts from an empty checkout: use it after a changed method signature or `static final String`, whose
 unchanged callers would otherwise keep the old code. Not while a runtime Eclipse started from the
 IDE is open, since `clean` deletes the `lib/*.jar` it uses.
@@ -56,7 +57,8 @@ Ubuntu (docs/UPGRADING.md, *GitHub Actions and the runner*), the VM moves too.
 java releng/tools/ci/LikeCi.java                # what CI runs, on this machine (before a push)
 java releng/tools/ci/LikeCi.java --all          # every test group but the download test
 java releng/tools/ci/LikeCi.java --all --clean  # the same from an empty build
-java releng/tools/ci/LikeCi.java --all --download   # right before a release: also Get Neovim's real download from GitHub
+java releng/tools/ci/LikeCi.java --all --clipboard   # also the tests that use this computer's clipboard (macOS, Windows)
+java releng/tools/ci/LikeCi.java --all --download --clipboard   # right before a release: also Get Neovim's real download from GitHub
 java releng/tools/ci/LikeCi.java --text-stack   # this machine's fonts and text libraries, as the Build prints the runner's
 ./mvnw verify                                   # plug-in, unit/text/SWT tests, update-site ZIP
 ./mvnw verify -Pui -Dnvim.path=...              # ... and the UI tests (opens an Eclipse window)
@@ -95,7 +97,7 @@ coverage report per module covers all the groups it ran (`tests/unit/target/site
 `util/neovim-downloads.properties` gives), install it and run it: only the archive the data file
 pins, checked before it runs. Its answer changes only with the pin or with that code, so it is not
 in `-Pall`, which runs often: every run would fetch the same archive again. A release runs it once
-on each system, with `LikeCi --all --download`: `Release.java check` does on its machine, and prints
+on each system, with `LikeCi --all --download --clipboard`: `Release.java check` does on its machine, and prints
 that command for the other two. Alone, for example after a change to `util/NeovimDownload`:
 `./mvnw test -f tests/unit/pom.xml -Pnetwork`. Behind a proxy, set
 `JAVA_TOOL_OPTIONS='-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>'`, which reaches the test's
@@ -216,7 +218,7 @@ GitHub Actions ([.github/workflows](.github/workflows)) runs the same commands:
   `neovim4eclipse-<version>.zip`, ready for *Install New Software › Add › Archive* without
   unpacking. Windows and macOS (the `windows` and `macos`
   jobs) run only when a *Run workflow* ticks them: their runners cost 2x and 10x Linux's minutes
-  and can wait long for a machine, and `LikeCi --all --download` runs on all three systems before a
+  and can wait long for a machine, and `LikeCi --all --download --clipboard` runs on all three systems before a
   release.
   Ticking *platforms-only* as well runs just those, for a commit whose Linux jobs already ran
   (with neither system ticked, the run fails at once):
@@ -524,14 +526,30 @@ JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=2 ./mvnw verify -Pui -Dnvim.path=/pat
 "Picked up JAVA_TOOL_OPTIONS" as it starts. For a slow machine, use a Linux or Windows one, or a
 virtual machine with two cores.
 
-### Tests on a virtual machine
+### The clipboard in tests
 
-A few UI tests use the system clipboard: `CommandBoxEndToEndTest.pasteWithTheBoxOpenPastesIntoTheLine`
-and the `+y` and `+p` tests in `EditorEndToEndTest`. With clipboard sharing between a virtual
-machine and its host (as Parallels, VMware, VirtualBox and UTM offer), the host's clipboard can
-replace the test's text before it is pasted, and such a test fails now and then. The paste test's
-message then shows what the clipboard held instead. Turn clipboard sharing off while the tests run,
-or rerun the test.
+The clipboard belongs to the whole computer, and to a virtual machine's host too where they share it
+(Parallels, VMware, VirtualBox and UTM offer that). A test that used it would fail when someone copies
+something meanwhile, and nearly every UI test would replace what you had copied, since each yank and
+`dd` in Neovim is copied. So the tests do not use it:
+
+- The plug-in reaches the clipboard only through `core/SystemClipboard`. Around every test in
+  `tests/swt` and every UI test, `testing/ClipboardForEachTest` puts an empty clipboard in memory there.
+  JUnit applies it by itself; a new test class needs nothing. A test reads or fills the clipboard with
+  the same calls: `SystemClipboard.INSTANCE.copy(Selection.CLIPBOARD, "text")`.
+- A few tests are about the real one: `ClipboardBridgeTest`, and
+  `EditorEndToEndTest.eclipsesPasteKeyWorksWhileEclipseTypes`, since Eclipse's own Paste reads no other.
+  They are tagged `@Tag(ClipboardForEachTest.SYSTEM_CLIPBOARD)` and left out by default.
+
+The tagged tests run:
+
+- on GitHub's runners (`CI=true`), and in `LikeCi` on Linux: `xvfb-run`'s screen has its own clipboard;
+- on macOS and Windows with `LikeCi --clipboard`, which a release runs on each system. Use it too after
+  a change to `ClipboardBridge`. By hand: `-PsystemClipboard` beside `-Pui` or `-Pall`.
+
+While they run, copy nothing, and do not run them at once on two systems that share a clipboard.
+`ClipboardLookupTest` fails if any other source uses SWT's clipboard. It cannot see a test that runs
+Eclipse's own Copy, Cut or Paste in an editor: tag such a test.
 
 ### Real keys and clicks on macOS
 
@@ -924,7 +942,7 @@ release 0.2.3, on `release/0.2.3`:
    Maven, and the libraries, plug-ins and actions, each with the tool that moves it). It lists the manual
    checks this release needs ([docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md)); do them. Then it
    runs every test on this machine, those CI leaves out and the download test included
-   (`LikeCi.java --all --download`; see [Tests
+   (`LikeCi.java --all --download --clipboard`; see [Tests
    on a loaded machine](#tests-on-a-loaded-machine)), and records the commit that passed. It prints
    the same command for macOS and Windows: run it there too.
 2. **prepare**: renames `## [Unreleased]` to `## [0.2.3] - <today, UTC>` under a new, empty
@@ -1001,7 +1019,7 @@ commands. Its commits are in UTC. A `local.properties` beside a `settings.proper
 on one machine (each folder's `local.properties.example` lists the keys): in `releng/tools/common/`,
 a last paragraph for every tool's commits; in `releng/tools/release/`, the local test run (`tests`:
 LikeCi's arguments; `check` refuses one that runs no tests, such as `--text-stack`, and warns,
-before and after the run, when it has no `--download`; the status shows the setting the recorded run
+before and after the run, when it has no `--download` or no `--clipboard`; the status shows the setting the recorded run
 used).
 
 ### By hand
@@ -1013,7 +1031,7 @@ The same steps as commands, for when the tool cannot run. For 0.1.2, released fr
    (`java releng/tools/checks/ManualChecks.java due`) and do them. Run every test:
 
    ```bash
-   java releng/tools/ci/LikeCi.java --all --download
+   java releng/tools/ci/LikeCi.java --all --download --clipboard
    ```
 
    In [CHANGELOG.md](CHANGELOG.md), rename `## [Unreleased]` to `## [0.1.2] - 2026-11-02` (the

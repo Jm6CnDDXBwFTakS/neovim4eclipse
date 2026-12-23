@@ -13,13 +13,13 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.dnd.Clipboard;
-import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort.Selection;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.LayoutCheck;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TextFields;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ProblemReport;
@@ -120,11 +120,6 @@ class ProblemReportDialogTest {
     }
 
     private static String clipboardText() {
-        Clipboard clipboard = new Clipboard(Display.getDefault());
-        try {
-            return (String) clipboard.getContents(TextTransfer.getInstance());
-        } finally {
-            clipboard.dispose();
-        }
+        return SystemClipboard.INSTANCE.paste(Selection.CLIPBOARD).orElse(null);
     }
 }

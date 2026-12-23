@@ -25,6 +25,7 @@ import org.osgi.framework.Version;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.HealthCheck;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.ClipboardBridge;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.EditorAttachManager;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimEditorController;
@@ -91,6 +92,7 @@ public class Activator extends AbstractUIPlugin {
         errorLogHandler.install(PLUGIN_ID);
         Logger.getLogger(PLUGIN_ID).addHandler(recentWarnings);
         applyLogLevel();
+        SystemClipboard.INSTANCE.use(new ClipboardBridge(SwtUiExecutor::workbenchDisplay));
         EditorAttachManager.getInstance().installWorkbenchListeners();
         projectFolderExit = ProjectFolderExit.install(this::currentSession);
         projectFolders = ProjectFolders.install(this::currentSession);
@@ -245,7 +247,7 @@ public class Activator extends AbstractUIPlugin {
             // which editing a runtime file in place does not touch. EarlyStartup's check still decides whether Get Neovim opens at once.
             PluginNeovim.forget();
             session = NeovimSession.start(getNvimExecutable(), List.of(),
-                    new ClipboardBridge(SwtUiExecutor::workbenchDisplay), getBundle().getVersion().toString());
+                    SystemClipboard.INSTANCE, getBundle().getVersion().toString());
             session.setStatusItems(getStatusItems());
             NeovimSession started = session;
             // A :restart past the : line ended that Neovim (core/lua/setup.lua): a new one for the editors.

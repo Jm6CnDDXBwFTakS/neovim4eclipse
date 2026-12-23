@@ -84,6 +84,9 @@
          the jars into plugins/.../lib/ (version-less names, see its pom.xml) and the unit tests
          inherit them through dependencyManagement below. -->
     <msgpack.version>0.9.12</msgpack.version>
+    <!-- The JUnit tag of the tests that use the computer's clipboard, left out unless the
+         systemClipboard profile (below) is on, which names a tag no test has. -->
+    <clipboard.excludedGroups>systemClipboard</clipboard.excludedGroups>
     <junit.version>5.14.5</junit.version>
     <!-- Eclipse's text model jars, for tests/text only (the plug-in gets them from the Eclipse
          release above). They are the versions inside that release: when <eclipse-repo.url>
@@ -383,4 +386,25 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!-- -PsystemClipboard, beside -Pui or -Pall: also the few tests that use the computer's own
+         clipboard (tests/swt and the UI tests, tag systemClipboard). Left out otherwise: they fail when
+         someone copies something meanwhile, and they replace what was copied. On by itself where
+         CI=true, as GitHub's runners set it: nobody copies there. LikeCi passes it with its switch
+         clipboard, and always under xvfb-run, whose screen has a clipboard of its own.
+         CONTRIBUTING.md, "The clipboard in tests". -->
+    <profile>
+      <id>systemClipboard</id>
+      <activation>
+        <property>
+          <name>env.CI</name>
+          <value>true</value>
+        </property>
+      </activation>
+      <properties>
+        <clipboard.excludedGroups>noTestHasThisTag</clipboard.excludedGroups>
+      </properties>
+    </profile>
+  </profiles>
 </project>

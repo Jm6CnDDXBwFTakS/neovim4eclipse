@@ -32,6 +32,7 @@ import org.eclipse.ui.texteditor.ITextEditorActionDefinitionIds;
 import org.eclipse.ui.texteditor.ITextEditorExtension6;
 import org.eclipse.ui.texteditor.IUpdate;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPos;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBuffer;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.EditorWindow;
@@ -41,6 +42,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.IdeAction;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.KeyRouter;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SearchPort;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.VisualSelection;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ViewportPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.BufferSynchronizer;
@@ -1039,15 +1041,8 @@ public final class NeovimEditorController implements AutoCloseable {
         if (closed || styledText.isDisposed()) {
             return;
         }
-        org.eclipse.swt.dnd.Clipboard clipboard = new org.eclipse.swt.dnd.Clipboard(styledText.getDisplay());
-        try {
-            Object text = clipboard.getContents(org.eclipse.swt.dnd.TextTransfer.getInstance());
-            if (text instanceof String pasted && !pasted.isEmpty()) {
-                session.pasteAsync(pasted);
-            }
-        } finally {
-            clipboard.dispose();
-        }
+        SystemClipboard.INSTANCE.paste(ClipboardPort.Selection.CLIPBOARD).filter(text -> !text.isEmpty())
+                .ifPresent(session::pasteAsync);
     }
 
     /**

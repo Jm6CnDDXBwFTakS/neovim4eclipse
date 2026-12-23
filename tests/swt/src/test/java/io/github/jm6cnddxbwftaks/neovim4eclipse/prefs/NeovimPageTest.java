@@ -21,8 +21,6 @@ import java.util.function.Supplier;
 
 import org.eclipse.jface.preference.PreferenceStore;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.dnd.Clipboard;
-import org.eclipse.swt.dnd.TextTransfer;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.FillLayout;
 import org.eclipse.swt.layout.GridData;
@@ -41,6 +39,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort.Selection;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.dialogs.CopyField;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.LayoutCheck;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GetNeovimText;
@@ -170,12 +170,7 @@ class NeovimPageTest {
         assertTrue(line.x > above.x, "the command is indented");
         copy.notifyListeners(SWT.Selection, new Event());
         assertEquals(CopyField.COPIED, copy.getText());
-        Clipboard clipboard = new Clipboard(copy.getDisplay());
-        try {
-            assertEquals(NeovimStatusSection.HELP_COMMAND, clipboard.getContents(TextTransfer.getInstance()));
-        } finally {
-            clipboard.dispose();
-        }
+        assertEquals(Optional.of(NeovimStatusSection.HELP_COMMAND), SystemClipboard.INSTANCE.paste(Selection.CLIPBOARD));
 
         help.notifyListeners(SWT.Selection, new Event());
         assertEquals(List.of(NeovimStatusSection.OWN_NEOVIM_URL), actions.links);

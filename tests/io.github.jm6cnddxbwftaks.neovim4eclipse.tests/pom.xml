@@ -252,7 +252,7 @@
     <ui.skip>true</ui.skip>
     <!-- The JUnit tags run and left out; see the uiHeavyJava profile. Empty: no filter. -->
     <ui.groups></ui.groups>
-    <ui.excludedGroups>gallery,heavyJava,screenshots,timeoutReliant</ui.excludedGroups>
+    <ui.excludedGroups>gallery,heavyJava,screenshots,timeoutReliant,${clipboard.excludedGroups}</ui.excludedGroups>
     <!-- The folder the test Eclipse keeps the plug-in's data in (XDG_DATA_HOME, under neovim-home/data)
          and the only one the tests may change (test.isolated.root, prefs/DedicatedNeovim): target/.
          The gallery and screenshots profiles set it to pictures.home instead. -->
@@ -478,7 +478,8 @@
          as uiHeavyJava) and timeoutReliant. The one left out is in tests/unit, the download of
          Neovim from GitHub (-Pnetwork runs it). "screenshots" and "gallery" stay out too, since
          they are not tests: one rewrites the Marketplace images, the other only draws pictures. Combining the other profiles (-Pui,uiHeavyJava) does not
-         add them up: each sets ui.groups, and the last one wins. Slow; for a release or a big
+         add them up: each sets ui.groups, and the last one wins. The tests that use the
+         computer's clipboard need -PsystemClipboard beside it (the root pom.xml). Slow; for a release or a big
          change, not CI. See CONTRIBUTING.md, "Running every test" (a paragraph under the build commands). -->
     <profile>
       <id>all</id>
@@ -486,7 +487,7 @@
         <ui.skip>${skipTests}</ui.skip>
         <nvim.optional>${skipTests}</nvim.optional>
         <ui.groups></ui.groups>
-        <ui.excludedGroups>gallery,screenshots</ui.excludedGroups>
+        <ui.excludedGroups>gallery,screenshots,${clipboard.excludedGroups}</ui.excludedGroups>
       </properties>
       <build>
         <plugins>
