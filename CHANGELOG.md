@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-23
+
 ### Changed
 
 - The *Get Neovim...* button (on the preference page and in the "Neovim not started" notice) no
