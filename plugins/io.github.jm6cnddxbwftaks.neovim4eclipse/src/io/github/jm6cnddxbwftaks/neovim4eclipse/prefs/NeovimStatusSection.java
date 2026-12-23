@@ -140,8 +140,8 @@ final class NeovimStatusSection {
 
     /** The help's last row: when to name another program, and what it costs. */
     static final String HELP_TAIL = "Use it only where the dedicated Neovim cannot run (a system with no official "
-            + "build), or for a newer Neovim with a security fix you need that \"Get Neovim\" does not offer yet. That "
-            + "program runs unchecked and unsupported, so be sure it is Neovim.";
+            + "build), or for a newer Neovim with a security fix you need that \"Get Neovim\" does not offer yet. "
+            + NeovimOption.UNCHECKED;
 
     /**
      * The room above the help's command and below its link, before halving, over the layout's own

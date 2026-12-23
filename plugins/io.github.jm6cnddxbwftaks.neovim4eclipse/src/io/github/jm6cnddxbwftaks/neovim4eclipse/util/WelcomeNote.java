@@ -140,7 +140,7 @@ public final class WelcomeNote {
                                 "gd and K use Eclipse's Open Declaration and hover. :w, :q, :e and gt act on "
                                         + "Eclipse's editors. The \"+ register is the system clipboard."),
                         new HeadedMessage.Point("Settings",
-                                MENU_PATH_PREFERENCES + ": where nvim is, the toolbar button and the menu, the "
+                                MENU_PATH_PREFERENCES + ": which Neovim runs, the toolbar button and the menu, the "
                                         + "status bar. On Ctrl Keys: which Ctrl+letter keys go to Neovim and "
                                         + "which stay Eclipse's.")),
                 MENU_PATH_WELCOME + " shows this again. Documentation and known limitations are on the "

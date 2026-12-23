@@ -75,8 +75,8 @@ class StartFailureReportTest {
         HeadedMessage message = StartFailureReport.message(NO_DEDICATED, new IOException("x"), List.of(),
                 Optional.empty(), false, NOT_ASKED);
         assertEquals(StartFailureReport.INTRO, message.intro());
-        assertEquals(List.of("Reason", "Fix"), headings(message));
-        Point reason = message.point("Reason").orElseThrow();
+        assertEquals(List.of("Why", "Fix"), headings(message));
+        Point reason = message.point("Why").orElseThrow();
         assertEquals("The dedicated Neovim is not installed.", reason.text());
         assertFalse(reason.hasCopy(), "no program to name");
         Point fix = message.point("Fix").orElseThrow();
@@ -92,9 +92,9 @@ class StartFailureReportTest {
     void aDedicatedNeovimThatIsNotTheReleaseIsTheReasonAndGetNeovimReplacesIt() {
         HeadedMessage message = StartFailureReport.message(NO_DEDICATED, new IOException("x"), List.of(),
                 Optional.of(new PluginNeovim.Unverified(Path.of("/n/la/bin/nvim"))), false, NOT_ASKED);
-        assertEquals(List.of("Reason", "Fix"), headings(message), "no Error row: the reason says it all");
+        assertEquals(List.of("Why", "Fix"), headings(message), "no Error row: the reason says it all");
         assertEquals("The dedicated Neovim's files differ from Neovim " + NeovimVersion.MINIMUM + "'s release. The "
-                + "install may be damaged.", message.point("Reason").orElseThrow().text(),
+                + "install may be damaged.", message.point("Why").orElseThrow().text(),
                 "no version: such an install is not run");
         assertEquals("\"Get Neovim\" replaces it with Neovim " + NeovimVersion.MINIMUM + ".",
                 message.point("Fix").orElseThrow().text());
@@ -108,9 +108,9 @@ class StartFailureReportTest {
     void aMatchingDedicatedNeovimThatFailsShowsTheErrorAndOffersAReinstall() {
         HeadedMessage message = StartFailureReport.message(DEDICATED, wrapped(new TimeoutException()), List.of(),
                 Optional.empty(), true, NOT_ASKED);
-        assertEquals(List.of("Reason", "Error", "Fix"), headings(message));
+        assertEquals(List.of("Why", "Error", "Fix"), headings(message));
         assertEquals("The dedicated Neovim matches Neovim " + NeovimVersion.MINIMUM + "'s release, and it did "
-                + "not start.", message.point("Reason").orElseThrow().text());
+                + "not start.", message.point("Why").orElseThrow().text());
         assertEquals("TimeoutException", message.point("Error").orElseThrow().text());
         Point fix = message.point("Fix").orElseThrow();
         assertEquals("\"Get Neovim\" reinstalls Neovim " + NeovimVersion.MINIMUM + ". The Eclipse Error Log (Window > "
@@ -157,16 +157,16 @@ class StartFailureReportTest {
         String program = "/opt/missing/bin/nvim";
         HeadedMessage message = StartFailureReport.message(new Resolved(program, Kind.MISSING), new IOException("x"),
                 List.of(), Optional.empty(), false, NOT_ASKED);
-        assertEquals(List.of("Program", "Reason", "Fix"), headings(message));
+        assertEquals(List.of("Program", "Why", "Fix"), headings(message));
         assertEquals(program, message.point("Program").orElseThrow().copy());
-        Point reason = message.point("Reason").orElseThrow();
+        Point reason = message.point("Why").orElseThrow();
         assertEquals("The file is missing.", reason.text());
         assertFalse(reason.hasCopy(), "the path is on the Program row");
         Point fix = message.point("Fix").orElseThrow();
         assertEquals("Remove -Dneovim4eclipse.nvim (from the command line or eclipse.ini) and restart Eclipse to use "
                 + "the dedicated Neovim, which can be installed with \"Get Neovim\". Otherwise, set it to a working "
-                + "Neovim " + NeovimVersion.MINIMUM + " or newer. The plug-in runs that program unchecked, so be sure "
-                + "it is Neovim.", fix.text());
+                + "Neovim " + NeovimVersion.MINIMUM + " or newer. That program runs unchecked and unsupported, so be "
+                + "sure it is Neovim.", fix.text());
         assertFalse(fix.hasCopy());
     }
 
@@ -179,30 +179,30 @@ class StartFailureReportTest {
 
     @Test
     void aFolderIsNamedAsNotAProgram() {
-        assertEquals(List.of("Reason: It is a folder, not a program."), said(Kind.FOLDER, NOT_ASKED));
+        assertEquals(List.of("Why: It is a folder, not a program."), said(Kind.FOLDER, NOT_ASKED));
     }
 
     @Test
     void aRelativePathIsNamedAsNotAbsolute() {
-        assertEquals(List.of("Reason: The path is not absolute."), said(Kind.NOT_ABSOLUTE, NOT_ASKED));
+        assertEquals(List.of("Why: The path is not absolute."), said(Kind.NOT_ABSOLUTE, NOT_ASKED));
     }
 
     @Test
     void aProgramWithoutANeovimVersionIsNamedSoAndTheErrorFollows() {
-        assertEquals(List.of("Reason: It reports no Neovim version.", "Error: error=193, not valid"),
+        assertEquals(List.of("Why: It reports no Neovim version.", "Error: error=193, not valid"),
                 said(Kind.PROGRAM, wrapped(new IOException("error=193, not valid")), p -> null));
     }
 
     @Test
     void anOldNeovimIsNamedWithItsVersion() {
-        assertEquals(List.of("Reason: It is Neovim 0.12.4. Neovim for Eclipse needs " + NeovimVersion.MINIMUM
+        assertEquals(List.of("Why: It is Neovim 0.12.4. Neovim for Eclipse needs " + NeovimVersion.MINIMUM
                 + " or newer."), said(Kind.PROGRAM, p -> new NeovimVersion(0, 12, 4)));
     }
 
     @Test
     void aCurrentNeovimThatFailsIsNamedWithItsVersionAndTheErrorFollows() {
         NeovimVersion current = NeovimVersion.MINIMUM;
-        assertEquals(List.of("Reason: It is Neovim " + current + ", and it did not start.", "Error: TimeoutException"),
+        assertEquals(List.of("Why: It is Neovim " + current + ", and it did not start.", "Error: TimeoutException"),
                 said(Kind.PROGRAM, wrapped(new TimeoutException()), p -> current));
     }
 
@@ -244,12 +244,12 @@ class StartFailureReportTest {
         return message.points().stream().map(Point::heading).toList();
     }
 
-    /** The Reason and any Error row for a program of this kind, each as {@code "heading: text"}. */
+    /** The Why and any Error row for a program of this kind, each as {@code "heading: text"}. */
     private static List<String> said(Kind kind, Throwable error, Function<Path, NeovimVersion> versionOf) {
         Resolved resolved = new Resolved(Path.of("/opt/nvim/bin/nvim").toString(), kind);
         return StartFailureReport.message(resolved, error, List.of(), Optional.empty(), false, versionOf).points()
                 .stream()
-                .filter(p -> p.heading().equals("Reason") || p.heading().equals("Error"))
+                .filter(p -> p.heading().equals("Why") || p.heading().equals("Error"))
                 .map(p -> p.heading() + ": " + p.text()).toList();
     }
 

@@ -27,7 +27,7 @@ import java.util.List;
  *
  *   Link     Copy it into a browser.
  *            [https://www.virustotal.com/gui/file/2e58d259...] (Copy)
- *   Reason   Could not launch external web browser for /Applications/Safari.app. Check the Web
+ *   Why      Could not launch external web browser for /Applications/Safari.app. Check the Web
  *            Browser preferences.
  *   Fix      Choose a browser in Window &gt; Preferences &gt; General &gt; Web Browser. ...
  * </pre>
@@ -61,7 +61,7 @@ public final class LinkNotOpened {
         String why = reason == null || reason.isBlank() ? "Eclipse gave no reason." : reason.strip();
         return new HeadedMessage("Eclipse could not open its web browser for this link.", List.of(
                 new HeadedMessage.Point("Link", "Copy it into a browser.").withCopy(url.toString()),
-                new HeadedMessage.Point("Reason", why),
+                new HeadedMessage.Point("Why", why),
                 new HeadedMessage.Point("Fix", fix)), "");
     }
 }

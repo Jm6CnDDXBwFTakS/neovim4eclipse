@@ -41,7 +41,7 @@ class GetNeovimTextTest {
         Point ini = m.points().get(m.points().size() - 2);
         assertEquals("or add this line after -vmargs in eclipse.ini:", ini.text());
         assertEquals(NeovimOption.iniLine(NeovimOption.exampleProgram()), ini.copy());
-        assertEquals("It is run unchecked, so be sure it is Neovim.", m.points().get(m.points().size() - 1).text());
+        assertEquals("That program runs unchecked and unsupported, so be sure it is Neovim.", m.points().get(m.points().size() - 1).text());
     }
 
     /** Opened by the user (menu, preference page): no Why, and no Instead nudging away from the default. */
@@ -149,7 +149,7 @@ class GetNeovimTextTest {
                 + "with:", point(m, "Instead").text());
         assertEquals("-vmargs -Dneovim4eclipse.nvim=/usr/bin/nvim", point(m, "Instead").copy());
         assertEquals("-Dneovim4eclipse.nvim=/usr/bin/nvim", m.points().get(1).copy(), "the eclipse.ini line");
-        assertEquals("It is run unchecked, so be sure it is Neovim.", m.points().get(2).text());
+        assertEquals("That program runs unchecked and unsupported, so be sure it is Neovim.", m.points().get(2).text());
     }
 
     @Test

@@ -20,11 +20,12 @@ public class DetachHandler extends AbstractHandler {
     public Object execute(ExecutionEvent event) throws ExecutionException {
         IWorkbenchWindow window = HandlerUtil.getActiveWorkbenchWindow(event);
         if (EditorAttachManager.getInstance().getActiveController() == null) {
-            MessageDialog.openInformation(window.getShell(), "Neovim", "Nothing attached.");
+            MessageDialog.openInformation(window.getShell(), "Neovim", "Neovim is not attached to this editor.");
             return null;
         }
         EditorAttachManager.getInstance().detach();
-        MessageDialog.openInformation(window.getShell(), "Neovim", "Detached.");
+        MessageDialog.openInformation(window.getShell(), "Neovim",
+                "Neovim is detached from this editor. To attach it again: Neovim > Attach Neovim.");
         return null;
     }
 }

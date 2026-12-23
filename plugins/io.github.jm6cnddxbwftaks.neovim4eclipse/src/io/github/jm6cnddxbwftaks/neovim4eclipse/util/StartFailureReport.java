@@ -65,16 +65,15 @@ public final class StartFailureReport {
      * The fix when the startup option {@code -Dneovim4eclipse.nvim} ({@link NeovimOption}) names a
      * program: the dedicated Neovim (installed, or "Get Neovim" installs it), or a working Neovim of
      * the user's own, with the warning that the plug-in runs that program ({@code --version}, then
-     * {@code --embed}) without checking what it is. "Unchecked", as the Get Neovim dialogs say of a
-     * Neovim of the user's own: no tree hash, unlike the dedicated one. The option is read when
-     * Eclipse starts, so removing it needs a restart, which the text says.
+     * {@code --embed}) without checking what it is ({@link NeovimOption#UNCHECKED}). The option is
+     * read when Eclipse starts, so removing it needs a restart, which the text says.
      */
     static String programFix(boolean dedicatedVerified) {
         return "Remove -D" + NeovimOption.PROPERTY + " (from the command line or eclipse.ini) and restart Eclipse "
                 + "to use the dedicated Neovim, which "
                 + (dedicatedVerified ? "is installed." : "can be installed with \"Get Neovim\".")
-                + " Otherwise, set it to a working Neovim " + NeovimVersion.MINIMUM + " or newer. The plug-in runs that "
-                + "program unchecked, so be sure it is Neovim.";
+                + " Otherwise, set it to a working Neovim " + NeovimVersion.MINIMUM + " or newer. "
+                + NeovimOption.UNCHECKED;
     }
 
     /** The fix when the dedicated Neovim matches the release and still did not start. */
@@ -123,7 +122,7 @@ public final class StartFailureReport {
     /**
      * The notice's parts, which {@code dialogs/HeadedMessageDialog} lays out as the welcome and Get
      * Neovim's dialogs are ({@link HeadedMessage}): for a program the option names a <i>Program</i>
-     * row with its path, then a <i>Reason</i>, an <i>Error</i> where only the innermost error can say
+     * row with its path, then a <i>Why</i>, an <i>Error</i> where only the innermost error can say
      * more, a <i>Fix</i>, and, if the plug-in's folder holds entries it no longer uses, an
      * <i>Unused</i> point, one row per entry, each its full path with Copy ({@code [..]} below is a
      * field with Copy). Each sentence states one fact. What the option names
@@ -138,7 +137,7 @@ public final class StartFailureReport {
      * <pre>
      *   Neovim for Eclipse could not start Neovim. Editors keep their normal Eclipse keys.
      *
-     *   Reason   The dedicated Neovim is not installed.
+     *   Why      The dedicated Neovim is not installed.
      *   Fix      "Get Neovim" installs Neovim X.Y.Z into the plug-in's folder. It downloads the
      *            release from github.com, or takes a release archive file.
      *            [/home/you/.local/share/neovim4eclipse-plugin/neovim]
@@ -151,11 +150,11 @@ public final class StartFailureReport {
      *
      * <pre>
      *   Program  [/opt/nvim/bin/nvim]
-     *   Reason   It is Neovim 0.11.2. Neovim for Eclipse needs X.Y.Z or newer.
+     *   Why      It is Neovim 0.11.2. Neovim for Eclipse needs X.Y.Z or newer.
      *   Fix      Remove -Dneovim4eclipse.nvim (from the command line or eclipse.ini) and restart
      *            Eclipse to use the dedicated Neovim, which can be installed with "Get Neovim".
-     *            Otherwise, set it to a working Neovim X.Y.Z or newer. The plug-in runs that program
-     *            unchecked, so be sure it is Neovim.
+     *            Otherwise, set it to a working Neovim X.Y.Z or newer. That program runs unchecked
+     *            and unsupported, so be sure it is Neovim.
      * </pre>
      *
      * Before, the notice was one block of text, in which the folder and the error ran into the advice,
@@ -186,7 +185,7 @@ public final class StartFailureReport {
         if (!blank) {
             points.add(new Point("Program", "").withCopy(resolved.command()));
         }
-        points.add(new Point("Reason", reason.text()));
+        points.add(new Point("Why", reason.text()));
         if (reason.showError()) {
             points.add(new Point("Error", rootMessage(error)));
         }

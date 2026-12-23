@@ -23,7 +23,7 @@ class LinkNotOpenedTest {
                 true);
         assertEquals(LINK.toString(), message.point("Link").orElseThrow().copy());
         assertEquals("Could not launch external web browser for /Applications/Safari.app. Check the Web Browser "
-                + "preferences.", message.point("Reason").orElseThrow().text());
+                + "preferences.", message.point("Why").orElseThrow().text());
         assertTrue(message.point("Fix").orElseThrow().text().startsWith(
                 "Choose a browser in Window > Preferences > General > Web Browser."));
     }
@@ -38,9 +38,9 @@ class LinkNotOpenedTest {
 
     @Test
     void noReasonSaysSoInsteadOfNull() {
-        assertEquals("Eclipse gave no reason.", LinkNotOpened.message(LINK, null, false).point("Reason")
+        assertEquals("Eclipse gave no reason.", LinkNotOpened.message(LINK, null, false).point("Why")
                 .orElseThrow().text());
-        assertEquals("Eclipse gave no reason.", LinkNotOpened.message(LINK, "  ", false).point("Reason")
+        assertEquals("Eclipse gave no reason.", LinkNotOpened.message(LINK, "  ", false).point("Why")
                 .orElseThrow().text());
     }
 

@@ -40,6 +40,14 @@ public final class NeovimOption {
     /** The system property's name. */
     public static final String PROPERTY = "neovim4eclipse.nvim";
 
+    /**
+     * What every place that offers the option says of the program it names: Get Neovim's dialogs, the
+     * "Neovim not started" notice ({@link StartFailureReport}) and the preference page's help. One
+     * sentence, so they cannot come to say different things. "Unchecked": no tree hash, unlike the
+     * dedicated Neovim. "Unsupported": the plug-in is tested with the dedicated one only.
+     */
+    public static final String UNCHECKED = "That program runs unchecked and unsupported, so be sure it is Neovim.";
+
     private NeovimOption() {
     }
 
@@ -99,7 +107,7 @@ public final class NeovimOption {
      *            [-vmargs -Dneovim4eclipse.nvim=/path/to/nvim]   (Copy)
      *            or add this line after -vmargs in eclipse.ini:
      *            [-Dneovim4eclipse.nvim=/path/to/nvim]           (Copy)
-     *            It is run unchecked, so be sure it is Neovim.
+     *            That program runs unchecked and unsupported, so be sure it is Neovim.
      * </pre>
      *
      * @param heading the first row's heading ({@code Instead})

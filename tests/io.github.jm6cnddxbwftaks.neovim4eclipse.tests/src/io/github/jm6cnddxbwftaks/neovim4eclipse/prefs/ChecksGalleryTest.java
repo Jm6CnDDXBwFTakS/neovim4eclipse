@@ -249,7 +249,7 @@ class ChecksGalleryTest {
 
     /**
      * The "Neovim not started" notice and the preference page's note for a value the option refuses.
-     * The notice and the page say it in their own words ({@code StartFailureReport}'s Reason, the
+     * The notice and the page say it in their own words ({@code StartFailureReport}'s Why, the
      * note of {@code NvimProbe}), so each picture has its caption. The two show different states on
      * purpose: the notice is given the dedicated Neovim as installed, to show it without the
      * Get Neovim button; the page probes the tests' plug-in folder, which holds none, so it shows it.
@@ -260,7 +260,7 @@ class ChecksGalleryTest {
                 StartFailureReport.message(new Resolved(value, kind), new IOException("Cannot run program"),
                         List.of(), Optional.empty(), true, path -> null),
                 List.of("Open Preferences", "Close"),
-                "Program row with the value to copy; Reason: " + noticeReason + "; Fix: remove "
+                "Program row with the value to copy; Why: " + noticeReason + "; Fix: remove "
                         + "-Dneovim4eclipse.nvim to use the dedicated Neovim, \"which is installed\" (given so "
                         + "here: no Get Neovim button).");
         group("refused", "Preference page: " + name, value, ChecksGalleryTest::withoutLeftovers,

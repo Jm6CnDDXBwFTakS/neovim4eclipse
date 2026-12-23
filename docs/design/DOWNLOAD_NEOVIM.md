@@ -84,9 +84,9 @@ without a heading, which continues the point above).
 with *Why* ("The dedicated Neovim is not installed. Neovim for Eclipse will only run with the
 dedicated Neovim; until it is installed or replaced, ...") and ends with *Instead*: cancel and start
 Eclipse with `-vmargs -Dneovim4eclipse.nvim=/path/to/nvim` (or the line in `eclipse.ini`), run
-unchecked, "so be sure it is Neovim" (section 8). "Only" because nothing is searched, so an
-installed `/usr/bin/nvim` is not picked up; "runs only this Neovim" read as if no other Neovim
-could be used at all. *Instead* shows only then, not when the user opens Get Neovim from the menu
+unchecked and unsupported, "so be sure it is Neovim" (section 8). "Only" because nothing is
+searched, so an installed `/usr/bin/nvim` is not picked up; "runs only this Neovim" read as if no
+other Neovim could be used at all. *Instead* shows only then, not when the user opens Get Neovim from the menu
 or the preference page: they chose to install, and the dedicated Neovim is the default. Text only,
 no third button. The command is in a *Copy* field rather than in the wrapped text, where it broke
 at the `/` of its path.

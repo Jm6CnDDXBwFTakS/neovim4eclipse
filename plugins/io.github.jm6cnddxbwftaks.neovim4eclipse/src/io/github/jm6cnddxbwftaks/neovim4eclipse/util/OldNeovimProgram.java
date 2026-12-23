@@ -18,8 +18,8 @@ import java.util.Optional;
  * shows it and then removes the value, so it never shows again. Example:
  *
  * <pre>
- *   The Neovim program preference is gone: Neovim for Eclipse no longer reads it, and runs the
- *   dedicated Neovim, which it checks at every start. Most setups need nothing more.
+ *   The Neovim program preference is gone. Neovim for Eclipse now runs the dedicated Neovim, and
+ *   checks it at every start. Most setups need nothing more.
  *
  *   Was      [/usr/local/bin/nvim] (Copy)
  *   Instead  Only if you named that program yourself and need it (no official build for your
@@ -87,9 +87,8 @@ public final class OldNeovimProgram {
         points.addAll(NeovimOption.rows("Instead", "Only if you named that program yourself and need it (no official "
                 + "build for your system, or a security fix you need that \"Get Neovim\" does not offer yet), start "
                 + "Eclipse with:", program, null));
-        return Optional.of(new HeadedMessage("The Neovim program preference is gone: Neovim for Eclipse no longer "
-                + "reads it, and runs the dedicated Neovim, which it checks at every start. Most setups need nothing "
-                + "more.", points, "That program runs unchecked and unsupported. This note shows once; the old "
+        return Optional.of(new HeadedMessage("The Neovim program preference is gone. Neovim for Eclipse now runs "
+                + "the dedicated Neovim, and checks it at every start. Most setups need nothing more.", points, "That program runs unchecked and unsupported. This note shows once; the old "
                 + "setting is removed."));
     }
 

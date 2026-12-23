@@ -43,9 +43,6 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage.Point;
  */
 public final class GetNeovimText {
 
-    /** The last row after the lines that name a Neovim of one's own ({@link NeovimOption#rows}). */
-    static final String UNCHECKED = "It is run unchecked, so be sure it is Neovim.";
-
     /**
      * The host GitHub sends the download from, {@code release-assets.githubusercontent.com}, for a
      * wrapped label: its hyphen is the non-breaking one (U+2011), which looks the same. Why: a line may
@@ -98,7 +95,7 @@ public final class GetNeovimText {
      *            [-vmargs -Dneovim4eclipse.nvim=/path/to/nvim] (Copy)
      *            or add this line after -vmargs in eclipse.ini:
      *            [-Dneovim4eclipse.nvim=/path/to/nvim] (Copy)
-     *            It is run unchecked, so be sure it is Neovim.
+     *            That program runs unchecked and unsupported, so be sure it is Neovim.
      * </pre>
      *
      * <p>Why "only run with the dedicated Neovim": nothing is searched (not the PATH), so a Neovim
@@ -133,7 +130,7 @@ public final class GetNeovimText {
             // The command in a Copy field of its own, as in the old-setting note: wrapped in the
             // sentence it broke at the "/" of its path.
             points.addAll(NeovimOption.rows("Instead", "To use a Neovim of your own, cancel and start Eclipse with:",
-                    NeovimOption.exampleProgram(), UNCHECKED));
+                    NeovimOption.exampleProgram(), NeovimOption.UNCHECKED));
         }
         return new HeadedMessage(
                 "Install the dedicated Neovim " + release.version() + " for " + archive.platform().describe() + "?",
@@ -239,7 +236,7 @@ public final class GetNeovimText {
      */
     private static List<Point> ownNeovim(NeovimVersion version) {
         return NeovimOption.rows("Instead", "Install Neovim " + version + " or newer from your system's packages, "
-                + "and start Eclipse with:", "/usr/bin/nvim", UNCHECKED);
+                + "and start Eclipse with:", "/usr/bin/nvim", NeovimOption.UNCHECKED);
     }
 
     /** The VirusTotal page for a hash, which the user may open to see others' scans of the archive. */

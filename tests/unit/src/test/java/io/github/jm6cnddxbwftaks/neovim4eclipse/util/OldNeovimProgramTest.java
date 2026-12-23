@@ -34,8 +34,8 @@ class OldNeovimProgramTest {
     @Test
     void aStoredProgramIsShownWithTheLineToUseInstead() {
         HeadedMessage m = OldNeovimProgram.message(" /usr/local/bin/nvim ", "", false).orElseThrow();
-        assertEquals("The Neovim program preference is gone: Neovim for Eclipse no longer reads it, and runs the "
-                + "dedicated Neovim, which it checks at every start. Most setups need nothing more.", m.intro());
+        assertEquals("The Neovim program preference is gone. Neovim for Eclipse now runs the dedicated Neovim, "
+                + "and checks it at every start. Most setups need nothing more.", m.intro());
         assertEquals(List.of("Was", "Instead", ""), m.points().stream().map(Point::heading).toList());
         assertEquals("/usr/local/bin/nvim", m.point("Was").orElseThrow().copy());
         Point instead = m.point("Instead").orElseThrow();
