@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +28,8 @@ class CaretSyncTest {
     /** Records cursor moves as "async line:byteCol" or "now line:byteCol". */
     private static final class RecordingCursor implements CursorPort {
         final List<String> moves = new ArrayList<>();
+        /** Runs inside each {@link #setCursor}: what Neovim reports for it, or a failure. */
+        Runnable duringSetCursor = () -> { };
 
         @Override
         public void setCursorAsync(int line1Based, int col0Based) {
@@ -36,6 +39,7 @@ class CaretSyncTest {
         @Override
         public void setCursor(int line1Based, int col0Based) {
             moves.add("now " + line1Based + ":" + col0Based);
+            duringSetCursor.run();
         }
     }
 
@@ -135,7 +139,7 @@ class CaretSyncTest {
         RecordingCursor cursor = new RecordingCursor();
         CaretSync other = new CaretSync(placed, cursor, UiExecutor.IMMEDIATE, () -> doc, () -> true, () -> false);
         try {
-            other.sendEclipseCaretNow();
+            other.pushThenPlaceCursor(() -> { });
             assertEquals(List.of("now 2:0"), cursor.moves);
         } finally {
             other.dispose();
@@ -156,12 +160,76 @@ class CaretSyncTest {
         assertEquals(List.of(), neovim.moves);
     }
 
+    // ---- a push of Eclipse's own change (pushThenPlaceCursor) ----
+
     @Test
-    void sendEclipseCaretNowUsesTheBlockingCall() {
+    void afterAPushNeovimsCursorIsPlacedAtTheCaret() {
         caret.userMovesTo(2, 3);
         neovim.moves.clear();
-        sync.sendEclipseCaretNow();
-        assertEquals(List.of("now 2:3"), neovim.moves);
+        sync.pushThenPlaceCursor(() -> neovim.moves.add("push"));
+        assertEquals(List.of("push", "now 2:3"), neovim.moves); // the blocking call, after the push
+    }
+
+    /**
+     * Eclipse's undo brings back line 1 above Neovim's cursor, which the push moves down to line 2.
+     * Neovim's report of that comes before the caret is read. Followed, it sent the cursor to line 2
+     * for good, and the next {@code dd} deleted the wrong line.
+     */
+    @Test
+    void theReportOfACursorThePushMovedDoesNotMoveTheCaretFirst() {
+        caret.userMovesTo(1, 0);
+        neovim.moves.clear();
+        sync.pushThenPlaceCursor(() -> sync.onNeovimCursor(new CursorPos(2, 0)));
+        assertEquals(List.of("now 1:0"), neovim.moves);
+        caret.assertCaretPosition(1, 0);
+    }
+
+    /** The caret is after "alpha"; in normal mode Neovim's cursor goes on its last letter. */
+    @Test
+    void whereNeovimPutsThePlacedCursorOnItsLineIsFollowed() {
+        caret.userMovesTo(1, 5);
+        neovim.duringSetCursor = () -> sync.onNeovimCursor(new CursorPos(1, 4));
+        sync.pushThenPlaceCursor(() -> sync.onNeovimCursor(new CursorPos(2, 4)));
+        caret.assertCaretPosition(1, 4);
+    }
+
+    /**
+     * The push shortens the line, so Neovim's cursor is on its last letter already when it is placed
+     * after it: it stays there, and Neovim reports nothing more.
+     */
+    @Test
+    void aReportOfThePlacedLineFromThePushItselfIsFollowedToo() {
+        caret.userMovesTo(1, 5);
+        sync.pushThenPlaceCursor(() -> sync.onNeovimCursor(new CursorPos(1, 4)));
+        caret.assertCaretPosition(1, 4);
+    }
+
+    @Test
+    void whenTheCursorCannotBePlacedTheCaretGoesWhereNeovimsCursorIs() {
+        caret.userMovesTo(1, 0);
+        neovim.duringSetCursor = () -> {
+            throw new IllegalStateException("Neovim did not answer");
+        };
+        sync.pushThenPlaceCursor(() -> sync.onNeovimCursor(new CursorPos(2, 0)));
+        caret.assertCaretPosition(2, 0);
+    }
+
+    @Test
+    void afterAPushThatFailsNeovimsReportsAreFollowedAgain() {
+        assertThrows(IllegalStateException.class, () -> sync.pushThenPlaceCursor(() -> {
+            throw new IllegalStateException("the push failed");
+        }));
+        sync.onNeovimCursor(new CursorPos(2, 1));
+        caret.assertCaretPosition(2, 1);
+    }
+
+    /** The editor attaches again (on the UI thread) while one of its pushes runs: the attach's wait goes on. */
+    @Test
+    void theEndOfAPushDoesNotEndAnAttachPushsWait() {
+        caret.userMovesTo(3, 2);
+        sync.pushThenPlaceCursor(sync::ignoreNeovimCursor);
+        sync.onNeovimCursor(new CursorPos(1, 0));
+        caret.assertCaretPosition(3, 2);
     }
 
     @Test

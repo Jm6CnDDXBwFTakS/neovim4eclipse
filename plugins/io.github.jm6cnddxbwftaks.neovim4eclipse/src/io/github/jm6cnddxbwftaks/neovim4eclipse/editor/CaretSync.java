@@ -43,6 +43,13 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.DocumentPush;
  * Neovim while Eclipse types, so such a report is only that echo. At {@code Esc} the text is pushed
  * and Neovim's cursor is right again.
  *
+ * <p><b>While a change of Eclipse's is pushed, they are held back</b> ({@link #pushThenPlaceCursor}).
+ * Lines written above Neovim's cursor push it down, and Neovim reports the new place. Example:
+ * {@code ggdd}, then Eclipse's undo: the line comes back above Neovim's cursor, which is then on
+ * line 2, while Eclipse's caret is on the restored line 1. Followed, the report would move the caret
+ * to line 2 just before it is read to say where Neovim's cursor belongs, and the next {@code dd}
+ * would delete the wrong line.
+ *
  * <p>Neovim columns are UTF-8 bytes, Eclipse columns UTF-16 chars; {@link DocumentPositions}
  * converts between them. The caret is seen through {@link EditorCaret}, in document offsets (the
  * widget's own offsets leave out folded code), so this class is tested without a widget. Created
@@ -70,6 +77,16 @@ final class CaretSync implements DocumentPush.Caret {
      * caret stays put meanwhile"): Neovim's reports until then are of a cursor about to move.
      */
     private volatile boolean placingNeovimCursor;
+    /** Guards {@link #pushingEclipseChange} and {@link #heldReport}: the reader thread reports meanwhile. */
+    private final Object pushLock = new Object();
+    /**
+     * Set while a change of Eclipse's is pushed and Neovim's cursor placed after it
+     * ({@link #pushThenPlaceCursor}). Not {@link #placingNeovimCursor}: an attach may set that one
+     * on the UI thread while such a push still runs, and the end of this push must not clear it.
+     */
+    private boolean pushingEclipseChange;
+    /** The newest report that came while {@link #pushingEclipseChange}, or {@code null}. */
+    private CursorPos heldReport;
     /** Set while a caret change from Neovim is applied, so the listener does not echo it back. */
     private volatile boolean applyingFromNeovim;
 
@@ -113,11 +130,18 @@ final class CaretSync implements DocumentPush.Caret {
 
     /**
      * A cursor Neovim reported (after a key, or a {@code CursorMoved}/{@code CursorMovedI} event):
-     * moves the caret there, unless Eclipse is typing (see the class comment). Any thread.
+     * moves the caret there, unless Eclipse is typing or one of its changes is being pushed (see
+     * the class comment). Any thread.
      */
     void onNeovimCursor(CursorPos pos) {
         if (eclipseTyping.getAsBoolean() || placingNeovimCursor) {
             return;
+        }
+        synchronized (pushLock) {
+            if (pushingEclipseChange) {
+                heldReport = pos;
+                return;
+            }
         }
         showNeovimCursor(pos);
     }
@@ -194,15 +218,50 @@ final class CaretSync implements DocumentPush.Caret {
     }
 
     /**
-     * Moves Neovim's cursor to {@link #cursorModelOffset()} now: a push of Eclipse's change can move
-     * Neovim's cursor (lines inserted above it push it down) without moving Eclipse's caret.
-     * Blocking: the session's input thread only. The caret is read on the UI thread, which waits
-     * until Eclipse has finished what it is doing (an undo changes the document first and selects
-     * after).
+     * Runs {@code push}, which gives Neovim a change Eclipse made, then moves Neovim's cursor to
+     * {@link #cursorModelOffset()}: the push can move that cursor (lines inserted above it push it
+     * down) without moving Eclipse's caret. Until the cursor is placed the caret follows no report
+     * of Neovim's, so the caret read here is the one Eclipse's change left (see the class comment).
+     * Blocking: the session's input thread only.
      */
-    void sendEclipseCaretNow() {
+    void pushThenPlaceCursor(Runnable push) {
+        synchronized (pushLock) {
+            pushingEclipseChange = true;
+            heldReport = null;
+        }
+        CursorPos placed = null;
+        try {
+            push.run();
+            placed = placeNeovimCursor();
+        } finally {
+            synchronized (pushLock) { // a newer report waits, so it is followed after the held one
+                CursorPos held = heldReport;
+                heldReport = null;
+                pushingEclipseChange = false;
+                // A report of another line than the placed one is of the push, and out of date. One
+                // of the same line can be where Neovim put the placed cursor: with the caret after a
+                // line's last letter, Neovim's cursor goes on that letter in normal mode, and the
+                // caret follows. It can have come before the placing, and be the only one: when the
+                // push itself moved the cursor to that letter, placing it there again moves nothing,
+                // and Neovim reports nothing more. If nothing was placed, the caret goes where
+                // Neovim's cursor is.
+                if (held != null && (placed == null || held.line1Based() == placed.line1Based())) {
+                    onNeovimCursor(held);
+                }
+            }
+        }
+    }
+
+    /**
+     * Moves Neovim's cursor to {@link #cursorModelOffset()} now. The caret is read on the UI thread,
+     * which waits until Eclipse has finished what it is doing (an undo changes the document first
+     * and selects after).
+     *
+     * @return where the cursor was placed, or {@code null} if it was not
+     */
+    private CursorPos placeNeovimCursor() {
         if (disposed || !ui.isAvailable()) {
-            return;
+            return null;
         }
         int[][] lineCol = new int[1][];
         ui.syncExec(() -> {
@@ -212,12 +271,14 @@ final class CaretSync implements DocumentPush.Caret {
             }
         });
         if (lineCol[0] == null) {
-            return;
+            return null;
         }
         try {
             session.setCursor(lineCol[0][0], lineCol[0][1]);
+            return new CursorPos(lineCol[0][0], lineCol[0][1]);
         } catch (Exception e) {
             LOG.log(Level.FINE, "Eclipse→Neovim cursor after a push failed", e);
+            return null;
         }
     }
 

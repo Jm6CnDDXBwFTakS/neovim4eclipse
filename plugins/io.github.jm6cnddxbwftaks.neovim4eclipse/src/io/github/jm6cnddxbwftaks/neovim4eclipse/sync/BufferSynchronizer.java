@@ -81,8 +81,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     private volatile Runnable caretRestorer;
     /** When Eclipse's own document changes are pushed (see {@link #pushLocalChanges}); {@code null}: never. */
     private volatile BooleanSupplier localPushGate;
-    /** Runs on the session's input thread after each such push (see {@link #pushLocalChanges}). */
-    private volatile Runnable afterLocalPush;
+    /** Runs each such push, on the session's input thread (see {@link #pushLocalChanges}). */
+    private volatile Consumer<Runnable> localPushRunner = Runnable::run;
     /** A push of Eclipse's own changes is queued and has not read the document yet. */
     private final AtomicBoolean localPushPending = new AtomicBoolean(false);
     private final IDocumentListener localChangeListener = new IDocumentListener() {
@@ -188,19 +188,21 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * input thread, and it reads the document when it runs. Being queued there also orders it
      * before any key typed afterward.
      *
-     * <p>After the push, {@code afterPush} runs on the input thread. The editor uses it to move
-     * Neovim's cursor to Eclipse's caret: Eclipse's undo puts the caret on the line it brings back,
-     * but inserting that line above Neovim's cursor moves the cursor one line down.
+     * <p>{@code runner} is given each push to run, so that it can act before and after it. The
+     * editor uses it to move Neovim's cursor to Eclipse's caret ({@code CaretSync.pushThenPlaceCursor}):
+     * Eclipse's undo puts the caret on the line it brings back, but inserting that line above
+     * Neovim's cursor moves the cursor one line down.
      *
      * @param when      evaluated on the UI thread at each change; the editor passes "Neovim mode is on
      *                  and Neovim is not in insert mode, or completes in it": typing in insert mode
      *                  is pushed when it ends, but while Neovim completes it types, and a change
      *                  Eclipse makes then is no typing
-     * @param afterPush run on the session's input thread after each push; may block on RPC
+     * @param runner    called on the session's input thread with each push, which it must run once,
+     *                  there and then; may block on RPC. {@code null}: the push just runs
      */
-    public void pushLocalChanges(BooleanSupplier when, Runnable afterPush) {
+    public void pushLocalChanges(BooleanSupplier when, Consumer<Runnable> runner) {
         localPushGate = when;
-        afterLocalPush = afterPush;
+        localPushRunner = runner != null ? runner : Runnable::run;
         document.addDocumentListener(localChangeListener);
     }
 
@@ -217,26 +219,23 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             if (closed) {
                 return;
             }
-            // Neovim echoes the push as line events; applying them could undo a newer Eclipse change.
-            boolean wasListening = listening;
-            stopRemoteListening();
-            try {
-                // Eclipse's own change: a difference elsewhere is a repair
-                pushWhole("after an Eclipse edit that was not typing", Integer.MAX_VALUE, null);
-            } finally {
-                if (wasListening) {
-                    startRemoteListening();
-                }
-            }
-            Runnable after = afterLocalPush;
-            if (after != null && !closed) {
-                try {
-                    after.run();
-                } catch (Exception e) {
-                    LOG.log(Level.FINE, "after-push action failed", e);
-                }
-            }
+            localPushRunner.accept(this::pushLocalChange);
         });
+    }
+
+    /** The push {@link #onLocalChange} queued. Blocking RPC: input thread. */
+    private void pushLocalChange() {
+        // Neovim echoes the push as line events; applying them could undo a newer Eclipse change.
+        boolean wasListening = listening;
+        stopRemoteListening();
+        try {
+            // Eclipse's own change: a difference elsewhere is a repair
+            pushWhole("after an Eclipse edit that was not typing", Integer.MAX_VALUE, null);
+        } finally {
+            if (wasListening) {
+                startRemoteListening();
+            }
+        }
     }
 
     /** Starts applying Neovim to Eclipse changes. Call only after the initial push. */
@@ -297,6 +296,12 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * typing an insert" (an insert's text reaches Neovim at {@code Esc}; a push in the middle would
      * hand it over twice). Up to {@link ChangedLines#CHECK_WHOLE_UP_TO_LINES} lines.
      *
+     * <p>Nothing while a change of Eclipse's waits for its push ({@link #pushLocalChanges}), which
+     * compares the whole document itself, right behind. Example: an undo back to the saved text
+     * makes the editor clean, as a save does, so this is queued before the undo's own push. Were
+     * the undone line pushed here, Neovim's cursor would be pushed down with nothing to place it
+     * at the caret again.
+     *
      * <p>Why after a save: it is when the text is final for now, and rare; a stale line in Neovim's
      * copy would otherwise wait for the next push, and a Neovim command run on it could change the
      * wrong text in the file just saved.
@@ -312,7 +317,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             boolean wasListening = listening; // as for Eclipse's own change: the echo is not applied
             stopRemoteListening();
             try {
-                pushWhole("after a save", ChangedLines.CHECK_WHOLE_UP_TO_LINES, when);
+                pushWhole("after a save", ChangedLines.CHECK_WHOLE_UP_TO_LINES,
+                        () -> !localPushPending.get() && when.getAsBoolean());
             } finally {
                 if (wasListening) {
                     startRemoteListening();

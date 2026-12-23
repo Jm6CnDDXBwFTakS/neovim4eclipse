@@ -267,9 +267,11 @@ public final class NeovimEditorController implements AutoCloseable {
         // nothing when no completion is going on).
         this.synchronizer.pushLocalChanges(
                 () -> isNeovimModeActive() && (!session.isTypingMode() || session.isWaitingForArgument()
-                        || session.isCompleting() || session.isNeovimDrivenInsert()), () -> {
-                    caretSync.sendEclipseCaretNow();
-                    session.endCompletionAsync();
+                        || session.isCompleting() || session.isNeovimDrivenInsert()), push -> {
+                    caretSync.pushThenPlaceCursor(push);
+                    if (!closed) {
+                        session.endCompletionAsync();
+                    }
                 });
         this.synchronizer.setRepairReporting(new RepairNotice(editor, session));
         this.insertTracker = new InsertTracker(documentOf(editor), this::isTrackableInsertChange);

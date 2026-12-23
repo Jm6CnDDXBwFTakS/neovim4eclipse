@@ -362,6 +362,26 @@ class BufferSynchronizerTest {
         assertEquals(List.of("alpha", "BETA", "gamma"), neovim.neovimLines, "nothing pushed");
     }
 
+    /**
+     * An undo back to the saved text makes the editor clean, as a save does: the comparison is
+     * queued first, then the undo's own push. The comparison leaves the change to that push, whose
+     * runner puts Neovim's cursor back at the caret.
+     */
+    @Test
+    void aComparisonAfterASaveLeavesAWaitingChangeToItsPush() throws Exception {
+        startComparedWhole("beta\ngamma\n");
+        List<List<String>> beforeTheRunner = new ArrayList<>();
+        sync.pushLocalChanges(() -> true, push -> {
+            beforeTheRunner.add(neovim.neovimLines);
+            push.run();
+        });
+        sync.checkAfterSaveAsync(() -> true);
+        document.replace(0, 0, "alpha\n");
+        neovim.runQueued();
+        assertEquals(List.of(List.of("beta", "gamma")), beforeTheRunner, "the comparison pushed nothing");
+        assertEquals(List.of("alpha", "beta", "gamma"), neovim.neovimLines);
+    }
+
     /** A document longer than ChangedLines.CHECK_WHOLE_UP_TO_LINES is not compared after a save. */
     @Test
     void aVeryLongDocumentIsNotComparedAfterASave() throws Exception {
@@ -492,14 +512,19 @@ class BufferSynchronizerTest {
     }
 
     @Test
-    void anEclipseChangeQueuesAPushThatRunsTheAfterAction() throws Exception {
-        List<String> after = new ArrayList<>();
-        sync.pushLocalChanges(() -> true, () -> after.add("after push"));
+    void anEclipseChangeQueuesAPushThatTheRunnerRuns() throws Exception {
+        List<String> steps = new ArrayList<>();
+        neovim.duringPush = () -> steps.add("push");
+        sync.pushLocalChanges(() -> true, push -> {
+            steps.add("before");
+            push.run();
+            steps.add("after");
+        });
         document.replace(0, 5, "gamma");
         assertEquals(List.of(), neovim.pushed); // queued, not yet run
         neovim.runQueued();
         assertEquals(List.of(List.of("gamma", "beta")), neovim.pushed);
-        assertEquals(List.of("after push"), after);
+        assertEquals(List.of("before", "push", "after"), steps);
     }
 
     @Test

@@ -1094,6 +1094,22 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * Eclipse inserts a line at the caret, which is above the line Neovim's cursor is on: the caret
+     * stays before it, and Neovim's cursor, pushed down by the new line, is put back there. Nothing but the push
+     * places it, since no caret moved in Eclipse. Neovim's report of the pushed-down cursor used to
+     * move the caret first, and {@code dd} deleted "alpha".
+     */
+    @Test
+    void afterEclipseInsertsALineAtTheCaretNeovimsCursorIsOnIt() throws Exception {
+        type(widget, "gg");
+        settle();
+        document.replace(0, 0, "zeta\n");
+        settle(); // let the push reach Neovim
+        type(widget, "dd");
+        expectText("alpha\nbeta\ngamma\n");
+    }
+
+    /**
      * Linked editing, as in a local rename (Alt+Shift+R): both "foo" are linked, so an edit of one is
      * copied to the other. Neovim's {@code ciw} must arrive as a change of the name only (a change of
      * the whole line would end linked mode), and the copies must reach Neovim.

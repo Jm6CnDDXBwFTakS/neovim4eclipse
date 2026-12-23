@@ -104,7 +104,12 @@ plug-in itself applies from Neovim. Without it, Neovim's next edit would be appl
 numbers. Remote listening is paused during that push, so Neovim's echo cannot undo a newer Eclipse edit.
 After the push Neovim's cursor is moved to Eclipse's caret, or to the start of Eclipse's selection:
 Eclipse's undo selects the line it brings back, and inserting that line above Neovim's cursor would
-otherwise leave the cursor one line too low.
+otherwise leave the cursor one line too low. Neovim reports that lower line too, and the caret must not
+follow the report before it is read, or the wrong line would be sent back: so from before the push
+until the cursor is placed, `CaretSync.pushThenPlaceCursor` holds Neovim's cursor reports back.
+The comparison after a save (`checkAfterSaveAsync`) leaves a change that waits for this push to it: an
+undo back to the saved text makes the editor clean, as a save does, so the comparison is queued first,
+and it places no cursor.
 
 **While Eclipse types in insert mode, Neovim's cursor reports are dropped** (`CaretSync.onNeovimCursor`).
 Neovim's lines lack the typed text until `Esc`, so a caret move sent to Neovim comes back clamped to

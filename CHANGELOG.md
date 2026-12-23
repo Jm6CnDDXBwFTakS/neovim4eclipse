@@ -31,6 +31,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- After Eclipse's *Undo* brought back a line above Neovim's cursor, or an Eclipse command inserted
+  lines right at the cursor, Neovim's cursor could be left one line too low, so that the next command
+  (`dd`) changed the wrong line.
 - The command-line window (`q:`) no longer covers the top half of Neovim's command line: what
   Neovim shows there while the window is open (the last command, a message, `-- INSERT --`) stays
   whole. The window now ends on the command line's rows, as many as `'cmdheight'` (one with
