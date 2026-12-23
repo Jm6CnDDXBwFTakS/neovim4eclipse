@@ -46,6 +46,15 @@ public interface NeovimApi {
      */
     CompletableFuture<Object> execLua(String code, List<?> args);
 
+    /**
+     * {@link #execLua(String, List)}, and runs {@code answered} at the answer's place among Neovim's
+     * messages, on the reader thread: what Neovim sent before the chunk ended is handled by then,
+     * and nothing it sent later is ({@link RpcChannel#request(Runnable, String, Object...)}).
+     *
+     * @param answered must not block or throw
+     */
+    CompletableFuture<Object> execLua(String code, List<?> args, Runnable answered);
+
     /** {@code nvim_command(command)}: runs an Ex command, as if typed after {@code :}. */
     CompletableFuture<Void> command(String command);
 

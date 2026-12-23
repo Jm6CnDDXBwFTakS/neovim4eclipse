@@ -9,7 +9,7 @@ import java.util.concurrent.CompletableFuture;
  * Sends a msgpack-rpc request and returns a future of the answer: all that
  * {@link MsgpackNeovimApi} needs from the connection.
  *
- * <p>{@link RpcChannel} implements it. A separate one-method interface so that tests can check
+ * <p>{@link RpcChannel} implements it. A separate interface with one method to implement, so that tests can check
  * which function each API method calls with which arguments, without pipes or threads:
  * {@code NeovimApiTest} passes a lambda that records the call and returns a ready answer.
  */
@@ -20,4 +20,17 @@ public interface RpcRequests {
      * @see RpcChannel#request(String, Object...)
      */
     CompletableFuture<Object> request(String method, Object... params);
+
+    /**
+     * {@link #request(String, Object...)}, and runs {@code answered} once the answer is here.
+     * {@link RpcChannel} runs it before it reads Neovim's next message; this default, for the
+     * tests' lambdas, promises no order.
+     *
+     * @see RpcChannel#request(Runnable, String, Object...)
+     */
+    default CompletableFuture<Object> request(Runnable answered, String method, Object... params) {
+        CompletableFuture<Object> answer = request(method, params);
+        answer.whenComplete((result, failure) -> answered.run());
+        return answer;
+    }
 }

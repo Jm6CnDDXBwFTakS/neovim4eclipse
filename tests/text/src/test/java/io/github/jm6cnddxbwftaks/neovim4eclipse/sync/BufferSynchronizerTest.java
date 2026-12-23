@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -42,12 +43,14 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ChangedLines;
 class BufferSynchronizerTest {
 
     /** Records pushes and queued work; delivers buffer changes on demand. */
-    static final class FakeBufferPort implements BufferPort {
+    static class FakeBufferPort implements BufferPort {
         final List<List<String>> pushed = new ArrayList<>();
         final List<Runnable> queued = new ArrayList<>();
         final List<Consumer<BufferChange>> listeners = new ArrayList<>();
         /** Runs inside each push, as if things happened while the input thread was writing the buffer. */
         Runnable duringPush = () -> { };
+        /** Runs once Neovim has written a push, before the push returns to the input thread. */
+        Runnable afterWrite = () -> { };
 
         /**
          * Neovim's buffer as the next whole push finds it, which the push answers; {@code null}: as
@@ -57,9 +60,11 @@ class BufferSynchronizerTest {
         List<String> neovimLines;
 
         @Override
-        public List<String> setBufferLines(List<String> lines) {
+        public List<String> setBufferLines(List<String> lines, Runnable written) {
             pushed.add(List.copyOf(lines));
             duringPush.run();
+            written.run();
+            afterWrite.run();
             List<String> before = neovimLines;
             if (before != null) {
                 neovimLines = List.copyOf(lines.isEmpty() ? List.of("") : lines);
@@ -926,7 +931,7 @@ class BufferSynchronizerTest {
         List<String> order = new ArrayList<>();
         try (BufferSynchronizer s = new BufferSynchronizer(doc, neovim, UiExecutor.IMMEDIATE)) {
             s.pushLocalChanges(() -> false, null); // insert mode throughout
-            s.setCaretRestorer(() -> order.add("caret"));
+            s.setCaretKeeper((edit, eclipseAhead) -> () -> order.add("caret"));
             s.startRemoteListening();
             neovim.neovimChanged(new BufferChange(0, 1, List.of("a1\r2")));
             neovim.neovimChanged(new BufferChange(0, -1, List.of("a1\r2", "b"), () -> order.add("Eclipse types")));
@@ -1026,6 +1031,254 @@ class BufferSynchronizerTest {
         neovim.runQueued();
         assertEquals("gamma\nbeta\n", document.get());
         assertEquals(1, neovim.listeners.size(), "listening resumes after the push");
+    }
+
+    // ---- Neovim's changes around a push (the class comment, "A push and Neovim's changes around it") ----
+
+    /** A plug-in answers Eclipse's change: its edit is of the pushed lines, and comes before the push returns. */
+    @Test
+    void aChangeNeovimMakesRightAfterAPushWasWrittenIsApplied() throws Exception {
+        sync.pushLocalChanges(() -> true, null);
+        sync.startRemoteListening();
+        neovim.afterWrite = () -> neovim.neovimChanged(new BufferChange(2, 3, List.of("BETA")));
+        document.replace(0, 0, "zeta\n");
+        neovim.runQueued();
+        assertEquals("zeta\nalpha\nBETA\n", document.get());
+        assertEquals(List.of(), neovim.queued, "applied, not pushed back");
+    }
+
+    /**
+     * One from before the write has line numbers from before Eclipse's change (its line 1 is "beta",
+     * the document's is "alpha" by now), and the write puts the document's lines in its place. The
+     * difference the push finds is that change, no drift.
+     */
+    @Test
+    void aChangeNeovimMadeBeforeAPushWasWrittenIsDroppedAndNoDrift() throws Exception {
+        startComparedWhole("alpha\nbeta\n");
+        sync.pushLocalChanges(() -> true, null);
+        sync.startRemoteListening();
+        neovim.neovimLines = List.of("alpha", "BETA");
+        neovim.duringPush = () -> neovim.neovimChanged(new BufferChange(1, 2, List.of("BETA")));
+        document.replace(0, 0, "zeta\n");
+        try (ExpectedLog log = ExpectedLog.of(TextRepairs.class, Level.FINE)) {
+            neovim.runQueued();
+            log.assertNothingAtOrAbove(Level.FINE);
+        }
+        assertEquals("zeta\nalpha\nbeta\n", document.get());
+        assertEquals(List.of("zeta", "alpha", "beta"), neovim.neovimLines, "both have Eclipse's text");
+
+        neovim.duringPush = () -> { };
+        neovim.neovimLines = List.of("ZETA", "alpha", "beta"); // a real drift, at the next push
+        document.replace(document.getLineOffset(2), 4, "gamma");
+        try (ExpectedLog log = ExpectedLog.of(TextRepairs.class, Level.FINE)) {
+            neovim.runQueued();
+            log.assertLogged(Level.WARNING, "Neovim's line 1 (of 3) differed");
+        }
+    }
+
+    /**
+     * Eclipse changes the document again while its last change is pushed (two undos in a row), before
+     * or after Neovim's answer to the write: a plug-in's answer to that push has line numbers from
+     * before the second change. Applied by them, its line 2 would replace "beta".
+     */
+    @Test
+    void anAnswerToAPushIsMovedPastEclipsesNextChange() throws Exception {
+        for (boolean beforeTheWrite : new boolean[] { true, false }) {
+            startComparedWhole("alpha\nbeta\ngamma\n");
+            sync.pushLocalChanges(() -> true, null);
+            Runnable secondChange = () -> replace(0, 0, "x\n");
+            neovim.duringPush = beforeTheWrite ? secondChange : () -> { };
+            neovim.afterWrite = () -> {
+                if (!beforeTheWrite) {
+                    secondChange.run();
+                }
+                neovim.neovimChanged(new BufferChange(2, 3, List.of("GAMMA")));
+                neovim.neovimLines = List.of("alpha", "beta", "GAMMA");
+            };
+            document.replace(0, 0, "");
+            neovim.runQueued();
+            assertEquals("x\nalpha\nbeta\nGAMMA\n", document.get());
+
+            neovim.duringPush = () -> { };
+            neovim.afterWrite = () -> { };
+            assertNoRepairInQueuedPush();
+            assertEquals(List.of("x", "alpha", "beta", "GAMMA"), neovim.neovimLines);
+        }
+    }
+
+    /**
+     * The same with no push running: a key typed just before Eclipse's change, or a plug-in's timer.
+     * Each of Neovim's changes moves the lines of the next.
+     */
+    @Test
+    void neovimsChangesOnTheirWayAreMovedPastEclipsesChange() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\ndelta\n");
+        sync.pushLocalChanges(() -> true, null);
+        document.replace(6, 0, "x\ny\n"); // two lines above "beta"
+        assertEquals(OptionalInt.of(0), sync.documentLineOf(0));
+        assertEquals(OptionalInt.of(3), sync.documentLineOf(1), "Neovim's cursor on beta");
+        neovim.neovimChanged(new BufferChange(0, 0, List.of("header")));      // above it
+        neovim.neovimChanged(new BufferChange(3, 4, List.of("G1", "G2")));    // "gamma", below it
+        neovim.neovimChanged(new BufferChange(5, 6, List.of("DELTA")));
+        neovim.neovimChanged(new BufferChange(1, 2, List.of("ALPHA")));
+        assertEquals("header\nALPHA\nx\ny\nbeta\nG1\nG2\nDELTA\n", document.get());
+        neovim.neovimLines = List.of("header", "ALPHA", "beta", "G1", "G2", "DELTA");
+        assertNoRepairInQueuedPush();
+        assertEquals(List.of("header", "ALPHA", "x", "y", "beta", "G1", "G2", "DELTA"), neovim.neovimLines);
+    }
+
+    /**
+     * A linked rename copies Neovim's change to the occurrences above and below. The keys typed ahead
+     * change the name again before the copies are pushed: they are applied, and the caret follows.
+     */
+    @Test
+    void theNextKeysInALinkedRenameAreAppliedBeforeTheCopiesArePushed() throws Exception {
+        startComparedWhole("foo\nfoo\nfoo\n");
+        sync.pushLocalChanges(() -> true, null);
+        int[] occurrences = { 8, 0 };
+        document.addDocumentListener(new IDocumentListener() {
+            private boolean done;
+
+            @Override
+            public void documentAboutToBeChanged(DocumentEvent event) {
+            }
+
+            @Override
+            public void documentChanged(DocumentEvent event) {
+                if (!done) {
+                    done = true;
+                    for (int at : occurrences) {
+                        ((IDocumentExtension) document).registerPostNotificationReplace(this,
+                                (doc, owner) -> replace(doc, at, 1, "F"));
+                    }
+                }
+            }
+        });
+        neovim.neovimChanged(new BufferChange(1, 2, List.of("Foo")));
+        assertEquals("Foo\nFoo\nFoo\n", document.get());
+        assertEquals(OptionalInt.of(1), sync.documentLineOf(1));
+        neovim.neovimChanged(new BufferChange(1, 2, List.of("FOo")));
+        assertEquals("Foo\nFOo\nFoo\n", document.get());
+    }
+
+    /** Both changed one line: Eclipse's stays, and what Neovim changes below it still fits. */
+    @Test
+    void aChangeOfLinesEclipseEditedTooIsDropped() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\ndelta\n");
+        sync.pushLocalChanges(() -> true, null);
+        document.replace(6, 4, "BETA");
+        neovim.neovimChanged(new BufferChange(1, 3, List.of("b1", "b2", "b3"))); // "beta" and "gamma"
+        assertEquals("alpha\nBETA\ngamma\ndelta\n", document.get());
+        neovim.neovimChanged(new BufferChange(4, 5, List.of("DELTA")));
+        assertEquals("alpha\nBETA\ngamma\nDELTA\n", document.get());
+        neovim.neovimLines = List.of("alpha", "b1", "b2", "b3", "DELTA");
+        assertNoRepairInQueuedPush(); // "gamma" differs, and that is no drift
+        assertEquals(List.of("alpha", "BETA", "gamma", "DELTA"), neovim.neovimLines);
+        neovim.neovimChanged(new BufferChange(1, 2, List.of("b")));
+        assertEquals("alpha\nb\ngamma\nDELTA\n", document.get(), "after the push the numbers are the document's");
+    }
+
+    private void assertNoRepairInQueuedPush() {
+        try (ExpectedLog log = ExpectedLog.of(TextRepairs.class, Level.FINE)) {
+            neovim.runQueued();
+            log.assertNothingAtOrAbove(Level.FINE);
+        }
+    }
+
+    /** Neovim sent the change before the push read the document, but the UI thread gets to it after. */
+    @Test
+    void aChangeStillWaitingForTheUiThreadWhenAPushReadsTheDocumentIsDropped() {
+        List<Runnable> waiting = new ArrayList<>();
+        boolean[] hold = { true };
+        UiExecutor ui = new UiExecutor() {
+            @Override
+            public boolean isAvailable() {
+                return true;
+            }
+
+            @Override
+            public boolean isUiThread() {
+                return false;
+            }
+
+            @Override
+            public void asyncExec(Runnable work) {
+                work.run();
+            }
+
+            @Override
+            public void syncExec(Runnable work) {
+                if (hold[0]) {
+                    waiting.add(work);
+                } else {
+                    work.run();
+                }
+            }
+        };
+        IDocument doc = new Document("alpha\nbeta\n");
+        try (BufferSynchronizer held = new BufferSynchronizer(doc, neovim, ui)) {
+            held.startRemoteListening();
+            neovim.neovimChanged(new BufferChange(1, 2, List.of("BETA")));
+            hold[0] = false;
+            neovim.duringPush = () -> waiting.forEach(Runnable::run);
+            held.pushDocumentToNeovim();
+        }
+        assertEquals(1, waiting.size());
+        assertEquals("alpha\nbeta\n", doc.get());
+    }
+
+    @Test
+    void aChangeNeovimMakesRightAfterTheComparisonAfterASaveIsApplied() {
+        sync.startRemoteListening();
+        neovim.afterWrite = () -> neovim.neovimChanged(new BufferChange(0, 1, List.of("ALPHA")));
+        sync.checkAfterSaveAsync(() -> true);
+        neovim.runQueued();
+        assertEquals("ALPHA\nbeta\n", document.get());
+    }
+
+    /** An attach listens to nothing until its push has read the document, and to everything after the write. */
+    @Test
+    void aPushAtAttachAppliesNeovimsChangesFromItsWriteOn() {
+        sync.stopRemoteListening(); // as DocumentPush does first
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("too early")));
+        neovim.duringPush = () -> neovim.neovimChanged(new BufferChange(0, -1, List.of("the load's own event")));
+        neovim.afterWrite = () -> neovim.neovimChanged(new BufferChange(0, 1, List.of("ALPHA")));
+        sync.pushDocumentToNeovim();
+        assertEquals("ALPHA\nbeta\n", document.get());
+    }
+
+    /**
+     * A push Neovim did not answer in time ends the wait too, or no change of Neovim's would reach
+     * the document again. Its answer, should it still come, does not end a later push's wait.
+     */
+    @Test
+    void aPushThatFailedEndsItsOwnWaitAndNoOther() throws Exception {
+        Runnable[] lateAnswer = new Runnable[1];
+        FakeBufferPort slow = new FakeBufferPort() {
+            @Override
+            public List<String> setBufferLines(List<String> lines, Runnable written) {
+                if (lateAnswer[0] == null) {
+                    lateAnswer[0] = written;
+                    throw new IllegalStateException("Neovim did not answer in time (expected by the test)");
+                }
+                return super.setBufferLines(lines, written);
+            }
+        };
+        IDocument doc = new Document("alpha\nbeta\n");
+        try (BufferSynchronizer sync = new BufferSynchronizer(doc, slow, UiExecutor.IMMEDIATE);
+                ExpectedLog log = ExpectedLog.of(BufferSynchronizer.class)) {
+            sync.pushDocumentToNeovim();
+            log.assertLogged(Level.SEVERE, "Failed to push document to Neovim");
+            slow.neovimChanged(new BufferChange(0, 1, List.of("ALPHA")));
+            assertEquals("ALPHA\nbeta\n", doc.get(), "applied again");
+
+            slow.duringPush = () -> {
+                lateAnswer[0].run();
+                slow.neovimChanged(new BufferChange(0, 1, List.of("from before the write")));
+            };
+            sync.pushDocumentToNeovim();
+            assertEquals("ALPHA\nbeta\n", doc.get());
+        }
     }
 
     @Test

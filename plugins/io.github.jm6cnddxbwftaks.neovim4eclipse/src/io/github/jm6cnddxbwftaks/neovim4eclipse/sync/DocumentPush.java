@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.sync;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPos;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBuffer;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
 
@@ -14,10 +15,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
  * back on (Eclipse may have changed the text meanwhile). The steps, in this order:
  *
  * <ol>
- *   <li>Stop applying Neovim's changes to the document (on the UI thread, now). The push below
- *       comes back from Neovim as a line event; applied, it would be a pointless rewrite, and it
- *       could deadlock with a UI thread that waits for the push (see
- *       {@link BufferSynchronizer#stopRemoteListening()}).</li>
+ *   <li>Stop applying Neovim's changes to the document (on the UI thread, now): until the push below
+ *       has written the document, Neovim's buffer may be empty or behind, and a change of it says
+ *       nothing about the document's lines.</li>
  *   <li>On the session's input thread, after every key already queued, and, while Neovim waits for
  *       the rest of a command, after the key that finishes it ({@code NeovimSession.runAttachSetup}):
  *     <ol>
@@ -33,7 +33,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
  *       <li>push the document, unless neither it nor the buffer changed since the editor was
  *           detached (its modification stamp, {@code DocumentBuffer.isInSyncAt}): an editor
  *           switch then reads neither the whole document nor the whole buffer;</li>
- *       <li>apply Neovim's changes to the document again;</li>
+ *       <li>apply Neovim's changes to the document again: those made after the push wrote its
+ *           lines, so that a plug-in's answer to the new text is not lost
+ *           ({@link BufferSynchronizer}, "A push and Neovim's changes around it");</li>
  *       <li>put Neovim's cursor where the caret is, or, when Neovim itself jumped into this file
  *           ({@code Ctrl-O}, a mark like {@code 'A}), move the caret to Neovim's cursor instead.
  *           A file opened again, whose buffer was kept from its closed editor, puts Neovim's cursor
@@ -60,6 +62,13 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
 public final class DocumentPush {
 
     private static final Logger LOG = Logger.getLogger(DocumentPush.class.getName());
+
+    /**
+     * How often at most Neovim's cursor is placed at the caret after a push. Once, and again after a
+     * change of Neovim's that came meanwhile; the limit is for a plug-in that answers every placing
+     * with another change (on {@code CursorMoved}), which would keep the keys waiting for ever.
+     */
+    public static final int CURSOR_PLACINGS = 3;
 
     /** The session calls the push makes. All but {@link #queue} block, on the input thread. */
     public interface Neovim {
@@ -114,6 +123,17 @@ public final class DocumentPush {
 
         /** Takes Neovim's cursor reports again. */
         void followNeovimCursor();
+
+        /**
+         * The caret's position now, if a change of Neovim's went into the document since
+         * {@link #ignoreNeovimCursor()} or the last call: the position read before may then be of
+         * another line.
+         * Example: a plug-in that puts a header line above the text as the file opens. {@code null}
+         * if there was none. Input thread; waits for the UI thread.
+         */
+        default CursorPos afterNeovimChange() {
+            return null;
+        }
     }
 
     /** The document side: {@link BufferSynchronizer} in the editor. */
@@ -130,7 +150,10 @@ public final class DocumentPush {
         /** Stops applying Neovim's changes to the document. */
         void stopRemoteListening();
 
-        /** Makes Neovim's buffer equal to the document. */
+        /**
+         * Makes Neovim's buffer equal to the document, and applies Neovim's changes made after that
+         * to the document again.
+         */
         void pushDocumentToNeovim();
 
         /**
@@ -249,8 +272,13 @@ public final class DocumentPush {
             LOG.log(Level.WARNING, "Could not put Neovim's cursor where the reopened file was left", e);
         }
         try {
-            nvim.setCursor(line1, col0);
-            LOG.fine("Preserved cursor at line=" + line1 + " col=" + col0);
+            CursorPos moved = caret.afterNeovimChange();
+            CursorPos pos = moved != null ? moved : new CursorPos(line1, col0);
+            for (int placing = 0; pos != null && placing < CURSOR_PLACINGS; placing++) {
+                nvim.setCursor(pos.line1Based(), pos.col0Based());
+                LOG.log(Level.FINE, "Preserved cursor at {0}", pos);
+                pos = caret.afterNeovimChange(); // one that came between the caret's reading and the placing
+            }
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Failed to set Neovim cursor after push", e);
         }

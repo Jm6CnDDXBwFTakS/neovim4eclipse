@@ -42,6 +42,11 @@ public final class MsgpackNeovimApi implements NeovimApi {
     }
 
     @Override
+    public CompletableFuture<Object> execLua(String code, List<?> args, Runnable answered) {
+        return rpc.request(answered, "nvim_exec_lua", code, args);
+    }
+
+    @Override
     public CompletableFuture<Void> command(String command) {
         return call(MsgpackNeovimApi::nothing, "nvim_command", command);
     }

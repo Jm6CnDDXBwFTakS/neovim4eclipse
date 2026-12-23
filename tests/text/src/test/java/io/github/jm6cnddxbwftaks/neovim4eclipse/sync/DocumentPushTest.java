@@ -6,13 +6,16 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.sync;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.logging.Level;
 
 import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPos;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
 
 /**
@@ -32,6 +35,8 @@ class DocumentPushTest {
         String failing = "";
         /** Whether the buffer was kept from a closed editor, with a last position to go to. */
         boolean reopened;
+        /** The caret after each change of Neovim's that came meanwhile; none left: no change. */
+        final Deque<CursorPos> movedCarets = new ArrayDeque<>();
 
         private void step(String name) throws Exception {
             calls.add(name);
@@ -116,6 +121,11 @@ class DocumentPushTest {
             calls.add("follow cursor reports");
         }
 
+        @Override
+        public CursorPos afterNeovimChange() {
+            return movedCarets.poll();
+        }
+
         /** The input thread gets to the queued work. */
         void runQueued() {
             List<Runnable> work = List.copyOf(queued);
@@ -161,6 +171,39 @@ class DocumentPushTest {
 
         assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
                 "start listening", "cursor 2:3", "follow cursor reports"), fake.calls);
+    }
+
+    /** A plug-in put a line above the text as the file opened: the caret moved along, and is read again. */
+    @Test
+    void neovimsCursorGoesWhereTheCaretIsAfterAChangeOfNeovims() {
+        push.start(4, INDENT, 2, 3, false);
+        fake.movedCarets.add(new CursorPos(3, 3));
+        fake.runQueued();
+        assertEquals(List.of("cursor 3:3"), cursorCalls());
+    }
+
+    /** One more such line after the caret was read, before the cursor was placed: it is placed again. */
+    @Test
+    void neovimsCursorIsPlacedAgainAfterAChangeOfNeovimsMeanwhile() {
+        push.start(4, INDENT, 2, 3, false);
+        fake.movedCarets.addAll(List.of(new CursorPos(3, 3), new CursorPos(4, 3)));
+        fake.runQueued();
+        assertEquals(List.of("cursor 3:3", "cursor 4:3"), cursorCalls());
+    }
+
+    /** A plug-in that answers each placing with a change does not keep the keys waiting. */
+    @Test
+    void neovimsCursorIsNotPlacedForEver() {
+        push.start(4, INDENT, 2, 3, false);
+        for (int line = 3; line < 20; line++) {
+            fake.movedCarets.add(new CursorPos(line, 3));
+        }
+        fake.runQueued();
+        assertEquals(DocumentPush.CURSOR_PLACINGS, cursorCalls().size());
+    }
+
+    private List<String> cursorCalls() {
+        return fake.calls.stream().filter(c -> c.startsWith("cursor ")).toList();
     }
 
     /**

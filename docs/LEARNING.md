@@ -620,8 +620,11 @@ before and after (`eclipse_echo`): `LuaScripts.SET_DOCUMENT_LINES` for a buffer 
 `SET_LINES_MARKED` for the attached one (all of it, or the part typed in insert mode). Neovim sends
 notifications and line events on one channel in the order they happen, and runs one script at a time,
 so the session drops exactly the events between the two (`setDocumentBufferLines`). A change a plug-in
-makes just before or after it still reaches the document. Example: a timer edits line 1 as Eclipse
-pushes line 2; line 1's event comes outside the pair, line 2's inside.
+makes just after it still reaches the document. Example: a timer edits line 1 as Eclipse pushes line
+2; line 1's event comes outside the pair, line 2's inside. For a buffer in the background so does one
+from just before. For the attached buffer, a push of the whole text drops that one: it was made to
+lines Eclipse has changed since, and the push puts Eclipse's text in its place
+(docs/ARCHITECTURE.md, "Neovim's changes around a push").
 
 **Unload, wipe, keep.** Vim's `:bd` *unloads* a buffer (its text and undo history go) and unlists it,
 but keeps the buffer itself: its number, marks and last cursor position (`'"`). `:bw` *wipes* it,

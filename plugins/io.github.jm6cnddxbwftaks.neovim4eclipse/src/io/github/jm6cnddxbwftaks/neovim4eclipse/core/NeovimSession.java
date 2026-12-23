@@ -1653,17 +1653,18 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * step ({@link LuaScripts#RELOAD_DOCUMENT_BUFFER}), so {@code u} right after opening does nothing.
      */
     @Override
-    public List<String> setBufferLines(List<String> lines) throws Exception {
+    public List<String> setBufferLines(List<String> lines, Runnable written) throws Exception {
         List<String> target = lines.isEmpty() ? List.of("") : lines; // a buffer always has one line
         DocumentBuffer document = buffers.attachedDocument();
         if (document != null && !document.loaded) {
             // By number: Neovim may be in a plug-in's float now. One list, however long.
-            await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER, List.of(String.valueOf(document.bufnr), target)));
+            await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER, List.of(String.valueOf(document.bufnr), target),
+                    written));
             document.loaded = true;
             applyModified(document);
             return null;
         }
-        List<?> answer = setAttachedLines(0, 0, target, true);
+        List<?> answer = setAttachedLines(0, 0, target, true, written);
         if ("changed".equals(answer.get(0)) && document != null) {
             applyModified(document); // the change set 'modified'; Eclipse decides (a revert is not dirty)
         }
@@ -1674,6 +1675,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         return before;
     }
 
+    /** {@link #setBufferLines(List, Runnable)} for a caller that need not know when it is written. */
+    public List<String> setBufferLines(List<String> lines) throws Exception {
+        return setBufferLines(lines, () -> { });
+    }
+
     /**
      * Makes the attached buffer's lines from {@code first} up to its last {@code keep} equal to
      * {@code lines}, in one script that reads, compares and sets them and marks the change's line
@@ -1682,13 +1688,15 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * announced here, once ({@link FoldsPort#addLinesPushedListener}; also by
      * {@link #splitLineBreaks}, which replaces lines too).
      *
+     * @param written run as the answer arrives, in order with Neovim's changes ({@link BufferPort#setBufferLines})
      * @return the script's answer: {@code "changed"}, {@code "equal"} or {@code "outside"} first, the
      *         part's old lines second when {@code wantOld}
      */
-    private List<?> setAttachedLines(int first, int keep, List<String> lines, boolean wantOld) throws Exception {
+    private List<?> setAttachedLines(int first, int keep, List<String> lines, boolean wantOld, Runnable written)
+            throws Exception {
         int bufnr = buffers.attachedBufnr();
         Object answer = await(api.execLua(LuaScripts.SET_LINES_MARKED,
-                List.of(bufnr, first, keep, lines, wantOld)));
+                List.of(bufnr, first, keep, lines, wantOld), written));
         if (answer instanceof List<?> list && !list.isEmpty()) {
             if ("changed".equals(list.get(0))) {
                 events.linesPushed(bufnr);
@@ -1739,7 +1747,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         if (handle == null || (document != null && !document.loaded)) {
             return false; // the first push loads the file (setBufferLines)
         }
-        String outcome = String.valueOf(setAttachedLines(first, unchangedAtEnd, lines, false).get(0));
+        String outcome = String.valueOf(setAttachedLines(first, unchangedAtEnd, lines, false, () -> { }).get(0));
         if ("outside".equals(outcome)) {
             LOG.fine(() -> "lines " + first + " to end-" + unchangedAtEnd + " are not in the buffer");
             return false;

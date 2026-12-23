@@ -101,7 +101,8 @@ Eclipse's undo, a revert or `:e!`), and in an insert Neovim types (a paste with 
 macro is recorded), are pushed too (`BufferSynchronizer.pushLocalChanges`): a document
 listener queues one push on the input thread, coalescing a burst of edits, and ignores the changes the
 plug-in itself applies from Neovim. Without it, Neovim's next edit would be applied at stale line
-numbers. Remote listening is paused during that push, so Neovim's echo cannot undo a newer Eclipse edit.
+numbers. What Neovim changes by itself around that push is dropped or applied by its place before or
+after Neovim's answer to the push ("Neovim's changes around a push" below).
 After the push Neovim's cursor is moved to Eclipse's caret, or to the start of Eclipse's selection:
 Eclipse's undo selects the line it brings back, and inserting that line above Neovim's cursor would
 otherwise leave the cursor one line too low. Neovim reports that lower line too, and the caret must not
@@ -1929,6 +1930,46 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   line too). So every push brackets its change with two `eclipse_echo` notifications
   (`LuaScripts.SET_LINES_MARKED` for the attached buffer, `SET_DOCUMENT_LINES` for the others), and
   the session drops the line events between them.
+- **Neovim's changes around a push:** a plug-in may change the buffer just before a whole push writes
+  it, or just after. Both arrive while the push is on its way, and need the opposite treatment
+  (`BufferSynchronizer.awaitedWrite`):
+  - *Before the write:* dropped. Its line numbers are from before Eclipse's change, and the write puts
+    Eclipse's lines in its place, so both sides are equal. The plug-in's edit is lost, on both; a
+    difference the push then finds is no drift, and is not reported.
+  - *After the write:* applied. It was made to the lines the document has. Example: a formatter that
+    runs on `TextChanged` answers Eclipse's undo, or the text of a file just opened. Dropped, as it
+    was once, it left Neovim's text different from Eclipse's until the next push took it out.
+
+  Either way Eclipse may have edited the document again by then, and Neovim, which gets that edit with
+  the next push, still counts lines without it. Example: two undos in a row, the second one bringing
+  back a line above the one the plug-in edits; or `dd` typed just before Eclipse's change, whose line
+  event arrives after it. Applied by its own numbers, `dd` on the second line would delete the line
+  above it. So `util/UnpushedEdits` records which lines Eclipse's unpushed edits left alone, at the
+  start and at the end, and how many lines they added: a change above them keeps its numbers, one
+  below them is moved by that many lines, and one that reaches into the lines Eclipse edited, from
+  the first such line to the last, is dropped, since the push that follows writes Eclipse's. The record is cleared where a push reads the
+  document. The cursor lines Neovim reports meanwhile are moved the same way
+  (`CaretSync.findNeovimLinesWith`), and the push places Neovim's cursor at the caret. Not
+  recorded: what Eclipse types in insert mode, which reaches Neovim at `Esc`, and the copies a linked
+  rename makes of a change of Neovim's, which move no lines (its next keys are on the name too).
+
+  One mark tells which: Neovim's answer to the write. Neovim sends its answers and its line events on
+  one channel in the order they happen, and `RpcChannel` handles them one at a time, so what it runs
+  at the answer (`RpcChannel.request(Runnable, ...)`, `BufferPort.setBufferLines`' `written`) runs
+  after every change from before the write and before every later one. A `thenRun` on the answer's
+  future would not do: it is added after the request is sent, when the answer and more may have come.
+  While Neovim's cursor is still to be placed after a push, such a change leaves the caret on its text
+  (`CaretSync.beforeNeovimChange`): the caret is what says where the cursor belongs. If the change
+  came between the caret's reading and the cursor's placing, the cursor is placed again, at most three
+  times in all (`DocumentPush.CURSOR_PLACINGS`): a line put above the caret would otherwise leave
+  Neovim's cursor on the line above, and `dd` would delete that one.
+
+  Two pushes at `Esc` and at a sync point are different. One of only a part (`setBufferRegion`, in a
+  document of more than 20,000 lines) drops nothing, since it does not write the lines around it. And
+  around every push there, from the re-typing of the insert to the cursor's placing, the session drops
+  all line events (`StateSync.setSuppressBufferEvents`), so a plug-in's answer in that moment is
+  missing in Eclipse: at a `Ctrl` key's sync point until the full sync that follows, at `Esc` until the
+  next push, which takes it out of Neovim and reports the difference.
 - **Repairs are reported:** a push of a document of up to 20,000 lines compares Neovim's whole
   buffer with it and writes every difference (`ChangedLines.COMPARE_WHOLE_UP_TO_LINES`), so a drift
   between the two copies, whatever caused it, lasts only until the next `Esc` or Eclipse change. A

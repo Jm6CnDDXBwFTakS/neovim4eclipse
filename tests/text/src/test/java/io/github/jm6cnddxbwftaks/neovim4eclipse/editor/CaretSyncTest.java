@@ -4,11 +4,14 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 
+import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.IDocument;
 import org.junit.jupiter.api.AfterEach;
@@ -17,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPos;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.DocumentPush;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
 
 /**
  * {@link CaretSync} with a {@link FakeCaret} and a recording {@link CursorPort}: no widget, no
@@ -116,6 +121,145 @@ class CaretSyncTest {
         sync.dropNeovimCursorWhile(() -> true);
         sync.showNeovimCursor(new CursorPos(2, 1)); // the synchronizer's restore, not a report
         caret.assertCaretPosition(2, 1);
+    }
+
+    // ---- the caret through a change of Neovim's (beforeNeovimChange) ----
+
+    private boolean eclipseAhead;
+
+    /** A change of Neovim's goes into the document; the widget then has its caret at {@code widgetCaret}. */
+    private void neovimChanges(int offset, int length, String text, int widgetCaret) {
+        Runnable afterwards = sync.beforeNeovimChange(new Edit(offset, length, text), eclipseAhead, () -> new CursorPos(2, 1));
+        try {
+            document.replace(offset, length, text);
+        } catch (BadLocationException e) {
+            throw new AssertionError(e);
+        }
+        caret.place(widgetCaret, widgetCaret, 0);
+        afterwards.run();
+    }
+
+    @Test
+    void afterAChangeOfNeovimsTheCaretGoesToNeovimsCursor() {
+        neovimChanges(0, 5, "ALPHA", 5);
+        caret.assertCaretPosition(2, 1);
+    }
+
+    /** Neovim lacks a line Eclipse added above its cursor: the caret goes one line further down. */
+    @Test
+    void neovimsCursorLineIsFoundInTheDocument() {
+        sync.findNeovimLinesWith(line -> line == 0 ? OptionalInt.empty() : OptionalInt.of(line + 1));
+        sync.onNeovimCursor(new CursorPos(2, 1));
+        caret.assertCaretPosition(3, 1);
+        sync.onNeovimCursor(new CursorPos(1, 0)); // a line Eclipse edited
+        caret.assertCaretPosition(3, 1);
+    }
+
+    /**
+     * Eclipse's own edit waits for its push: Neovim's cursor line is another line of the document,
+     * and the push places the cursor at the caret.
+     */
+    @Test
+    void whileEclipsesEditWaitsForItsPushTheCaretStaysOnItsText() {
+        caret.userMovesTo(3, 0);
+        eclipseAhead = true;
+        neovimChanges(0, 0, "header\n", 11);
+        caret.assertCaretPosition(4, 0);
+    }
+
+    /**
+     * A plug-in's answer to Eclipse's undo reaches the document while the undo is pushed: the caret
+     * stays where the undo put it, and says where Neovim's cursor belongs.
+     */
+    @Test
+    void aChangeDuringAPushLeavesTheCaretWhereEclipsesChangePutIt() {
+        caret.userMovesTo(1, 0);
+        neovim.moves.clear();
+        sync.pushThenPlaceCursor(() -> neovimChanges(6, 4, "BETA", 0));
+        assertEquals(List.of("now 1:0"), neovim.moves);
+        caret.assertCaretPosition(1, 0);
+    }
+
+    /**
+     * A formatter changes lines 1 and 3, in one edit that reaches over the caret's line 2. The widget
+     * puts the caret at the end of the new text; it goes back to its line and column.
+     */
+    @Test
+    void aChangeAroundTheCaretDuringAPushKeepsItsLineAndColumn() {
+        caret.userMovesTo(2, 2);
+        neovim.moves.clear();
+        sync.pushThenPlaceCursor(() -> neovimChanges(0, 12, "ALPHAS\nbeta\nA", 13));
+        assertEquals(List.of("now 2:2"), neovim.moves, "and no echo of the caret's way back");
+        caret.assertCaretPosition(2, 2);
+    }
+
+    /** Eclipse's undo selects the line it brings back; a formatter changes a word in it. */
+    @Test
+    void aChangeInsideTheSelectionDuringAPushKeepsTheSelectionsLine() {
+        caret.place(11, 6, 5); // "beta\n", the caret after it
+        sync.pushThenPlaceCursor(() -> neovimChanges(8, 1, "TT", 10));
+        assertEquals(List.of("now 2:0"), neovim.moves);
+    }
+
+    /** A line inserted right at the caret pushes the caret's line down, as Neovim's cursor. */
+    @Test
+    void aLineInsertedAtTheCaretDuringAPushMovesItAlong() {
+        caret.userMovesTo(2, 0);
+        neovim.moves.clear();
+        sync.pushThenPlaceCursor(() -> neovimChanges(6, 0, "header\n", 6));
+        assertEquals(List.of("now 3:0"), neovim.moves);
+    }
+
+    /**
+     * The caret's line is one a plug-in deletes: the caret goes on the last line there is, here the
+     * empty one after the final newline (Neovim's cursor then goes on its last line,
+     * {@code NeovimSession.setCursor}).
+     */
+    @Test
+    void aCaretInDeletedLinesDuringAPushStaysInTheDocument() {
+        caret.userMovesTo(3, 3);
+        sync.pushThenPlaceCursor(() -> neovimChanges(6, 10, "", 6));
+        caret.assertCaretPosition(2, 0);
+    }
+
+    /**
+     * A plug-in puts a header above the caret after the caret was read, before Neovim's cursor is
+     * placed there: placed once, Neovim's cursor would be on the header.
+     */
+    @Test
+    void aChangeBeforeTheCursorIsPlacedHasItPlacedAgain() {
+        caret.userMovesTo(2, 0);
+        neovim.moves.clear();
+        neovim.duringSetCursor = () -> {
+            neovim.duringSetCursor = () -> { };
+            neovimChanges(0, 0, "header\n", 13);
+        };
+        sync.pushThenPlaceCursor(() -> { });
+        assertEquals(List.of("now 2:0", "now 3:0"), neovim.moves);
+    }
+
+    /** A plug-in that answers every placing with another change does not keep the keys waiting. */
+    @Test
+    void theCursorIsNotPlacedForEver() {
+        caret.userMovesTo(1, 0);
+        neovim.moves.clear();
+        neovim.duringSetCursor = () -> neovimChanges(0, 0, "header\n", 0);
+        sync.pushThenPlaceCursor(() -> { });
+        assertEquals(DocumentPush.CURSOR_PLACINGS, neovim.moves.size());
+    }
+
+    /** An attach read the caret before; if a plug-in changed the text since, it is read again. */
+    @Test
+    void anAttachReadsTheCaretAgainOnlyAfterAChangeOfNeovims() {
+        caret.userMovesTo(2, 1);
+        sync.ignoreNeovimCursor();
+        assertNull(sync.afterNeovimChange());
+        neovimChanges(0, 0, "header\n", 14);
+        assertEquals(new CursorPos(3, 1), sync.afterNeovimChange());
+        assertNull(sync.afterNeovimChange(), "told once");
+        sync.followNeovimCursor();
+        sync.ignoreNeovimCursor();
+        assertNull(sync.afterNeovimChange(), "the next attach starts over");
     }
 
     @Test

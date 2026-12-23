@@ -165,6 +165,34 @@ class RpcChannelTest {
         assertEquals("second's answer", result(second));
     }
 
+    /**
+     * What runs at an answer runs at its place among the messages, also when a notification follows
+     * right behind it (sent here before the channel reads anything of it).
+     */
+    @Test
+    void whatRunsAtAnAnswerRunsBetweenTheMessagesAroundIt() throws Exception {
+        CompletableFuture<Object> answer = channel.request(() -> heard.add("answered"), "nvim_exec_lua");
+        receive();
+        MsgpackValues.pack(toChannel, List.of(2, "before", List.of()));
+        MsgpackValues.pack(toChannel, Arrays.asList(1, 0, null, "result"));
+        MsgpackValues.pack(toChannel, List.of(2, "after", List.of()));
+        toChannel.flush();
+        assertEquals("result", answer.get(TestWait.millis(), TimeUnit.MILLISECONDS));
+        waitUntil(() -> heard.size() == 3);
+        assertEquals(List.of("notification before []", "answered", "notification after []"), List.copyOf(heard));
+    }
+
+    @Test
+    void whatRunsAtAnAnswerAlsoRunsWhenTheRequestFails() throws Exception {
+        channel.request(() -> heard.add("refused"), "nvim_exec_lua");
+        receive();
+        send(1, 0, List.of(0, "E5108: Lua error"), null);
+        waitUntil(() -> heard.contains("refused"));
+        channel.close();
+        channel.request(() -> heard.add("closed"), "nvim_exec_lua");
+        assertEquals(List.of("refused", "closed"), List.copyOf(heard));
+    }
+
     @Test
     void anErrorResponseFailsTheFutureWithNeovimsMessage() throws Exception {
         CompletableFuture<Object> answer = channel.request("nvim_command", "b 99");

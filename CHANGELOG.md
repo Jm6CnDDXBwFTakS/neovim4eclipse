@@ -18,6 +18,15 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   leaves what you copied alone. The few tests about the real one run in CI, on Linux, and with
   `LikeCi --clipboard` (CONTRIBUTING.md, "The clipboard in tests").
 
+### Fixed
+
+- A change a Neovim plug-in makes in answer to one of Eclipse's (a formatter or a "last changed" stamp
+  that runs on `TextChanged`, after Eclipse's *Undo*, say), or to a file being opened, now reaches
+  Eclipse. It was missing there, and Eclipse's next change took it out of Neovim too.
+- A command typed just before Eclipse changes the text by itself (`dd`, then at once *Undo* in the
+  Edit menu) changes the line it was typed on. When Eclipse's change added or removed lines above, it
+  changed another line.
+
 ## [0.4.2] - 2026-12-23
 
 ### Changed

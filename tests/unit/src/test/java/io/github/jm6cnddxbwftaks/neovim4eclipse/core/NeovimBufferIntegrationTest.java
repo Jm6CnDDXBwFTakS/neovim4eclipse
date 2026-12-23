@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Tag;
@@ -292,6 +293,34 @@ class NeovimBufferIntegrationTest {
             NeovimBarrier.pass(s);
             assertEquals(List.of(new BufferChange(0, 1, List.of("before")), new BufferChange(2, 3, List.of("after"))),
                     ofA, "the change between the notifications is the echo");
+        }
+    }
+
+    /**
+     * A push's answer comes at its place among Neovim's changes ({@code BufferPort.setBufferLines}'s
+     * {@code written}), so an edit a plug-in makes in answer to the pushed text always comes after
+     * it: here to the first load, and to a push that changes one line.
+     */
+    @Test
+    void aPluginsAnswerToAPushComesAfterThePushIsWritten() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer a = new DocumentBuffer("");
+            s.showBuffer(a);
+            List<String> order = new CopyOnWriteArrayList<>();
+            for (String first : List.of("one", "ONE")) {
+                // Set again for each push: it answers once. Settled first, so that the push is what it answers.
+                NeovimBarrier.pass(s);
+                s.lua("vim.api.nvim_create_autocmd('TextChanged', { buffer = " + a.bufnr() + ", once = true, "
+                        + "callback = function() vim.api.nvim_buf_set_lines(0, -1, -1, true, { 'answer' }) end })");
+                order.clear();
+                Consumer<BufferChange> listener = change -> order.add(change.newLines().toString());
+                s.addBufferChangeListener(listener);
+                s.setBufferLines(List.of(first, "two"), () -> order.add("written"));
+                waitFor(() -> order.contains("[answer]"), "the plug-in's answer to " + first);
+                s.removeBufferChangeListener(listener);
+                assertEquals(List.of("written", "[answer]"), order.subList(order.indexOf("written"), order.size()));
+            }
+            assertEquals(List.of("ONE", "two", "answer"), s.getBufferLines());
         }
     }
 

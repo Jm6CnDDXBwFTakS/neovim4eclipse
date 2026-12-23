@@ -145,8 +145,28 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
      */
     @Override
     public CompletableFuture<Object> request(String method, Object... params) {
+        return request(() -> { }, method, params);
+    }
+
+    /**
+     * {@link #request(String, Object...)}, and runs {@code answered} at the answer's place among
+     * Neovim's messages: on the reader thread, after everything Neovim sent before the answer was
+     * handled and before anything it sent after is read. So it tells what Neovim did before the
+     * call from what it did after. Example: a call sets a buffer's lines; a line event handled before
+     * {@code answered} is of the lines before or of the call itself, one handled after it is of a
+     * later change ({@code sync/BufferSynchronizer}).
+     *
+     * <p>Not the same as {@code thenRun} on the returned future: that is added after the request is
+     * sent, so the answer, and more messages after it, may have been handled by then.
+     *
+     * @param answered must not block or throw; also run when the request fails or is cancelled, then
+     *                 on whichever thread ends it
+     */
+    @Override
+    public CompletableFuture<Object> request(Runnable answered, String method, Object... params) {
         long id = nextId.getAndIncrement() & 0xFFFF_FFFFL;
         CompletableFuture<Object> answer = new CompletableFuture<>();
+        answer.whenComplete((result, failure) -> answered.run()); // before the write: no answer can be earlier
         if (closed) {
             answer.completeExceptionally(closedException(method));
             return answer;

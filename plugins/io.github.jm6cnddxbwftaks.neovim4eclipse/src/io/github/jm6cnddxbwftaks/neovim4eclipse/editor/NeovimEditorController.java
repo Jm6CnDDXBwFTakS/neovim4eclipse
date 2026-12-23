@@ -252,11 +252,13 @@ public final class NeovimEditorController implements AutoCloseable {
         this.viewport = new ViewportFollower(styledText, new ViewportSession(session, buffer), new ViewportEditor());
         this.caretSync = new CaretSync(caret, session, SwtUiExecutor.INSTANCE,
                 () -> documentOf(editor), this::isNeovimModeActive, synchronizer::isApplyingRemote);
-        this.synchronizer.setCaretRestorer(() -> caretSync.showNeovimCursor(session.getLastCursor()));
+        this.synchronizer.setCaretKeeper((edit, eclipseAhead) ->
+                caretSync.beforeNeovimChange(edit, eclipseAhead, session::getLastCursor));
         this.documentPush = new DocumentPush(new SessionPushTarget(session, buffer, window, windowFolder(editor)),
                 synchronizer, caretSync);
         // Eclipse types (not Neovim): Neovim's lines are behind until Esc, so its cursor reports are
         // echoes; and while Esc is handled they are of a cursor about to move (KeyInput.leavingInsert).
+        this.caretSync.findNeovimLinesWith(synchronizer::documentLineOf);
         this.caretSync.dropNeovimCursorWhile(() -> eclipseTyping() || session.isLeavingInsertMode());
         // Outside insert mode, while Neovim completes, and in any insert Neovim types (recording a
         // macro, after a completion plug-in's mapped Ctrl-N, the moment after a Ctrl key): Neovim

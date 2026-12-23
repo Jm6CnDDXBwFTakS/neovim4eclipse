@@ -3,17 +3,23 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import java.util.OptionalInt;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntFunction;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.IDocument;
+import org.eclipse.jface.text.IRegion;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPos;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.DocumentPush;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
 
 /**
  * Keeps the editor's caret and Neovim's cursor in the same place, in both directions:
@@ -77,6 +83,13 @@ final class CaretSync implements DocumentPush.Caret {
      * caret stays put meanwhile"): Neovim's reports until then are of a cursor about to move.
      */
     private volatile boolean placingNeovimCursor;
+    /**
+     * Counts the changes of Neovim's that went into the document while its cursor was to be placed at
+     * the caret: a caret read before one may be of another line now. Written on the UI thread.
+     */
+    private volatile int changesWhilePlacing;
+    /** {@link #changesWhilePlacing} as an attach last read the caret. */
+    private volatile int changesAttachSaw;
     /** Guards {@link #pushingEclipseChange} and {@link #heldReport}: the reader thread reports meanwhile. */
     private final Object pushLock = new Object();
     /**
@@ -87,6 +100,7 @@ final class CaretSync implements DocumentPush.Caret {
     private boolean pushingEclipseChange;
     /** The newest report that came while {@link #pushingEclipseChange}, or {@code null}. */
     private CursorPos heldReport;
+    private IntFunction<OptionalInt> documentLine = OptionalInt::of;
     /** Set while a caret change from Neovim is applied, so the listener does not echo it back. */
     private volatile boolean applyingFromNeovim;
 
@@ -106,7 +120,19 @@ final class CaretSync implements DocumentPush.Caret {
     /** Drops Neovim's cursor reports from now on (an attach push places the cursor). Any thread. */
     @Override
     public void ignoreNeovimCursor() {
+        changesAttachSaw = changesWhilePlacing;
         placingNeovimCursor = true;
+    }
+
+    /** See {@link DocumentPush.Caret#afterNeovimChange}. Waits for the UI thread: input thread only. */
+    @Override
+    public CursorPos afterNeovimChange() {
+        int changes = changesWhilePlacing; // before the caret is read: one in between is seen next time
+        if (changes == changesAttachSaw) {
+            return null;
+        }
+        changesAttachSaw = changes;
+        return cursorFromCaret();
     }
 
     /** Takes Neovim's cursor reports again. Any thread. */
@@ -121,6 +147,17 @@ final class CaretSync implements DocumentPush.Caret {
      */
     boolean isPlacingNeovimCursor() {
         return placingNeovimCursor;
+    }
+
+    /**
+     * Sets which of the document's lines Neovim's cursor line is (both 0-based), empty for none
+     * ({@code BufferSynchronizer.documentLineOf}). Example: {@code dd}, then at once an undo of
+     * Eclipse's that adds a line above: Neovim reports its cursor on line 2 before it has that line,
+     * and the caret belongs on line 3. On a line Eclipse edited the caret stays where it is, and the
+     * push places Neovim's cursor there. Called once, at setup.
+     */
+    void findNeovimLinesWith(IntFunction<OptionalInt> documentLine) {
+        this.documentLine = documentLine;
     }
 
     /** See the class comment, <em>While Eclipse types</em>. Called once, at setup. */
@@ -144,6 +181,77 @@ final class CaretSync implements DocumentPush.Caret {
             }
         }
         showNeovimCursor(pos);
+    }
+
+    /**
+     * The caret through a change of Neovim's that goes into the document now: call before the change,
+     * and run the answer after it. UI thread.
+     *
+     * <p>Normally the caret goes to Neovim's cursor. Not while that cursor is about to be placed at
+     * the caret ({@link #pushThenPlaceCursor}, an attach): Neovim's last report is then out of date,
+     * and the caret is what says where the cursor belongs, so it stays on its text
+     * ({@link #offsetAfter}). Example: a plug-in answers Eclipse's undo with an edit of its own, which
+     * reaches the document before the cursor is placed. Nor while an edit of Eclipse's waits for its
+     * push, which places the cursor: with a line added above, Neovim's line 3 is the document's line 4.
+     *
+     * @param edit         the change, or {@code null} when the document has it already
+     * @param eclipseAhead whether Eclipse edited the document and Neovim does not have that yet
+     * @param neovimCursor Neovim's last reported cursor, read after the change
+     */
+    Runnable beforeNeovimChange(Edit edit, boolean eclipseAhead, Supplier<CursorPos> neovimCursor) {
+        boolean attaching = placingNeovimCursor;
+        synchronized (pushLock) {
+            if (!attaching && !pushingEclipseChange && !eclipseAhead) {
+                return () -> showNeovimCursor(neovimCursor.get());
+            }
+        }
+        IDocument doc = document.get();
+        if (edit == null || disposed || caret.isDisposed() || doc == null) {
+            return () -> { };
+        }
+        IntSupplier belongs = offsetAfter(doc, edit, cursorModelOffset());
+        return () -> {
+            int offset = belongs.getAsInt();
+            if (cursorModelOffset() != offset) { // the widget put it elsewhere (see offsetAfter)
+                runAsFromNeovim(() -> caret.moveCaret(offset));
+            }
+            changesWhilePlacing++;
+        };
+    }
+
+    /**
+     * Where {@code offset} is after {@code edit}, as Neovim keeps its cursor through a change of lines:
+     * before the edit where it was, after it moved along with its text, and inside it on the same line
+     * and column. The widget differs in two cases. It puts a caret inside the replaced text at the
+     * end of the new text; one edit reaches from the first to the last line that differ, so a
+     * formatter that changes lines 2 and 10 would move a caret on line 5 to line 10. And it leaves a
+     * caret at a line's start where it is when a line is inserted there, so on the new line.
+     *
+     * @return the offset, to be read once the edit is made
+     */
+    private static IntSupplier offsetAfter(IDocument doc, Edit edit, int offset) {
+        boolean lineInsertedHere = edit.length() == 0 && offset == edit.offset()
+                && (edit.text().endsWith("\n") || edit.text().endsWith("\r"));
+        if (offset <= edit.offset() && !lineInsertedHere) {
+            return () -> offset;
+        }
+        if (offset >= edit.offset() + edit.length()) {
+            return () -> offset + edit.text().length() - edit.length();
+        }
+        try {
+            int line = doc.getLineOfOffset(offset);
+            int column = offset - doc.getLineOffset(line);
+            return () -> {
+                try {
+                    IRegion now = doc.getLineInformation(Math.min(line, doc.getNumberOfLines() - 1));
+                    return now.getOffset() + Math.min(column, now.getLength());
+                } catch (BadLocationException e) {
+                    return Math.min(offset, doc.getLength());
+                }
+            };
+        } catch (BadLocationException e) {
+            return () -> Math.min(offset, doc.getLength());
+        }
     }
 
     /**
@@ -174,7 +282,11 @@ final class CaretSync implements DocumentPush.Caret {
                 if (doc == null || doc.getNumberOfLines() <= 0) {
                     return;
                 }
-                int offset = Math.min(DocumentPositions.byteColToOffset(doc, pos.line1Based(), pos.col0Based()),
+                OptionalInt line = documentLine.apply(pos.line1Based() - 1);
+                if (line.isEmpty()) {
+                    return;
+                }
+                int offset = Math.min(DocumentPositions.byteColToOffset(doc, line.getAsInt() + 1, pos.col0Based()),
                         doc.getLength());
                 caret.moveCaret(offset); // unfolds code the cursor moved into
             } catch (Exception e) {
@@ -253,13 +365,44 @@ final class CaretSync implements DocumentPush.Caret {
     }
 
     /**
-     * Moves Neovim's cursor to {@link #cursorModelOffset()} now. The caret is read on the UI thread,
-     * which waits until Eclipse has finished what it is doing (an undo changes the document first
-     * and selects after).
+     * Moves Neovim's cursor to {@link #cursorModelOffset()} now, and again if a change of Neovim's
+     * went into the document since the caret was read. Example: the caret is read on line 1; a plug-in
+     * puts a header above it, and the caret moves along to line 2; then Neovim's cursor is placed on
+     * line 1, the header. Such a change is in the document once the placing is answered: Neovim sends
+     * both on one channel, in order.
      *
      * @return where the cursor was placed, or {@code null} if it was not
      */
     private CursorPos placeNeovimCursor() {
+        try {
+            CursorPos placed = null;
+            for (int placing = 0; placing < DocumentPush.CURSOR_PLACINGS; placing++) {
+                int changes = changesWhilePlacing; // before the read: see afterNeovimChange
+                CursorPos pos = cursorFromCaret();
+                if (pos == null) {
+                    break;
+                }
+                session.setCursor(pos.line1Based(), pos.col0Based());
+                placed = pos;
+                if (changes == changesWhilePlacing) {
+                    break;
+                }
+            }
+            return placed;
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Eclipse→Neovim cursor after a push failed", e);
+            return null;
+        }
+    }
+
+    /**
+     * {@link #cursorModelOffset()} as a position of Neovim's. The caret is read on the UI thread,
+     * which waits until Eclipse has finished what it is doing (an undo changes the document first
+     * and selects after). Not for the UI thread.
+     *
+     * @return {@code null} if the editor or the UI is gone
+     */
+    private CursorPos cursorFromCaret() {
         if (disposed || !ui.isAvailable()) {
             return null;
         }
@@ -270,16 +413,7 @@ final class CaretSync implements DocumentPush.Caret {
                 lineCol[0] = DocumentPositions.offsetToCursor(doc, cursorModelOffset());
             }
         });
-        if (lineCol[0] == null) {
-            return null;
-        }
-        try {
-            session.setCursor(lineCol[0][0], lineCol[0][1]);
-            return new CursorPos(lineCol[0][0], lineCol[0][1]);
-        } catch (Exception e) {
-            LOG.log(Level.FINE, "Eclipse→Neovim cursor after a push failed", e);
-            return null;
-        }
+        return lineCol[0] == null ? null : new CursorPos(lineCol[0][0], lineCol[0][1]);
     }
 
     /** Stops both directions. UI thread. */

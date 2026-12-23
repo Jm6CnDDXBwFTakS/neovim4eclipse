@@ -1107,6 +1107,124 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A plug-in that changes the text whenever it changed (a formatter, a "last changed" stamp)
+     * answers Eclipse's change right after its push. Its edit reaches Eclipse, and both sides go on
+     * with the same text: it used to be lost, and Eclipse's next change took it out of Neovim too.
+     */
+    @Test
+    void aPluginsAnswerToEclipsesChangeReachesEclipse() throws Exception {
+        pluginAnswersNextChange("""
+                vim.api.nvim_create_autocmd('TextChanged', { buffer = 0, once = true, callback = answer })
+                """);
+    }
+
+    /** The same from a plug-in that watches the buffer's lines, as a syntax or a language plug-in does. */
+    @Test
+    void anAnswerScheduledFromTheBuffersLineEventsReachesEclipse() throws Exception {
+        pluginAnswersNextChange("""
+                vim.api.nvim_buf_attach(0, false, { on_lines = function()
+                  vim.schedule(answer)
+                  return true -- once
+                end })
+                """);
+    }
+
+    /**
+     * A formatter answers with the whole text, changing the lines above and below the caret's: the
+     * caret stays on its line, and Neovim's cursor with it. The widget alone would put the caret at
+     * the end of the change, and {@code dd} deleted "GAMMA".
+     */
+    @Test
+    void aFormattersAnswerAroundTheCaretLeavesItOnItsLine() throws Exception {
+        type(widget, "ggj");
+        settle();
+        io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe.lua(session, """
+                vim.api.nvim_create_autocmd('TextChanged', { buffer = 0, once = true, callback = function()
+                  vim.api.nvim_buf_set_lines(0, 0, -1, true, { 'ALPHA', 'beta', 'GAMMA', 'delta' })
+                end })
+                return true
+                """);
+        document.replace(document.getLength(), 0, "delta\n");
+        expectText("ALPHA\nbeta\nGAMMA\ndelta\n");
+        settle();
+        type(widget, "dd");
+        expectText("ALPHA\nGAMMA\ndelta\n");
+    }
+
+    /**
+     * A plug-in answers with a line above the caret's, around the moment Neovim's cursor is placed at
+     * the caret: both stay on their line, and {@code dd} deletes it, not the one above.
+     */
+    @Test
+    void aPluginsLineAboveTheCaretLeavesBothCursorsOnTheirLine() throws Exception {
+        type(widget, "ggj");
+        settle();
+        io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe.lua(session, """
+                vim.api.nvim_create_autocmd('TextChanged', { buffer = 0, once = true, callback = function()
+                  vim.api.nvim_buf_set_lines(0, 0, 0, true, { 'header' })
+                end })
+                return true
+                """);
+        document.replace(document.getLength(), 0, "delta\n");
+        expectText("header\nalpha\nbeta\ngamma\ndelta\n");
+        settle();
+        type(widget, "dd");
+        expectText("header\nalpha\ngamma\ndelta\n");
+    }
+
+    /**
+     * Eclipse changes the document just after a key was typed, before Neovim's change arrives: the
+     * key's line numbers are from before Eclipse's. By them {@code dd} on "beta" deleted "alpha".
+     */
+    @Test
+    void aKeyTypedJustBeforeEclipsesChangeDeletesItsOwnLine() throws Exception {
+        type(widget, "ggj");
+        settle();
+        type(widget, "dd"); // its change waits for the UI thread, which is here
+        document.replace(0, 0, "x\n");
+        expectText("x\nalpha\ngamma\n");
+        settle();
+        type(widget, "dd"); // both cursors are on the line that took its place
+        expectText("x\nalpha\n");
+    }
+
+    /** A plug-in that changes a file as it opens, right after Eclipse's text was loaded into its buffer. */
+    @Test
+    void aPluginsAnswerToAFileOpeningReachesEclipse() throws Exception {
+        io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe.lua(session, """
+                vim.api.nvim_create_autocmd('BufEnter', { pattern = '*answered.txt', once = true, callback = function(event)
+                  vim.api.nvim_buf_attach(event.buf, false, { on_lines = function(_, buf)
+                    vim.schedule(function()
+                      vim.api.nvim_buf_set_lines(buf, -2, -1, true, { 'answer' })
+                    end)
+                    return true -- once
+                  end })
+                end })
+                return true
+                """);
+        ITextEditor opened = openFile("answered.txt", "one\ntwo\n");
+        expectText(opened, "one\nanswer\n");
+    }
+
+    /** @param plugin Lua that calls {@code answer}, which changes the last line, at the buffer's next change */
+    private void pluginAnswersNextChange(String plugin) throws Exception {
+        type(widget, "gg");
+        settle();
+        io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe.lua(session, """
+                local function answer()
+                  vim.api.nvim_buf_set_lines(0, -2, -1, true, { 'answer' })
+                end
+                """ + plugin + "return true");
+        document.replace(0, 0, "zeta\n");
+        expectText("zeta\nalpha\nbeta\nanswer\n");
+        settle();
+        document.replace(0, 1, "Z"); // Eclipse's next change: its push finds nothing else to write
+        settle();
+        type(widget, "dd"); // Neovim's cursor stayed on the inserted line, where the caret is
+        expectText("alpha\nbeta\nanswer\n");
+    }
+
+    /**
      * Linked editing, as in a local rename (Alt+Shift+R): both "foo" are linked, so an edit of one is
      * copied to the other. Neovim's {@code ciw} must arrive as a change of the name only (a change of
      * the whole line would end linked mode), and the copies must reach Neovim.
@@ -1134,6 +1252,23 @@ class EditorEndToEndTest extends EndToEndTestBase {
         settle(); // let the copy reach Neovim
         type(widget, "$x");
         expectText("oo = oo\n");
+    }
+
+    /**
+     * Keys that move the cursor in a linked rename: the copy is on the caret's line, and the caret still
+     * goes where Neovim's cursor does, so the second {@code ~} is on the second letter.
+     */
+    @Test
+    void theCaretFollowsAKeyInALinkedRename() throws Exception {
+        linkTwoFoos();
+        type(widget, "gg0~");
+        expectText("Foo = Foo;\n");
+        settle();
+        type(widget, "~");
+        expectText("FOo = FOo;\n");
+        settle();
+        type(widget, "~");
+        expectText("FOO = FOO;\n");
     }
 
     /**
