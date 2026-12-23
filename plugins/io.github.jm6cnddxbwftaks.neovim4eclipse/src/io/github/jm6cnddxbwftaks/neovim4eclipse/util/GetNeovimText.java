@@ -22,10 +22,10 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage.Point;
  *
  *   Folder      Dedicated to the plug-in; no other Neovim is changed.
  *               [/home/you/.local/share/neovim4eclipse-plugin/neovim/la]
- *   Download    nvim-linux-arm64.tar.gz, 10.8 MB, from github.com, which sends it on to
- *               release-assets.githubusercontent.com.
- *   From File   An nvim-linux-arm64.tar.gz you already have, for example from a browser.
- *               Download nvim-linux-arm64.tar.gz
+ *   Download    This will download nvim-linux-arm64.tar.gz, 10.8 MB, from github.com, which
+ *               redirects to release-assets.githubusercontent.com.
+ *   From File   This will install an nvim-linux-arm64.tar.gz you already have.
+ *               Get nvim-linux-arm64.tar.gz in your browser
  *   SHA-256     Either way, the plug-in checks the archive against this before unpacking.
  *               [2e58d259ffcc6145e5112ea02330126c6b57da09087bb9265fb2fa9aa10b485c]
  *               GitHub release page  ·  VirusTotal report
@@ -45,6 +45,15 @@ public final class GetNeovimText {
 
     /** The last row after the lines that name a Neovim of one's own ({@link NeovimOption#rows}). */
     static final String UNCHECKED = "It is run unchecked, so be sure it is Neovim.";
+
+    /**
+     * The host GitHub sends the download from, {@code release-assets.githubusercontent.com}, for a
+     * wrapped label: its hyphen is the non-breaking one (U+2011), which looks the same. Why: a line may
+     * end after a plain hyphen, and the dialog showed "release-" at the end of one line and
+     * "assets.githubusercontent.com" on the next. Only for text that is read: it is no host name to
+     * connect to or to copy, and a label's text cannot be selected.
+     */
+    static final String ASSET_HOST_IN_LABEL = "release\u2011assets.githubusercontent.com";
 
     /** The dialogs' title. */
     public static final String TITLE = "Get Neovim";
@@ -113,10 +122,10 @@ public final class GetNeovimText {
         }
         points.addAll(List.of(new Point("Folder", "Dedicated to the plug-in; no other Neovim is changed.")
                                 .withCopy(home.toString()),
-                        new Point("Download", archive.asset() + ", " + megabytes(archive.size())
-                                + ", from github.com, which sends it on to release-assets.githubusercontent.com."),
-                        new Point("From File", "An " + archive.asset() + " you already have, for example from a "
-                                + "browser.").withLinks(inBrowser(archive)),
+                        new Point("Download", "This will download " + archive.asset() + ", " + megabytes(archive.size())
+                                + ", from github.com, which redirects to " + ASSET_HOST_IN_LABEL + "."),
+                        new Point("From File", "This will install an " + archive.asset() + " you already have.")
+                                .withLinks(inBrowser(archive)),
                         new Point("SHA-256", "Either way, the plug-in checks the archive against this before "
                                 + "unpacking.").withCopy(archive.sha256())
                                 .withLinks(releasePage(release), virusTotalLink(archive.sha256()))));
@@ -168,7 +177,7 @@ public final class GetNeovimText {
      *            [-Djdk.http.auth.tunneling.disabledSchemes=]
      *   Then     Enter the proxy's user and password in ... Network Connections, and retry.
      *   Instead  Download nvim-linux-arm64.tar.gz in a browser, then use Install from File.
-     *            Download nvim-linux-arm64.tar.gz  ·  GitHub release page
+     *            Get nvim-linux-arm64.tar.gz in your browser  ·  GitHub release page
      * </pre>
      *
      * Mostly <i>Why</i> is the exception's message, written for the user. Two reasons are laid out
@@ -247,12 +256,13 @@ public final class GetNeovimText {
     }
 
     /**
-     * The archive's own URL ({@code Download nvim-linux-arm64.tar.gz}): a direct download, not a page,
-     * so the browser saves the file at once, for Install from File. The label names the file so the
-     * user sees it is the archive itself.
+     * The archive's own URL ({@code Get nvim-linux-arm64.tar.gz in your browser}): a direct download,
+     * not a page, so the browser saves the file at once, for Install from File. The label names the
+     * file so the user sees it is the archive itself, and the browser because that, not Eclipse, fetches
+     * it. "Get", not "Download", which is the button and the row where Eclipse does.
      */
     private static Link inBrowser(NeovimRelease.Archive archive) {
-        return new Link("Download " + archive.asset(), archive.url());
+        return new Link("Get " + archive.asset() + " in your browser", archive.url());
     }
 
     /** {@code 11,367,117 bytes}: exact, as the release page gives it, with separators to read it by. */

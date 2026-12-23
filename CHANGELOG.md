@@ -17,6 +17,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - The *Get Neovim...* button (on the preference page and in the "Neovim not started" notice) no
   longer names a version, like the menu entry: the dialog it opens still says which Neovim it
   installs.
+- The *Get Neovim* dialog says in full sentences what *Download* and *Install from File...* will do,
+  and that github.com redirects the download to `release-assets.githubusercontent.com`. Its link to
+  the archive reads "Get ... in your browser", since there the browser downloads, not Eclipse.
 - For contributors: `LikeCi --all` runs the unit tests beside the other test modules on a machine
   with four processors or more, and the Lua tests start several Neovims at once in every run. The
   same tests run; the tests that measure time still run alone (CONTRIBUTING.md, "What runs at the

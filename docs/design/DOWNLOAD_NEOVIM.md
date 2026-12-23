@@ -71,7 +71,8 @@ links on one line. The words, values and links come from `util/GetNeovimText`, a
 
 - *Folder*: the target folder.
 - *Download*: the asset, its size, github.com and the host it redirects to.
-- *From File*: with *Download nvim-linux-arm64.tar.gz*, the archive's own URL, a direct download.
+- *From File*: with *Get nvim-linux-arm64.tar.gz in your browser*, the archive's own URL, a direct
+  download.
 - *SHA-256*: the pinned hash, with the *GitHub release* page and the *VirusTotal report*
   (`https://www.virustotal.com/gui/file/<sha256>`).
 

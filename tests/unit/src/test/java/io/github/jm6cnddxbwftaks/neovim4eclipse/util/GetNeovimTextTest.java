@@ -65,12 +65,15 @@ class GetNeovimTextTest {
         String download = point(m, "Download").text();
         // The size comes from the data file (neovim-downloads.properties), which each Neovim upgrade
         // rewrites; its form is checked with a fixed number in labelsAndLinks.
-        assertTrue(download.startsWith("nvim-linux-arm64.tar.gz, " + GetNeovimText.megabytes(LA.size())
+        assertTrue(download.startsWith("This will download nvim-linux-arm64.tar.gz, " + GetNeovimText.megabytes(LA.size())
                 + ", from github.com"), download);
-        assertTrue(download.contains("release-assets.githubusercontent.com"), "the host a proxy must allow");
+        assertTrue(download.endsWith(", which redirects to release\u2011assets.githubusercontent.com."),
+                "the host a proxy must allow, its hyphen one no line breaks at: " + download);
+        assertEquals("This will install an nvim-linux-arm64.tar.gz you already have.",
+                point(m, "From File").text());
         assertEquals(List.of(LA.url()), urls(point(m, "From File")), "the archive itself, for a browser");
-        assertEquals("Download nvim-linux-arm64.tar.gz", point(m, "From File").links().get(0).label(),
-                "the label says it is the file itself, not a page");
+        assertEquals("Get nvim-linux-arm64.tar.gz in your browser", point(m, "From File").links().get(0).label(),
+                "the label says it is the file itself, not a page, and that Eclipse does not fetch it");
         Point sha = point(m, "SHA-256");
         assertEquals(LA.sha256(), sha.copy());
         assertEquals(List.of(RELEASE.releasePage(), GetNeovimText.virusTotal(LA.sha256())), urls(sha));
