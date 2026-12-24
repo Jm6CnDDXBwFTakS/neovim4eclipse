@@ -103,6 +103,22 @@ class CaretSyncTest {
         caret.assertCaretPosition(1, 0);
     }
 
+    /**
+     * Eclipse adds a line above the caret: the widget moves the caret along in the middle of the change,
+     * before Neovim has the line. Nothing of that is sent. The move Eclipse makes after the change is.
+     */
+    @Test
+    void theCaretsMoveDuringAnEclipseEditIsLeftToThePush() {
+        boolean[] editing = { true };
+        sync.leaveCursorToPushDuring(() -> editing[0]);
+        caret.userMovesTo(3, 0);
+        assertEquals(List.of(), neovim.moves);
+
+        editing[0] = false;
+        caret.userMovesTo(2, 0);
+        assertEquals(List.of("async 2:0"), neovim.moves);
+    }
+
     /** While an attach push places Neovim's cursor at the caret (DocumentPush.Caret). */
     @Test
     void whileThePushPlacesTheCursorNeovimsReportsAreIgnored() {

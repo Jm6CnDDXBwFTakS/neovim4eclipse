@@ -74,6 +74,8 @@ final class CaretSync implements DocumentPush.Caret {
     private final BooleanSupplier followEclipseCaret;
     /** True while the synchronizer applies a change from Neovim to the document. */
     private final BooleanSupplier applyingRemoteChange;
+    /** True while Eclipse makes a change to the document that a push follows ({@link #leaveCursorToPushDuring}). */
+    private BooleanSupplier eclipseEditing = () -> false;
     /** True while Eclipse types in insert mode: Neovim's cursor reports are then dropped. */
     private BooleanSupplier eclipseTyping = () -> false;
 
@@ -185,6 +187,20 @@ final class CaretSync implements DocumentPush.Caret {
     /** See the class comment, <em>While Eclipse types</em>. Called once, at setup. */
     void dropNeovimCursorWhile(BooleanSupplier eclipseTyping) {
         this.eclipseTyping = eclipseTyping;
+    }
+
+    /**
+     * Sets when Eclipse is in the middle of a change to the document that a push follows
+     * ({@code BufferSynchronizer.isEclipseEditing}). The widget moves the caret along with its text then,
+     * and that move is not sent: it counts lines Neovim does not have yet. The push, which comes after,
+     * places Neovim's cursor at the caret ({@link #pushThenPlaceCursor}). Example: the caret on line 2,
+     * and Organize Imports adds three lines above it. Sent, "line 5" put Neovim's cursor on line 5 of the
+     * old text; its report, three lines lower in the document, moved the caret to line 8, and {@code dd}
+     * deleted that line. A move Eclipse makes once the change is done is sent, behind the push: its undo
+     * selects the line it brought back. Called once, at setup.
+     */
+    void leaveCursorToPushDuring(BooleanSupplier eclipseEditing) {
+        this.eclipseEditing = eclipseEditing;
     }
 
     /**
@@ -332,7 +348,7 @@ final class CaretSync implements DocumentPush.Caret {
     /** The user clicked or moved the caret in Eclipse: push the position to Neovim. */
     private void onEclipseCaretMoved() {
         if (disposed || applyingFromNeovim || caret.isDisposed() || !followEclipseCaret.getAsBoolean()
-                || applyingRemoteChange.getAsBoolean()) {
+                || applyingRemoteChange.getAsBoolean() || eclipseEditing.getAsBoolean()) {
             return;
         }
         try {

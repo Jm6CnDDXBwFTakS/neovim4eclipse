@@ -127,6 +127,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     private final IDocumentListener localChangeListener = new IDocumentListener() {
         @Override
         public void documentAboutToBeChanged(DocumentEvent event) {
+            eclipseEditing = !applyingRemote.get() && isPushingLocalChanges();
             linesBeforeEdit = document.getNumberOfLines();
             try {
                 int end = event.getOffset() + event.getLength();
@@ -158,6 +159,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
         @Override
         public void documentChanged(DocumentEvent event) {
+            eclipseEditing = false;
             int addedLines = document.getNumberOfLines() - linesBeforeEdit;
             if (applyingRemote.get() && changesWhileApplying > 0 && addedLines == 0
                     && lineAfterEdit == firstEditedLine + 1) {
@@ -202,6 +204,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     private int copyColumn;
     /** Neovim's change being applied was found past the copies on its line, which stay ({@link #editBesideCopies}). */
     private boolean editKeepsCopies;
+    /** Eclipse is making a change that will be pushed ({@link #isEclipseEditing}). UI thread. */
+    private boolean eclipseEditing;
     /** The edit {@link #localChangeListener} is told of, measured before it ({@link UnpushedEdits#edited}). */
     private int firstEditedLine;
     private int lineAfterEdit;
@@ -340,6 +344,16 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     /** @return {@code true} while a Neovim-originated change is being written into the document */
     public boolean isApplyingRemote() {
         return applyingRemote.get();
+    }
+
+    /**
+     * Whether Eclipse is in the middle of a change of its own that a push follows: the document's
+     * listeners are being told of it, the widget among them. A caret move now is the caret going along
+     * with its text; the push places Neovim's cursor there ({@code CaretSync.leaveCursorToPushDuring}).
+     * UI thread.
+     */
+    public boolean isEclipseEditing() {
+        return eclipseEditing;
     }
 
     /**

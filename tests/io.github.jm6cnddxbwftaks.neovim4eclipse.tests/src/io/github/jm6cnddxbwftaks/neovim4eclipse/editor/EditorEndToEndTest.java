@@ -1092,6 +1092,27 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * Eclipse adds or removes lines above the caret (Organize Imports, a formatter): the caret stays on its
+     * line, and Neovim's cursor with it. The caret's move during the edit used to be sent to Neovim
+     * before the lines were, and the caret then went as many lines too far.
+     */
+    @Test
+    void afterAnEclipseEditAboveTheCaretItStaysOnItsLine() throws Exception {
+        for (String[] edit : new String[][] { { "0", "a\nb\nc\n" }, { "6", "" }, { "3", "new\n" } }) {
+            document.set("l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\n");
+            settle();
+            type(widget, "gg4j");
+            settle();
+            document.replace(0, Integer.parseInt(edit[0]), edit[1]);
+            settle();
+            assertEquals("l4", widget.getLine(widget.getLineAtOffset(widget.getCaretOffset())), edit[1]);
+            String expected = document.get().replace("l4\n", "");
+            type(widget, "dd");
+            expectText(expected);
+        }
+    }
+
+    /**
      * Eclipse inserts a line at the caret, which is above the line Neovim's cursor is on: the caret
      * stays before it, and Neovim's cursor, pushed down by the new line, is put back there. Nothing but the push
      * places it, since no caret moved in Eclipse. Neovim's report of the pushed-down cursor used to

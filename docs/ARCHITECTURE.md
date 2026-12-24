@@ -108,6 +108,12 @@ Eclipse's undo selects the line it brings back, and inserting that line above Ne
 otherwise leave the cursor one line too low. Neovim reports that lower line too, and the caret must not
 follow the report before it is read, or the wrong line would be sent back: so from before the push
 until the cursor is placed, `CaretSync.pushThenPlaceCursor` holds Neovim's cursor reports back.
+The other way round, a caret move in the middle of Eclipse's change is not sent
+(`CaretSync.leaveCursorToPushDuring`): the widget moves the caret along with its text, to a line number
+that Neovim's text does not have yet. Example: three lines added above a caret on line 2. "Line 5" put
+Neovim's cursor on line 5 of the old text, whose place in the document is line 8, and the caret went
+there. The push places the cursor. A move Eclipse makes after its change (its undo's selection) is sent;
+it is queued behind the push.
 The comparison after a save (`checkAfterSaveAsync`) leaves a change that waits for this push to it: an
 undo back to the saved text makes the editor clean, as a save does, so the comparison is queued first,
 and it places no cursor.

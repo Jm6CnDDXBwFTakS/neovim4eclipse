@@ -558,6 +558,34 @@ class BufferSynchronizerTest {
         assertEquals(List.of(), neovim.queued);
     }
 
+    /** During Eclipse's own change, and only if a push follows it: the caret's move is left to that push. */
+    @Test
+    void eclipseIsEditingDuringItsOwnChangeOnly() throws Exception {
+        List<Boolean> during = new ArrayList<>();
+        document.addDocumentListener(new IDocumentListener() { // as the widget: told first, it moves the caret
+            @Override
+            public void documentAboutToBeChanged(DocumentEvent event) {
+            }
+
+            @Override
+            public void documentChanged(DocumentEvent event) {
+                during.add(sync.isEclipseEditing());
+            }
+        });
+        boolean[] pushing = { true };
+        sync.pushLocalChanges(() -> pushing[0], null);
+        sync.startRemoteListening();
+
+        document.replace(0, 0, "top\n");
+        assertFalse(sync.isEclipseEditing());
+        neovim.runQueued();
+        neovim.neovimChanged(new BufferChange(1, 2, List.of("ALPHA")));
+        pushing[0] = false; // typing in an insert
+        document.replace(0, 0, "x");
+
+        assertEquals(List.of(true, false, false), during);
+    }
+
     @Test
     void aNeovimChangeIsAppliedToTheDocumentWithoutAnEcho() {
         sync.pushLocalChanges(() -> true, null);
