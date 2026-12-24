@@ -375,7 +375,7 @@ public final class NeovimEditorController implements AutoCloseable {
         }
         keyInterceptor.install(styledText); // an Esc that Eclipse took first (linked mode) still ends insert mode
         // At Esc and at a sync point, only the lines typed since Neovim's buffer last equaled the document.
-        session.setLeaveInsertPush(() -> {
+        session.setLeaveInsertPush(buffer, () -> {
             try {
                 synchronizer.pushChangedLinesToNeovim();
             } catch (Exception e) {

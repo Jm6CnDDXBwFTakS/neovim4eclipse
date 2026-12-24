@@ -12,7 +12,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -147,8 +146,6 @@ final class KeyInput {
     private final Neovim nvim;
     private final StateSync state;
     private final StatusTracker status;
-    /** Pushes the Eclipse document to Neovim before insert mode ends, or {@code null}. */
-    private final Supplier<Runnable> leaveInsertPush;
     private final Duration macroTimeout;
 
     /**
@@ -280,17 +277,15 @@ final class KeyInput {
     /** {@link #runBeforeNextKey}'s work, or {@code null}. */
     private final AtomicReference<Runnable> beforeNextKey = new AtomicReference<>();
 
-    KeyInput(Neovim nvim, StateSync state, StatusTracker status, Supplier<Runnable> leaveInsertPush) {
-        this(nvim, state, status, leaveInsertPush, MACRO_TIMEOUT);
+    KeyInput(Neovim nvim, StateSync state, StatusTracker status) {
+        this(nvim, state, status, MACRO_TIMEOUT);
     }
 
     /** @param macroTimeout how long to wait for a macro to finish (tests use milliseconds) */
-    KeyInput(Neovim nvim, StateSync state, StatusTracker status, Supplier<Runnable> leaveInsertPush,
-            Duration macroTimeout) {
+    KeyInput(Neovim nvim, StateSync state, StatusTracker status, Duration macroTimeout) {
         this.nvim = nvim;
         this.state = state;
         this.status = status;
-        this.leaveInsertPush = leaveInsertPush;
         this.macroTimeout = macroTimeout;
     }
 
@@ -781,13 +776,14 @@ final class KeyInput {
      *
      * @param sync what to hand over, or {@code null} for nothing but the document
      * @param key  the key that ends the insert: {@code <Esc>}, or {@code <C-c>}
+     * @param push pushes the document the insert was typed in, or {@code null} for no push
      */
-    void leaveInsertMode(InsertReplay.SyncPoint sync, String key) throws Exception {
+    void leaveInsertMode(InsertReplay.SyncPoint sync, String key, Runnable push) throws Exception {
         leavingInsert = true;
         handOverStarted();
         try {
             try {
-                if (!handOverTypedText(sync, false)) {
+                if (!handOverTypedText(sync, false, push)) {
                     LOG.warning("Neovim was no longer in insert mode, so the typed text was not re-typed "
                             + "(it would have run as commands); dot-repeat and a count will not include it");
                 }
@@ -978,9 +974,10 @@ final class KeyInput {
      *
      * @param sync what to hand over, or {@code null} for nothing but the document
      * @param key  the key, in Neovim notation ({@code <C-w>})
+     * @param push as for {@link #leaveInsertMode}
      */
-    void syncInsertThenInput(InsertReplay.SyncPoint sync, String key) throws Exception {
-        syncInsertThenInput(sync, key, false);
+    void syncInsertThenInput(InsertReplay.SyncPoint sync, String key, Runnable push) throws Exception {
+        syncInsertThenInput(sync, key, push, false);
     }
 
     /**
@@ -991,9 +988,9 @@ final class KeyInput {
      * {@code <C-x>} and one that names no kind, or Neovim left the insert meanwhile) hands back as
      * a key typed in a Neovim-driven insert does ({@link #handBackToEclipse}).
      */
-    void syncInsertThenComplete(InsertReplay.SyncPoint sync, String keys) throws Exception {
+    void syncInsertThenComplete(InsertReplay.SyncPoint sync, String keys, Runnable push) throws Exception {
         try {
-            syncInsertThenInput(sync, keys, true);
+            syncInsertThenInput(sync, keys, push, true);
         } finally {
             completionsQueued.updateAndGet(n -> Math.max(0, n - 1));
         }
@@ -1002,12 +999,13 @@ final class KeyInput {
         }
     }
 
-    private void syncInsertThenInput(InsertReplay.SyncPoint sync, String key, boolean completion) throws Exception {
+    private void syncInsertThenInput(InsertReplay.SyncPoint sync, String key, Runnable push, boolean completion)
+            throws Exception {
         boolean inInsert;
         leavingInsert = true;
         handOverStarted();
         try {
-            inInsert = handOverTypedText(sync, true);
+            inInsert = handOverTypedText(sync, true, push);
         } finally {
             leavingInsert = false;
         }
@@ -1126,12 +1124,13 @@ final class KeyInput {
      *
      * @param viewBeforeKey whether the editor's view goes to Neovim here ({@link #leaveInsertView}):
      *                      at a {@code Ctrl} key, not at Esc, which sends it after its key
+     * @param push          pushes the document the insert was typed in, or {@code null}
      *
      * @return {@code false} if Neovim was found outside an insert, so the typed text was not
      *         re-typed (the caller logs it) and a {@code Ctrl} key must not be sent
      */
-    private boolean handOverTypedText(InsertReplay.SyncPoint sync, boolean viewBeforeKey) throws Exception {
-        Runnable push = leaveInsertPush.get();
+    private boolean handOverTypedText(InsertReplay.SyncPoint sync, boolean viewBeforeKey, Runnable push)
+            throws Exception {
         boolean inInsert = true;
         state.setSuppressBufferEvents(true);
         try {

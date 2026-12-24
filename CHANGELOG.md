@@ -54,6 +54,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - When Eclipse's own change could not be sent to Neovim (a busy Neovim did not answer in time), the
   next `dd` or other change no longer lands on the wrong line. Below lines that Eclipse added or
   removed it does nothing, and Eclipse's text is sent again.
+- Text typed just before `Esc` and a switch to another editor stays right when Neovim is busy (a slow
+  plug-in). A key typed after the `Esc` (`x`) could change the other file, or put a piece of it into the
+  first one, and `u` in the first file could bring up the other file's text.
 
 ## [0.4.2] - 2026-12-23
 

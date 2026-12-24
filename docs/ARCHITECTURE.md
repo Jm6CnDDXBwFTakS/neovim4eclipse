@@ -1665,7 +1665,9 @@ controller for the sync point:
    back over the text after the caret with `<C-g>U<Left>` (`LuaScripts.BACK_OVER`), pushes the lines
    changed since the insert began (`util/ChangedLines`, `BufferSynchronizer.pushChangedLinesToNeovim`,
    not the whole document) of Eclipse's document (authoritative: it may differ in auto-indent or bracket
-   completion), and puts Neovim's cursor on the caret.
+   completion), and puts Neovim's cursor on the caret. The document is the one the text was typed in:
+   the push is for the buffer `Esc` was pressed in (`NeovimSession.handingOver`), since another editor may
+   be attached by the time a busy Neovim gets to it.
 4. While re-typing and pushing, Neovim's own buffer events are suppressed (`suppressBufferEvents`) because
    the document already contains the text. Then they are on again, and `<Esc>` is sent: Neovim does all
    of Esc itself, as in a terminal. A count's copies (`3ihi` gives `hihihi`, `2o` two lines with

@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Predicate;
 
 import org.eclipse.core.resources.IFile;
@@ -1556,6 +1557,92 @@ class EditorEndToEndTest extends EndToEndTestBase {
                     + "vim.fn.bufnr('test.txt'), 0, -1, true), ' ')"), keys[0]);
         }
         page().closeEditor(other, false);
+    }
+
+    /**
+     * Keys that end an insert, then another editor, all before Neovim gets to the first of them (it is
+     * busy). They are for the text of the editor they were typed in: the Esc brings that text to Neovim,
+     * not the next editor's. The next editor's text used to go into the first one's buffer, so the
+     * {@code x} deleted a character of it, and {@code u} brought it up in the first editor.
+     */
+    @Test
+    void escThenAKeyThenAnotherEditorWhileNeovimIsBusy() throws Exception {
+        ITextEditor other = (ITextEditor) IDE.openEditor(page(), createFile("other.txt", "one\ntwo\n"), TEXT_EDITOR, true);
+        typeThenLeaveWhileNeovimIsBusy("NEW", "x", other);
+        assertEquals("alpha NE beta gamma", document.get().trim().replace('\n', ' '));
+        assertEquals("one\ntwo\n", other.getDocumentProvider().getDocument(other.getEditorInput()).get());
+        page().activate(editor);
+        waitForAttach(editor, "test.txt");
+        settle();
+        type(widget, "u");
+        settle();
+        assertEquals("alpha NEW beta gamma", document.get().trim().replace('\n', ' '));
+        type(widget, "u");
+        settle();
+        assertEquals("alpha beta gamma", document.get().trim().replace('\n', ' '));
+        page().closeEditor(other, false);
+    }
+
+    /** Esc and a key, then a rename of the file before Neovim gets to them: its buffer goes on, and so do the keys. */
+    @Test
+    void escThenAKeyThenARenameWhileNeovimIsBusy() throws Exception {
+        typeThenWhileNeovimIsBusy("NEW", "x", () -> {
+            NeovimEditorController before = EditorAttachManager.getInstance().getActiveController();
+            project.getFile("test.txt").move(project.getFile("renamed.txt").getFullPath(), true, null);
+            waitUntil("the editor to attach to the renamed file", TIMEOUT_MS, () -> {
+                NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+                return c != null && c != before;
+            });
+        });
+        String text = editor.getDocumentProvider().getDocument(editor.getEditorInput()).get();
+        assertEquals("alpha NE beta gamma", text.trim().replace('\n', ' '));
+    }
+
+    /**
+     * Opens a line below "alpha", types {@code text}, then Esc and {@code keys}, and activates
+     * {@code next}, with Neovim busy from before the Esc until after the switch.
+     */
+    private void typeThenLeaveWhileNeovimIsBusy(String text, String keys, ITextEditor next) throws Exception {
+        typeThenWhileNeovimIsBusy(text, keys, () -> {
+            page().activate(next);
+            waitUntil("the next editor to attach", TIMEOUT_MS, () -> { // not waitForAttach: it waits for Neovim too
+                NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+                return c != null && c.getEditor() == next;
+            });
+        });
+    }
+
+    /** What the user does in Eclipse meanwhile. */
+    @FunctionalInterface
+    private interface EclipseWork {
+        void run() throws Exception;
+    }
+
+    /** As {@link #typeThenLeaveWhileNeovimIsBusy}, with {@code then} in place of the switch. */
+    private void typeThenWhileNeovimIsBusy(String text, String keys, EclipseWork then) throws Exception {
+        page().activate(editor);
+        waitForAttach(editor, "test.txt");
+        document.set("alpha\nbeta\ngamma\n");
+        settle();
+        type(widget, "ggo");
+        waitUntil("Eclipse types", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, text);
+        CountDownLatch busy = new CountDownLatch(1);
+        session.runAsync("a long piece of work", () -> {
+            try {
+                busy.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try {
+            escape(widget);
+            type(widget, keys);
+            then.run();
+        } finally {
+            busy.countDown();
+        }
+        settle();
     }
 
     /**

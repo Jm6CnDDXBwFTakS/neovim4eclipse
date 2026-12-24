@@ -266,8 +266,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private final Set<CompletableFuture<?>> unanswered = ConcurrentHashMap.newKeySet();
     /** Loads a document's text into its buffer again; see {@link #setReloadHandler}. */
     private volatile Consumer<DocumentBuffer> reloadHandler;
-    /** Pushes the Eclipse document to Neovim just before leaving insert mode. */
-    private volatile Runnable leaveInsertPush;
+    /** Pushes the attached editor's document before an insert ends; read only by {@link #handingOver}. */
+    private volatile EditorPush leaveInsertPush;
     /** Answers a command Neovim waits for; see {@link #setCommandWaitHandler}. */
     private volatile CommandWaitHandler commandWaitHandler;
     /** Saves a document when Neovim writes its buffer; see {@link #setWriteHandler}. */
@@ -340,7 +340,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         // built first and given this::modeChanged, which reaches keyInput only when a mode arrives.
         this.state = new StateSync(new StateSyncNeovim(), events, status, buffers::isAttached,
                 this::modeChanged);
-        this.keyInput = new KeyInput(new KeyInputNeovim(), state, status, () -> leaveInsertPush);
+        this.keyInput = new KeyInput(new KeyInputNeovim(), state, status);
         this.clipboard = new ClipboardRegisters(clipboard, System.lineSeparator());
         focus.setCommandRule((c, target) -> CommandOrigin.belongsToFocus(c.origin(), target.pageWindow(),
                 buffers.isPageWindow(c.origin())));
@@ -872,8 +872,19 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         keyInput.driveFromNeovim();
     }
 
-    public void setLeaveInsertPush(Runnable leaveInsertPush) {
-        this.leaveInsertPush = leaveInsertPush;
+    /**
+     * The attached editor's push for Esc and the sync points: it brings the document's text to Neovim
+     * once the typed text is re-typed there. A key pushes the buffer it was pressed in, also when another
+     * editor's push is set before Neovim gets to it ({@link #handingOver}).
+     *
+     * @param buffer the buffer of the editor's document
+     */
+    public void setLeaveInsertPush(DocumentBuffer buffer, Runnable push) {
+        this.leaveInsertPush = new EditorPush(buffer, push);
+    }
+
+    /** The push of the editor whose document is in {@code buffer} ({@link #setLeaveInsertPush}). */
+    private record EditorPush(DocumentBuffer buffer, Runnable push) {
     }
 
     /**
@@ -2595,7 +2606,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      */
     @Override
     public void leaveInsertModeAsync(InsertReplay.SyncPoint sync, String key) {
-        handOver("leave insert mode", () -> keyInput.leaveInsertMode(sync, key));
+        handOver("leave insert mode", push -> keyInput.leaveInsertMode(sync, key, push));
     }
 
     /**
@@ -2607,7 +2618,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * @param sync what to hand over, or {@code null} for nothing but the document
      */
     public void syncInsertThenInputAsync(InsertReplay.SyncPoint sync, String key) {
-        handOver(key + " after the typed text", () -> keyInput.syncInsertThenInput(sync, key));
+        handOver(key + " after the typed text", push -> keyInput.syncInsertThenInput(sync, key, push));
     }
 
     /**
@@ -2619,7 +2630,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     @Override
     public void completeInNeovimAsync(InsertReplay.SyncPoint sync, String keys) {
         keyInput.handOverCompletion(task -> submitPastHeld(keys + " (completion) after the typed text", Level.WARNING, task),
-                () -> keyInput.syncInsertThenComplete(sync, keys));
+                handingOver(push -> keyInput.syncInsertThenComplete(sync, keys, push)));
     }
 
     /**
@@ -2743,8 +2754,34 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * Eclipse stops typing and {@code work} is queued, with Neovim's cursors and top lines ignored
      * from this moment ({@code KeyInput#handOver}). UI thread.
      */
-    private void handOver(String what, InputThread.Task work) {
-        keyInput.handOver(task -> submitPastHeld(what, Level.WARNING, task), work);
+    private void handOver(String what, HandOver work) {
+        keyInput.handOver(task -> submitPastHeld(what, Level.WARNING, task), handingOver(work));
+    }
+
+    /** What Esc or a sync point does on the input thread, given the push of the editor it was pressed in. */
+    @FunctionalInterface
+    private interface HandOver {
+        void run(Runnable push) throws Exception;
+    }
+
+    /**
+     * {@code work} with a push for the buffer of the editor that is attached now, as the key is pressed.
+     * By the time the input thread gets to it, another editor may be attached, and its push would write
+     * that editor's text into the buffer the insert was typed in. Example: a word typed in
+     * {@code a.txt}, Esc, and {@code b.txt} activated while Neovim is busy: an {@code x} typed after the
+     * Esc then worked on b's text, and {@code u} in {@code a.txt} brought b's text up.
+     *
+     * <p>If the editor attached by then shows the same buffer, the push is its own: after a rename or a
+     * Save As the buffer has a new document and a new push, and the old one, whose document no editor
+     * shows any more, does nothing. UI thread.
+     */
+    private InputThread.Task handingOver(HandOver work) {
+        EditorPush pressedIn = leaveInsertPush;
+        return () -> {
+            EditorPush now = leaveInsertPush;
+            EditorPush ofItsBuffer = pressedIn != null && now.buffer() == pressedIn.buffer() ? now : pressedIn;
+            work.run(ofItsBuffer == null ? null : ofItsBuffer.push());
+        };
     }
 
     /**

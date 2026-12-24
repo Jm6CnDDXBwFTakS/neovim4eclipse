@@ -89,7 +89,7 @@ class NeovimCompletionIntegrationTest {
         assertFalse(s.isNeovimDrivenInsert(), "Eclipse types this insert");
         List<String> document = new ArrayList<>(WORDS);
         document.set(3, typed);
-        s.setLeaveInsertPush(() -> {
+        s.setLeaveInsertPush(null, () -> {
             try {
                 s.setBufferLines(document);
             } catch (Exception e) {

@@ -86,7 +86,7 @@ class SurroundIntegrationTest {
             assertFalse(s.isNeovimDrivenInsert(), "Eclipse types this insert");
             List<String> document = new ArrayList<>(before);
             document.set(1, "x");
-            s.setLeaveInsertPush(() -> {
+            s.setLeaveInsertPush(null, () -> {
                 try {
                     s.setBufferLines(document);
                 } catch (Exception e) {

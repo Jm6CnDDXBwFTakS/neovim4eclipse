@@ -1318,7 +1318,7 @@ class NeovimSessionIntegrationTest {
     /** {@link #finishEclipseInsert(NeovimSession, String, String, int, int, List)}, ended by {@code key}: {@code <Esc>} or {@code <C-c>}. */
     static void finishEclipseInsert(NeovimSession s, String before, String after, int base, int caret,
             List<String> documentAfter, String key) throws Exception {
-        s.setLeaveInsertPush(() -> {
+        s.setLeaveInsertPush(null, () -> {
             try {
                 s.setBufferLines(documentAfter); // what BufferSynchronizer.pushFullDocumentToNeovim does
             } catch (Exception e) {
@@ -1333,6 +1333,35 @@ class NeovimSessionIntegrationTest {
             assertTrue(handled.await(WAIT_MS, TimeUnit.MILLISECONDS), "Neovim left insert mode");
         } finally {
             s.removeInputHandledListener(listener);
+        }
+    }
+
+    /**
+     * Esc, and another editor attached before the input thread gets to the Esc: the push is of the
+     * editor the text was typed in, not of the next one, whose text belongs in another buffer.
+     */
+    @Test
+    void escPushesTheTextOfTheEditorItWasPressedIn() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("one"));
+            keys(s, "A");
+            CountDownLatch busy = new CountDownLatch(1);
+            s.runAsync("a long piece of work", () -> {
+                try {
+                    busy.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            DocumentBuffer typedIn = new DocumentBuffer("");
+            List<String> pushed = new CopyOnWriteArrayList<>();
+            s.setLeaveInsertPush(typedIn, () -> pushed.add("typed in"));
+            s.leaveInsertModeAsync(InsertReplay.syncPoint("one\n", "one two\n", 3, 7), "<Esc>");
+            s.setLeaveInsertPush(new DocumentBuffer(""), () -> pushed.add("attached next"));
+            busy.countDown();
+            waitFor(() -> !s.isTypingMode(), "the insert's end");
+            assertEquals(List.of("typed in"), pushed);
+            assertEquals(List.of("one two"), s.getBufferLines());
         }
     }
 
@@ -1375,7 +1404,7 @@ class NeovimSessionIntegrationTest {
             keys(s, "A");
             waitFor(s::isEclipseTypingReady, "Eclipse may type");
             CountDownLatch routed = new CountDownLatch(1);
-            s.setLeaveInsertPush(() -> {
+            s.setLeaveInsertPush(null, () -> {
                 try {
                     assertTrue(routed.await(WAIT_MS, TimeUnit.MILLISECONDS));
                     s.setBufferLines(List.of("one hello")); // what Eclipse typed
@@ -1425,7 +1454,7 @@ class NeovimSessionIntegrationTest {
             keys(s, "A");
             waitFor(s::isEclipseTypingReady, "Eclipse may type");
             CountDownLatch routed = new CountDownLatch(1);
-            s.setLeaveInsertPush(() -> {
+            s.setLeaveInsertPush(null, () -> {
                 try {
                     assertTrue(routed.await(WAIT_MS, TimeUnit.MILLISECONDS));
                     s.setBufferLines(List.of("one hello")); // what Eclipse typed
@@ -1834,7 +1863,7 @@ class NeovimSessionIntegrationTest {
             keys(s, ":inoremap <lt>C-u> <lt>C-u>U<CR>");
             keys(s, "g", "g", "A");
             List<String> document = List.of("one foo", "two");
-            s.setLeaveInsertPush(() -> {
+            s.setLeaveInsertPush(null, () -> {
                 try {
                     s.setBufferLines(document);
                 } catch (Exception e) {
