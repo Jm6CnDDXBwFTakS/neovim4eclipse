@@ -62,6 +62,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   editor showed.
 - Text typed before `Esc` no longer comes twice when a Neovim plug-in keeps Neovim busy for five to ten
   seconds at that moment. Longer than that, it still can.
+- Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
+  Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
 
 ## [0.4.2] - 2026-12-23
 

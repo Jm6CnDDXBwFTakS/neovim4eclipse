@@ -1606,7 +1606,9 @@ arrives in insert mode before then makes the insert Neovim-driven for now (`driv
 Neovim types it, in order, and the keys after it, since mixing the two could let Neovim's update for
 an earlier key overwrite a later one typed by Eclipse. Once Neovim has them all (no key queued for it),
 the same handshake hands typing back to Eclipse (`KeyInput.handBackToEclipse`); it is called off when
-the editor applies the sync if a key was queued meanwhile, and the next key tries again. An insert from
+the editor applies the sync if a key was queued meanwhile, and the next key tries again. `KeyRouter.route`
+asks for the mode once per key: the report of an insert arrives on another thread, and a key that was a
+Normal-mode key at one check and Eclipse's to type at the next would skip this rule. An insert from
 blockwise visual, while recording, or begun in a plug-in's focused floating window (a picker's
 prompt, whose buffer is no document) stays Neovim's to Esc, or until leaving the editor moves
 Neovim out of the float. No insert runs with Neovim 0.13's multiple cursors (`:help multicursor`,

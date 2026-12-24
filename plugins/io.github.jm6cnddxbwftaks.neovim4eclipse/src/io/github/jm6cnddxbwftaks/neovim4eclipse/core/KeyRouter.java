@@ -252,16 +252,24 @@ public final class KeyRouter {
         if (neovim.isWaitingForArgument()) {
             return send(nvimKey); // the rest of the command, in whichever editor it is typed
         }
-        if (neovim.isTypingMode() && !neovim.isNeovimDrivenInsert() && !neovim.isEclipseTypingReady()) {
+        // The mode is asked once per key, since Neovim's report of a new one can arrive at any moment, on
+        // another thread. Example: "ifirst" typed at once, and the insert is reported as "s" is routed.
+        // Asked twice, the answers were "Normal mode" here and "insert" below: Eclipse typed the "s" though
+        // it had no text of Neovim's yet, and the letters Neovim typed were lost. A key routed as a
+        // Normal-mode key goes to Neovim, whose insert takes it, in order (KeyInput.noKeyWaitsAfter).
+        boolean typing = neovim.isTypingMode();
+        boolean neovimTypes = typing && neovim.isNeovimDrivenInsert();
+        if (typing && !neovimTypes && !neovim.isEclipseTypingReady()) {
             // Insert mode has begun but the editor has not yet received Neovim's text for it (a fast
             // typist, or a test): Eclipse typing now could be overwritten. Let Neovim type this key
             // instead, in order, and the ones after it until Neovim has them all; then Eclipse types
             // again (KeyInput.handBackToEclipse). A fast qaihello<Esc>q stays Neovim's to the end:
             // the insert is recorded, so Neovim types it and records it.
             neovim.driveInsertFromNeovim();
+            neovimTypes = true;
         }
 
-        if (neovim.isNeovimDrivenInsert()) {
+        if (neovimTypes) {
             if (neovim.isCompleting()) {
                 Boolean handled = whileCompleting(afterCtrlX, nvimKey);
                 if (handled != null) {
@@ -271,7 +279,7 @@ public final class KeyRouter {
             return send(nvimKey); // text, and the Esc that ends it
         }
 
-        if (neovim.isTypingMode()) {
+        if (typing) {
             if ("<Esc>".equals(nvimKey)) {
                 return leaveInsert(nvimKey);
             }

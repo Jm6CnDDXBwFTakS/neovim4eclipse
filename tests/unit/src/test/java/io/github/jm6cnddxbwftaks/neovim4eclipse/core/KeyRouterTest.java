@@ -26,6 +26,8 @@ class KeyRouterTest {
         boolean typing;
         boolean neovimDriven;
         boolean eclipseTypingReady = true;
+        /** Neovim's report of an insert arrives right after the router has asked for the mode. */
+        boolean insertReportedOnceAsked;
         final List<String> sent = new ArrayList<>();
         final List<InsertReplay.SyncPoint> leftInsert = new ArrayList<>();
         /** The key each leave of insert mode sent, beside its sync point in {@link #leftInsert}. */
@@ -40,7 +42,12 @@ class KeyRouterTest {
 
         @Override
         public boolean isTypingMode() {
-            return typing;
+            boolean asked = typing;
+            if (insertReportedOnceAsked) {
+                insertReportedOnceAsked = false;
+                typing = true;
+            }
+            return asked;
         }
 
         @Override
@@ -153,6 +160,19 @@ class KeyRouterTest {
         assertEquals(List.of("<C-x><C-l>", "<C-x>s", "<C-x><C-]>"), neovim.sent, "spelling and tags: no Ctrl letters, completions all the same");
         assertEquals(List.of(true, true), type("<C-x>", "<C-c>"));
         assertEquals("<C-c>", neovim.sent.get(neovim.sent.size() - 1), "Ctrl-C alone: it ends the insert");
+    }
+
+    /**
+     * {@code ifirst} typed at once: Neovim reports the insert while the {@code s} is routed. Eclipse must
+     * not type that letter, since it has no text of Neovim's for the insert yet: the others were lost.
+     */
+    @Test
+    void anInsertReportedWhileAKeyIsRoutedLeavesTheKeyToNeovim() {
+        neovim.eclipseTypingReady = false;
+        assertEquals(List.of(true, true), type("i", "f"));
+        neovim.insertReportedOnceAsked = true;
+        assertEquals(List.of(true, true), type("s", "t"));
+        assertEquals(List.of("i", "f", "s", "t"), neovim.sent);
     }
 
     /** In an insert Neovim types to its end (a recorded one) the keys go to Neovim as they are. */
