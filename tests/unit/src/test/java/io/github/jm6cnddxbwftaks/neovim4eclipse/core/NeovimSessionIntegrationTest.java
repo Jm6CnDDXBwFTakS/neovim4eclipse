@@ -1366,6 +1366,29 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
+     * A plug-in's {@code CursorMovedI} handler that waits, by itself or from a callback: Neovim answers
+     * requests in the middle of it, but takes the re-typed text only as it ends. The push still comes after
+     * the text; before it, the text was there twice.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = { "vim.wait(200)", "vim.schedule(function() vim.wait(200) end)" })
+    void theRetypedTextComesOnceWhenAHandlerWaits(String wait) throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("one", "last"));
+            keys(s, "i"); // the caret was moved since: the hand-over moves the cursor to it, which starts the handler
+            List<BufferChange> heard = new CopyOnWriteArrayList<>();
+            s.addBufferChangeListener(heard::add);
+            s.lua("vim.api.nvim_create_autocmd('CursorMovedI', { callback = function() " + wait + " end })");
+            finishEclipseInsert(s, "one\nlast\n", "one two\nlast\n", 3, 7, List.of("one two", "last"));
+            // The Esc is behind the text in Neovim's typeahead. A barrier alone is answered in the handler too.
+            waitFor(() -> "n".equals(s.getMode()), "Neovim to take the text and the Esc");
+            NeovimBarrier.pass(s);
+            assertEquals(List.of("one two", "last"), s.getBufferLines());
+            assertEquals(List.of(), heard);
+        }
+    }
+
+    /**
      * An editor is come back to and left again before the input thread gets to either: the document has no
      * editor by the time a key typed in between reaches Neovim, so the key's change is the document's.
      */

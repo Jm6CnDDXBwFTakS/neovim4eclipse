@@ -60,8 +60,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   first one, and `u` in the first file could bring up the other file's text. Of several lines typed, the
   last ones could come twice. With one file open in two editors, the `x` could change a line the other
   editor showed.
-- Text typed before `Esc` no longer comes twice when a Neovim plug-in keeps Neovim busy for five to ten
-  seconds at that moment. Longer than that, it still can.
+- Text typed before `Esc` no longer comes twice when a Neovim plug-in does something slow each time the
+  cursor moves in insert mode: when it waits for an answer (from a language server, say), even for a
+  moment, or when it keeps Neovim busy for more than five seconds. Longer than 25 seconds, it still can.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
 

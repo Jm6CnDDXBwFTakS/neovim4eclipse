@@ -1929,7 +1929,10 @@ final class LuaScripts {
      * Whether Neovim will send {@code eclipse_safe_state} with argument 1 (a number) at its next
      * {@code SafeState}, as it is about to wait for a key again ({@code :help SafeState}).
      * {@code KeyInput} asks it before a {@code <C-c>}, which interrupts what Neovim is running, and
-     * waits for the notice when the answer is {@code true}.
+     * waits for the notice when the answer is {@code true}. And after each re-typing of what Eclipse typed
+     * (at Esc and at a {@code Ctrl} key), before the document is pushed: text a handler holds up would
+     * come after the push, a second time ({@code KeyInput.awaitTextTaken}). What follows speaks of the
+     * {@code <C-c>}; it holds there too.
      *
      * <p><b>Why a request is not enough.</b> Neovim answers a request where it handles queued work:
      * normally once it waits for a key, after the autocommands have run. But a {@code :sleep} or a

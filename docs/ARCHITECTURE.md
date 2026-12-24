@@ -1671,9 +1671,13 @@ controller for the sync point:
    the push is for the buffer `Esc` was pressed in (`NeovimSession.handingOver`), and the view sent below
    is of that editor, since another editor may be attached by the time a busy Neovim gets to it (no view is
    sent once that editor was left).
-   If Neovim does not answer the re-typing in time (a plug-in's handler runs for more than five seconds),
-   it is waited for once more before the push (`KeyInput.awaitLateText`): the text may still come, and
-   the push has to come after it. That wait is five seconds too: text that comes later still is there twice.
+   Before the push Neovim must have taken the re-typed text, since text that comes after it is there
+   twice (`KeyInput.awaitTextTaken`). The cursor move at the start runs `CursorMovedI` handlers, and an
+   answer to a request does not say that they ended: one in `vim.wait()` or `:sleep` lets Neovim answer in
+   its middle and takes the text only as it ends. So the push waits until Neovim is about to wait for a key
+   (`SafeState`), as `Ctrl-C` does ([design/INSERT_CTRL_KEYS.md](design/INSERT_CTRL_KEYS.md)); in an idle
+   Neovim that is about a millisecond. One that blocks Neovim (a loop, `system()`) lets it answer nothing. For
+   both it is asked again every five seconds, for 25 seconds. A handler that takes longer still doubles the text.
 4. While re-typing and pushing, Neovim's own buffer events are suppressed (`suppressBufferEvents`) because
    the document already contains the text, also when its editor has let go of it meanwhile
    (`NeovimSession.isTypedText`). Then they are on again, and `<Esc>` is sent: Neovim does all

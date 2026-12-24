@@ -274,7 +274,7 @@ back, `anInsertFromBlockwiseVisual…`, `anInsertWhileRecording…`).
   | a timer or `vim.schedule` callback it queued, with `:sleep`, `vim.wait()` | callback cut short, or the key used up; insert stays open | the same: answered before the callback runs | callback ends, one copy |
   | `vim.defer_fn` (50 ms) | runs after the insert ended | same | same: `SafeState` comes before the timer |
   | `input()`, `confirm()` | the prompt is cancelled | same | not waited for (mode `c`, `r?`): cancelled at once |
-  | `getchar()` | the handler gets the key | same | after the wait runs out (5 s): `SafeState` waits for a key |
+  | `getchar()` | the handler gets the key | same | after the waits run out (below): `SafeState` waits for a key |
 
   A request alone covers the first row: Neovim answers it after such a handler. `:sleep` and
   `vim.wait()` handle queued work themselves, so Neovim answers in the middle of them; a queued
@@ -294,6 +294,12 @@ back, `anInsertFromBlockwiseVisual…`, `anInsertWhileRecording…`).
   told from a `:sleep` (mode `i`, `x` in `state()`, `nvim_get_mode().blocking` false, with or
   without a UI attached), so it gets the `<C-c>` only after the wait runs out. The text stays the
   same in Eclipse and Neovim in every case: the editor follows the mode Neovim reports.
+
+  The hand-over itself waits for the same notice, at `Esc` and every `Ctrl` key, between the re-typing and
+  the push (`KeyInput.awaitTextTaken`): text that a handler holds up until after the push would be there
+  twice. It asks up to five times, 5 s each. So with a handler that calls `getchar()` at every cursor move,
+  a key that ends typed text waits about 25 s (`<C-c>` 5 s more). A terminal has no such wait, but there the
+  handler takes the user's next key.
 - **`Ctrl-N` / `Ctrl-P`**: Neovim's own completion, with its list drawn at the word
   (docs/ARCHITECTURE.md, "Completion: Neovim completes and draws its popup menu"). On by default on every system.
   - The key is a sync point (`KeyRouter.completeInNeovim`), after which Neovim types the insert

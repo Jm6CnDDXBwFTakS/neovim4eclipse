@@ -67,6 +67,12 @@ final class KeyInput {
     private static final String END_COMPLETION = "\u0018\u001a";
     /** Neovim's name of the key that ends an insert as Vim's {@code Ctrl-C} (case ignored: {@code <C-C>} too). */
     private static final String CTRL_C = "<C-c>";
+    /**
+     * How often {@link #awaitTextTaken} waits, {@link Rpc#TIMEOUT_SEC} each: 25 seconds for a handler that
+     * waits or blocks (up to twice that for one that does both in turn: Neovim's answer and its notice have
+     * that time each). Not for ever: Esc and every key wait behind it.
+     */
+    private static final int TEXT_TAKEN_TRIES = 5;
     /** Default upper bound for waiting on a macro to finish ({@code 1000@a} can run for a while). */
     static final Duration MACRO_TIMEOUT = Duration.ofSeconds(60);
 
@@ -917,19 +923,33 @@ final class KeyInput {
     }
 
     /**
-     * Neovim did not answer the re-typing in time ({@link Rpc#TIMEOUT_SEC}), but may take the text yet: it
-     * is waited for once more, so that the push comes after it and writes over it. Example: a
-     * {@code CursorMovedI} handler of a plug-in runs six seconds. The push was made before the late text, so
-     * Neovim had the typed text twice, and the next change brought the second one into the document. A
-     * handler that outlasts this wait too still does that. Input thread.
+     * Returns once Neovim has taken the re-typed text, so that the push comes after it and writes over it.
+     * Text that comes after the push is in Neovim twice, and then in the document. The wait is for a
+     * plug-in's handler that the cursor move at the base position started ({@code CursorMovedI}). It takes
+     * two forms, and {@link Neovim#awaitWaitingForKey}, asked again when it runs out of time, is right for both:
+     * <ul>
+     *   <li>The handler lets Neovim answer in its middle ({@code vim.wait()}, as a synchronous request to a
+     *       language server; {@code :sleep}): the text was fed, but is taken only as the handler ends. An
+     *       answer says nothing then; that Neovim is about to wait for a key does.</li>
+     *   <li>The handler blocks Neovim (a loop, {@code system()}): nothing is answered until it ends.</li>
+     * </ul>
+     * A handler that outlasts {@link #TEXT_TAKEN_TRIES} still brings the text twice, as does one that waits
+     * where {@code 'eventignore'} holds {@code SafeState}, so that Neovim cannot say it. Input thread.
      */
-    private void awaitLateText() {
+    private void awaitTextTaken() {
         try {
-            nvim.awaitKeysConsumed();
+            for (int tries = 0; tries < TEXT_TAKEN_TRIES; tries++) {
+                try {
+                    nvim.awaitWaitingForKey();
+                    return;
+                } catch (TimeoutException e) {
+                    LOG.log(Level.FINE, "Neovim has not taken the re-typed text yet", e);
+                }
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); // the session closes: the push fails at once too
         } catch (Exception e) {
-            LOG.log(Level.FINE, "Neovim still does not answer; the document is pushed all the same", e);
+            LOG.log(Level.FINE, "Neovim cannot be asked whether it took the re-typed text", e);
         }
     }
 
@@ -1157,13 +1177,14 @@ final class KeyInput {
             if (typed != null) {
                 try {
                     inInsert = typeAtBase(typed);
+                } catch (InterruptedException e) {
+                    // The session closes: with the interrupt kept, each step below ends at once too.
+                    Thread.currentThread().interrupt();
                 } catch (Exception e) {
                     // The push below still makes the text right; only . misses the typed text.
                     LOG.log(Level.WARNING, "re-typing the typed text into Neovim failed; dot-repeat will not include it", e);
-                    if (e instanceof TimeoutException) {
-                        awaitLateText();
-                    }
                 }
+                awaitTextTaken();
             }
             if (editor.push() != null) {
                 editor.push().run();
