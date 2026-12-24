@@ -552,10 +552,11 @@ final class KeyInput {
     }
 
     /**
-     * Runs the work the key's own changes asked for ({@link #runBeforeNextKey}). Neovim has handled the
-     * key and its changes are delivered: the answer to the mode request came after them. The state is
-     * published first, since the push places Neovim's cursor at Eclipse's caret, which must be where
-     * the key put the cursor. Input thread.
+     * Runs the work the key's own changes asked for ({@link #runBeforeNextKey}). An idle Neovim has
+     * handled the key by now, and its changes are delivered: the answer to the mode request came after
+     * them. (A Neovim in a timer's {@code vim.wait()} answers earlier; the work then runs from the
+     * queue, or after the next key.) The state is published first, since the push places Neovim's
+     * cursor at Eclipse's caret, which must be where the key put the cursor. Input thread.
      */
     private void finishKey() {
         if (beforeNextKey.get() == null) {
@@ -809,6 +810,7 @@ final class KeyInput {
         // (the re-typing's and the <Esc>'s reports would scroll the editor to the old caret), and
         // takes the final ones from here.
         state.syncModeAndCursor();
+        finishKey(); // a count's copies may have been copied on by a linked rename
     }
 
     /**
@@ -1038,6 +1040,7 @@ final class KeyInput {
         // published after them, so the caret lands on the changed text.
         nvim.awaitKeysConsumed();
         state.readMode(); // again: only now has Neovim surely taken the key, and a completion shows in the mode
+        finishKey(); // before Eclipse may type
         state.publishState();
         if (mapped) {
             // Neovim types on; its text came as buffer events, and a short document is compared

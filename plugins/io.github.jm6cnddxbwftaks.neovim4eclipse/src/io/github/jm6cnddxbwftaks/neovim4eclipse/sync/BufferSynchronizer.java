@@ -362,10 +362,23 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         session.runAsync("push Eclipse's change", this::runLocalPush);
     }
 
-    /** Runs the push {@link #queueLocalPush} queued, unless it ran already, before a key. Input thread. */
+    /** Runs the push {@link #queueLocalPush} queued, unless {@link #pushCopies} was first. Input thread. */
     private void runLocalPush() {
         // Cleared before reading: a change from now on queues another push.
         if (localPushPending.compareAndSet(true, false) && !closed) {
+            localPushRunner.accept(this::pushLocalChange);
+        }
+    }
+
+    /**
+     * Pushes a linked rename's copies before Neovim's next key ({@link BufferPort#runBeforeNextKey}),
+     * unless a push took them already. Also in an insert that goes on, where none is queued: after a
+     * {@code Ctrl} key Neovim handled in the middle of it, the next letters may go to Neovim too.
+     * Example: {@code Ctrl-H} on the second name of {@code foo = foo}, and {@code x} at once. Blocking
+     * RPC: input thread.
+     */
+    private void pushCopies() {
+        if ((localPushPending.getAndSet(false) || neovimBehind) && !closed) {
             localPushRunner.accept(this::pushLocalChange);
         }
     }
@@ -871,7 +884,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         if (changesWhileApplying > 1) {
             neovimBehind = true;
             queueLocalPush();
-            session.runBeforeNextKey(this::runLocalPush);
+            session.runBeforeNextKey(this::pushCopies);
         } else if (!splitLines.isEmpty()) {
             // A line of Neovim's holds a line break of Eclipse's: Neovim's "\ra" (Ctrl-V Ctrl-M, or
             // :s with nr2char(13)) is one line there and two here (SplitLines). Neovim splits its

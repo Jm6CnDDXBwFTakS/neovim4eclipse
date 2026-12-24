@@ -1291,6 +1291,29 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code Ctrl-H} in the middle of that typing is Neovim's, and a letter typed at once goes to Neovim
+     * as well: its line would take back the first name's change if Neovim did not have that yet.
+     */
+    @Test
+    void ctrlHAndALetterAtOnceInALinkedRenameChangeEveryOccurrence() throws Exception {
+        LinkedModeModel model = linkTwoFoos();
+        new LinkedModeUI(model, (ITextViewer) editor.getAdapter(ITextOperationTarget.class)).enter();
+        type(widget, "gg06l");
+        settle();
+        type(widget, "ciw");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "bar");
+        expectText("bar = bar;\n");
+        UiTestSupport.ctrlKey(widget, 'h');
+        type(widget, "x");
+        expectText("bax = bax;\n");
+        waitUntil("Eclipse typing again", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "y");
+        expectText("baxy = baxy;\n"); // before Esc, which ends the rename at once
+        escape(widget);
+    }
+
+    /**
      * Keys typed ahead in a linked rename, with both names on one line. The second key reached Neovim
      * before the first one's copy did, and its line took that copy back, which ended the rename too.
      */

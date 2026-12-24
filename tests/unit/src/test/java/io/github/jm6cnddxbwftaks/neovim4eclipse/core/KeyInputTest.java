@@ -251,6 +251,27 @@ class KeyInputTest {
         assertEquals(List.of("type w", "snapshot", "push", "bufferLines", "snapshot", "type x", "snapshot"), nvim.calls);
     }
 
+    /** The same for a {@code Ctrl} key in the middle of an insert, before Eclipse types again, and for Esc. */
+    @Test
+    void workAskedForDuringASyncPointRunsBeforeEclipseTypes() throws Exception {
+        nvim.mode = new Mode("i", false);
+        type("k");
+        Runnable ask = () -> {
+            nvim.whileTyping = () -> { };
+            keys.runBeforeNextKey(() -> nvim.calls.add("push"));
+        };
+        nvim.calls.clear();
+        nvim.whileTyping = ask;
+        keys.syncInsertThenInput(null, "<C-w>");
+        assertEquals(List.of("type <C-w>", "keysConsumed", "snapshot", "push", "snapshot", "bufferLines"),
+                nvim.calls.subList(nvim.calls.indexOf("type <C-w>"), nvim.calls.size()));
+
+        nvim.after.put("<Esc>", new Mode("n", false));
+        nvim.whileTyping = ask;
+        keys.leaveInsertMode(null, "<Esc>");
+        assertEquals("push", nvim.calls.get(nvim.calls.size() - 1), "a count's copies: " + nvim.calls);
+    }
+
     /** Neovim waits for the rest of a command and takes no push: it runs after the key that ends the wait. */
     @Test
     void workAskedForWaitsWhileNeovimDoes() throws Exception {

@@ -1193,6 +1193,21 @@ class BufferSynchronizerTest {
         assertEquals(" = ;\n", document.get());
     }
 
+    /** {@code Ctrl-W} in the middle of an insert: no push of Eclipse's edits is queued there. */
+    @Test
+    void aLinkedRenamesCopiesArePushedBeforeTheNextKeyInAnInsertToo() throws Exception {
+        startComparedWhole("foo = foo;\n");
+        sync.pushLocalChanges(() -> false, null);
+        neovim.pushed.clear();
+        deleteTheFirstNameWithTheSecond();
+        assertEquals(List.of(), neovim.queued);
+
+        neovim.beforeNextKey.run();
+        assertEquals(List.of(List.of(" = ;")), neovim.pushed);
+        neovim.beforeNextKey.run();
+        assertEquals(1, neovim.pushed.size(), "Neovim has them");
+    }
+
     /** The copies' push failed: the next key's line lacks them, or has them, and is dropped. */
     @Test
     void afterAFailedPushALinkedRenamesCopiesAreNotTakenBack() throws Exception {
