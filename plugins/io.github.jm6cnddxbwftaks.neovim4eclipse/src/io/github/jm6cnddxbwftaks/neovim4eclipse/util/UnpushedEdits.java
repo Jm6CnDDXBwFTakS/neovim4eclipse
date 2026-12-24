@@ -26,7 +26,7 @@ import java.util.OptionalInt;
  *
  * <p>Neovim's changes move the two borders too: one that is applied adds lines above or below the
  * edits ({@link #neovimEdited}), one that is dropped makes Neovim's text differ there as well
- * ({@link #dropped}).
+ * ({@link #dropped}, {@link #skippedText}).
  *
  * <p>Not {@link ChangedLines} itself, which counts Neovim's applied changes among the lines that
  * differ: harmless for a push, which then writes a few lines more, but here a second change of
@@ -113,5 +113,22 @@ public final class UnpushedEdits {
         untouchedAtEnd = Math.min(untouchedAtEnd, linesNow - added - last);
         untouchedAtStart = Math.min(untouchedAtStart, first);
         added -= newLines - (last - first);
+    }
+
+    /**
+     * Neovim sent its whole text, and the document, with {@code linesNow} lines, does not get it. A
+     * text of as many lines as its changes so far came to says nothing new. Another number means a
+     * change they did not tell of, anywhere (a macro's), so no line of Neovim's has a place in the
+     * document any more.
+     *
+     * @param neovimLines the text's line count as {@code getNumberOfLines} would count it
+     */
+    public void skippedText(int neovimLines, int linesNow) {
+        if (isEmpty() || neovimLines == linesNow - added) {
+            return;
+        }
+        untouchedAtStart = 0;
+        untouchedAtEnd = 0;
+        added = linesNow - neovimLines;
     }
 }

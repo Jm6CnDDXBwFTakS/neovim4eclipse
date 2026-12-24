@@ -1226,6 +1226,73 @@ class BufferSynchronizerTest {
         assertEquals("alpha\nb\ngamma\nDELTA\n", document.get(), "after the push the numbers are the document's");
     }
 
+    /**
+     * {@code x}, and an Eclipse edit before the whole text that follows the key: that text lacks the
+     * edit. It used to replace the document's, and the push then had nothing left to send.
+     */
+    @Test
+    void neovimsWholeTextDoesNotTakeOutAnEclipseEditItLacks() throws Exception {
+        startComparedWhole("alpha\nbeta\n");
+        sync.pushLocalChanges(() -> true, null);
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("lpha")));
+        document.replace(document.getLength(), 0, "delta\n");
+        List<String> order = new ArrayList<>();
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("lpha", "beta"), () -> order.add("Eclipse types")));
+        assertEquals("lpha\nbeta\ndelta\n", document.get());
+        assertEquals(List.of("Eclipse types"), order, "an insert's start still goes on");
+
+        neovim.neovimLines = List.of("lpha", "beta");
+        assertNoRepairInQueuedPush();
+        assertEquals(List.of("lpha", "beta", "delta"), neovim.neovimLines);
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("a", "b")));
+        assertEquals("a\nb\n", document.get(), "after the push it is applied again");
+    }
+
+    /**
+     * A macro's line events are held back: only the whole text tells of the line it deleted. That text
+     * is not applied, so where the next key's change belongs is not known. Applied by its number, dd on
+     * "delta" deleted "gamma".
+     */
+    @Test
+    void aKeyAfterAMacroThatLostToAnEclipseEditDeletesNoOtherLine() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\ndelta\n");
+        sync.pushLocalChanges(() -> true, null);
+        document.replace(0, 5, "ALPHA");
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("alpha", "gamma", "delta"))); // @q: dd on "beta"
+        neovim.neovimChanged(new BufferChange(2, 3, List.of())); // dd on "delta"
+        assertEquals("ALPHA\nbeta\ngamma\ndelta\n", document.get());
+        neovim.neovimLines = List.of("alpha", "gamma");
+        assertNoRepairInQueuedPush();
+        assertEquals(List.of("ALPHA", "beta", "gamma", "delta"), neovim.neovimLines);
+    }
+
+    /** The same as insert mode begins: the edit is pushed only when the insert ends. */
+    @Test
+    void anEclipseEditAsAnInsertBeginsSurvivesTheInsertsWholeText() throws Exception {
+        startComparedWhole("alpha\nbeta\n");
+        sync.pushLocalChanges(() -> false, null);
+        document.replace(0, 0, "x\n");
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("alpha", "beta")));
+        assertEquals("x\nalpha\nbeta\n", document.get());
+        neovim.neovimChanged(new BufferChange(1, 2, List.of("BETA"))); // a plug-in's timer
+        assertEquals("x\nalpha\nBETA\n", document.get());
+        assertEquals(List.of(), neovim.queued);
+    }
+
+    /** With Neovim mode off nothing is recorded: Neovim's text is then pushed, or found the same, at the return. */
+    @Test
+    void editsMadeWhileNeovimIsNotListenedToMoveNoNumbers() throws Exception {
+        startComparedWhole("alpha\nbeta\n");
+        sync.pushLocalChanges(() -> false, null);
+        sync.stopRemoteListening();
+        document.replace(0, 0, "x\n");
+        document.replace(0, 2, "");
+        sync.startRemoteListening();
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("ALPHA")));
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("ALPHA", "b")));
+        assertEquals("ALPHA\nb\n", document.get());
+    }
+
     private void assertNoRepairInQueuedPush() {
         try (ExpectedLog log = ExpectedLog.of(TextRepairs.class, Level.FINE)) {
             neovim.runQueued();

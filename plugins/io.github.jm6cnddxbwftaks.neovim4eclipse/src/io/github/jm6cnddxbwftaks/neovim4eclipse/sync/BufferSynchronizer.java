@@ -65,7 +65,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.UnpushedEdits;
  * edits ({@link UnpushedEdits}). Example: two undos in a row, the second one bringing back a line above
  * the one the plug-in edits. The same goes for a key's change that is on its way as Eclipse edits the
  * document. Only a change that reaches between the first and the last line Eclipse edited is dropped:
- * Eclipse's push follows.
+ * Eclipse's push follows. Neovim's whole text, which follows many keys ({@code x}, {@code p}, a macro),
+ * reaches everywhere and is not applied then: it lacks Eclipse's edits and would take them out. The
+ * key's own line events have brought its change already.
  *
  * <p><b>Eclipse's answers to Neovim's changes.</b> In a linked rename Eclipse copies Neovim's change
  * to the other places the name stands ({@link #applyChange}). Those copies are pushed before Neovim
@@ -162,7 +164,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             if (applyingRemote.get()) {
                 if (changesWhileApplying++ == 0) {
                     unpushed.neovimEdited(lastRemoteLine, linesBeforeEdit, document.getNumberOfLines());
-                } else if (document.getNumberOfLines() != linesBeforeEdit && isPushingLocalChanges()) {
+                } else if (document.getNumberOfLines() != linesBeforeEdit) {
                     // Eclipse's reaction, pushed after it (applyChange). The copies a linked rename
                     // makes move no lines and are not recorded: Neovim's next keys are on the name
                     // too, and must reach it. Example: "~~" on the first of "foo = foo".
@@ -170,10 +172,14 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 }
                 return;
             }
-            if (isPushingLocalChanges()) {
+            // Also what no push follows at once, since the gate is closed: typing in insert mode, and a
+            // change of Eclipse's as an insert begins, before the whole text that comes with it. While
+            // Neovim is not listened to (Neovim mode is off) nothing is recorded: the text is pushed
+            // when it is again, or was changed back and is the one Neovim has.
+            if (listening || isPushingLocalChanges()) {
                 recordUnpushed();
-                queueLocalPush();
             }
+            queueLocalPush();
         }
 
         private void recordUnpushed() {
@@ -734,6 +740,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             if (shift.isEmpty()) {
                 LOG.fine(() -> "Neovim's change is to lines Eclipse edited too: the push of those follows: " + change);
                 dropChange(change);
+                queueLocalPush(); // on its way already, unless it failed
                 return;
             }
             lastRemoteLine = last;
@@ -741,26 +748,30 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             last += shift.getAsInt();
         }
         boolean eclipseAhead = !unpushed.isEmpty();
+        // Neovim's whole text lacks what Eclipse did since: it would take that out of the document. The
+        // push that follows makes the texts equal. (Lost with it: what no line event brought, a macro's
+        // change. Keeping Eclipse's edit is the better half: the macro can be run again.)
+        boolean skipped = fullBuffer && (neovimBehind || eclipseAhead);
         applyingRemote.set(true);
         changesWhileApplying = 0;
         Runnable caretAfterwards = null;
         try {
             boolean newline = FinalNewlines.of(document);
             String delimiter = lineDelimiter(document);
-            if (fullBuffer && neovimBehind) {
-                changedLines.forget(); // Neovim's whole buffer is not applied: the next push writes everything
+            if (skipped) {
+                changedLines.forget(); // the next push writes everything
             }
             Edit edit;
             int linesBefore = document.getNumberOfLines();
             int eclipseSpan; // how many document lines Neovim's new lines take, before the edit
             if (fullBuffer) {
                 // Neovim's text as it is, carriage returns too: right even while lines are split.
-                edit = neovimBehind ? null : fullBufferEdit(document, change.newLines(), newline);
+                edit = skipped ? null : fullBufferEdit(document, change.newLines(), newline);
                 splitLines.replacedAll(change.newLines(), delimiter);
-                if (!neovimBehind) {
-                    unpushed.clear(); // the document gets Neovim's text, whatever Eclipse had edited
-                }
                 eclipseSpan = UnattachedDocumentSync.neovimLineCount(document, newline);
+                if (skipped) { // counted with the empty line after a final line break, as the document counts
+                    unpushed.skippedText(change.newLines().size() + linesBefore - eclipseSpan, linesBefore);
+                }
             } else {
                 // Lines the document has already, but with other line breaks, stay: Neovim's split
                 // of "\ra" into "" and "a" (BufferPort.splitLineBreaks) would otherwise turn the
@@ -776,7 +787,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 document.replace(edit.offset(), edit.length(), edit.text());
             }
             // The lines the new text takes now, as the document counts them (SplitLines.correct).
-            if (!(fullBuffer && neovimBehind)) { // a skipped full sync says nothing about the document
+            if (!skipped) { // a skipped full sync says nothing about the document
                 splitLines.correct(fullBuffer ? 0 : change.firstLine(), change.newLines().size(),
                         eclipseSpan + document.getNumberOfLines() - linesBefore);
             }
@@ -786,6 +797,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         } finally {
             applyingRemote.set(false);
             restoreCaret(caretAfterwards != null ? caretAfterwards : caretBeforeChange(null, eclipseAhead));
+        }
+        if (skipped && eclipseAhead) {
+            queueLocalPush(); // on its way already, unless it failed
         }
         // More than one change: Eclipse reacted to Neovim's edit with edits of its own, inside the
         // same replace. In a linked rename (Alt+Shift+R), "x" on the name is copied to every other

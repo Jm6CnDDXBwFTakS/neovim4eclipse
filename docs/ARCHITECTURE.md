@@ -1953,11 +1953,18 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   above it. So `util/UnpushedEdits` records which lines Eclipse's unpushed edits left alone, at the
   start and at the end, and how many lines they added: a change above them keeps its numbers, one
   below them is moved by that many lines, and one that reaches into the lines Eclipse edited, from
-  the first such line to the last, is dropped, since the push that follows writes Eclipse's. The record is cleared where a push reads the
-  document. The cursor lines Neovim reports meanwhile are moved the same way
-  (`CaretSync.findNeovimLinesWith`), and the push places Neovim's cursor at the caret. Not
-  recorded: what Eclipse types in insert mode, which reaches Neovim at `Esc`, and the copies a linked
-  rename makes of a change of Neovim's, which move no lines (its next keys are on the name too).
+  the first such line to the last, is dropped, since the push that follows writes Eclipse's. Neovim's
+  whole text, which the session sends after many keys (`x`, `p`, `r`, a macro, as an insert begins),
+  is not applied either while the record holds an edit: applied, it took Eclipse's edit out of the
+  document before the push had read it. The key's own line events have brought its change by then.
+  The cost: a macro's line events are held back (`KeyInput.syncBufferAfterMacro`), so a macro run in
+  the same instant as an Eclipse edit is lost, on both sides, and can be run again; if it changed the
+  number of lines, so are the keys typed after it and before the push. The record is cleared where a push reads
+  the document. The cursor lines Neovim reports meanwhile are moved the same way
+  (`CaretSync.findNeovimLinesWith`), and the push places Neovim's cursor at the caret. What
+  Eclipse types in insert mode is recorded too, though it reaches Neovim only at `Esc`. Not recorded:
+  the copies a linked rename makes of a change of Neovim's, which move no lines (its next keys are on
+  the name too), and what is edited while Neovim mode is off.
 
   One mark tells which: Neovim's answer to the write. Neovim sends its answers and its line events on
   one channel in the order they happen, and `RpcChannel` handles them one at a time, so what it runs

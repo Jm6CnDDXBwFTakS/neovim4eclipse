@@ -52,6 +52,17 @@ class UnpushedEditsTest {
         assertEquals(OptionalInt.of(-3), edits.shift(8, 9, 8));
     }
 
+    /** Eclipse put a line on top of 10; a macro then deleted one of Neovim's, no one knows which. */
+    @Test
+    void aSkippedTextOfAnotherLengthLeavesNoLineAPlace() {
+        edits.edited(0, 0, 10, 11);
+        edits.skippedText(10, 11);
+        assertEquals(OptionalInt.of(1), edits.shift(3, 4, 11), "as long as expected: nothing new");
+        edits.skippedText(9, 11);
+        assertEquals(NOWHERE, edits.shift(3, 4, 11));
+        assertEquals(NOWHERE, edits.shift(8, 9, 11), "the last line");
+    }
+
     @Test
     void afterAPushTheNumbersAreTheSameAgain() {
         edits.edited(0, 0, 10, 11);

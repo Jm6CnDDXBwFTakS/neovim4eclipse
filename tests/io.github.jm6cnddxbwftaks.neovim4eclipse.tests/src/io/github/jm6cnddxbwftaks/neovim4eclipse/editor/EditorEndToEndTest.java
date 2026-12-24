@@ -1306,6 +1306,27 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * Eclipse edits the document right after a key (a formatter at a save, a refactoring). Neovim's
+     * whole text, which follows the key, does not have that edit and used to take it out again.
+     */
+    @Test
+    void anEclipseEditRightAfterAKeyIsKept() throws Exception {
+        for (String[] kind : new String[][] { { "x", "lpha\n" }, { "~", "Alpha\n" }, { "rX", "Xlpha\n" }, { "A", "alpha\n" } }) {
+            document.set("alpha\nbeta\ngamma\n");
+            settle();
+            type(widget, "gg0" + kind[0]);
+            document.replace(document.getLength(), 0, "delta\n");
+            expectText(kind[1] + "beta\ngamma\ndelta\n");
+            if (kind[0].equals("A")) {
+                waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+                escape(widget);
+            }
+            settle();
+            assertEquals(kind[1] + "beta\ngamma\ndelta\n", document.get(), "after " + kind[0]);
+        }
+    }
+
+    /**
      * With Eclipse's linked-mode UI on (as a Java rename or a template starts it), Esc is taken by
      * Eclipse to leave linked mode before the plug-in's key listener sees it. One Esc must still end
      * Neovim's insert mode too ({@code KeyInterceptor.afterKeyDown}), not leave the user typing.
