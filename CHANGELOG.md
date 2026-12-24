@@ -65,6 +65,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   moment, or when it keeps Neovim busy for more than five seconds. Longer than 25 seconds, it still can.
 - A key typed just before a switch to another editor (`x`, then at once `Ctrl-F6`) keeps its change when
   the file is renamed or moved while Neovim is still busy. The change was lost.
+- A change Neovim makes to a file in the background (a plug-in's timer) while Eclipse changes that file
+  too, within a few milliseconds, stays in Neovim. Eclipse had it, but Neovim lost it.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
 

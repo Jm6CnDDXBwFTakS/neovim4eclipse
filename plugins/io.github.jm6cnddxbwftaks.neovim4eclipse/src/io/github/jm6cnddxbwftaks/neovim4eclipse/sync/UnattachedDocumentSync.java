@@ -5,6 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.sync;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -60,6 +61,11 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineTextUtil;
  * the push of Eclipse's change is held while Neovim waits for a key: its line numbers are old then, and
  * the push restores Neovim.
  *
+ * <p>A push sends the text as it was when the push read it, so it writes over a change Neovim makes
+ * between that and its arrival: the document gets the change, and Neovim lost it. Example: a refactoring
+ * changes line 1 of a background file in the same few milliseconds in which a Neovim plug-in changes line
+ * 3. So a push during which a change came, or that was not answered in time, is followed by another ({@link #pushAgain}).
+ *
  * <p>A macro's change is not applied beside an Eclipse change Neovim lacks: the macro may have played
  * for seconds, or waited for a key, so this is no moment's race. Example: a macro's {@code jdd} is held
  * back while it waits for a key, Eclipse puts a line on top, and the user switches editors. Neovim's
@@ -86,8 +92,8 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             onEclipseChange();
         }
     };
-    /** UI thread only. */
-    private boolean attached;
+    /** Written on the UI thread. */
+    private volatile boolean attached;
     /** UI thread only. A change from Neovim is being written into the document: not to be pushed back. */
     private boolean applyingNeovim;
     /**
@@ -98,6 +104,17 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     private final SplitLines splitLines = new SplitLines();
     /** A push is queued on the input thread and has not read the document yet. */
     private final AtomicBoolean pushPending = new AtomicBoolean(false);
+    /** {@link #pushAgain} is queued and has not run yet: one is enough, however many pushes ask for it. */
+    private final AtomicBoolean pushAgainPending = new AtomicBoolean(false);
+    /**
+     * How many pushes in a row may go unanswered (each waits five seconds) before none follows by itself. A
+     * Neovim that hangs for good must not be asked for ever: each one holds up the keys, and is logged.
+     */
+    private static final int UNANSWERED_PUSHES = 5;
+    /** The pushes in a row that Neovim did not answer in time. Input thread only. */
+    private int unansweredPushes;
+    /** A change of Neovim's came, and is in the UI thread's queue, since the last push began. */
+    private volatile boolean changedSincePush;
     private volatile boolean closed;
     /** The sync of the document this one's buffer moved to ({@link #moveTo}), or {@code null}. Set on the UI thread. */
     private volatile UnattachedDocumentSync movedTo;
@@ -269,6 +286,8 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         boolean macro = change.asLines() != null;
         boolean outOfStep = neovimLacksAChange() && (macro || session.isHoldingDocumentWork());
         ui.asyncExec(() -> apply(change, outOfStep || (macro && neovimLacksAChange())));
+        // After the change is queued, not before: the push that follows this then reads a document with it.
+        changedSincePush = true;
     }
 
     /** @param outOfStep its line numbers are from before a change of Eclipse's: the push restores Neovim */
@@ -396,6 +415,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         if (closed) {
             return;
         }
+        changedSincePush = false; // before reading: a change from now on may not be in the text
         Snapshot snapshot = documentOnUi();
         if (snapshot == null) {
             return;
@@ -405,10 +425,38 @@ public final class UnattachedDocumentSync implements AutoCloseable {
                 pushedEdits = snapshot.edits();
                 // The buffer equals the document at this stamp: the next attach can skip its push.
                 buffer.markInSyncAt(snapshot.stamp());
+                // Neovim's messages come in order: a change made before the push arrived was heard before its
+                // answer. (A macro's come as it ends; the push waits behind the key that plays it.)
+                if (changedSincePush) {
+                    pushAgain();
+                }
             }
+            unansweredPushes = 0;
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Could not push " + describe() + " to Neovim", e);
+            if (e instanceof TimeoutException && ++unansweredPushes < UNANSWERED_PUSHES) {
+                pushAgain(); // Neovim is busy, and gets this one later: maybe over a change of its own
+            }
         }
+    }
+
+    /**
+     * Queues another push, behind the keys queued by now, since a change of Neovim's may have come between
+     * the last one's reading of the document and its arrival. Also after a push that a busy Neovim did not
+     * answer in time, which arrives all the same, later. Neovim writes nothing if the two agree. Not once
+     * the document is attached: the attach has pushed it, the change included, and this one would run
+     * behind the keys typed since, with text of an insert that Neovim gets at its end.
+     */
+    private void pushAgain() {
+        if (!pushAgainPending.compareAndSet(false, true)) {
+            return;
+        }
+        session.runAsync("push " + describe() + " to its buffer again", () -> {
+            pushAgainPending.set(false); // before the push, which may ask for one more
+            if (!attached) {
+                push();
+            }
+        });
     }
 
     /** The document's lines, its modification stamp and {@link #eclipseEdits}, read together. */

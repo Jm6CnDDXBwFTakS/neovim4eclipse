@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 
@@ -42,6 +43,10 @@ class UnattachedDocumentSyncTest {
         final List<Runnable> queued = new ArrayList<>();
         boolean failing;
         boolean holding;
+        /** Runs once, as a push is on its way: it has read the document, and Neovim has not got it yet. */
+        Runnable duringPush;
+        /** How many pushes are not answered in time: Neovim is busy, and gets them later. */
+        int unanswered;
 
         @Override
         public boolean isHoldingDocumentWork() {
@@ -50,11 +55,20 @@ class UnattachedDocumentSyncTest {
         final Map<DocumentBuffer, Consumer<BufferChange>> listeners = new HashMap<>();
 
         @Override
-        public boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines) {
+        public boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines) throws TimeoutException {
             if (failing) {
                 throw new IllegalStateException("Neovim is busy");
             }
+            if (duringPush != null) {
+                Runnable during = duringPush;
+                duringPush = null;
+                during.run();
+            }
             pushed.add(List.copyOf(lines));
+            if (unanswered > 0) {
+                unanswered--;
+                throw new TimeoutException();
+            }
             return true;
         }
 
@@ -190,6 +204,86 @@ class UnattachedDocumentSyncTest {
         neovim.runQueued();
 
         assertEquals(List.of(List.of("ALPHA", "beta", "GAMMA")), neovim.pushed);
+    }
+
+    /**
+     * Neovim changes a line while a push is on its way, which writes over it: the document has the change,
+     * and gets it back to Neovim with another push. One more, not one after the other.
+     */
+    @Test
+    void aChangeDuringAPushIsGivenBackToNeovim() throws Exception {
+        sync.start();
+        document.replace(0, 5, "ALPHA");
+        neovim.duringPush = () -> neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("GAMMA")));
+        neovim.runQueued();
+        assertEquals("ALPHA\nbeta\nGAMMA\n", document.get());
+
+        neovim.runQueued();
+
+        assertEquals(List.of(List.of("ALPHA", "beta", "gamma"), List.of("ALPHA", "beta", "GAMMA")), neovim.pushed);
+        assertEquals(List.of(), neovim.queued, "nothing came during the second");
+    }
+
+    /** A change before the push read the document is in what it sends. */
+    @Test
+    void aChangeBeforeAPushNeedsNoOther() throws Exception {
+        sync.start();
+        document.replace(0, 5, "ALPHA");
+        neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("GAMMA")));
+
+        neovim.runQueued();
+
+        assertEquals(List.of(List.of("ALPHA", "beta", "GAMMA")), neovim.pushed);
+        assertEquals(List.of(), neovim.queued);
+    }
+
+    /**
+     * Neovim changes a line and is then busy for longer than a push waits. The push arrives all the same,
+     * later, over that change, which the document gets meanwhile: another push follows. After five without
+     * an answer none does, until the next change.
+     */
+    @Test
+    void aPushThatIsNotAnsweredInTimeIsFollowedByAnother() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            sync.start();
+            document.replace(0, 5, "ALPHA");
+            neovim.unanswered = 1;
+            neovim.runQueued();
+            neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("GAMMA")));
+
+            neovim.runQueued();
+
+            assertEquals(List.of(List.of("ALPHA", "beta", "gamma"), List.of("ALPHA", "beta", "GAMMA")), neovim.pushed);
+            assertEquals(List.of(), neovim.queued);
+
+            neovim.pushed.clear();
+            neovim.unanswered = Integer.MAX_VALUE; // it hangs
+            document.replace(0, 5, "alpha");
+            for (int i = 0; i < 10; i++) {
+                neovim.runQueued();
+            }
+            assertEquals(5, neovim.pushed.size());
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /**
+     * The editor comes back before the second push runs. The attach pushes the document, and the keys after
+     * it may have begun an insert, whose text Neovim gets at its end: the second push would bring it early.
+     */
+    @Test
+    void theSecondPushIsLeftToTheAttach() throws Exception {
+        sync.start();
+        document.replace(0, 5, "ALPHA");
+        neovim.duringPush = () -> neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("GAMMA")));
+        neovim.runQueued();
+        assertFalse(buffer.isInSyncAt(BufferSynchronizer.stampOf(document)), "so the attach pushes");
+        sync.attach();
+        document.replace(0, 5, "typed");
+
+        neovim.runQueued();
+
+        assertEquals(List.of(List.of("ALPHA", "beta", "gamma")), neovim.pushed);
     }
 
     @Test

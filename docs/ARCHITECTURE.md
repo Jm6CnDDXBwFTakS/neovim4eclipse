@@ -264,6 +264,10 @@ stamp in its `DocumentBuffer`. Any line event Neovim sends for the buffer clears
 document still has that stamp skips its push (`DocumentPush`), so switching back to an unchanged
 editor reads neither the whole document nor the whole buffer. Both sides changing the same document at once
 is applied in arrival order; a Neovim change that no longer fits is logged and replaced by Eclipse's text.
+A push writes over a change Neovim made after the push had read the document. The document gets that change,
+and Neovim gets it back with a second push (`UnattachedDocumentSync.pushAgain`). One follows also when a
+busy Neovim did not answer in time, since the first still arrives, later. Example: a refactoring and
+a plug-in's timer change two lines of a background file within a few milliseconds.
 
 Eclipse can also give an open editor a new input itself, and with it a new `IDocument`: a rename or
 move of its file (`AbstractTextEditor`'s `elementMoved` calls `setInput`), File › Save As, or an
