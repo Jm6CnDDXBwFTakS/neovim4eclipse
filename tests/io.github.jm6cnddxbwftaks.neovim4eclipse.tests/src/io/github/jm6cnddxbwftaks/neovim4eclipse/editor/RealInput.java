@@ -209,31 +209,9 @@ final class RealInput {
             fail("the pointer went to " + now + ", not " + at + sent
                     + ": the two coordinate systems disagree");
         }
-        requireActive(control);
-        // Under the pointer: a control of the test Eclipse's window, not another program's window
-        // on top. Not necessarily the control aimed at: a float the editor draws over it (a
-        // picker's border window) takes the click as a real one would.
-        Control under = display.getCursorControl();
-        assertTrue(under != null && under.getShell() == control.getShell(),
-                "the pointer is over the test Eclipse's window, nothing of another program on top: " + under);
+        requirePointerOver(control, at);
         if (mac) {
-            if (m1) {
-                key(control, SWT.KeyDown, SWT.COMMAND);
-            }
-            boolean down = false;
-            try {
-                post(display, SWT.MouseDown, at, 1);
-                down = true;
-                post(display, SWT.MouseUp, at, 1);
-                down = false;
-            } finally {
-                if (down) {
-                    display.post(mouse(SWT.MouseUp, at, 1)); // the button never stays held
-                }
-                if (m1) {
-                    key(control, SWT.KeyUp, SWT.COMMAND);
-                }
-            }
+            macClick(control, at, m1);
             return true;
         }
         if (m1) {
@@ -250,6 +228,77 @@ final class RealInput {
         return true;
     }
 
+    /**
+     * The click of {@link #leftClick} on macOS, through {@link Display#post}: a press and a release
+     * where the pointer already is, with Cmd held when {@code m1}. Each posted event enters the
+     * system's event stream on its own. Posted back to back, the four events of a Cmd+click once
+     * came back without the editor seeing a release with Cmd held, in one run of many (the cause is
+     * not known). So with Cmd held, the click waits twice for what it sent to come back to SWT, as
+     * a hand's would have: the press goes out only once SWT has seen Cmd go down, failing when it
+     * never does, and Cmd is let go once SWT has seen the button's release, or once that wait gives
+     * up (the test then says what it saw). The first wait runs Eclipse's event loop, and the pointer
+     * may move or another window come up under it meanwhile, so the press checks the pointer again
+     * after it ({@link #requirePointerOver}). Cmd and the button are let go whatever happens in
+     * between.
+     */
+    private static void macClick(Control control, Point at, boolean m1) {
+        Display display = control.getDisplay();
+        boolean[] cmdDown = new boolean[1];
+        boolean[] released = new boolean[1];
+        Listener watch = event -> {
+            if (event.type == SWT.KeyDown && event.keyCode == SWT.COMMAND) {
+                cmdDown[0] = true;
+            } else if (event.type == SWT.MouseUp && event.button == 1) {
+                released[0] = true;
+            }
+        };
+        display.addFilter(SWT.KeyDown, watch);
+        display.addFilter(SWT.MouseUp, watch);
+        boolean down = false;
+        try {
+            if (m1) {
+                key(control, SWT.KeyDown, SWT.COMMAND);
+                assertTrue(UiTestSupport.waitUntilOrGiveUp(TestWait.millis(), () -> cmdDown[0]),
+                        "the posted Cmd press came back to SWT before the click");
+                requirePointerOver(control, at); // the wait ran Eclipse's event loop: check again
+            }
+            post(display, SWT.MouseDown, at, 1);
+            down = true;
+            post(display, SWT.MouseUp, at, 1);
+            down = false;
+            if (m1) {
+                UiTestSupport.waitUntilOrGiveUp(TestWait.millis(), () -> released[0]);
+            }
+        } finally {
+            display.removeFilter(SWT.KeyDown, watch);
+            display.removeFilter(SWT.MouseUp, watch);
+            if (down) {
+                display.post(mouse(SWT.MouseUp, at, 1)); // the button never stays held
+            }
+            if (m1) {
+                key(control, SWT.KeyUp, SWT.COMMAND);
+            }
+        }
+    }
+
+    /**
+     * Fails unless a press at {@code at} (on the screen) would reach the test Eclipse: its window
+     * is the active one ({@link #requireActive}), the pointer is still at {@code at} or a point
+     * beside it ({@link #near}), and the control under the pointer belongs to {@code control}'s
+     * window, not another program's window on top. Not necessarily the control aimed at: a float
+     * the editor draws over it (a picker's border window) takes the click as a real one would. What
+     * every press checks right before it.
+     */
+    private static void requirePointerOver(Control control, Point at) {
+        requireActive(control);
+        Display display = control.getDisplay();
+        Point now = display.getCursorLocation();
+        assertTrue(near(now, at), "the pointer is still at " + at + " (now " + now + ")");
+        Control under = display.getCursorControl();
+        assertTrue(under != null && under.getShell() == control.getShell(),
+                "the pointer is over the test Eclipse's window, nothing of another program on top: " + under);
+    }
+
     /** One mouse event through the system ({@link Display#post}), at {@code at} on the screen. */
     private static void post(Display display, int type, Point at, int button) {
         assertTrue(display.post(mouse(type, at, button)), "the system took the mouse event");
@@ -258,7 +307,7 @@ final class RealInput {
     /**
      * A mouse event for {@link Display#post}. On macOS SWT moves the pointer to ({@code x},
      * {@code y}) for a MouseMove only; a press or release lands where the pointer is then, which
-     * {@link #leftClick} has just checked.
+     * {@link #requirePointerOver} has just checked.
      */
     private static Event mouse(int type, Point at, int button) {
         Event event = new Event();

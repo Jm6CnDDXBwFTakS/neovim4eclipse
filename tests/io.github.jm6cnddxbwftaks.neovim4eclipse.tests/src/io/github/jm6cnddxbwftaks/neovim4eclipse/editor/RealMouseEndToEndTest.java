@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.swt.SWT;
@@ -87,14 +88,20 @@ class RealMouseEndToEndTest extends EndToEndTestBase {
         RealInput.requireFront(widget, TIMEOUT_MS);
         Point at = cell(2, 2);
         boolean[] released = new boolean[1];
-        Listener seen = e -> released[0] |= e.widget == widget && (e.stateMask & SWT.MOD1) != 0;
+        List<String> releases = new ArrayList<>(); // every release the display saw, for a timeout's message
+        Listener seen = e -> {
+            released[0] |= e.widget == widget && (e.stateMask & SWT.MOD1) != 0;
+            releases.add((e.widget == widget ? "the editor" : String.valueOf(e.widget))
+                    + " button " + e.button + " stateMask 0x" + Integer.toHexString(e.stateMask));
+        };
         widget.getDisplay().addFilter(SWT.MouseUp, seen);
         try {
             assumeTrue(RealInput.leftClick(widget, at.x, at.y, true), "the system did not move the pointer (a Wayland session)");
             waitUntil("the M1+click's release reached the editor", TIMEOUT_MS, () -> {
                 settle();
                 return released[0];
-            });
+            }, () -> "; releases seen " + releases + " (M1 is 0x" + Integer.toHexString(SWT.MOD1)
+                    + "); g:n4e_ctrl_click " + SessionProbe.lua(session, "return vim.g.n4e_ctrl_click"));
         } finally {
             widget.getDisplay().removeFilter(SWT.MouseUp, seen);
         }
