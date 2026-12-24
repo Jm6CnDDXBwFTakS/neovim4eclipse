@@ -60,6 +60,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   first one, and `u` in the first file could bring up the other file's text. Of several lines typed, the
   last ones could come twice. With one file open in two editors, the `x` could change a line the other
   editor showed.
+- Text typed before `Esc` no longer comes twice when a Neovim plug-in keeps Neovim busy for five to ten
+  seconds at that moment. Longer than that, it still can.
 
 ## [0.4.2] - 2026-12-23
 

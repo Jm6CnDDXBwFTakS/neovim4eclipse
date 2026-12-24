@@ -782,7 +782,7 @@ final class KeyInput {
      * them is busy interrupted it instead of ending the insert. Work set to run later
      * ({@code vim.defer_fn}) is not waited for: it runs once the insert has ended.
      *
-     * @param sync what to hand over, or {@code null} for nothing but the document
+     * @param sync   what to hand over, or {@code null} for nothing but the document
      * @param key    the key that ends the insert: {@code <Esc>}, or {@code <C-c>}
      * @param editor of the editor the insert was typed in
      */
@@ -917,6 +917,23 @@ final class KeyInput {
     }
 
     /**
+     * Neovim did not answer the re-typing in time ({@link Rpc#TIMEOUT_SEC}), but may take the text yet: it
+     * is waited for once more, so that the push comes after it and writes over it. Example: a
+     * {@code CursorMovedI} handler of a plug-in runs six seconds. The push was made before the late text, so
+     * Neovim had the typed text twice, and the next change brought the second one into the document. A
+     * handler that outlasts this wait too still does that. Input thread.
+     */
+    private void awaitLateText() {
+        try {
+            nvim.awaitKeysConsumed();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt(); // the session closes: the push fails at once too
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Neovim still does not answer; the document is pushed all the same", e);
+        }
+    }
+
+    /**
      * Types the plan's text at its base position into Neovim's open insert, with no mapping or
      * abbreviation applied ({@link Neovim#typeText}), so the user's own insert mappings can stay
      * (docs/design/INSERT_CTRL_KEYS.md, section 3). Example: with {@code inoremap jk <Esc>}, Eclipse's
@@ -974,8 +991,8 @@ final class KeyInput {
      * already, and applying Neovim's events for it would insert it twice. Their cursor reports are
      * dropped by the editor meanwhile ({@link #isLeavingInsertMode()}).
      *
-     * @param sync what to hand over, or {@code null} for nothing but the document
-     * @param key  the key, in Neovim notation ({@code <C-w>})
+     * @param sync   what to hand over, or {@code null} for nothing but the document
+     * @param key    the key, in Neovim notation ({@code <C-w>})
      * @param editor as for {@link #leaveInsertMode}
      */
     void syncInsertThenInput(InsertReplay.SyncPoint sync, String key, EditorSteps editor) throws Exception {
@@ -1143,6 +1160,9 @@ final class KeyInput {
                 } catch (Exception e) {
                     // The push below still makes the text right; only . misses the typed text.
                     LOG.log(Level.WARNING, "re-typing the typed text into Neovim failed; dot-repeat will not include it", e);
+                    if (e instanceof TimeoutException) {
+                        awaitLateText();
+                    }
                 }
             }
             if (editor.push() != null) {

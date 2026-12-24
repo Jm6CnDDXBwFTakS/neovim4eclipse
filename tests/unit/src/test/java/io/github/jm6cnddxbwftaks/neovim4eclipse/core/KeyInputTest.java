@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,8 @@ class KeyInputTest {
         List<String> lines = List.of("text");
         /** Typing this key throws (a lost connection). */
         String failingKey;
+        /** Typing this text times out: Neovim takes it only once it is asked again ({@link #awaitKeysConsumed}). */
+        String lateText;
         /** Typing this key makes Neovim send a buffer line event (as editing in Neovim does). */
         String keyWithLineEvent;
         /** Re-typing this text finds Neovim outside an insert (a timer's stopinsert): nothing is typed. */
@@ -119,6 +122,10 @@ class KeyInputTest {
                 calls.add("feed " + text + " refused");
                 return false;
             }
+            if (text.equals(lateText)) {
+                calls.add("feed " + text + " unanswered");
+                throw new TimeoutException();
+            }
             try {
                 type(text); // the same, recorded as "feed": raw text, with no mapping applied
             } finally {
@@ -140,6 +147,11 @@ class KeyInputTest {
         @Override
         public void awaitKeysConsumed() {
             calls.add("keysConsumed");
+            if (lateText != null) {
+                String text = lateText;
+                lateText = null;
+                lineEvent(0, 1, "late " + text);
+            }
         }
 
         /** Whether {@link #awaitWaitingForKey} fails, as a wait that ran out. */
@@ -581,6 +593,24 @@ class KeyInputTest {
                     "keysConsumed", "snapshot"), nvim.calls);
             state.dispatchBufferChange(0, 1, List.of("later"));
             assertEquals(List.of("mode n", "buffer [later]"), heard);
+            log.assertLogged(Level.WARNING, "re-typing the typed text into Neovim failed");
+        }
+    }
+
+    /**
+     * Neovim is busy for longer than a request waits, and takes the typed text late: the push comes after
+     * the text, else Neovim has it twice. Its line event is still of text the document has.
+     */
+    @Test
+    void textNeovimTakesLateIsWaitedForBeforeThePush() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(KeyInput.class)) {
+            nvim.lateText = "abc";
+
+            leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3), "<Esc>");
+
+            assertEquals(List.of("setCursor 1:0", "feed abc unanswered", "keysConsumed", "push document",
+                    "setCursor 1:3", "type <Esc>", "keysConsumed", "snapshot"), nvim.calls);
+            assertEquals(List.of("mode n"), heard, "the late text is not applied");
             log.assertLogged(Level.WARNING, "re-typing the typed text into Neovim failed");
         }
     }

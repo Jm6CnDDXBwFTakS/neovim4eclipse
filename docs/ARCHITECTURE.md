@@ -1667,7 +1667,11 @@ controller for the sync point:
    not the whole document) of Eclipse's document (authoritative: it may differ in auto-indent or bracket
    completion), and puts Neovim's cursor on the caret. The document is the one the text was typed in:
    the push is for the buffer `Esc` was pressed in (`NeovimSession.handingOver`), and the view sent below
-   is of that editor, since another editor may be attached by the time a busy Neovim gets to it.
+   is of that editor, since another editor may be attached by the time a busy Neovim gets to it (no view is
+   sent once that editor was left).
+   If Neovim does not answer the re-typing in time (a plug-in's handler runs for more than five seconds),
+   it is waited for once more before the push (`KeyInput.awaitLateText`): the text may still come, and
+   the push has to come after it. That wait is five seconds too: text that comes later still is there twice.
 4. While re-typing and pushing, Neovim's own buffer events are suppressed (`suppressBufferEvents`) because
    the document already contains the text, also when its editor has let go of it meanwhile
    (`NeovimSession.isTypedText`). Then they are on again, and `<Esc>` is sent: Neovim does all
