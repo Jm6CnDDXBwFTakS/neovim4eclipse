@@ -103,6 +103,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
     private volatile boolean listening;
     private volatile boolean closed;
+    /** Takes over as this closes ({@link #handOverTo}), or {@code null}. */
+    private volatile UnattachedDocumentSync successor;
     /**
      * The whole push whose write Neovim has not answered yet, or {@code null}: meanwhile Neovim's
      * changes are not applied (the class comment, "A push and Neovim's changes around it"). An object
@@ -282,17 +284,18 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
     /**
      * Whether Neovim has the document's text, as far as Eclipse's changes go: none waits for a push, is on
-     * its way, or was in a push that failed. Asked as the editor lets go of the document, before
-     * {@link #close} ({@link UnattachedDocumentSync#detach}). UI thread.
+     * its way, or was in a push that failed. For the {@link #handOverTo successor}. UI thread.
      */
-    public UnattachedDocumentSync.NeovimText neovimText() {
+    UnattachedDocumentSync.NeovimText neovimText() {
         if (awaitedWrite != null || neovimBehind) {
             return UnattachedDocumentSync.NeovimText.BEHIND;
         }
         if (!listening) {
             return UnattachedDocumentSync.NeovimText.NOT_FOLLOWED;
         }
-        return unpushed.isEmpty() && linkedCopies.isEmpty() ? UnattachedDocumentSync.NeovimText.CURRENT
+        // A split line, too: Neovim counts its lines otherwise until the push that splits them there.
+        return unpushed.isEmpty() && linkedCopies.isEmpty() && splitLines.isEmpty()
+                ? UnattachedDocumentSync.NeovimText.CURRENT
                 : UnattachedDocumentSync.NeovimText.BEHIND;
     }
 
@@ -763,6 +766,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
     private void onNeovimBufferChange(BufferChange change) {
         if (closed) {
+            passOn(change);
             return;
         }
         if (change.changesNothing()) {
@@ -780,11 +784,42 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             // there is nothing to apply in order. Not a macro (Eclipse edited between "@" and "q"):
             // applyChange finds the place of the lines it changed.
             if (ui.isAvailable()) {
-                ui.asyncExec(() -> dropChange(change));
+                ui.asyncExec(() -> {
+                    if (closed) {
+                        passOn(change); // not listening because it closed just now
+                    } else {
+                        dropChange(change);
+                    }
+                });
             }
             return;
         }
-        runOnUi(() -> applyChange(change));
+        if (ui.isUiThread()) {
+            applyChange(change);
+        } else if (ui.isAvailable()) {
+            // syncExec on purpose: the document must have the change before the next key is processed,
+            // or the change after it would be applied by stale line numbers.
+            ui.syncExec(() -> {
+                if (closed) {
+                    passOn(change); // closed while this waited for the UI thread
+                } else {
+                    applyChange(change);
+                }
+            });
+        }
+    }
+
+    /**
+     * A change of Neovim's that came for this editor as it closed: the document's {@link #successor} gets
+     * it. Example: {@code dd} and at once a switch to another editor. The change waits for the UI thread,
+     * which is about to let go of this editor; lost here, the successor's push would put the line back in
+     * Neovim. Not a whole text that follows a key: the key's own line events came before it.
+     */
+    private void passOn(BufferChange change) {
+        UnattachedDocumentSync next = successor;
+        if (next != null && !change.changesNothing() && (change.lastLine() >= 0 || change.asLines() != null)) {
+            next.takeOver(change);
+        }
     }
 
     /**
@@ -1172,11 +1207,6 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     }
 
     /**
-     * Runs on the UI thread. From other threads this uses {@code syncExec} on purpose: the
-     * document must reflect a change before the next key is processed, otherwise a following
-     * range event would be applied against stale line numbers.
-     */
-    /**
      * Ends the undo step of Neovim's latest changes, on the UI thread, without waiting for it: a key
      * must not wait for the UI. Changes applied before (with {@code syncExec}) are in the step; the
      * UI thread runs this after them.
@@ -1209,9 +1239,27 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         return closed;
     }
 
+    /**
+     * {@code successor} carries the document's changes from this synchronizer's {@link #close} on: it is
+     * told then what Neovim has of them, and gets the changes of Neovim's still on their way to this one.
+     * Not called: nobody does (the editor got another document). UI thread.
+     */
+    public void handOverTo(UnattachedDocumentSync successor) {
+        this.successor = successor;
+    }
+
     @Override
     public void close() {
-        closed = true;
+        UnattachedDocumentSync next = closed ? null : successor;
+        try {
+            if (next != null) {
+                // First: from then on the session sends Neovim's changes there, and one that still comes
+                // here finds the successor ready for it (passOn).
+                next.detach(neovimText());
+            }
+        } finally {
+            closed = true;
+        }
         listening = false;
         session.removeBufferChangeListener(bufferChangeListener);
         session.removeInputHandledListener(inputHandledListener);

@@ -1493,18 +1493,17 @@ public final class EditorAttachManager {
     }
 
     public synchronized void detachQuietly() {
-        UnattachedDocumentSync.NeovimText neovim = activeController != null ? activeController.neovimText()
-                : UnattachedDocumentSync.NeovimText.NOT_FOLLOWED; // its attach failed
+        UnattachedDocumentSync sync = attachedBuffer == null ? null : unattachedSyncs.get(attachedBuffer);
+        if (activeController != null && sync != null) {
+            activeController.handOverTo(sync); // from the close below on, this one pushes
+        }
         closeControllerQuietly();
+        if (sync != null) {
+            sync.detach(UnattachedDocumentSync.NeovimText.NOT_FOLLOWED); // if there was no controller: its attach failed
+        }
         attachedPart = null;
         attachedDocument = null;
-        if (attachedBuffer != null) {
-            UnattachedDocumentSync sync = unattachedSyncs.get(attachedBuffer);
-            if (sync != null) {
-                sync.detach(neovim); // after the synchronizer closed: from now on this one pushes
-            }
-            attachedBuffer = null;
-        }
+        attachedBuffer = null;
     }
 
     /** For tests: {@code maker} makes the controllers from now on; {@code null} puts the real one back. UI thread. */

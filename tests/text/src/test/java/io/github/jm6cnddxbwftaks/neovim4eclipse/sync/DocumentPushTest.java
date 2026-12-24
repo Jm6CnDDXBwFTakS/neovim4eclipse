@@ -148,7 +148,7 @@ class DocumentPushTest {
     }
 
     @Test
-    void listeningStopsAtOnceAndTheRestWaitsForTheInputThread() {
+    void theCaretStaysPutAtOnceAndTheRestWaitsForTheInputThread() {
         push.start(4, INDENT, 2, 3, false);
 
         assertEquals(List.of("ignore cursor reports", "queue"), fake.calls,

@@ -1541,9 +1541,9 @@ public final class NeovimEditorController implements AutoCloseable {
         });
     }
 
-    /** What Neovim has of Eclipse's changes to the document ({@link BufferSynchronizer#neovimText}). */
-    UnattachedDocumentSync.NeovimText neovimText() {
-        return synchronizer.neovimText();
+    /** From {@link #close} on, {@code sync} carries the document's changes ({@link BufferSynchronizer#handOverTo}). */
+    void handOverTo(UnattachedDocumentSync sync) {
+        synchronizer.handOverTo(sync);
     }
 
     @Override

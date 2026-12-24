@@ -1483,6 +1483,32 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * The editor is left in the same turn of the UI thread as the keys were typed in, so that Neovim's
+     * change is on its way to an editor that closes. An editor switch leaves only a moment for that, by
+     * chance; letting go directly makes it certain.
+     */
+    @Test
+    void aChangeOnItsWayAsTheEditorIsLeftIsKept() throws Exception {
+        ITextEditor other = (ITextEditor) IDE.openEditor(page(), createFile("other.txt", "one\ntwo\n"), TEXT_EDITOR, true);
+        SessionProbe.lua(session, "vim.fn.setreg('q', 'jdd') return true");
+        for (String keys : new String[] { "ggjdd", "gg@q" }) {
+            page().activate(editor);
+            waitForAttach(editor, "test.txt");
+            document.set("alpha\nbeta\ngamma\n");
+            settle();
+            type(widget, keys);
+            EditorAttachManager.getInstance().detachQuietly();
+            page().activate(other);
+            waitForAttach(other, "other.txt");
+            settle();
+            assertEquals("alpha\ngamma\n", document.get(), keys);
+            assertEquals("alpha gamma", SessionProbe.lua(session, "return table.concat(vim.api.nvim_buf_get_lines("
+                    + "vim.fn.bufnr('test.txt'), 0, -1, true), ' ')"), keys);
+        }
+        page().closeEditor(other, false);
+    }
+
+    /**
      * Neovim mode is switched off and on while a macro waits for a key, as if the editor were stuck. The
      * push that follows is held until the wait's end, and the macro's change comes before it: also beside
      * a line Eclipse typed while the mode was off.

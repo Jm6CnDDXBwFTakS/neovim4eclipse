@@ -103,7 +103,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     public enum NeovimText {
         /** Neovim has every change Eclipse made. */
         CURRENT,
-        /** Neovim lacks a change of Eclipse's, or may lack one. */
+        /** Neovim lacks a change of Eclipse's, or may lack one, or counts its lines otherwise ({@link SplitLines}). */
         BEHIND,
         /**
          * The editor never came to follow Neovim: it was left before its attach ran, which is held while
@@ -149,12 +149,11 @@ public final class UnattachedDocumentSync implements AutoCloseable {
 
     /**
      * The document is not attached any more: this object pushes it once, and from now on Eclipse's
-     * changes. UI thread.
+     * changes. Nothing to do if that is so already. UI thread.
      *
      * @param neovim what Neovim has of the changes made meanwhile
      */
     public void detach(NeovimText neovim) {
-        session.setEditorMirrors(buffer, false);
         if (!attached) {
             return;
         }
@@ -164,7 +163,27 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         } else if (neovim == NeovimText.BEHIND) {
             eclipseEdits++; // also if none was made: a push that failed left Neovim without the text
         }
+        session.setEditorMirrors(buffer, false); // after the counts: Neovim's changes come here from now on
         pushSoon();
+    }
+
+    /**
+     * Applies a change that was on its way to the document's {@link BufferSynchronizer} as that closed.
+     * Not if Neovim lacks a change of Eclipse's: the synchronizer's record that would find the lines is
+     * gone. A push follows either way, since the one {@link #detach} queued may have read the document
+     * before this. Any thread.
+     */
+    void takeOver(BufferChange change) {
+        boolean outOfStep = neovimLacksAChange(); // here and as it is applied: see onNeovimChange
+        Runnable work = () -> {
+            apply(change, outOfStep || neovimLacksAChange());
+            pushSoon();
+        };
+        if (ui.isUiThread()) {
+            work.run(); // at once: before the detach's push reads the document, if it can be
+        } else if (ui.isAvailable()) {
+            ui.asyncExec(work);
+        }
     }
 
     /** Whether Eclipse changed the document and Neovim is not known to have that change. */

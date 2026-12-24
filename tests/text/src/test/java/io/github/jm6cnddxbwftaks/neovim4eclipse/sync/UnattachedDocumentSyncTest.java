@@ -41,6 +41,12 @@ class UnattachedDocumentSyncTest {
         final List<List<String>> pushed = new ArrayList<>();
         final List<Runnable> queued = new ArrayList<>();
         boolean failing;
+        boolean holding;
+
+        @Override
+        public boolean isHoldingDocumentWork() {
+            return holding;
+        }
         final Map<DocumentBuffer, Consumer<BufferChange>> listeners = new HashMap<>();
 
         @Override
@@ -327,6 +333,77 @@ class UnattachedDocumentSyncTest {
             neovim.runQueued();
             assertEquals(List.of("top", "alpha", "beta", "gamma"), neovim.pushed.get(neovim.pushed.size() - 1));
         }
+    }
+
+    /**
+     * {@code dd}, and at once a switch to another editor: the change waits for the UI thread, or is just
+     * being delivered, as the editor's synchronizer closes. The document gets it, and Neovim keeps it. Not
+     * beside a line Eclipse put on top that Neovim lacks: it would take "alpha" out for "beta". Nor below a
+     * line Neovim has whole and Eclipse shows as two: it would take out the second half.
+     */
+    @Test
+    void aChangeOnItsWayAsTheEditorClosesReachesTheDocument() throws Exception {
+        sync.start();
+        for (String when : new String[] { "waiting", "delivered", "beside Eclipse's", "below a split line" }) {
+            boolean edited = when.startsWith("beside");
+            document.set("alpha\nbeta\ngamma\n");
+            neovim.runQueued();
+            BufferSynchronizerTest.HeldUi ui = new BufferSynchronizerTest.HeldUi();
+            BufferSynchronizerTest.FakeBufferPort editorPort = new BufferSynchronizerTest.FakeBufferPort();
+            sync.attach();
+            BufferSynchronizer editor = new BufferSynchronizer(document, editorPort, ui);
+            editor.pushLocalChanges(() -> true, null); // as the controller does: it records Eclipse's changes
+            editor.startRemoteListening();
+            editor.handOverTo(sync);
+            Consumer<BufferChange> delivery = editorPort.listeners.get(0);
+            BufferChange dd = new BufferChange(1, 2, List.of());
+            if (edited) {
+                document.replace(0, 0, "top\n");
+            }
+            String expected = edited ? "top\nalpha\nbeta\ngamma\n" : "alpha\ngamma\n";
+            if (when.startsWith("below")) {
+                delivery.accept(new BufferChange(0, 1, List.of("alpha\rx")));
+                ui.runHeld();
+                expected = "alpha\rx\nbeta\ngamma\n";
+            }
+            if (!when.equals("delivered")) {
+                delivery.accept(dd);
+            }
+            editor.close();
+            if (when.equals("delivered")) {
+                neovim.runQueued(); // the detach's push reads the document first
+                delivery.accept(dd);
+            }
+            ui.runHeld();
+            assertEquals(expected, document.get(), when);
+            neovim.runQueued();
+            assertEquals(expected.replace('\r', '\n'), String.join("\n", neovim.pushed.get(neovim.pushed.size() - 1)) + "\n", when);
+        }
+    }
+
+    /** The push that first gave Neovim the text failed: its buffer is empty, and a macro's text is not the document's. */
+    @Test
+    void aMacroInABufferThatNeverGotTheTextChangesNothing() {
+        sync.start();
+        sync.attach();
+        sync.detach(NeovimText.BEHIND);
+        neovim.neovimChanged(buffer, new BufferChange(0, -1, List.of("x"), null, new BufferChange(0, 1, List.of("x"))));
+        assertEquals("alpha\nbeta\ngamma\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of(List.of("alpha", "beta", "gamma")), neovim.pushed);
+    }
+
+    /** Neovim waits for a key, so Eclipse's change is not pushed yet: a change by old line numbers is dropped. */
+    @Test
+    void aChangeWhileAPushIsHeldIsDroppedAndTheTextPushed() throws Exception {
+        sync.start();
+        document.replace(0, 0, "top\n");
+        neovim.holding = true;
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of()));
+        neovim.holding = false;
+        assertEquals("top\nalpha\nbeta\ngamma\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of(List.of("top", "alpha", "beta", "gamma")), neovim.pushed);
     }
 
     /** A push that failed leaves Neovim without Eclipse's change: a macro's does not go in beside it. */

@@ -245,8 +245,10 @@ document is not attached: `NeovimSession` routes the line events of a document b
 attached to that document's listener (`core/DocumentBufferPort`), which applies them with `asyncExec`
 (the RPC thread must not wait, or `:bufdo`'s `BufEnter`s would queue up behind the changes); and each
 change Eclipse makes to the document is pushed to its buffer (`setDocumentBufferLines`, which drops the
-echo of its own write). While the document is attached, `BufferSynchronizer` does the pushing; on
-detach, one push leaves the buffer equal to the document, and records the document's modification
+echo of its own write). While the document is attached, `BufferSynchronizer` does the pushing. As the
+editor lets go, it hands over (`BufferSynchronizer.handOverTo`): it says what Neovim has of Eclipse's
+changes, and passes on a change of Neovim's that was still on its way (`dd`, then at once another
+editor). On detach, one push leaves the buffer equal to the document, and records the document's modification
 stamp in its `DocumentBuffer`. Any line event Neovim sends for the buffer clears it; an attach whose
 document still has that stamp skips its push (`DocumentPush`), so switching back to an unchanged
 editor reads neither the whole document nor the whole buffer. Both sides changing the same document at once
@@ -833,9 +835,9 @@ and runs in order once the wait ends. Example: `f`, a turn of the wheel, `x`: th
   `input()` and `vim.wait()`. Neovim answers requests in all of them, and nothing is held.
 - **Document work** (`NeovimSession.runAsync`: an editor's detach and attach, a push) is marked among the
   held work. An Eclipse change that waits for its push makes Neovim's line numbers stale, so Neovim's
-  change is dropped then and the push restores it (`isHoldingDocumentWork`). Not a macro's in the attached editor, which finds
-  its lines beside Eclipse's edit ("Neovim's changes around a push"). Other held work, such as a scroll,
-  drops nothing.
+  change is dropped then and the push restores it (`isHoldingDocumentWork`). In the attached editor a
+  macro's change is not, nor any after Neovim mode was off and on: they find their lines beside
+  Eclipse's edit ("Neovim's changes around a push"). Other held work, such as a scroll, drops nothing.
 
 Two bounded exceptions, each waiting on purpose:
 
