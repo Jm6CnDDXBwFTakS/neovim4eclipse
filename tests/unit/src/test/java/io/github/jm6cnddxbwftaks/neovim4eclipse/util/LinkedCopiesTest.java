@@ -4,11 +4,14 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.OptionalInt;
 
 import org.junit.jupiter.api.Test;
+
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
 
 /** Neovim's columns on a line to which a linked rename copied its change ({@link LinkedCopies}). */
 class LinkedCopiesTest {
@@ -54,6 +57,45 @@ class LinkedCopiesTest {
     void neovimsBytesAreCountedOnNeovimsLine() {
         copies.copied(0, "\u00e9t\u00e9 = ;", 0, 3, 0); // "été = ;", 5 bytes for the name
         assertEquals(OptionalInt.of(3), copies.columnOf(0, 8));
+    }
+
+    /** {@code ciwbar} from one mapping, on the second name of "foo = foo;": each letter is copied in turn. */
+    @Test
+    void neovimsNextChangesGoInPastTheCopies() {
+        copies.copied(0, "foo = ;", 0, 3, 0); // the document: " = ;"
+        assertEquals(new Edit(3, 0, "b"), copies.neovimChanged(0, "foo = b;"));
+        copies.copied(0, null, 0, 0, 1); // "b = b;"
+        assertEquals(OptionalInt.of(5), copies.columnOf(0, 7), "behind the b");
+        assertEquals(new Edit(5, 0, "a"), copies.neovimChanged(0, "foo = ba;"));
+        copies.copied(0, null, 1, 0, 1); // "ba = ba;"
+        assertEquals(OptionalInt.of(7), copies.columnOf(0, 8));
+    }
+
+    /** The same on the first name: Neovim's change is before the copies, which move with it. */
+    @Test
+    void copiesBehindNeovimsNextChangeMoveWithIt() {
+        copies.copied(0, " = foo;", 3, 3, 0); // the document: " = ;"
+        assertEquals(new Edit(0, 0, "bar"), copies.neovimChanged(0, "bar = foo;"));
+        copies.copied(0, null, 6, 0, 3); // "bar = bar;"
+        assertEquals(OptionalInt.of(9), copies.columnOf(0, 9), "behind the name: \"foo\" is \"bar\" there");
+        assertEquals(new Edit(9, 1, ""), copies.neovimChanged(0, "bar = foo"));
+    }
+
+    @Test
+    void neovimsOwnLineAgainChangesNothing() {
+        copies.copied(0, "foo = ;", 0, 3, 0);
+        assertEquals(new Edit(0, 0, ""), copies.neovimChanged(0, "foo = ;"));
+        assertEquals(OptionalInt.of(3), copies.columnOf(0, 6), "the copies stay");
+    }
+
+    /** Neovim still has "foo", which Eclipse replaced: a change inside it has no place. */
+    @Test
+    void aChangeInsideReplacedTextHasNoPlace() {
+        copies.copied(0, "foo = ;", 0, 3, 0);
+        assertNull(copies.neovimChanged(0, "fo = ;"));
+        assertEquals(SAME, copies.columnOf(0, 5), "Neovim's line is taken as it is");
+        copies.copied(0, "foo = ;", 0, 3, 0);
+        assertNull(copies.neovimChanged(0, "f = x;"), "nor one that reaches into it");
     }
 
     @Test

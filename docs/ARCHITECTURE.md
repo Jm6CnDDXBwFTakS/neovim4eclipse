@@ -126,13 +126,18 @@ is behind, so the result is pushed, and Neovim's full-text syncs are skipped unt
 undo the copies). That push runs as soon as the key is handled, before Neovim takes the next one and
 before Eclipse types in an insert the key began or was typed in (`BufferPort.runBeforeNextKey`,
 `KeyInput.finishKey`): Neovim reports whole lines, so a second `x` on `foo = foo`, typed at once, came
-with the copy missing and took it back, which ended the rename. One key that changes the line several
-times still does that, with no moment for a push in between: `Ctrl-W`, which Neovim carries out letter
-by letter, or `.` repeating a `ciw`.
+with the copy missing and took it back, which ended the rename.
 
-Until the push Neovim's cursor column counts a line without the copies: after `ciw` on the second name
-it is 6, where Eclipse's line is ` = ;`. `util/LinkedCopies` keeps the copies made to each line and moves such a column past them
-(`CaretSync.findNeovimColumnsWith`); taken as it was, the new name was typed after the `;`.
+Until the push Neovim's line lacks the copies, and `util/LinkedCopies` keeps them for two uses:
+
+- *Neovim's cursor column* counts its own line: after `ciw` on the second name it is 6, where Eclipse's
+  line is ` = ;`. The column is moved past the copies (`CaretSync.findNeovimColumnsWith`); taken as it
+  was, the new name was typed after the `;`.
+- *One key can change the line several times*, with no moment for a push in between: `Ctrl-W`, which
+  Neovim carries out letter by letter, `.` repeating a `ciw`, a mapping to `ciwbar<Esc>`. Each time
+  Neovim's new line is compared with its line before, and only the difference goes into the document,
+  past the copies (`LinkedCopies.neovimChanged`). A change that reaches into text a copy replaced has no
+  place there: Neovim's line is then taken as it is, and the rename ends.
 
 The **first push into a new buffer** loads the file and is not an undo step (`LuaScripts.LOAD_WITHOUT_UNDO`,
 Vim's `:help clear-undo`), so `u` right after opening a file does nothing, as in Vim.

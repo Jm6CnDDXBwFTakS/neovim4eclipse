@@ -1208,6 +1208,27 @@ class BufferSynchronizerTest {
         assertEquals(1, neovim.pushed.size(), "Neovim has them");
     }
 
+    /**
+     * One key that changes the name again before any push (a mapping to {@code ciwb<Esc>}): Neovim's line
+     * has the first name still, and only what changed in it goes into the document. A change inside that
+     * first name has no place, and Neovim's line is taken as it is.
+     */
+    @Test
+    void neovimsNextChangeOfALineWithCopiesLeavesTheCopies() throws Exception {
+        startComparedWhole("foo = foo;\n");
+        sync.pushLocalChanges(() -> true, null);
+        deleteTheFirstNameWithTheSecond();
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("foo = ;"))); // the same line again
+        assertEquals(" = ;\n", document.get());
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("foo = b;")));
+        assertEquals(" = b;\n", document.get());
+        assertEquals(OptionalInt.of(4), sync.documentColumnOf(0, 7), "Neovim's cursor, behind the b");
+
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("fo = b;")));
+        assertEquals("fo = b;\n", document.get());
+        assertEquals(OptionalInt.empty(), sync.documentColumnOf(0, 6), "both sides read the same");
+    }
+
     /** The copies' push failed: the next key's line lacks them, or has them, and is dropped. */
     @Test
     void afterAFailedPushALinkedRenamesCopiesAreNotTakenBack() throws Exception {

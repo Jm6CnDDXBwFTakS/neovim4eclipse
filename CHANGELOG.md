@@ -33,8 +33,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   changed another line.
 - In a linked rename (Alt+Shift+R), `ciw` on a name that stands behind another one on its line now
   types the new name in its place. In `foo = foo;`, `ciw` on the second name typed it after the `;`.
-- Keys typed quickly in a linked rename (`xx`, `~~`) change every occurrence on the line. The second
-  key took the first one's change back from the other names and ended the rename.
+- Keys typed quickly in a linked rename (`xx`, `~~`), and one key that changes the name several times
+  (`Ctrl-W`, `.` after a `ciw`, a mapping), change every occurrence on the line. The second change took
+  the first one back from the other names and ended the rename.
 - A change Eclipse makes right after a key (`x`, `p`, `r`, `u` and others, or a key that begins an
   insert), within about a millisecond, is no longer lost. Example: a format or a refactoring that ends
   just as you type. A macro (`@q`) run in that same moment is lost instead, and can be run again.

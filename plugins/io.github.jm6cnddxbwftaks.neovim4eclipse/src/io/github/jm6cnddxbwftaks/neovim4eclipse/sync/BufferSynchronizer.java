@@ -160,7 +160,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                     && lineAfterEdit == firstEditedLine + 1) {
                 linkedCopies.copied(firstEditedLine, lineBeforeCopy, copyColumn, event.getLength(),
                         event.getText() == null ? 0 : event.getText().length());
-            } else {
+            } else if (!editKeepsCopies || changesWhileApplying > 0) {
                 linkedCopies.edited(firstEditedLine, lineAfterEdit, addedLines);
             }
             if (applyingRemote.get()) {
@@ -197,6 +197,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     /** The copy {@link #localChangeListener} is told of: its line's text before it ({@code null}: not the first there), and its column. */
     private String lineBeforeCopy;
     private int copyColumn;
+    /** Neovim's change being applied was found past the copies on its line, which stay ({@link #editBesideCopies}). */
+    private boolean editKeepsCopies;
     /** The edit {@link #localChangeListener} is told of, measured before it ({@link UnpushedEdits#edited}). */
     private int firstEditedLine;
     private int lineAfterEdit;
@@ -852,8 +854,13 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 // Lines the document has already, but with other line breaks, stay: Neovim's split
                 // of "\ra" into "" and "a" (BufferPort.splitLineBreaks) would otherwise turn the
                 // document's "\r" into its delimiter, and a save would write another byte.
-                edit = hasLines(first, last, change.newLines()) ? null
-                        : rangeEdit(first, last, change.newLines(), delimiter, newline);
+                edit = editBesideCopies(first, last, change.newLines());
+                editKeepsCopies = edit != null;
+                if (editKeepsCopies) {
+                    edit = edit.length() == 0 && edit.text().isEmpty() ? null : edit;
+                } else if (!hasLines(first, last, change.newLines())) {
+                    edit = rangeEdit(first, last, change.newLines(), delimiter, newline);
+                }
                 splitLines.replaced(change.firstLine(), change.lastLine(), change.newLines(), delimiter);
                 eclipseSpan = last - first;
             }
@@ -872,6 +879,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             LOG.log(Level.WARNING, "Error applying Neovim change " + change, e);
         } finally {
             applyingRemote.set(false);
+            editKeepsCopies = false;
             restoreCaret(caretAfterwards != null ? caretAfterwards : caretBeforeChange(null, eclipseAhead));
         }
         if (skipped) {
@@ -882,7 +890,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         // occurrence; Neovim must get those copies, or its next edit would hit stale text. The
         // full-text sync Neovim sends after the key would also undo them, so those are skipped
         // until the push (in insert mode, the one when insert mode ends). That push runs before
-        // Neovim takes the next key, which would otherwise change a line that lacks the copies.
+        // Neovim takes the next key; what this key still changes on the line goes in beside the copies
+        // (editBesideCopies).
         if (changesWhileApplying > 1) {
             neovimBehind = true;
             queueLocalPush();
@@ -903,6 +912,22 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             requestSplit();
         }
         runAfterApplyOnceSplit(change);
+    }
+
+    /**
+     * The edit for a change of Neovim's to a line with a linked rename's copies that Neovim does not
+     * have yet: only what it changed, so that the copies stay ({@link LinkedCopies#neovimChanged}).
+     * Example: a mapping to {@code ciwbar<Esc>} on a name of {@code foo = foo}. {@code null} for any
+     * other line, and where the change has no place beside the copies: Neovim's line is then taken as
+     * it is, which ends the rename. UI thread.
+     */
+    private Edit editBesideCopies(int first, int last, List<String> lines) throws BadLocationException {
+        if (last != first + 1 || lines.size() != 1 || lines.get(0).indexOf('\r') >= 0 || !linkedCopies.isCopiedTo(first)) {
+            return null;
+        }
+        Edit inLine = linkedCopies.neovimChanged(first, lines.get(0));
+        return inLine == null ? null
+                : new Edit(document.getLineOffset(first) + inLine.offset(), inLine.length(), inLine.text());
     }
 
     /**

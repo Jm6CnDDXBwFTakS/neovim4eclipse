@@ -64,6 +64,7 @@ import org.junit.jupiter.api.condition.OS;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort.Selection;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.PreferenceConstants;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ClipboardForEachTest;
@@ -1311,6 +1312,40 @@ class EditorEndToEndTest extends EndToEndTestBase {
         type(widget, "y");
         expectText("baxy = baxy;\n"); // before Esc, which ends the rename at once
         escape(widget);
+    }
+
+    /**
+     * One key that changes the name several times, with no moment for a push in between: {@code Ctrl-W},
+     * which Neovim carries out letter by letter, {@code .} and a mapping. Each change took the other
+     * name's copy back, and the rename ended.
+     */
+    @Test
+    void aKeyWithSeveralChangesInALinkedRenameChangesEveryOccurrence() throws Exception {
+        SessionProbe.lua(session, "vim.keymap.set('n', 'gz', 'ciwbar<Esc>') return true");
+        for (String name : new String[] { "gg0", "gg06l" }) {
+            for (String keys : new String[] { "ciw", "gz", "." }) { // "." repeats the mapping's ciw
+                LinkedModeModel model = linkTwoFoos();
+                new LinkedModeUI(model, (ITextViewer) editor.getAdapter(ITextOperationTarget.class)).enter();
+                type(widget, name);
+                settle();
+                type(widget, keys);
+                if (keys.equals("ciw")) {
+                    waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+                    type(widget, "bar");
+                    expectText("bar = bar;\n");
+                    ctrlKey(widget, 'w');
+                    type(widget, "x");
+                    expectText("x = x;\n");
+                } else {
+                    expectText("bar = bar;\n");
+                }
+                settle();
+                assertTrue(LinkedModeModel.hasInstalledModel(document), "the rename goes on after " + keys);
+                escape(widget);
+                settle();
+            }
+        }
+        SessionProbe.lua(session, "vim.keymap.del('n', 'gz') return true");
     }
 
     /**
