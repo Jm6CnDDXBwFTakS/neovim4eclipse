@@ -62,7 +62,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   editor showed.
 - Text typed before `Esc` no longer comes twice when a Neovim plug-in does something slow each time the
   cursor moves in insert mode: when it waits for an answer (from a language server, say), even for a
-  moment, or when it keeps Neovim busy for more than five seconds. Longer than 25 seconds, it still can.
+  moment, when it keeps Neovim busy for more than five seconds, or when it holds back a letter. Longer
+  than 25 seconds, it still can.
 - A key typed just before a switch to another editor (`x`, then at once `Ctrl-F6`) keeps its change when
   the file is renamed or moved while Neovim is still busy. The change was lost.
 - A change Neovim makes to a file in the background (a plug-in's timer) while Eclipse changes that file

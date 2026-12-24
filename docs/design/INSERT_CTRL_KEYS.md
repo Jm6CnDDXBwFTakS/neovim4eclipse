@@ -297,11 +297,12 @@ back, `anInsertFromBlockwiseVisual…`, `anInsertWhileRecording…`).
 
   The hand-over itself waits for the same notice, at `Esc` and every `Ctrl` key, between the re-typing and
   the push (`KeyInput.awaitTextTaken`): text that a handler holds up until after the push would be there
-  twice. It asks up to five times, 5 s each, while the text is still in Neovim's typeahead (`state('m')` is
-  not empty). Once it is not, a handler may still run (`TextChangedI`), and the push and the key would come in
+  twice. It waits up to five times 5 s, asking every second, while the text is still in Neovim's typeahead
+  (`state('m')` is not empty; an `<Ignore>` fed behind the text keeps it so until the last letter is in the
+  buffer). Once it is not, a handler may still run (`TextChangedI`), and the push and the key would come in
   its middle, so the notice is waited for then too, but 2 s at most. That limit is for a handler that calls
   `getchar()` at every cursor move: Neovim never comes to wait for a key itself, and each `Esc` takes those
-  2 s (`<C-c>` 5 s more, and a handler that waits before its `getchar()` up to 5 s more). A terminal has no such wait, but there the handler takes the user's next key.
+  2 s (`<C-c>` 5 s more, and a handler that waits before its `getchar()` that wait and up to 1 s more). A terminal has no such wait, but there the handler takes the user's next key.
 - **`Ctrl-N` / `Ctrl-P`**: Neovim's own completion, with its list drawn at the word
   (docs/ARCHITECTURE.md, "Completion: Neovim completes and draws its popup menu"). On by default on every system.
   - The key is a sync point (`KeyRouter.completeInNeovim`), after which Neovim types the insert

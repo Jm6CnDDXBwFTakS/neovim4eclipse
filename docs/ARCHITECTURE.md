@@ -1701,10 +1701,11 @@ controller for the sync point:
    its middle and takes the text only as it ends. So the push waits until Neovim is about to wait for a key
    (`SafeState`), as `Ctrl-C` does ([design/INSERT_CTRL_KEYS.md](design/INSERT_CTRL_KEYS.md)); in an idle
    Neovim that is about a millisecond. One that blocks Neovim (a loop, `system()`) lets it answer nothing. For
-   both it is asked again every five seconds, for 25 seconds. A handler that takes longer still doubles the text.
+   both it is asked again, for 25 seconds. A handler that takes longer still doubles the text.
    Once Neovim has no fed text left (`state('m')` is empty) it waits two seconds at most, since a handler that
-   asks for a key itself (`getchar()`) lets no `SafeState` come. One that holds the last letter for longer than
-   that (`vim.on_key`) still doubles that letter.
+   asks for a key itself (`getchar()`) lets no `SafeState` come; whether text is left is asked every second. An
+   `<Ignore>`, the key that does nothing, is fed behind the text (`LuaScripts.TYPE_TEXT`): while a `vim.on_key`
+   holds the last letter, that key is still left, so the push waits for the letter too.
 4. While re-typing and pushing, Neovim's own buffer events are suppressed (`suppressBufferEvents`) because
    the document already contains the text, also when its editor has let go of it meanwhile
    (`NeovimSession.isTypedText`). Then they are on again, and `<Esc>` is sent: Neovim does all

@@ -108,6 +108,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * ({@code getchar()}) costs all of it at every Esc.
      */
     private static final long TAKEN_TEXT_WAIT_SEC = 2;
+    /**
+     * How often Neovim is asked again whether it has taken the typed text, while a handler waits before it
+     * does. Such a handler may go on to wait for a key: the sooner that is known, the shorter the Esc.
+     */
+    private static final long TYPED_TEXT_ASK_SEC = 1;
 
     // ---- connection ----
 
@@ -3540,28 +3545,48 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             awaitSafeState(true);
         }
 
-        /** @param brieflyOnceTaken wait at most {@link #TAKEN_TEXT_WAIT_SEC} once Neovim has all fed text */
+        /**
+         * @param brieflyOnceTaken wait at most {@link #TAKEN_TEXT_WAIT_SEC} once Neovim has all fed text, and
+         *                         ask every {@link #TYPED_TEXT_ASK_SEC} whether it has
+         */
         private void awaitSafeState(boolean brieflyOnceTaken) throws Exception {
             int token = safeStateTokens.incrementAndGet();
             CompletableFuture<Void> safe = new CompletableFuture<>();
             safeStateWaits.put(token, safe); // before asking: the notice may come before the answer is read
             try {
-                Object answer = await(api.execLua(LuaScripts.SAFE_STATE_NOTICE, List.of(token)));
-                if (brieflyOnceTaken && "taken".equals(answer)) {
-                    awaitBriefly(safe);
-                } else if (!Boolean.FALSE.equals(answer)) {
+                long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(Rpc.TIMEOUT_SEC);
+                Object answer = askForSafeState(token, end);
+                while (brieflyOnceTaken && "typed".equals(answer) && System.nanoTime() < end && !isSafeWithin(safe,
+                        Math.min(TimeUnit.SECONDS.toNanos(TYPED_TEXT_ASK_SEC), end - System.nanoTime()))) {
+                    answer = askForSafeState(token, end);
+                }
+                if (safe.isDone() || Boolean.FALSE.equals(answer)) {
+                    return;
+                }
+                if (!brieflyOnceTaken) {
                     await(safe);
+                } else if ("typed".equals(answer)) {
+                    throw new TimeoutException("Neovim still has typed text to take");
+                } else if (!isSafeWithin(safe, TimeUnit.SECONDS.toNanos(TAKEN_TEXT_WAIT_SEC))) {
+                    LOG.fine("Neovim has the typed text, but a handler is still running");
                 }
             } finally {
                 safeStateWaits.remove(token);
             }
         }
 
-        private void awaitBriefly(CompletableFuture<Void> safe) throws Exception {
+        /** @param end when to give up ({@link System#nanoTime}), so that asking again does not make the wait longer */
+        private Object askForSafeState(int token, long end) throws Exception {
+            return api.execLua(LuaScripts.SAFE_STATE_NOTICE, List.of(token))
+                    .get(Math.max(1, end - System.nanoTime()), TimeUnit.NANOSECONDS);
+        }
+
+        private boolean isSafeWithin(CompletableFuture<Void> safe, long nanos) throws Exception {
             try {
-                safe.get(TAKEN_TEXT_WAIT_SEC, TimeUnit.SECONDS);
+                safe.get(nanos, TimeUnit.NANOSECONDS);
+                return true;
             } catch (TimeoutException e) {
-                LOG.log(Level.FINE, "Neovim has the typed text, but a handler is still running", e);
+                return false;
             }
         }
 

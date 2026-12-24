@@ -1438,6 +1438,67 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
+     * As {@link #aHandlerThatAsksForAKeyDoesNotHoldUpTheEsc}, but the handler waits before it asks for its key,
+     * so that Neovim first says it has text left to take. It is asked again soon, not after
+     * {@link Rpc#TIMEOUT_SEC}. The handler here waits for just that: the second question.
+     */
+    @Test
+    void aHandlerThatWaitsAndThenAsksForAKeyDoesNotHoldUpTheEsc() throws Exception {
+        try (NeovimSession s = start(); ExpectedLog log = ExpectedLog.of(KeyInput.class, Level.FINE)) {
+            s.setBufferLines(List.of("one", "last"));
+            keys(s, "i");
+            s.lua(COUNT_SAFE_STATE_QUESTIONS + """
+                    vim.api.nvim_create_autocmd('CursorMovedI', { callback = function()
+                      vim.wait(20000, function() return vim.g.asked >= 2 end)
+                      vim.fn.getchar()
+                    end })
+                    """);
+            finishEclipseInsert(s, "one\nlast\n", "one two\nlast\n", 3, 7, List.of("one two", "last"));
+            assertEquals(List.of("one two", "last"), s.getBufferLines());
+            log.assertNotLoggedAtOrAbove(Level.FINE, "Neovim has not taken the re-typed text yet");
+        }
+    }
+
+    /**
+     * A {@code vim.on_key} holds the last letter for longer than the short wait: Neovim still says that it has
+     * text left to take, since a key that does nothing follows the letter, and the push waits. Without that
+     * key it said that it had all of the text, and the letter came a second time, after the push.
+     */
+    @Test
+    void aLastLetterHeldForLongComesOnce() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("one", "last"));
+            keys(s, "i");
+            s.lua(COUNT_SAFE_STATE_QUESTIONS + """
+                    vim.on_key(function(key)
+                      if key == 'o' then vim.wait(20000, function() return vim.g.asked >= 4 end) end
+                    end)
+                    """);
+            finishEclipseInsert(s, "one\nlast\n", "one two\nlast\n", 3, 7, List.of("one two", "last"));
+            waitFor(() -> "n".equals(s.getMode()), "Neovim to take the text and the Esc");
+            NeovimBarrier.pass(s);
+            assertEquals(4L, s.lua("return vim.g.asked"), "asked until the letter was in");
+            assertEquals(List.of("one two", "last"), s.getBufferLines());
+        }
+    }
+
+    /**
+     * Counts in {@code vim.g.asked} how often {@link LuaScripts#SAFE_STATE_NOTICE} arranges its notice: it
+     * makes its autocommand group twice each time.
+     */
+    private static final String COUNT_SAFE_STATE_QUESTIONS = """
+            local groups, create = 0, vim.api.nvim_create_augroup
+            vim.g.asked = 0
+            vim.api.nvim_create_augroup = function(name, opts)
+              if name == 'neovim4eclipse_safe_state' then
+                groups = groups + 1
+                vim.g.asked = math.floor(groups / 2)
+              end
+              return create(name, opts)
+            end
+            """;
+
+    /**
      * An editor is come back to and left again before the input thread gets to either: the document has no
      * editor by the time a key typed in between reaches Neovim, so the key's change is the document's.
      */

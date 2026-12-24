@@ -63,6 +63,26 @@ t.test('a pasted command line and its line break stay text, and dot repeats them
   t.eq(nil, vim.g.n4e_ran, 'nothing ran')
 end)
 
+-- A key that does nothing follows the text, so that Neovim still counts text to take while it handles
+-- the last letter (SAFE_STATE_NOTICE's 'typed'). It must leave nothing behind.
+t.test('while the last letter is handled there is still text to take, and the insert is as without that', function()
+  t.setup()
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'one' })
+  local pending = {}
+  local watcher = vim.on_key(function(key)
+    if key == 'b' or key == ')' then table.insert(pending, vim.fn.state('m') ~= '') end
+  end)
+  t.during('3i', function() return t.run('TYPE_TEXT', 'ab') end)
+  vim.on_key(nil, watcher)
+  t.eq(true, pending[1], 'at the b')
+  t.eq({ 'abababone' }, lines(), 'the count')
+  t.eq('ab', vim.fn.getreg('.'), 'the . register')
+  t.type('$.')
+  t.eq({ 'abababonabababe' }, lines(), 'the dot')
+  t.type('uu')
+  t.eq({ 'one' }, lines(), 'one undo step each')
+end)
+
 -- LuaScripts.BACK_OVER: after the re-typing, Neovim's cursor moves back over the typed text after
 -- Eclipse's caret (util/InsertReplay.backOver) with <C-g>U<Left>, specifically to match mini.pairs as
 -- closely as is reasonable: the move stays inside the insert, so a count and the dot repeat it.

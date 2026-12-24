@@ -1888,6 +1888,13 @@ final class LuaScripts {
      * {@code blocking} (a key pending after {@code Ctrl-R} or {@code Ctrl-V}) is needed: Neovim runs
      * no {@code nvim_exec_lua} until it has that key, so this never runs then, and {@link KeyInput}
      * leaves the rest of such an insert to Neovim ({@code neovimDrivenInsert}).
+     *
+     * <p><b>Why {@code <Ignore>} behind the text.</b> It is the key that does nothing ({@code :help <Ignore>}).
+     * A plug-in's {@code vim.on_key} may hold a letter that Neovim has already read: if that is the last one,
+     * nothing of the text is left in the typeahead, though the letter is not in the buffer yet. With one more
+     * key behind it, {@link #SAFE_STATE_NOTICE} still answers {@code 'typed'} then. The key leaves the insert
+     * as it is: a count, {@code .}, the {@code .} register and undo are the same with it. A {@code <Cmd>} that
+     * reports the end would not do: a handler's {@code getchar()} takes half of it, and the rest is typed.
      */
     static final String TYPE_TEXT = """
             local first = vim.api.nvim_get_mode().mode:sub(1, 1)
@@ -1895,6 +1902,7 @@ final class LuaScripts {
               return false
             end
             vim.api.nvim_feedkeys(select(1, ...), 'n', true)
+            vim.api.nvim_feedkeys(vim.keycode('<Ignore>'), 'n', true)
             return true
             """;
 
@@ -1915,13 +1923,14 @@ final class LuaScripts {
      * so an {@code e} and its combining accent are one move, as one {@code <Left>} goes over both.
      * Fed without mappings ({@code 'n'}), as the re-typed text is: an insert mapping of the user's on
      * {@code <Left>} must not run. Same request as the mode check, so the mode cannot change between.
+     * {@code <Ignore>} comes last, as in {@link #TYPE_TEXT}.
      */
     static final String BACK_OVER = """
             if vim.api.nvim_get_mode().mode:sub(1, 1) ~= 'i' then
               return false
             end
             local moves = vim.fn.strchars(select(1, ...), true)
-            vim.api.nvim_feedkeys(vim.keycode(string.rep('<C-g>U<Left>', moves)), 'n', true)
+            vim.api.nvim_feedkeys(vim.keycode(string.rep('<C-g>U<Left>', moves) .. '<Ignore>'), 'n', true)
             return true
             """;
 
@@ -1936,9 +1945,9 @@ final class LuaScripts {
      *
      * <p><b>The answer.</b> {@code false} when no notice will come (below). Else {@code 'typed'} while text
      * fed with {@code nvim_feedkeys} is still in Neovim's typeahead ({@code state('m')} is not empty then,
-     * {@code :help state()}), and {@code 'taken'} once none is. After {@code 'taken'} the text is nearly
-     * always in the buffer, but a handler may still run ({@code TextChangedI}, or a {@code vim.on_key} that
-     * holds the last letter), and a key sent now would be handled in its middle. So the hand-over waits for
+     * {@code :help state()}), and {@code 'taken'} once none is. After {@code 'taken'} the text is in the
+     * buffer ({@link #TYPE_TEXT}, the key behind it), but a handler may still run ({@code TextChangedI}),
+     * and a key sent now would be handled in its middle. So the hand-over waits for
      * the notice then too, only not for long: a plug-in that calls {@code getchar()} at every
      * {@code CursorMovedI} waits for the user's next key, and the notice never comes.
      *

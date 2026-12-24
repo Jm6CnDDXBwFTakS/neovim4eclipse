@@ -941,8 +941,7 @@ final class KeyInput {
      *       answer says nothing then; that Neovim is about to wait for a key does.</li>
      *   <li>The handler blocks Neovim (a loop, {@code system()}): nothing is answered until it ends.</li>
      * </ul>
-     * A handler that outlasts {@link #TEXT_TAKEN_TRIES} still brings the text twice, one that holds the last
-     * letter for longer than the short wait ({@code vim.on_key}) that letter, and the text also one that waits
+     * A handler that outlasts {@link #TEXT_TAKEN_TRIES} still brings the text twice, and so does one that waits
      * where {@code 'eventignore'} holds {@code SafeState}, so that Neovim cannot say it. Input thread.
      */
     private void awaitTextTaken() {
