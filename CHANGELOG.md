@@ -45,6 +45,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `<Space>w`) are shown once Neovim stops waiting for the mapping's next key. They came only with your
   next key, and a change Eclipse or a Neovim plug-in made before it could take them out or land on
   another line.
+- Neovim mode switched off and on while a macro waits for a key no longer loses what the macro did.
 - The changes of a macro that runs longer than a minute all come when it ends. The ones made after the
   first minute landed on the wrong lines.
 - When Eclipse's own change could not be sent to Neovim (a busy Neovim did not answer in time), the

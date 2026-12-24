@@ -1483,6 +1483,33 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * Neovim mode is switched off and on while a macro waits for a key, as if the editor were stuck. The
+     * push that follows is held until the wait's end, and the macro's change comes before it: also beside
+     * a line Eclipse typed while the mode was off.
+     */
+    @Test
+    void aMacroThatWaitsAsNeovimModeIsSwitchedOffAndOnIsKept() throws Exception {
+        SessionProbe.lua(session, "vim.fn.setreg('q', 'jddf') return true");
+        for (boolean edited : new boolean[] { false, true }) {
+            document.set("alpha\nbeta\ngamma\n");
+            settle();
+            type(widget, "gg@q");
+            waitUntil("Neovim waiting for the character of f", TIMEOUT_MS, session::isWaitingForArgument);
+            NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+            controller.setNeovimModeActive(false);
+            if (edited) {
+                document.replace(0, 0, "top\n");
+            }
+            controller.setNeovimModeActive(true);
+            type(widget, "x");
+            String expected = (edited ? "top\n" : "") + "alpha\ngamma\n";
+            expectText(expected);
+            settle();
+            assertEquals(expected, document.get());
+        }
+    }
+
+    /**
      * Eclipse edits the document right after a key (a formatter at a save, a refactoring). Neovim's
      * whole text, which follows the key, does not have that edit and used to take it out again.
      */

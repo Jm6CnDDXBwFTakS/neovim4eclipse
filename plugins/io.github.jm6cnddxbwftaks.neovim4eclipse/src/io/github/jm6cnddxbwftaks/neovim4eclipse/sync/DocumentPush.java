@@ -15,9 +15,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
  * back on (Eclipse may have changed the text meanwhile). The steps, in this order:
  *
  * <ol>
- *   <li>Stop applying Neovim's changes to the document (on the UI thread, now): until the push below
- *       has written the document, Neovim's buffer may be empty or behind, and a change of it says
- *       nothing about the document's lines.</li>
+ *   <li>Ignore Neovim's cursor reports (on the UI thread, now; "The caret stays put meanwhile").</li>
  *   <li>On the session's input thread, after every key already queued, and, while Neovim waits for
  *       the rest of a command, after the key that finishes it ({@code NeovimSession.runAttachSetup}):
  *     <ol>
@@ -33,9 +31,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
  *       <li>push the document, unless neither it nor the buffer changed since the editor was
  *           detached (its modification stamp, {@code DocumentBuffer.isInSyncAt}): an editor
  *           switch then reads neither the whole document nor the whole buffer;</li>
- *       <li>apply Neovim's changes to the document again: those made after the push wrote its
- *           lines, so that a plug-in's answer to the new text is not lost
- *           ({@link BufferSynchronizer}, "A push and Neovim's changes around it");</li>
+ *       <li>apply Neovim's changes to the document from now on, if they were not before ("Neovim's
+ *           changes meanwhile");</li>
  *       <li>put Neovim's cursor where the caret is, or, when Neovim itself jumped into this file
  *           ({@code Ctrl-O}, a mark like {@code 'A}), move the caret to Neovim's cursor instead.
  *           A file opened again, whose buffer was kept from its closed editor, puts Neovim's cursor
@@ -43,6 +40,16 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
  *           (docs/design/BUFFER_NUMBERS.md).</li>
  *     </ol></li>
  * </ol>
+ *
+ * <p><b>Neovim's changes meanwhile.</b> An editor just attached applies none until the push wrote the
+ * document's lines: Neovim's buffer may be empty or behind, and a change of it says nothing about the
+ * document's lines. Those made after the write are applied, so that a plug-in's answer to the new text
+ * is not lost ({@link BufferSynchronizer}, "A push and Neovim's changes around it"). An editor that
+ * followed Neovim already goes on doing so: Neovim mode was off and on again, and the synchronizer has
+ * recorded what Eclipse changed meanwhile. The push may be long in coming, since it is held while Neovim
+ * waits for a key. Example: a macro {@code jddf} waits for the character of {@code f}; the user, taking
+ * the editor for stuck, switches Neovim mode off and on and types it. The macro's {@code dd} comes before
+ * the push, which would put the line back if the document had not got the change.
  *
  * <p><b>The caret stays put meanwhile.</b> When the caret is to be kept, Neovim's cursor reports
  * are ignored from the start until Neovim's cursor is placed ({@link Caret}). A buffer Neovim has
@@ -53,8 +60,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
  * to 160 on screen; afterward the screen showed 129 to 150. The reports are taken again in every
  * case, failures included, or the caret would stop following Neovim.
  *
- * <p>Whatever fails, Neovim's changes are applied again afterward: an editor that stopped listening
- * would silently stop showing what Neovim does, until it is attached again.
+ * <p>Whatever fails, Neovim's changes are applied afterward: an editor that did not listen would
+ * silently not show what Neovim does, until it is attached again.
  *
  * <p>Neovim and the document are reached through the small {@link Neovim} and {@link Mirror}
  * interfaces, so {@code DocumentPushTest} checks the order and the failure paths with fakes.
@@ -147,12 +154,9 @@ public final class DocumentPush {
             return false;
         }
 
-        /** Stops applying Neovim's changes to the document. */
-        void stopRemoteListening();
-
         /**
          * Makes Neovim's buffer equal to the document, and applies Neovim's changes made after that
-         * to the document again.
+         * to the document.
          */
         void pushDocumentToNeovim();
 
@@ -162,7 +166,7 @@ public final class DocumentPush {
          */
         void checkDocumentAgainstNeovim();
 
-        /** Applies Neovim's changes to the document again. */
+        /** Applies Neovim's changes to the document from now on; nothing if it does already. */
         void startRemoteListening();
 
         /**
@@ -195,7 +199,6 @@ public final class DocumentPush {
      *                         instead, and {@code line1}/{@code col0} are ignored
      */
     public void start(int tabWidth, Indentation indentation, int line1, int col0, boolean takeNeovimCursor) {
-        mirror.stopRemoteListening();
         if (!takeNeovimCursor) {
             caret.ignoreNeovimCursor(); // see the class comment, "The caret stays put meanwhile"
         }

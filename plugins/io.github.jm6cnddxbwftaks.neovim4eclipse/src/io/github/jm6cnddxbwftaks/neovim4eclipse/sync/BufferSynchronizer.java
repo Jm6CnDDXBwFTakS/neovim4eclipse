@@ -436,20 +436,6 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     }
 
     /**
-     * Stops applying Neovim changes to Eclipse. Call when an attach begins: until its push has read
-     * the document, Neovim's buffer may be empty or behind. The push applies them again itself, from
-     * its write on ({@link #pushWhole}); a caller whose push may not have come to that calls
-     * {@link #startRemoteListening()}.
-     */
-    @Override
-    public void stopRemoteListening() {
-        listening = false;
-        session.removeBufferChangeListener(bufferChangeListener);
-        session.removeInputHandledListener(inputHandledListener);
-        closeUndoStepSoon(); // no more changes from Neovim for now: their step ends
-    }
-
-    /**
      * Makes the Neovim buffer equal to the Eclipse document, changing only the lines that differ.
      * Blocking RPC: not for the UI thread.
      *

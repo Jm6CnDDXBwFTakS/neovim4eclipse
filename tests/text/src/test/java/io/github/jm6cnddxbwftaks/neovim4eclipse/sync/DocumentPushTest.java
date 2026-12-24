@@ -89,11 +89,6 @@ class DocumentPushTest {
         }
 
         @Override
-        public void stopRemoteListening() {
-            calls.add("stop listening");
-        }
-
-        @Override
         public void pushDocumentToNeovim() {
             calls.add("push");
             if (failing.equals("push")) {
@@ -156,7 +151,7 @@ class DocumentPushTest {
     void listeningStopsAtOnceAndTheRestWaitsForTheInputThread() {
         push.start(4, INDENT, 2, 3, false);
 
-        assertEquals(List.of("stop listening", "ignore cursor reports", "queue"), fake.calls,
+        assertEquals(List.of("ignore cursor reports", "queue"), fake.calls,
                 "nothing reaches Neovim from the UI thread");
     }
 
@@ -169,7 +164,7 @@ class DocumentPushTest {
         push.start(4, INDENT, 2, 3, false);
         fake.runQueued();
 
-        assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
+        assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
                 "start listening", "cursor 2:3", "follow cursor reports"), fake.calls);
     }
 
@@ -216,7 +211,7 @@ class DocumentPushTest {
         push.start(4, INDENT, 1, 0, false);
         fake.runQueued();
 
-        assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
+        assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
                 "start listening", "last position", "follow cursor reports", "take Neovim's cursor",
                 "follow cursor reports"), fake.calls);
     }
@@ -230,7 +225,7 @@ class DocumentPushTest {
             push.start(4, INDENT, 2, 3, false);
             fake.runQueued();
 
-            assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
+            assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
                     "start listening", "last position", "cursor 2:3", "follow cursor reports"), fake.calls);
             log.assertLogged(Level.WARNING, "Could not put Neovim's cursor where the reopened file was left");
         }
@@ -256,7 +251,7 @@ class DocumentPushTest {
         new DocumentPush(unchanged, unchanged, unchanged).start(4, INDENT, 2, 3, false);
         unchanged.runQueued();
 
-        assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen",
+        assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen",
                 "compare", "start listening", "cursor 2:3", "follow cursor reports"), unchanged.calls);
     }
 
@@ -282,7 +277,7 @@ class DocumentPushTest {
         stamp[0] = 43; // Eclipse changed the document meanwhile
         changing.runQueued();
 
-        assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
+        assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
                 "start listening", "cursor 2:3", "follow cursor reports"), changing.calls);
     }
 
@@ -291,7 +286,7 @@ class DocumentPushTest {
         push.start(4, INDENT, 2, 3, true);
         fake.runQueued();
 
-        assertEquals(List.of("stop listening", "queue", "showBuffer", "indent 4", "fit screen", "push", "start listening",
+        assertEquals(List.of("queue", "showBuffer", "indent 4", "fit screen", "push", "start listening",
                 "take Neovim's cursor"), fake.calls);
     }
 
@@ -303,7 +298,7 @@ class DocumentPushTest {
             fake.runQueued();
 
             // No push: it would overwrite the buffer Neovim is in, another file's.
-            assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "showBuffer", "start listening",
+            assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "start listening",
                     "follow cursor reports"), fake.calls);
             log.assertLogged(Level.SEVERE, "Could not switch Neovim to the document's buffer");
         }
@@ -316,7 +311,7 @@ class DocumentPushTest {
             push.start(4, INDENT, 2, 3, false);
             fake.runQueued();
 
-            assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
+            assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
                     "start listening", "cursor 2:3", "follow cursor reports"), fake.calls);
             log.assertLogged(Level.WARNING, "Could not set Neovim's tab and indent options");
         }
@@ -333,7 +328,7 @@ class DocumentPushTest {
             push.start(4, INDENT, 2, 3, false);
             fake.runQueued();
 
-            assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
+            assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
                     "start listening", "cursor 2:3", "follow cursor reports"), fake.calls);
             log.assertLogged(Level.WARNING, "Could not size Neovim's screen for the editor");
         }
@@ -345,7 +340,7 @@ class DocumentPushTest {
         push.start(4, INDENT, 2, 3, false);
 
         assertThrows(IllegalStateException.class, fake::runQueued); // the input thread logs it
-        assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
+        assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen", "push",
                 "start listening", "follow cursor reports"), fake.calls, "the caret follows Neovim again");
     }
 
@@ -368,7 +363,7 @@ class DocumentPushTest {
             fake.failing = "queue";
             push.start(4, INDENT, 2, 3, false);
 
-            assertEquals(List.of("stop listening", "ignore cursor reports", "queue", "start listening",
+            assertEquals(List.of("ignore cursor reports", "queue", "start listening",
                     "follow cursor reports"), fake.calls);
             log.assertLogged(Level.WARNING, "Document push could not be scheduled");
         }

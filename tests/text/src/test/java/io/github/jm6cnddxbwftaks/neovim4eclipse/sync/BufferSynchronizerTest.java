@@ -626,9 +626,7 @@ class BufferSynchronizerTest {
             noeol.pushDocumentToNeovim();
             noeol.startRemoteListening();
             neovim.neovimChanged(new BufferChange(1, 1, List.of(""))); // o: "alpha\n", no final newline
-            noeol.stopRemoteListening();
             noeol.pushDocumentToNeovim(); // Esc
-            noeol.startRemoteListening();
 
             assertEquals(List.of(List.of("alpha"), List.of("alpha", "")), neovim.pushed);
             neovim.neovimChanged(new BufferChange(2, 2, List.of(""))); // Go
@@ -1715,7 +1713,6 @@ class BufferSynchronizerTest {
     /** An attach listens to nothing until its push has read the document, and to everything after the write. */
     @Test
     void aPushAtAttachAppliesNeovimsChangesFromItsWriteOn() {
-        sync.stopRemoteListening(); // as DocumentPush does first
         neovim.neovimChanged(new BufferChange(0, 1, List.of("too early")));
         neovim.duringPush = () -> neovim.neovimChanged(new BufferChange(0, -1, List.of("the load's own event")));
         neovim.afterWrite = () -> neovim.neovimChanged(new BufferChange(0, 1, List.of("ALPHA")));
