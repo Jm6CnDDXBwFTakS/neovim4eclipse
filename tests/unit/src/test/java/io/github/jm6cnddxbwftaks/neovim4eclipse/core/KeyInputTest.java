@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 
 import org.junit.jupiter.api.Test;
@@ -50,7 +51,6 @@ class KeyInputTest {
         String failingKey;
         /** Typing this key makes Neovim send a buffer line event (as editing in Neovim does). */
         String keyWithLineEvent;
-        boolean bufferLinesFail;
         /** Re-typing this text finds Neovim outside an insert (a timer's stopinsert): nothing is typed. */
         String refusedText;
         /** The keys with an Insert-mode mapping ({@link KeyInput.Neovim#insertKeyMapped}); not recorded in calls. */
@@ -70,9 +70,47 @@ class KeyInputTest {
                 throw new IllegalStateException("connection lost");
             }
             if (keys.equals(keyWithLineEvent)) {
-                state.dispatchBufferChange(0, 1, List.of("event for " + keys));
+                lineEvent(0, 1, "event for " + keys);
             }
             mode = after.getOrDefault(keys, mode);
+            answerIfIdle();
+        }
+
+        /** The attached buffer changed: as the session does, a macro's change is held. */
+        void lineEvent(int firstLine, int lastLine, String... newLines) {
+            if (!playbacks.hold(BUFNR, firstLine, lastLine, newLines.length)) {
+                state.dispatchBufferChange(firstLine, lastLine, List.of(newLines));
+            }
+        }
+
+        private static final int BUFNR = 1;
+        private final HeldPlaybacks playbacks = new HeldPlaybacks();
+        /** The question for a macro's result, until Neovim is idle; {@code null} for none. */
+        private CompletableFuture<Void> asked;
+        /** The macro runs on, longer than anybody waits. */
+        boolean macroRuns;
+
+        @Override
+        public KeyInput.Playback beginPlayback() {
+            calls.add("hold the changes");
+            playbacks.begin(BUFNR);
+            return () -> {
+                calls.add("ask for the lines");
+                CompletableFuture<Void> question = new CompletableFuture<>();
+                asked = question;
+                answerIfIdle();
+                return question;
+            };
+        }
+
+        /** Neovim answers the question once it no longer waits or runs, as it does any request. */
+        void answerIfIdle() {
+            if (asked != null && !mode.blocking() && !macroRuns) {
+                CompletableFuture<Void> question = asked;
+                asked = null;
+                state.dispatchPlayback(playbacks.end(BUFNR, lines));
+                question.complete(null);
+            }
         }
 
         @Override
@@ -113,15 +151,6 @@ class KeyInputTest {
             if (waitingForKeyFails) {
                 throw new IllegalStateException("no SafeState");
             }
-        }
-
-        @Override
-        public List<String> bufferLines(Duration timeout) throws Exception {
-            calls.add("bufferLines after macro");
-            if (bufferLinesFail) {
-                throw new IllegalStateException("macro still running");
-            }
-            return lines;
         }
 
         @Override
@@ -1355,50 +1384,77 @@ class KeyInputTest {
 
         type("@", "a");
 
-        assertEquals(List.of("type @", "type a", "bufferLines after macro", "snapshot"), nvim.calls);
+        assertEquals(List.of("type @", "hold the changes", "type a", "ask for the lines", "snapshot"), nvim.calls);
         assertEquals(List.of("buffer [after macro]", "mode n"), heard);
+        assertEquals(new BufferChange(0, 1, List.of("after macro")), lastChange().asLines(), "the lines it changed");
     }
 
     /**
-     * {@code @a} with {@code a} = {@code ddf}: the {@code dd} edits while buffer events are
-     * suppressed, then {@code f} waits for its character. Nothing can be read while Neovim waits;
-     * the key that ends the wait finishes the playback, and the buffer is synced after it, so
-     * the deleted line leaves the document too.
+     * {@code @a} with {@code a} = {@code ddf}: the {@code dd}'s line event is held back, then {@code f}
+     * waits for its character. Neovim answers nothing while it waits; the key that ends the wait lets
+     * it answer the question asked before, and the deleted line leaves the document too.
      */
     @Test
     void aMacroThatStopsWaitingForAKeyIsSyncedAfterThatKey() throws Exception {
         nvim.after.put("@", new Mode("n", true)); // waiting for the register name
         nvim.after.put("a", new Mode("n", true)); // the macro's f waits for its character
         nvim.after.put("x", new Mode("n", false));
-        nvim.keyWithLineEvent = "a"; // the dd, while events are suppressed
+        nvim.keyWithLineEvent = "a"; // the dd
         nvim.lines = List.of("after macro");
 
         type("@", "a");
-        assertEquals(List.of("type @", "type a"), nvim.calls, "nothing is asked while Neovim waits");
-        assertEquals(List.of(), heard, "the dd's event was suppressed");
+        assertEquals(List.of(), heard, "the dd's event is held back");
 
         type("x");
 
-        assertEquals(List.of("type @", "type a", "type x", "bufferLines after macro", "snapshot"), nvim.calls);
+        assertEquals(List.of("type @", "hold the changes", "type a", "ask for the lines", "type x", "snapshot"),
+                nvim.calls, "asked once");
         assertEquals(List.of("buffer [after macro]", "mode n"), heard);
+        assertEquals(new BufferChange(0, 1, List.of("after macro")), lastChange().asLines(), "the lines it changed");
+    }
+
+    /**
+     * {@code a} = {@code dd<Space>}, and {@code <Space>} is a mapping's first key: {@code 'timeoutlen'}
+     * ends the wait, no key does. The editor has the macro's change then, before a plug-in's timer
+     * changes a line counted without the deleted one.
+     */
+    @Test
+    void aWaitThatEndsByItselfBringsTheMacroWithoutAKey() throws Exception {
+        nvim.after.put("@", new Mode("n", true));
+        nvim.after.put("a", new Mode("n", true));
+        nvim.keyWithLineEvent = "a";
+        nvim.lines = List.of("after macro", "a timer's in the wait");
+        type("@", "a");
+        nvim.lineEvent(1, 2, "a timer's in the wait");
+        assertEquals(List.of(), heard, "counted in lines the document does not have");
+
+        nvim.mode = new Mode("n", false);
+        nvim.answerIfIdle();
+        nvim.lineEvent(1, 2, "a timer's after it");
+
+        assertEquals(List.of("buffer [after macro, a timer's in the wait]", "buffer [a timer's after it]"), heard);
     }
 
     /**
      * {@code @a} stops waiting in {@code f}, then another editor is attached: the key typed there
-     * that ends the wait is an ordinary key, not the end of a playback in the new buffer.
+     * that ends the wait is an ordinary key, which waits for no macro.
      */
     @Test
-    void anEditorSwitchDropsTheSyncOfAMacroThatStoppedWaiting() throws Exception {
+    void aKeyInAnotherEditorDoesNotWaitForAMacro() throws Exception {
         nvim.after.put("@", new Mode("n", true));
         nvim.after.put("a", new Mode("n", true));
         nvim.after.put("<Esc>", new Mode("n", false));
         type("@", "a");
-        nvim.calls.clear();
+        nvim.macroRuns = true;
 
         keys.onAttachedBufferChanged(); // NeovimSession.showWindow, for another buffer
-        type("<Esc>");
+        nvim.calls.clear();
+        try (ExpectedLog log = ExpectedLog.of(KeyInput.class)) {
+            type("<Esc>"); // would log "a macro is still running" if it waited
+            log.assertNothingAtOrAbove(Level.WARNING);
+        }
 
-        assertEquals(List.of("type <Esc>", "snapshot"), nvim.calls, "no macro sync in the new buffer");
+        assertEquals(List.of("type <Esc>", "snapshot"), nvim.calls);
     }
 
     /** Once that sync is done, the next keys are ordinary keys again. */
@@ -1415,33 +1471,44 @@ class KeyInputTest {
         assertEquals(List.of("type j", "snapshot"), nvim.calls);
     }
 
+    /**
+     * A macro that runs longer than a key waits: its changes stay held back, for their line numbers
+     * count without those before them, and all come when it ends.
+     */
     @Test
-    void aMacroThatDoesNotFinishInTimeStillResumesBufferEvents() throws Exception {
+    void aMacroThatDoesNotFinishInTimeIsAppliedWhenItEnds() throws Exception {
         try (ExpectedLog log = ExpectedLog.of(KeyInput.class)) {
             nvim.after.put("@", new Mode("n", true));
             nvim.after.put("a", new Mode("n", false));
-            nvim.bufferLinesFail = true;
+            nvim.keyWithLineEvent = "a";
+            nvim.macroRuns = true;
             type("@", "a");
+            log.assertLogged(Level.WARNING, "a macro is still running");
+            type("j"); // an ordinary key: it does not wait for the macro again
+            assertEquals(1, log.records().stream().filter(r -> r.getLevel() == Level.WARNING).count());
 
-            state.dispatchBufferChange(0, 1, List.of("later"));
+            nvim.lineEvent(1, 2, "later");
+            assertFalse(heard.stream().anyMatch(told -> told.startsWith("buffer")), heard.toString());
 
-            assertTrue(heard.contains("buffer [later]"), heard.toString());
-            log.assertLogged(Level.WARNING, "buffer sync after macro failed");
+            nvim.macroRuns = false;
+            nvim.lines = List.of("event for a", "later");
+            nvim.answerIfIdle();
+            assertEquals("buffer [event for a, later]", heard.get(heard.size() - 1));
+            assertEquals(new BufferChange(0, 2, nvim.lines), lastChange().asLines());
         }
     }
 
+    /** The key that names the register got lost: the editor hears Neovim again after the answer. */
     @Test
     void aFailedKeyDuringMacroStartResumesBufferEvents() {
         nvim.after.put("@", new Mode("n", true));
         nvim.failingKey = "a";
 
-        try {
-            type("@", "a");
-        } catch (Exception expected) {
-            // the key is lost; what matters is that the editor hears Neovim again
-        }
+        assertThrows(IllegalStateException.class, () -> type("@", "a"));
+        nvim.mode = new Mode("n", false);
+        nvim.answerIfIdle();
 
-        state.dispatchBufferChange(0, 1, List.of("later"));
-        assertEquals(List.of("buffer [later]"), heard);
+        nvim.lineEvent(0, 1, "later");
+        assertEquals("buffer [later]", heard.get(heard.size() - 1));
     }
 }

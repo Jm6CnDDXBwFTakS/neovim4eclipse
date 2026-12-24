@@ -92,6 +92,7 @@ public interface BufferPort {
      * Whether document work is held because Neovim waits for the rest of a command
      * ({@code NeovimSession.runAsync}). An Eclipse change waiting for its push then makes Neovim's
      * line numbers stale: the synchronizers drop Neovim's change, and the push restores its buffer.
+     * (Not a macro's change, which says where its lines are: {@link BufferChange#asLines}.)
      */
     default boolean isHoldingDocumentWork() {
         return false;

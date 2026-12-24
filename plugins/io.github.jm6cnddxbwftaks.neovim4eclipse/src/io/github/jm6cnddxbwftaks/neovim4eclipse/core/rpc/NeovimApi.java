@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * The Neovim API functions the plug-in calls, and nothing more.
@@ -158,6 +159,15 @@ public interface NeovimApi {
      * {@code end} (exclusive; -1 is the end of the buffer), without line endings.
      */
     CompletableFuture<List<String>> bufGetLines(Handle buffer, int start, int end, boolean strict);
+
+    /**
+     * {@link #bufGetLines(Handle, int, int, boolean)}, and gives {@code read} the lines at the answer's
+     * place among Neovim's messages, as {@link #execLua(String, List, Runnable)} does: line events
+     * handled before are in the lines, later ones are not.
+     *
+     * @return done once {@code read} has run; failed if the request failed or {@code read} threw
+     */
+    CompletableFuture<Void> bufGetLines(Handle buffer, int start, int end, boolean strict, Consumer<List<String>> read);
 
     /**
      * {@code nvim_buf_set_lines(buffer, start, end, strict, lines)}: replaces lines {@code start} to

@@ -833,8 +833,9 @@ and runs in order once the wait ends. Example: `f`, a turn of the wheel, `x`: th
   `input()` and `vim.wait()`. Neovim answers requests in all of them, and nothing is held.
 - **Document work** (`NeovimSession.runAsync`: an editor's detach and attach, a push) is marked among the
   held work. An Eclipse change that waits for its push makes Neovim's line numbers stale, so Neovim's
-  change is dropped then and the push restores it (`isHoldingDocumentWork`). Other held work, such as a
-  scroll, drops nothing.
+  change is dropped then and the push restores it (`isHoldingDocumentWork`). Not a macro's in the attached editor, which finds
+  its lines beside Eclipse's edit ("Neovim's changes around a push"). Other held work, such as a scroll,
+  drops nothing.
 
 Two bounded exceptions, each waiting on purpose:
 
@@ -1547,8 +1548,24 @@ keys* and to keep the editor in step with playback.
 - **`:` commands:** `commandAsync` types `:<cmd><CR>` instead of calling `nvim_command`, which Neovim
   would neither record nor remember for `@:`.
 - **Playback (`@x`):** `@` is a pending-character command (see "Pending commands"). The next key starts the
-  playback: buffer events are suppressed (`suppressBufferEvents`), and when Neovim is idle the whole buffer is
-  fetched once (timeout 60 s) and applied as one minimal edit (`syncBufferAfterMacro`).
+  playback: the buffer's line events are held back (`core/HeldPlaybacks`), and Neovim is asked at once for the
+  whole buffer (`KeyInput.Playback.askForResult`), which it answers when it is idle. The answer is applied as
+  one minimal edit. The held events are summed up into one range of lines (`core/HeldChanges`), for the case
+  that Eclipse edited the document while the macro played: the whole text lacks that edit, the range goes in
+  beside it.
+
+  *Only that answer ends the hold*: a line event handled before it is in the lines, one after it is not, and
+  either is counted in lines that include all the changes before it. Released earlier, an event lands on the
+  wrong line of a document that lacks the macro's changes. So it makes no difference how a macro ends:
+  - It stops to wait for a key (`ddf`): the key lets Neovim answer.
+  - It ends in a mapping's first key (`dd<Space>`): `'timeoutlen'` ends the wait, and the editor has the
+    change without a key.
+  - It runs longer than keys wait for it (`KeyInput.MACRO_TIMEOUT`, 60 s): the changes stay held until it ends.
+  - The user switches editors meanwhile: the result goes to the document of the buffer the macro began in, as
+    its line events would (`NeovimSession.deliverPlayback`). If Eclipse changed that document and Neovim
+    lacks the change, the macro's is dropped there and Eclipse's text pushed: the record that moves line
+    numbers past Eclipse's edits (`util/UnpushedEdits`) ends with the editor's synchronizer, which only tells
+    `sync/UnattachedDocumentSync.detach` whether Neovim had everything.
 - **Arguments vs prompts:** outside insert mode every key goes to Neovim, which alone decides what it
   means: `:` `/` `?` open a command line or are the argument of the command before them (`f:`, `r/`,
   `d/foo`); `q` starts or stops a recording or is part of `gqq`; `Z` starts `ZZ` or is the argument of
@@ -1965,9 +1982,10 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   whole text, which the session sends after many keys (`x`, `p`, `r`, a macro, as an insert begins),
   is not applied either while the record holds an edit: applied, it took Eclipse's edit out of the
   document before the push had read it. The key's own line events have brought its change by then.
-  The cost: a macro's line events are held back (`KeyInput.syncBufferAfterMacro`), so a macro run in
-  the same instant as an Eclipse edit is lost, on both sides, and can be run again; if it changed the
-  number of lines, so are the keys typed after it and before the push. The record is cleared where a
+  A macro's line events are held back until it ends (`HeldPlaybacks`), so its whole text
+  brings them along as one change of the lines from the first to the last it touched
+  (`BufferChange.asLines`), which is moved or dropped by the same rule. Dropped, when Eclipse edited one
+  of those lines, the macro is lost on both sides and can be run again. The record is cleared where a
   push reads the document, and put back if that push fails (`UnpushedEdits.take`, `putBack`). A push
   that timed out may still reach a busy Neovim later, so if it added or removed lines, Neovim's numbers
   below them could be the old ones or the new ones: a change there is dropped, and queues the push
@@ -2124,6 +2142,7 @@ reason is gone.
 | The status bar's labels: mode texts, widths, the cap, which parts show | `util/ModeLabels`, `util/StatusBarWidths`, `util/StatusItem`, `editor/StatusBarLabels`, `editor/ModeStatusContribution` | `ModeLabelsTest`, `StatusBarWidthsTest`, `StatusItemTest`, `tests/swt` `StatusBarLabelsTest`, `state_snapshot_spec.lua`, UI `StatusBarEndToEndTest` |
 | Ordered RPC thread | `core/InputThread` | `InputThreadTest` |
 | Typed `:` commands and searches, `:normal!` | `core/CommandRunner` (Neovim seen through `CommandRunner.Neovim`) | `CommandRunnerTest` (fake: order of calls, timeout) |
+| A macro's line events, held back until Neovim answers with the lines, and which lines they changed | `core/HeldPlaybacks`, `core/HeldChanges` | `HeldPlaybacksTest`, `HeldChangesTest` |
 | Mode, cursor and typing state; reading it from Neovim and publishing it | `core/StateSync` (Neovim seen through `StateSync.Neovim`, listeners through `StateSync.Listeners`) | `StateSyncTest` (fake: blocked gate, unattached buffer, visual selection, when Eclipse may type, suppressed events) |
 | Session listeners (mode, buffer change, cursor, selection, IDE action) | `core/SessionEvents` (on `core/ListenerList`) | `SessionEventsTest`, `ListenerListTest` |
 | Session facade | `core/NeovimSession` | `NeovimSessionIntegrationTest` (needs nvim) |

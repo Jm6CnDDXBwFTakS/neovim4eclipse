@@ -134,6 +134,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * RPC reader thread only.
      */
     private int echoBufnr = NotificationBridge.UNKNOWN_BUFFER;
+    /** The macros playing now, whose line events wait for the macro's end. */
+    private final HeldPlaybacks playbacks = new HeldPlaybacks();
 
     // ---- state ----
 
@@ -238,8 +240,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /**
      * Whether document work ({@link #runAsync}: an editor's detach and attach, a push) is among
      * {@link #held}. Kept apart from "something is held", since a synchronizer drops Neovim's change
-     * while an unsent push is held ({@link #isHoldingDocumentWork}): a held scroll must cost no
-     * edit. Written on the input thread; read by the synchronizers on the reader thread.
+     * (but a macro's in the attached editor) while an unsent push is held ({@link #isHoldingDocumentWork}): a held scroll
+     * must cost no edit. Written on the input thread; read by the synchronizers on the reader thread.
      */
     private volatile boolean documentWorkWaiting;
     /** Whether {@link #askForWake}'s question is on its way, so that one is asked at a time. Input thread. */
@@ -1305,7 +1307,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             buffers.show(buffer, window, folder);
         } finally {
             if (buffers.attachedBufnr() != before) {
-                keyInput.onAttachedBufferChanged(); // a macro's pending sync was the other buffer's
+                keyInput.onAttachedBufferChanged(); // a macro still playing is in the other buffer
             }
         }
     }
@@ -2273,11 +2275,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     public List<String> getBufferLines() throws Exception {
-        return getBufferLines(Duration.ofSeconds(RPC_TIMEOUT_SEC));
-    }
-
-    private List<String> getBufferLines(Duration timeout) throws Exception {
-        List<String> lines = api.bufGetLines(buffers.attached(), 0, -1, false).get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        List<String> lines = await(api.bufGetLines(buffers.attached(), 0, -1, false));
         return lines != null ? lines : List.of();
     }
 
@@ -2940,6 +2938,43 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         return buffers;
     }
 
+    /** Whether a change of buffer {@code bufnr} is for the attached editor, not for {@link #mirrorUnattached}. */
+    private boolean goesToAttachedEditor(int bufnr) {
+        DocumentBuffer document = buffers.documentOf(bufnr);
+        return buffers.isAttached(bufnr) && (document == null || !editorLetGo.contains(document));
+    }
+
+    /**
+     * Gives a change to the document of a buffer that is not the attached editor's: another document's
+     * ({@code :bufdo}, {@code :argdo}, a plug-in). A buffer that is no document's (help, {@code :enew})
+     * is not mirrored in Eclipse. Reader thread.
+     */
+    private void mirrorUnattached(int bufnr, BufferChange change) {
+        DocumentBuffer document = buffers.documentOf(bufnr);
+        Consumer<BufferChange> listener = document == null ? null : unattachedListeners.get(document);
+        if (listener != null) {
+            try {
+                listener.accept(change);
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Change of buffer " + bufnr + " not mirrored", e);
+            }
+        }
+    }
+
+    /**
+     * What a macro did to buffer {@code bufnr}, by the route the buffer's line events take. A document
+     * that is not attached gets nothing of a macro that changed nothing there. Reader thread, at the
+     * answer's place among the events ({@link HeldPlaybacks}).
+     */
+    private void deliverPlayback(int bufnr, List<String> lines) {
+        BufferChange change = playbacks.end(bufnr, lines);
+        if (goesToAttachedEditor(bufnr)) {
+            state.dispatchPlayback(change);
+        } else if (change.asLines() != null) {
+            mirrorUnattached(bufnr, change);
+        }
+    }
+
     /** Routes {@link NotificationBridge} events into this session. */
     private final class EventSink implements NotificationBridge.Sink {
         @Override
@@ -2964,19 +2999,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             if (document != null) {
                 document.markOutOfSync(); // the next attach pushes again (DocumentBuffer.syncedStamp)
             }
-            if (buffers.isAttached(bufnr) && (document == null || !editorLetGo.contains(document))) {
-                state.dispatchBufferChange(firstLine, lastLine, newLines);
-                return;
+            if (playbacks.hold(bufnr, firstLine, lastLine, newLines.size())) {
+                return; // a macro's: comes with deliverPlayback
             }
-            // Another document's buffer (:bufdo, :argdo, a plug-in), or one that is no document's
-            // (help, :enew), which Eclipse does not mirror.
-            Consumer<BufferChange> listener = document == null ? null : unattachedListeners.get(document);
-            if (listener != null) {
-                try {
-                    listener.accept(new BufferChange(firstLine, lastLine, newLines));
-                } catch (RuntimeException e) {
-                    LOG.log(Level.WARNING, "Change of buffer " + bufnr + " not mirrored", e);
-                }
+            if (goesToAttachedEditor(bufnr)) {
+                state.dispatchBufferChange(firstLine, lastLine, newLines);
+            } else {
+                mirrorUnattached(bufnr, new BufferChange(firstLine, lastLine, newLines));
             }
         }
 
@@ -3438,8 +3467,17 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
 
         @Override
-        public List<String> bufferLines(Duration timeout) throws Exception {
-            return getBufferLines(timeout);
+        public KeyInput.Playback beginPlayback() {
+            // Taken now: another editor may be attached by the time Neovim answers.
+            Handle buffer = buffers.attached();
+            int bufnr = buffers.attachedBufnr();
+            playbacks.begin(bufnr);
+            return () -> api.bufGetLines(buffer, 0, -1, false, lines -> deliverPlayback(bufnr, lines))
+                    .whenComplete((done, failure) -> {
+                        if (failure != null) {
+                            playbacks.giveUp(bufnr);
+                        }
+                    });
         }
 
         @Override

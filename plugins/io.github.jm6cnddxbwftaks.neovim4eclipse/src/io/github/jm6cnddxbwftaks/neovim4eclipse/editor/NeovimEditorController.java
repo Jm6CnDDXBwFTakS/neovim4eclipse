@@ -46,6 +46,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.VisualSelection;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ViewportPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.BufferSynchronizer;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.UnattachedDocumentSync;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.DocumentPush;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
@@ -1538,6 +1539,11 @@ public final class NeovimEditorController implements AutoCloseable {
                 LOG.log(Level.FINE, "Visual selection apply failed", e);
             }
         });
+    }
+
+    /** What Neovim has of Eclipse's changes to the document ({@link BufferSynchronizer#neovimText}). */
+    UnattachedDocumentSync.NeovimText neovimText() {
+        return synchronizer.neovimText();
     }
 
     @Override

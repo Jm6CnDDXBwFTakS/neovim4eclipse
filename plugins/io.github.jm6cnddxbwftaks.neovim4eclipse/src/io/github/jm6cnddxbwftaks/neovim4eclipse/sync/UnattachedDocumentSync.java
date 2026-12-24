@@ -37,12 +37,13 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineTextUtil;
  * </ul>
  *
  * <h2>Attached or not</h2>
- * While the document is attached ({@link #setAttached}), its {@link BufferSynchronizer} pushes
+ * While the document is attached ({@link #attach}), its {@link BufferSynchronizer} pushes
  * Eclipse's changes (it knows when insert mode owns the typing), so this one does not. When the
  * document is detached, one push makes sure the buffer is left equal to the document: an editor
  * left in insert mode, say, has typed text Neovim has not seen. Neovim's events are routed by the
- * session, which sends only those of buffers it does not consider attached; they are always
- * applied, in order.
+ * session, which sends only those of buffers it does not consider attached; they are applied in
+ * order, also in an editor just come back to whose attach has not run yet ("When both change it" has
+ * the exceptions).
  *
  * <h2>Why {@code asyncExec}, not {@code syncExec}</h2>
  * {@link BufferSynchronizer} applies Neovim's changes with {@code syncExec}: the next key must see
@@ -55,7 +56,16 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineTextUtil;
  * Eclipse and Neovim changing the same document at the same moment is a race neither side can see
  * coming; the changes are applied in the order they arrive. A Neovim change that no longer fits the
  * document (it replaces lines the document does not have any more) is logged and replaced by a push
- * of Eclipse's text, so that the two agree again. A change that still fits is applied as it is.
+ * of Eclipse's text, so that the two agree again. A change that still fits is applied as it is, unless
+ * the push of Eclipse's change is held while Neovim waits for a key: its line numbers are old then, and
+ * the push restores Neovim.
+ *
+ * <p>A macro's change is not applied beside an Eclipse change Neovim lacks: the macro may have played
+ * for seconds, or waited for a key, so this is no moment's race. Example: a macro's {@code jdd} is held
+ * back while it waits for a key, Eclipse puts a line on top, and the user switches editors. Neovim's
+ * line 2 is the document's line 3 then. Eclipse's text stays, Neovim gets it, and the macro can be run
+ * again. (The attached editor moves the macro's lines past Eclipse's, {@code util/UnpushedEdits}; what
+ * it recorded for that ends with it.)
  */
 public final class UnattachedDocumentSync implements AutoCloseable {
 
@@ -89,8 +99,32 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     /** A push is queued on the input thread and has not read the document yet. */
     private final AtomicBoolean pushPending = new AtomicBoolean(false);
     private volatile boolean closed;
-    /** Eclipse changed the document and its push has not read it yet. UI and input threads. */
-    private volatile boolean eclipseChangeUnpushed;
+    /** What the editor knows of Neovim's text as it lets go of the document ({@link BufferSynchronizer#neovimText}). */
+    public enum NeovimText {
+        /** Neovim has every change Eclipse made. */
+        CURRENT,
+        /** Neovim lacks a change of Eclipse's, or may lack one. */
+        BEHIND,
+        /**
+         * The editor never came to follow Neovim: it was left before its attach ran, which is held while
+         * a macro waits for a key. What was known before still holds.
+         */
+        NOT_FOLLOWED
+    }
+
+    /**
+     * How many changes were made to the document that Neovim may lack, counted as they come: Eclipse's, and
+     * while the document is attached every one, until {@link #detach} says what Neovim has. Not the same as
+     * {@link #pushedEdits}: Neovim lacks some. Written on the UI thread.
+     */
+    private volatile long eclipseEdits;
+    /** What {@link #eclipseEdits} was as the last push that succeeded read the document. */
+    private volatile long pushedEdits;
+    /**
+     * A change of Neovim's was dropped, so its line numbers are not the document's until a push has read
+     * the document: the changes after it are dropped too. UI thread only.
+     */
+    private boolean droppedOne;
 
     /** @param ui the UI thread, where the document is read and changed ({@code SwtUiExecutor} in the editor) */
     public UnattachedDocumentSync(IDocument document, DocumentBuffer buffer, DocumentBufferPort session,
@@ -107,17 +141,35 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         document.addDocumentListener(documentListener);
     }
 
+    /** The document is attached now: its {@link BufferSynchronizer} pushes Eclipse's changes. UI thread. */
+    public void attach() {
+        attached = true;
+        session.setEditorMirrors(buffer, true);
+    }
+
     /**
-     * Whether the document is attached now (its {@link BufferSynchronizer} pushes Eclipse's changes).
-     * Becoming detached pushes the document once. UI thread.
+     * The document is not attached any more: this object pushes it once, and from now on Eclipse's
+     * changes. UI thread.
+     *
+     * @param neovim what Neovim has of the changes made meanwhile
      */
-    public void setAttached(boolean attached) {
-        boolean detached = this.attached && !attached;
-        this.attached = attached;
-        session.setEditorMirrors(buffer, attached);
-        if (detached) {
-            pushSoon();
+    public void detach(NeovimText neovim) {
+        session.setEditorMirrors(buffer, false);
+        if (!attached) {
+            return;
         }
+        attached = false;
+        if (neovim == NeovimText.CURRENT) {
+            pushedEdits = eclipseEdits;
+        } else if (neovim == NeovimText.BEHIND) {
+            eclipseEdits++; // also if none was made: a push that failed left Neovim without the text
+        }
+        pushSoon();
+    }
+
+    /** Whether Eclipse changed the document and Neovim is not known to have that change. */
+    private boolean neovimLacksAChange() {
+        return eclipseEdits != pushedEdits;
     }
 
     // ---- Neovim to Eclipse ----
@@ -127,14 +179,23 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         if (closed || !ui.isAvailable()) {
             return;
         }
-        if (eclipseChangeUnpushed && session.isHoldingDocumentWork()) {
-            return; // its line numbers are from before Eclipse's change; the held push restores Neovim
-        }
-        ui.asyncExec(() -> apply(change));
+        // Asked here, at the change's place among Neovim's messages: a push it has not answered yet was
+        // not in the text when the change was made. And again in apply, on the thread Eclipse changes the
+        // document on, so that no change of Eclipse's falls between.
+        boolean macro = change.asLines() != null;
+        boolean outOfStep = neovimLacksAChange() && (macro || session.isHoldingDocumentWork());
+        ui.asyncExec(() -> apply(change, outOfStep || (macro && neovimLacksAChange())));
     }
 
-    private void apply(BufferChange change) {
+    /** @param outOfStep its line numbers are from before a change of Eclipse's: the push restores Neovim */
+    private void apply(BufferChange change, boolean outOfStep) {
         if (closed) {
+            return;
+        }
+        if (outOfStep || droppedOne) {
+            LOG.fine(() -> "Eclipse changed " + describe() + " too, and Neovim gets its text: " + change);
+            droppedOne = true;
+            pushSoon();
             return;
         }
         int first = splitLines.eclipseLine(change.firstLine());
@@ -202,11 +263,13 @@ public final class UnattachedDocumentSync implements AutoCloseable {
 
     /** On the UI thread (the document's listener). */
     private void onEclipseChange() {
-        if (applyingNeovim || attached || closed) {
+        if (applyingNeovim || closed) {
             return;
         }
-        eclipseChangeUnpushed = true;
-        pushSoon();
+        eclipseEdits++; // while attached too: an editor just come back to does not follow Neovim yet
+        if (!attached) {
+            pushSoon();
+        }
     }
 
     /**
@@ -219,7 +282,6 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         }
         session.runAsync("push " + describe() + " to its buffer", () -> {
             pushPending.set(false); // before reading: a change from now on queues another push
-            eclipseChangeUnpushed = false;
             if (closed) {
                 return;
             }
@@ -229,6 +291,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             }
             try {
                 if (session.setDocumentBufferLines(buffer, snapshot.lines())) {
+                    pushedEdits = snapshot.edits();
                     // The buffer equals the document at this stamp: the next attach can skip its push.
                     buffer.markInSyncAt(snapshot.stamp());
                 }
@@ -238,8 +301,8 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         });
     }
 
-    /** The document's lines and its modification stamp, read together. */
-    private record Snapshot(List<String> lines, long stamp) {
+    /** The document's lines, its modification stamp and {@link #eclipseEdits}, read together. */
+    private record Snapshot(List<String> lines, long stamp, long edits) {
     }
 
     /** The document's lines and stamp, read on the UI thread (see {@link BufferSynchronizer#pushDocumentToNeovim}). */
@@ -261,7 +324,8 @@ public final class UnattachedDocumentSync implements AutoCloseable {
 
     private Snapshot snapshot() {
         splitLines.clear(); // Neovim gets the document's lines, split as Eclipse splits them
-        return new Snapshot(FinalNewlines.linesToPush(document), BufferSynchronizer.stampOf(document));
+        droppedOne = false;
+        return new Snapshot(FinalNewlines.linesToPush(document), BufferSynchronizer.stampOf(document), eclipseEdits);
     }
 
     private String describe() {

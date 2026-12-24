@@ -141,7 +141,7 @@ final class StateSync {
     /**
      * While true, Neovim's own buffer events are not forwarded to listeners. Used while text that
      * Eclipse already contains is re-typed into Neovim, where applying those events to the document
-     * would insert the text twice, and during macro playback (see {@link KeyInput}).
+     * would insert the text twice (see {@link KeyInput}).
      */
     private volatile boolean suppressBufferEvents;
     /**
@@ -488,6 +488,11 @@ final class StateSync {
         CursorPos pos = new CursorPos(line1, col0);
         lastCursor = pos;
         listeners.cursor(pos);
+    }
+
+    /** Tells the listeners what a macro changed ({@link HeldPlaybacks}). Reader thread. */
+    void dispatchPlayback(BufferChange change) {
+        listeners.bufferChange(change);
     }
 
     void dispatchBufferChange(int firstLine, int lastLine, List<String> newLines) {

@@ -4,8 +4,9 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import java.time.Duration;
-import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -37,7 +38,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimModes;
  *       then Neovim handles the key itself, so {@code .} and a count repeat the text
  *       ({@link #leaveInsertMode}, {@link #syncInsertThenInput}).</li>
  *   <li><b>Macro playback</b> ({@code @a}): buffer events are held back and the final text is
- *       pulled once ({@link #syncBufferAfterMacro}).</li>
+ *       pulled once ({@link #awaitPlayback}).</li>
  *   <li><b>The mouse</b> in normal and visual mode goes the same way as a key ({@link #mouse}).</li>
  * </ul>
  *
@@ -70,7 +71,19 @@ final class KeyInput {
     /** Default upper bound for waiting on a macro to finish ({@code 1000@a} can run for a while). */
     static final Duration MACRO_TIMEOUT = Duration.ofSeconds(60);
 
-    /** The raw Neovim calls KeyInput makes itself. All block, on the input thread. */
+    /** A macro's playback that has begun ({@link Neovim#beginPlayback}). */
+    @FunctionalInterface
+    interface Playback {
+        /**
+         * Asks Neovim for the buffer's lines, once the key that starts the macro is typed. Does not
+         * block or throw.
+         *
+         * @return done once the editor has what the macro changed; failed if Neovim gave no answer
+         */
+        CompletableFuture<Void> askForResult();
+    }
+
+    /** The raw Neovim calls KeyInput makes itself. They block, on the input thread, unless they say otherwise. */
     interface Neovim {
         /** Types {@code keys} (Neovim notation) as if the user pressed them ({@code nvim_input}). */
         void type(String keys) throws Exception;
@@ -113,10 +126,10 @@ final class KeyInput {
         void awaitWaitingForKey() throws Exception;
 
         /**
-         * The attached buffer's lines. Answered only once Neovim is idle, so after {@code @a} it
-         * waits for the macro to finish, up to {@code timeout}.
+         * The next key starts a macro in the attached buffer: from now until the answer to
+         * {@link Playback#askForResult} the buffer's changes are held back ({@link HeldPlaybacks}).
          */
-        List<String> bufferLines(Duration timeout) throws Exception;
+        Playback beginPlayback();
 
         /** Moves Neovim's cursor; {@code col0} is a 0-based UTF-8 byte column. */
         void setCursor(int line1, int col0) throws Exception;
@@ -257,15 +270,13 @@ final class KeyInput {
     /** Set by a lone {@code @}: the next key names the macro register and starts the playback. */
     private boolean macroRegisterPending;
     /**
-     * Set when a macro's playback stopped with Neovim waiting for a key the macro did not hold.
-     * Example: register {@code a} holds {@code ddf}; {@code @a} deletes a line, then {@code f}
-     * waits for its character. The {@code dd}'s line events came while buffer events were
-     * suppressed (the playback's, {@link #syncBufferAfterMacro}), so the editor never had them;
-     * and the buffer cannot be read now, while Neovim waits. So the key that ends the wait
-     * finishes the playback: it is typed as a macro's is, and the buffer is synced after it.
+     * The last macro's playback: done once the editor has what the macro changed. Still to come after
+     * the key that started it if the macro stopped with Neovim waiting for a key it did not hold:
+     * register {@code a} holds {@code ddf}; {@code @a} deletes a line, then {@code f} waits for its
+     * character. {@code null} for none, and for one that ran longer than {@link #macroTimeout}.
      * Input thread only.
      */
-    private boolean macroSyncPending;
+    private CompletableFuture<Void> playback;
     /** {@link #runBeforeNextKey}'s work, or {@code null}. */
     private final AtomicReference<Runnable> beforeNextKey = new AtomicReference<>();
 
@@ -398,17 +409,13 @@ final class KeyInput {
     }
 
     /**
-     * Another buffer became the attached one (an editor switch). A macro playback still waiting to
-     * be finished ({@link #macroSyncPending}) belonged to the buffer before: the key that ends the
-     * wait, typed in the new editor, is an ordinary key there, and the new buffer needs no sync for
-     * the old one's playback. Example: {@code @a} stops waiting in {@code f}, the user switches
-     * editors and presses Esc: without this, the Esc ran with buffer events suppressed and pulled
-     * the new buffer, as if a macro had played in it. (The old buffer's changes from the playback
-     * never reached its document; its own sync makes Neovim's buffer equal it again once it is no
-     * longer attached: {@code sync/UnattachedDocumentSync.setAttached}.) Input thread only.
+     * Another buffer became the attached one (an editor switch). A key typed in the new editor is an
+     * ordinary key there, also while the playback of a macro in the buffer before is not over: it does
+     * not wait for that one, whose changes go to its own document ({@link HeldPlaybacks}). Example:
+     * {@code @a} stops waiting in {@code f}, the user switches editors and presses Esc. Input thread only.
      */
     void onAttachedBufferChanged() {
-        macroSyncPending = false;
+        playback = null;
     }
 
     /** A key is about to be queued for {@link #inputQueued} (see {@link #keysQueued}). Any thread. */
@@ -574,35 +581,32 @@ final class KeyInput {
 
         boolean wasTyping = state.isTypingMode();
         String modeBefore = state.mode();
-        // The key after a lone @ names the macro register and starts the playback; the key after a
-        // playback that stopped waiting finishes it (macroSyncPending).
-        boolean startsMacro = (macroRegisterPending && !wasTyping) || macroSyncPending;
+        // A playback that is not over yet goes on with this key, which ends the macro's wait.
+        boolean inPlayback = playback != null && !playback.isDone();
+        // The key after a lone @ names the macro register and starts a playback.
+        boolean startsPlayback = macroRegisterPending && !wasTyping && !inPlayback;
         macroRegisterPending = false;
 
-        if (startsMacro) {
-            state.setSuppressBufferEvents(true); // see syncBufferAfterMacro
-        }
+        Playback started = startsPlayback ? nvim.beginPlayback() : null;
         Mode mode;
         try {
             type(keys);
             mode = state.readMode();
-        } catch (Exception e) {
-            state.setSuppressBufferEvents(false);
-            throw e; // macroSyncPending stays: the next key still syncs
+        } finally {
+            if (started != null) {
+                // Asked for at once, also when Neovim waits for a key now or the key failed: Neovim
+                // answers once it is idle, and only that answer releases the changes held back.
+                playback = started.askForResult();
+            }
         }
         if (mode != null && mode.blocking()) {
             // Waiting for the rest of the command (see the method comment): nothing to sync yet, and
-            // a buffer request would not be answered until the next key arrives. Buffer events go
-            // through meanwhile (a timer may edit another buffer); a macro's edits so far are synced
-            // after the key that ends the wait.
-            state.setSuppressBufferEvents(false);
-            macroSyncPending = startsMacro;
+            // a buffer request would not be answered until the wait is over.
             macroRegisterPending = "@".equals(keys) && !wasTyping;
             return; // Neovim sends the pending command itself (msg_showcmd "2f")
         }
-        macroSyncPending = false;
-        if (startsMacro) {
-            syncBufferAfterMacro();
+        if (started != null || inPlayback) {
+            awaitPlayback();
             finishKey();
             state.publishState();
             return;
@@ -713,22 +717,29 @@ final class KeyInput {
     }
 
     /**
-     * After {@code @a}: Neovim has replayed a whole macro. Its many buffer events were not forwarded
-     * (buffer events were suppressed); instead the final buffer is pulled once and applied as a
-     * single minimal edit. This is also much faster than applying every intermediate change on the
-     * UI thread, and it cannot show half-finished states. The request waits until the macro has
-     * finished (Neovim answers it only when idle), hence the long timeout.
+     * After {@code @a}: waits until the editor has what the macro changed. Its many buffer events are
+     * held back; instead the editor gets the final text once and applies it as a single minimal edit.
+     * This is also much faster than applying every intermediate change on the UI thread, and it cannot
+     * show half-finished states. The answer comes when the macro has finished (Neovim gives it only
+     * when idle), hence the long timeout.
+     *
+     * <p>With the text go the lines the macro changed ({@link HeldChanges}): if Eclipse edited the
+     * document while the macro played, the whole text would take that edit out again.
+     *
+     * <p>A macro that runs longer than the timeout goes on, its changes still held back: the editor
+     * gets them when it ends. Only the keys behind it no longer wait.
      */
-    private void syncBufferAfterMacro() {
+    private void awaitPlayback() {
         try {
-            List<String> lines = nvim.bufferLines(macroTimeout);
-            state.setSuppressBufferEvents(false); // before dispatching, or the sync itself would be dropped
-            LOG.fine(() -> "buffer sync after macro: " + lines.size() + " lines");
-            state.dispatchBufferChange(0, -1, lines);
+            playback.get(macroTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            // The next keys are ordinary ones. One that waited too could wait for itself: once the macro
+            // ends, Neovim takes the "f" typed behind it and waits for a character, which would be
+            // queued behind the "f".
+            playback = null;
+            LOG.log(Level.WARNING, "a macro is still running; the editor gets its changes when it ends", e);
         } catch (Exception e) {
             LOG.log(Level.WARNING, "buffer sync after macro failed", e);
-        } finally {
-            state.setSuppressBufferEvents(false);
         }
     }
 

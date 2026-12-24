@@ -37,8 +37,16 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   (`Ctrl-W`, `.` after a `ciw`, a mapping), change every occurrence on the line. The second change took
   the first one back from the other names and ended the rename.
 - A change Eclipse makes right after a key (`x`, `p`, `r`, `u` and others, or a key that begins an
-  insert), within about a millisecond, is no longer lost. Example: a format or a refactoring that ends
-  just as you type. A macro (`@q`) run in that same moment is lost instead, and can be run again.
+  insert), within about a millisecond, or while a macro (`@q`) plays is no longer lost. Example: a
+  format or a refactoring that ends just as you type. A macro's own changes stay too, unless Eclipse
+  changed a line between the first and the last one the macro changed, or changed the file and you
+  switched to another editor before the macro ended: then it can be run again.
+- The changes of a macro that ends with the first key of a mapping (`dd<Space>`, with a mapping
+  `<Space>w`) are shown once Neovim stops waiting for the mapping's next key. They came only with your
+  next key, and a change Eclipse or a Neovim plug-in made before it could take them out or land on
+  another line.
+- The changes of a macro that runs longer than a minute all come when it ends. The ones made after the
+  first minute landed on the wrong lines.
 - When Eclipse's own change could not be sent to Neovim (a busy Neovim did not answer in time), the
   next `dd` or other change no longer lands on the wrong line. Below lines that Eclipse added or
   removed it does nothing, and Eclipse's text is sent again.

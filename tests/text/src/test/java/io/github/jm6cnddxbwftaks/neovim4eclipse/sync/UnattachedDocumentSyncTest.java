@@ -26,6 +26,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBufferPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.BufferSynchronizerTest.HeldUi;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.UnattachedDocumentSync.NeovimText;
 
 /**
  * {@link UnattachedDocumentSync} against a real JFace {@link Document} and a fake
@@ -39,10 +40,14 @@ class UnattachedDocumentSyncTest {
     static final class FakeDocumentBufferPort implements DocumentBufferPort {
         final List<List<String>> pushed = new ArrayList<>();
         final List<Runnable> queued = new ArrayList<>();
+        boolean failing;
         final Map<DocumentBuffer, Consumer<BufferChange>> listeners = new HashMap<>();
 
         @Override
         public boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines) {
+            if (failing) {
+                throw new IllegalStateException("Neovim is busy");
+            }
             pushed.add(List.copyOf(lines));
             return true;
         }
@@ -184,11 +189,11 @@ class UnattachedDocumentSyncTest {
     @Test
     void whileAttachedTheSynchronizerPushesAndDetachingPushesOnce() throws Exception {
         sync.start();
-        sync.setAttached(true);
+        sync.attach();
         document.replace(0, 5, "typed");
         assertEquals(List.of(), neovim.queued, "BufferSynchronizer's job while attached");
 
-        sync.setAttached(false);
+        sync.detach(NeovimText.BEHIND);
         neovim.runQueued();
 
         assertEquals(List.of(List.of("typed", "beta", "gamma")), neovim.pushed,
@@ -202,22 +207,150 @@ class UnattachedDocumentSyncTest {
     @Test
     void theDetachPushRecordsTheStampTheBufferEquals() throws Exception {
         sync.start();
-        sync.setAttached(true);
-        sync.setAttached(false);
+        sync.attach();
+        sync.detach(NeovimText.BEHIND);
         neovim.runQueued();
         long stamp = BufferSynchronizer.stampOf(document);
         assertTrue(buffer.isInSyncAt(stamp));
 
-        sync.setAttached(true);
+        sync.attach();
         document.replace(0, 5, "typed");
         assertFalse(buffer.isInSyncAt(BufferSynchronizer.stampOf(document)), "changed while attached");
+    }
+
+    /** A macro's {@code jdd} on {@link #document}: the whole text, and the line it changed. */
+    private static BufferChange macroDeletedBeta() {
+        return new BufferChange(0, -1, List.of("alpha", "gamma"), null, new BufferChange(1, 2, List.of()));
+    }
+
+    /** The editor was left while a macro waited for a key; Eclipse had changed nothing Neovim lacks. */
+    @Test
+    void aMacroThatEndsAfterItsEditorWasLeftIsApplied() {
+        sync.start();
+        sync.attach();
+        sync.detach(NeovimText.CURRENT);
+        neovim.neovimChanged(buffer, macroDeletedBeta());
+        assertEquals("alpha\ngamma\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of(List.of("alpha", "gamma")), neovim.pushed);
+    }
+
+    /**
+     * Eclipse put a line on top before the editor was left, or after it, and Neovim has not got it: the
+     * line numbers of the macro's change, and of any that follows it, are not the document's. Applied, the
+     * macro would delete "alpha". Once Neovim has the text, its changes are applied again.
+     */
+    @Test
+    void aMacroThatEndsAfterItsEditorWasLeftDeletesNoOtherLine() throws Exception {
+        sync.start();
+        for (boolean before : new boolean[] { true, false }) {
+            document.set("alpha\nbeta\ngamma\n");
+            sync.attach();
+            if (before) {
+                document.replace(0, 0, "top\n");
+            }
+            sync.detach(before ? NeovimText.BEHIND : NeovimText.CURRENT);
+            if (!before) {
+                document.replace(0, 0, "top\n");
+            }
+            neovim.neovimChanged(buffer, macroDeletedBeta());
+            neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("GAMMA"))); // a timer's
+            assertEquals("top\nalpha\nbeta\ngamma\n", document.get());
+            neovim.runQueued();
+            assertEquals(List.of("top", "alpha", "beta", "gamma"), neovim.pushed.get(neovim.pushed.size() - 1));
+
+            neovim.neovimChanged(buffer, new BufferChange(0, 1, List.of("TOP")));
+            assertEquals("TOP\nalpha\nbeta\ngamma\n", document.get());
+        }
+    }
+
+    /**
+     * The user comes back to the editor before the macro ends: its attach is held, so the macro's change
+     * still comes here. Eclipse's line on top, put there after coming back, is not taken out by it; and
+     * with no change of Eclipse's the macro's is applied, though the editor is left a second time.
+     */
+    @Test
+    void aMacroThatEndsBeforeItsEditorFollowsNeovimAgainTakesNoTextOut() throws Exception {
+        sync.start();
+        for (boolean edited : new boolean[] { true, false }) {
+            document.set("alpha\nbeta\ngamma\n");
+            sync.attach();
+            sync.detach(NeovimText.CURRENT);
+            sync.attach();
+            if (edited) {
+                document.replace(0, 0, "top\n");
+            } else {
+                sync.detach(NeovimText.NOT_FOLLOWED);
+            }
+            neovim.neovimChanged(buffer, macroDeletedBeta());
+            assertEquals(edited ? "top\nalpha\nbeta\ngamma\n" : "alpha\ngamma\n", document.get());
+            neovim.runQueued();
+            assertEquals(document.get(), String.join("\n", neovim.pushed.get(neovim.pushed.size() - 1)) + "\n");
+        }
+    }
+
+    /**
+     * Neovim answers a push right after the macro's end, and the macro's change is still on its way to a
+     * busy UI thread as the push counts as done: the text it brings is from before the push all the same.
+     */
+    @Test
+    void aMacrosChangeFromBeforeAPushIsNotAppliedAfterIt() throws Exception {
+        List<Runnable> forTheUi = new ArrayList<>();
+        UiExecutor busy = new UiExecutor() {
+            @Override
+            public boolean isAvailable() {
+                return true;
+            }
+
+            @Override
+            public boolean isUiThread() {
+                return true;
+            }
+
+            @Override
+            public void asyncExec(Runnable work) {
+                forTheUi.add(work);
+            }
+
+            @Override
+            public void syncExec(Runnable work) {
+                work.run();
+            }
+        };
+        try (UnattachedDocumentSync behindABusyUi = new UnattachedDocumentSync(document, buffer, neovim, busy)) {
+            behindABusyUi.start();
+            document.replace(0, 0, "top\n");
+            neovim.neovimChanged(buffer, macroDeletedBeta());
+            neovim.runQueued(); // the push succeeds
+            forTheUi.forEach(Runnable::run);
+            assertEquals("top\nalpha\nbeta\ngamma\n", document.get());
+            neovim.runQueued();
+            assertEquals(List.of("top", "alpha", "beta", "gamma"), neovim.pushed.get(neovim.pushed.size() - 1));
+        }
+    }
+
+    /** A push that failed leaves Neovim without Eclipse's change: a macro's does not go in beside it. */
+    @Test
+    void aMacroAfterAFailedPushIsReplacedByEclipsesText() throws Exception {
+        sync.start();
+        document.replace(0, 0, "top\n");
+        neovim.failing = true;
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            neovim.runQueued();
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+        neovim.failing = false;
+        neovim.neovimChanged(buffer, macroDeletedBeta());
+        assertEquals("top\nalpha\nbeta\ngamma\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of(List.of("top", "alpha", "beta", "gamma")), neovim.pushed);
     }
 
     @Test
     void neovimsChangesAreAppliedEvenWhileAttached() {
         // Routed here by the session while the buffer was not attached; applied in order regardless.
         sync.start();
-        sync.setAttached(true);
+        sync.attach();
         neovim.neovimChanged(buffer, new BufferChange(0, 1, List.of("ALPHA")));
 
         assertEquals("ALPHA\nbeta\ngamma\n", document.get());

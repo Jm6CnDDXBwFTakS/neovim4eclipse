@@ -12,11 +12,22 @@ import java.util.List;
  *
  * @param afterApply run by the listener that applies the change to the Eclipse document, on the
  *                   UI thread, right after applying it; {@code null} for none
+ * @param asLines    for the whole buffer after a macro: the lines the macro changed, for a document that
+ *                   has an edit the whole buffer lacks ({@link HeldChanges}), or {@link #ANYWHERE};
+ *                   {@code null} for any other change, and for a macro that changed nothing
  */
-public record BufferChange(int firstLine, int lastLine, List<String> newLines, Runnable afterApply) {
+public record BufferChange(int firstLine, int lastLine, List<String> newLines, Runnable afterApply,
+        BufferChange asLines) {
+
+    /** A macro's {@link #asLines} when it is not known which lines it changed. */
+    public static final BufferChange ANYWHERE = new BufferChange(-1, -1, List.of());
 
     public BufferChange(int firstLine, int lastLine, List<String> newLines) {
         this(firstLine, lastLine, newLines, null);
+    }
+
+    public BufferChange(int firstLine, int lastLine, List<String> newLines, Runnable afterApply) {
+        this(firstLine, lastLine, newLines, afterApply, null);
     }
 
     /**

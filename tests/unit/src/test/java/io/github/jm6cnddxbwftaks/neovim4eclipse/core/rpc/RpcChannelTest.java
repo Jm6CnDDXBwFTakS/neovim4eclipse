@@ -171,7 +171,7 @@ class RpcChannelTest {
      */
     @Test
     void whatRunsAtAnAnswerRunsBetweenTheMessagesAroundIt() throws Exception {
-        CompletableFuture<Object> answer = channel.request(() -> heard.add("answered"), "nvim_exec_lua");
+        CompletableFuture<Object> answer = channel.request(value -> heard.add("answered " + value), "nvim_exec_lua");
         receive();
         MsgpackValues.pack(toChannel, List.of(2, "before", List.of()));
         MsgpackValues.pack(toChannel, Arrays.asList(1, 0, null, "result"));
@@ -179,18 +179,18 @@ class RpcChannelTest {
         toChannel.flush();
         assertEquals("result", answer.get(TestWait.millis(), TimeUnit.MILLISECONDS));
         waitUntil(() -> heard.size() == 3);
-        assertEquals(List.of("notification before []", "answered", "notification after []"), List.copyOf(heard));
+        assertEquals(List.of("notification before []", "answered result", "notification after []"), List.copyOf(heard));
     }
 
     /** A refused write is not in the buffer, so what waits for it must not take it as written. */
     @Test
     void whatRunsAtAnAnswerDoesNotRunWhenTheRequestFails() throws Exception {
-        CompletableFuture<Object> refused = channel.request(() -> heard.add("refused"), "nvim_exec_lua");
+        CompletableFuture<Object> refused = channel.request(value -> heard.add("refused"), "nvim_exec_lua");
         receive();
         send(1, 0, List.of(0, "E565: Not allowed to change text or change window"), null);
         assertInstanceOf(NeovimErrorException.class, failure(refused));
         channel.close();
-        CompletableFuture<Object> closed = channel.request(() -> heard.add("closed"), "nvim_exec_lua");
+        CompletableFuture<Object> closed = channel.request(value -> heard.add("closed"), "nvim_exec_lua");
         failure(closed);
         assertEquals(List.of(), List.copyOf(heard));
     }

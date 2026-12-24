@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -798,12 +799,13 @@ class NeovimSessionIntegrationTest {
             NeovimBarrier.pass(s); // any stray notification has arrived by now
             assertEquals(1, changes.size(), "macro playback must publish a single full-buffer change: " + changes);
             assertEquals(-1, changes.get(0).lastLine());
+            assertEquals(new BufferChange(1, 4, List.of("b!", "c!", "d!")), changes.get(0).asLines());
         }
     }
 
     /**
      * A macro that ends waiting for a key: register {@code a} holds {@code ddf}. The playback
-     * deletes line 1 while buffer events are suppressed, then waits for {@code f}'s character.
+     * deletes line 1, whose event is held back, then waits for {@code f}'s character.
      * Once the character is typed, the editor gets the whole buffer, without the deleted line.
      */
     @Test
@@ -820,6 +822,69 @@ class NeovimSessionIntegrationTest {
             BufferChange last = changes.get(changes.size() - 1);
             assertEquals(-1, last.lastLine(), "a full sync: " + changes);
             assertEquals(List.of("b c", "d"), last.newLines());
+            assertEquals(new BufferChange(0, 1, List.of()), last.asLines(), "the lines the macro changed");
+        }
+    }
+
+    /**
+     * A macro that ends with a mapping's first key: {@code 'timeoutlen'} ends the wait, no key does. The
+     * editor gets the deleted line then, and before any later change, which is counted without it.
+     */
+    @Test
+    void aMacroThatEndsInAMappingsFirstKeyReachesTheEditorWithoutAKey() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("a", "b", "c", "d"));
+            List<BufferChange> changes = new CopyOnWriteArrayList<>();
+            s.addBufferChangeListener(changes::add);
+            s.lua("vim.o.timeoutlen = 10 vim.keymap.set('n', '<Space>w', 'x') vim.fn.setreg('a', 'dd ')");
+            s.inputAsync("@");
+            s.inputAsync("a");
+            waitFor(() -> !changes.isEmpty(), "the macro's change, with no key after it");
+            s.lua("vim.api.nvim_buf_set_lines(0, 2, 3, false, {'D'})"); // as a plug-in's timer would
+            waitFor(() -> changes.size() > 1, "the change after it");
+            assertEquals(new BufferChange(0, -1, List.of("b", "c", "d"), null, new BufferChange(0, 1, List.of())),
+                    changes.get(0));
+            assertEquals(new BufferChange(2, 3, List.of("D")), changes.get(1));
+        }
+    }
+
+    /**
+     * The user switches editors while a macro waits: its editor lets go of the document at once, and
+     * the switch itself waits for the wait's end. What the macro changed goes to its own document, not to
+     * the editor that is attached next.
+     */
+    @Test
+    void aMacroThatWaitsAsItsEditorIsLeftReachesItsOwnDocument() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer a = new DocumentBuffer("");
+            DocumentBuffer b = new DocumentBuffer("");
+            s.showBuffer(b);
+            s.showBuffer(a);
+            s.setBufferLines(List.of("a1", "a2", "a3"));
+            List<BufferChange> ofA = new CopyOnWriteArrayList<>();
+            List<BufferChange> attached = new CopyOnWriteArrayList<>();
+            s.addUnattachedChangeListener(a, ofA::add);
+            s.addBufferChangeListener(attached::add);
+            s.lua("vim.fn.setreg('a', 'jddf')");
+            s.inputAsync("@");
+            s.inputAsync("a");
+            CompletableFuture<Void> switched = new CompletableFuture<>();
+            s.setEditorMirrors(a, false);
+            s.runAsync("switch editors", () -> {
+                try {
+                    s.showBuffer(b);
+                    switched.complete(null);
+                } catch (Exception e) {
+                    switched.completeExceptionally(e);
+                }
+            });
+            s.inputAsync("<Esc>");
+            waitFor(switched::isDone, "the switch, held until the wait's end");
+            assertFalse(switched.isCompletedExceptionally());
+            NeovimBarrier.pass(s);
+            assertEquals(List.of(new BufferChange(0, -1, List.of("a1", "a3"), null,
+                    new BufferChange(1, 2, List.of()))), ofA);
+            assertEquals(List.of(), attached);
         }
     }
 

@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -43,7 +44,7 @@ public final class MsgpackNeovimApi implements NeovimApi {
 
     @Override
     public CompletableFuture<Object> execLua(String code, List<?> args, Runnable answered) {
-        return rpc.request(answered, "nvim_exec_lua", code, args);
+        return rpc.request(answer -> answered.run(), "nvim_exec_lua", code, args);
     }
 
     @Override
@@ -143,14 +144,37 @@ public final class MsgpackNeovimApi implements NeovimApi {
 
     @Override
     public CompletableFuture<List<String>> bufGetLines(Handle buffer, int start, int end, boolean strict) {
-        return call(answer -> {
-            List<?> lines = list("nvim_buf_get_lines", answer, "a list of lines");
-            List<String> out = new ArrayList<>(lines.size());
-            for (Object line : lines) {
-                out.add(String.valueOf(line));
+        return call(MsgpackNeovimApi::lines, "nvim_buf_get_lines", buffer, start, end, strict);
+    }
+
+    @Override
+    public CompletableFuture<Void> bufGetLines(Handle buffer, int start, int end, boolean strict,
+            Consumer<List<String>> read) {
+        // Not a stage of the request's future: such a stage may run before "read" has.
+        CompletableFuture<Void> handled = new CompletableFuture<>();
+        rpc.request(answer -> {
+            try {
+                read.accept(lines(answer));
+                handled.complete(null);
+            } catch (RuntimeException | Error e) { // whatever it is, somebody may be waiting for this
+                handled.completeExceptionally(e);
             }
-            return out;
-        }, "nvim_buf_get_lines", buffer, start, end, strict);
+        }, "nvim_buf_get_lines", buffer, start, end, strict).whenComplete((answer, failure) -> {
+            if (failure != null) {
+                handled.completeExceptionally(failure);
+            }
+        });
+        return handled;
+    }
+
+    /** The answer of {@code nvim_buf_get_lines}. */
+    private static List<String> lines(Object answer) {
+        List<?> lines = list("nvim_buf_get_lines", answer, "a list of lines");
+        List<String> out = new ArrayList<>(lines.size());
+        for (Object line : lines) {
+            out.add(String.valueOf(line));
+        }
+        return out;
     }
 
     @Override

@@ -67,7 +67,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.UnpushedEdits;
  * document. Only a change that reaches between the first and the last line Eclipse edited is dropped:
  * Eclipse's push follows. Neovim's whole text, which follows many keys ({@code x}, {@code p}, a macro),
  * reaches everywhere and is not applied then: it lacks Eclipse's edits and would take them out. The
- * key's own line events have brought its change already.
+ * key's own line events have brought its change already; a macro's come with the text, as one
+ * ({@link BufferChange#asLines}).
  *
  * <p><b>Eclipse's answers to Neovim's changes.</b> In a linked rename Eclipse copies Neovim's change
  * to the other places the name stands ({@link #applyChange}). Those copies are pushed before Neovim
@@ -277,6 +278,22 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
          * @return run right after the change: puts the caret where it belongs
          */
         Runnable beforeChange(Edit edit, boolean eclipseAhead);
+    }
+
+    /**
+     * Whether Neovim has the document's text, as far as Eclipse's changes go: none waits for a push, is on
+     * its way, or was in a push that failed. Asked as the editor lets go of the document, before
+     * {@link #close} ({@link UnattachedDocumentSync#detach}). UI thread.
+     */
+    public UnattachedDocumentSync.NeovimText neovimText() {
+        if (awaitedWrite != null || neovimBehind) {
+            return UnattachedDocumentSync.NeovimText.BEHIND;
+        }
+        if (!listening) {
+            return UnattachedDocumentSync.NeovimText.NOT_FOLLOWED;
+        }
+        return unpushed.isEmpty() && linkedCopies.isEmpty() ? UnattachedDocumentSync.NeovimText.CURRENT
+                : UnattachedDocumentSync.NeovimText.BEHIND;
     }
 
     /**
@@ -622,7 +639,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     /**
      * Neovim has the lines of the whole push {@code write}: its changes from now on are of those
      * lines, and are applied. Once for each push (the second call finds it done), and not for one that
-     * gave up waiting or was refused ({@link BufferPort#setBufferLines}). On the thread that delivers Neovim's changes, in order with them.
+     * gave up waiting or was refused ({@link BufferPort#setBufferLines}). On the thread that delivers
+     * Neovim's changes, in order with them.
      */
     private synchronized void written(Object write) {
         if (awaitedWrite == write) {
@@ -769,11 +787,12 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             droppedForWrite = true; // from before a push's write, which puts the document's lines in its place
             return;
         }
-        if (!listening || (localPushPending.get() && session.isHoldingDocumentWork())) {
+        if (!listening || (localPushPending.get() && session.isHoldingDocumentWork() && change.asLines() == null)) {
             // A Neovim change the document does not get. The second case is a key finishing a command
             // while Eclipse's own change waits for its push: the command was begun on the text from
             // before that change, and the push restores Neovim's buffer. Posted, not waited for:
-            // there is nothing to apply in order.
+            // there is nothing to apply in order. Not a macro (Eclipse edited between "@" and "q"):
+            // applyChange finds the place of the lines it changed.
             if (ui.isAvailable()) {
                 ui.asyncExec(() -> dropChange(change));
             }
@@ -806,6 +825,15 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             return;
         }
         boolean fullBuffer = change.lastLine() < 0;
+        if (fullBuffer && change.asLines() != null && (neovimBehind || !unpushed.isEmpty())) {
+            // Eclipse edited the document while a macro played, or a push failed: the lines the macro
+            // changed go in beside what Neovim lacks, and its whole text is skipped below.
+            if (change.asLines() == BufferChange.ANYWHERE) {
+                unpushed.neovimUnknown(); // the macro is lost, and Neovim's lines are not where they were
+            } else {
+                applyChange(change.asLines());
+            }
+        }
         // Neovim's line numbers, turned into the document's while a line is split (SplitLines), and
         // while Neovim lacks edits of Eclipse's (UnpushedEdits).
         int first = 0;
@@ -827,8 +855,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         }
         boolean eclipseAhead = !unpushed.isEmpty();
         // Neovim's whole text lacks what Eclipse did since: it would take that out of the document. The
-        // push that follows makes the texts equal. (Lost with it: what no line event brought, a macro's
-        // change. Keeping Eclipse's edit is the better half: the macro can be run again.)
+        // push that follows makes the texts equal. What Neovim changed has come as lines before it.
         boolean skipped = fullBuffer && (neovimBehind || eclipseAhead);
         applyingRemote.set(true);
         changesWhileApplying = 0;

@@ -753,8 +753,8 @@ reported errors (`NeovimConnection.waitForStartup`).
 2. On the input thread (`KeyInput.input`): `nvim_input("x")`, then `nvim_get_mode`, then (if not
    blocking) the `STATE_SNAPSHOT` Lua call, made by `StateSync.publishState`.
 3. Neovim deletes the character and sends `nvim_buf_lines_event` for that line. It travels
-   `NotificationBridge` (decodes it) → `NeovimSession.EventSink` (drops it unless the buffer is the
-   attached one) → `StateSync.dispatchBufferChange` (drops it while buffer events are suppressed) →
+   `NotificationBridge` (decodes it) → `NeovimSession.EventSink` (sends it elsewhere unless the buffer is
+   the attached one, and holds it back while a macro plays) → `StateSync.dispatchBufferChange` (drops it while buffer events are suppressed) →
    `SessionEvents` (the listener lists) → `BufferSynchronizer`, which hops to the UI thread and applies
    the change to the `IDocument`.
 4. The snapshot's cursor takes the same route from `StateSync` through `SessionEvents` to

@@ -1364,6 +1364,125 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * Eclipse edits the document while a macro plays: both changes stay, also when Eclipse's moves the
+     * lines the macro is on. Neovim's whole text at the end of the playback lacks Eclipse's edit.
+     */
+    @Test
+    void anEclipseEditWhileAMacroPlaysKeepsBoth() throws Exception {
+        SessionProbe.lua(session, "vim.fn.setreg('q', 'A!\\27j') return true");
+        for (int line : new int[] { 0, 3 }) {
+            document.set("alpha\nbeta\ngamma\ndelta\n");
+            settle();
+            type(widget, "gg");
+            settle();
+            type(widget, "2@q");
+            document.replace(document.getLineOffset(line), 0, "new\n");
+            expectText(line == 0 ? "new\nalpha!\nbeta!\ngamma\ndelta\n" : "alpha!\nbeta!\ngamma\nnew\ndelta\n");
+            settle();
+            expectText(line == 0 ? "new\nalpha!\nbeta!\ngamma\ndelta\n" : "alpha!\nbeta!\ngamma\nnew\ndelta\n");
+        }
+    }
+
+    /**
+     * A macro that ends with a mapping's first key, so that Neovim waits for the next one until
+     * {@code 'timeoutlen'} ends the wait: the editor has the macro's change then, with the caret in its
+     * place, without a key. An Eclipse edit made while it waits stays, and so does the macro's change.
+     */
+    @Test
+    void aMacroThatEndsInAMappingsFirstKeyIsShownWithoutAKey() throws Exception {
+        SessionProbe.lua(session, "vim.o.timeoutlen = 10 vim.keymap.set('n', '<Space>w', 'x') "
+                + "vim.fn.setreg('q', 'jddj ') return true");
+        document.set("alpha\nbeta\ngamma\ndelta\n");
+        settle();
+        type(widget, "gg");
+        settle();
+        type(widget, "@q");
+        expectText("alpha\ngamma\ndelta\n");
+        // j to "delta", then <Space>, which is l once the mapping is given up
+        waitUntil("the caret on the e of delta", TIMEOUT_MS, () -> widget.getCaretOffset() == "alpha\ngamma\nd".length());
+
+        type(widget, "gg@q");
+        document.replace(0, 5, "ALPHA");
+        expectText("ALPHA\ndelta\n");
+        settle();
+        expectText("ALPHA\ndelta\n");
+
+        SessionProbe.lua(session, "vim.fn.setreg('q', 'vl ') return true");
+        type(widget, "gg0@q");
+        waitUntil("the macro's selection", TIMEOUT_MS, () -> "ALP".equals(widget.getSelectionText()));
+    }
+
+    /**
+     * The editor is left while a macro waits for a key, which is then typed in another editor. The
+     * macro's change reaches its own document. Not if Eclipse edited that document meanwhile: the
+     * macro's line numbers are not the document's then, and would delete "alpha" for "beta", so
+     * Eclipse's text stays, on both sides.
+     */
+    @Test
+    void aMacroThatWaitsAsItsEditorIsLeftChangesNoOtherLine() throws Exception {
+        SessionProbe.lua(session, "vim.fn.setreg('q', 'jddf') return true");
+        ITextEditor other = (ITextEditor) IDE.openEditor(page(), createFile("other.txt", "one\ntwo\n"), TEXT_EDITOR, true);
+        for (boolean edited : new boolean[] { false, true }) {
+            page().activate(editor);
+            waitForAttach(editor, "test.txt");
+            document.set("alpha\nbeta\ngamma\n");
+            settle();
+            type(widget, "gg@q");
+            waitUntil("Neovim waiting for the character of f", TIMEOUT_MS, session::isWaitingForArgument);
+            if (edited) {
+                document.replace(0, 0, "top\n");
+            }
+            page().activate(other);
+            waitForAttach(other, "other.txt"); // or its widget would take the x as text
+            type(widgetOf(other), "x");
+            String expected = edited ? "top\nalpha\nbeta\ngamma\n" : "alpha\ngamma\n";
+            expectText(expected);
+            settle();
+            assertEquals(expected, document.get());
+            assertEquals(expected, SessionProbe.lua(session, "return table.concat(vim.api.nvim_buf_get_lines("
+                    + "vim.fn.bufnr('test.txt'), 0, -1, true), '\\n') .. '\\n'"));
+        }
+        page().closeEditor(other, false);
+    }
+
+    /**
+     * As above, but the user comes back before the macro ends: an edit Eclipse makes then stays. And
+     * leaving a second time costs the macro nothing, though the editor has not followed Neovim between.
+     */
+    @Test
+    void aMacroThatWaitsAsItsEditorIsLeftAndComeBackToChangesNoOtherLine() throws Exception {
+        SessionProbe.lua(session, "vim.fn.setreg('q', 'jddf') return true");
+        ITextEditor other = (ITextEditor) IDE.openEditor(page(), createFile("other.txt", "one\ntwo\n"), TEXT_EDITOR, true);
+        for (boolean edited : new boolean[] { true, false }) {
+            page().activate(editor);
+            waitForAttach(editor, "test.txt");
+            document.set("alpha\nbeta\ngamma\n");
+            settle();
+            type(widget, "gg@q");
+            waitUntil("Neovim waiting for the character of f", TIMEOUT_MS, session::isWaitingForArgument);
+            page().activate(other);
+            waitForAttach(other, "other.txt");
+            page().activate(editor);
+            waitForAttach(editor, "test.txt");
+            if (edited) {
+                document.replace(0, 0, "top\n");
+                type(widget, "x");
+            } else {
+                page().activate(other);
+                waitForAttach(other, "other.txt");
+                type(widgetOf(other), "x");
+            }
+            String expected = edited ? "top\nalpha\nbeta\ngamma\n" : "alpha\ngamma\n";
+            expectText(expected);
+            settle();
+            assertEquals(expected, document.get());
+            assertEquals(expected, SessionProbe.lua(session, "return table.concat(vim.api.nvim_buf_get_lines("
+                    + "vim.fn.bufnr('test.txt'), 0, -1, true), '\\n') .. '\\n'"));
+        }
+        page().closeEditor(other, false);
+    }
+
+    /**
      * Eclipse edits the document right after a key (a formatter at a save, a refactoring). Neovim's
      * whole text, which follows the key, does not have that edit and used to take it out again.
      */

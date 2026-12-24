@@ -32,6 +32,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.VimText;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ChangedLines;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.UnattachedDocumentSync.NeovimText;
 
 /**
  * {@link BufferSynchronizer} against a real JFace {@link Document} and a fake {@link BufferPort}: no
@@ -145,6 +146,14 @@ class BufferSynchronizerTest {
         @Override
         public void runBeforeNextKey(Runnable work) {
             beforeNextKey = work;
+        }
+
+        /** Whether Neovim waits for the rest of a command, so that a queued push is held. */
+        boolean holding;
+
+        @Override
+        public boolean isHoldingDocumentWork() {
+            return holding;
         }
 
         /** Runs the queued work in order, as the input thread would. */
@@ -1244,7 +1253,7 @@ class BufferSynchronizerTest {
 
     /**
      * The comparison after a save failed: nothing of Eclipse's was unsent, yet Neovim's whole text is
-     * skipped from then on. A macro's change is lost with it, and the skipped text asks for a push.
+     * skipped from then on, and asks for a push. (Here one that does not say which lines it changed.)
      */
     @Test
     void aTextSkippedAfterAFailedPushAsksForAnother() throws Exception {
@@ -1258,6 +1267,68 @@ class BufferSynchronizerTest {
         assertEquals("alpha\nbeta\ngamma\ndelta\n", document.get());
         neovim.runQueued();
         assertEquals(List.of("alpha", "beta", "gamma", "delta"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /**
+     * Eclipse edited the document while a macro played, whose changes come with Neovim's whole text at
+     * its end. That text lacks Eclipse's edit; the lines the macro changed go in beside it. Changes on
+     * lines Eclipse edited too are lost, as a key's are: the push writes Eclipse's.
+     */
+    @Test
+    void aMacroPlayedWhileEclipseEditsIsKept() throws Exception {
+        assertEquals(NeovimText.NOT_FOLLOWED, sync.neovimText());
+        startComparedWhole("alpha\nbeta\ngamma\ndelta\n");
+        sync.pushLocalChanges(() -> true, null);
+        assertEquals(NeovimText.CURRENT, sync.neovimText());
+        document.replace(0, 0, "top\n");
+        assertEquals(NeovimText.BEHIND, sync.neovimText());
+        BufferChange macro = new BufferChange(1, 3, List.of("beta!")); // on "beta" and "gamma"
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("alpha", "beta!", "delta"), null, macro));
+        assertEquals("top\nalpha\nbeta!\ndelta\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of("top", "alpha", "beta!", "delta"), neovim.pushed.get(neovim.pushed.size() - 1));
+        assertEquals(NeovimText.CURRENT, sync.neovimText());
+
+        document.replace(4, 5, "ALPHA");
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("top!", "alpha!", "beta!", "delta"), null,
+                new BufferChange(0, 2, List.of("top!", "alpha!"))));
+        assertEquals("top\nALPHA\nbeta!\ndelta\n", document.get());
+        assertEquals(1, neovim.queued.size());
+    }
+
+    /**
+     * Eclipse edited between "@" and "q": its push is held while Neovim waits for the register, and
+     * still is as the macro's changes arrive. One whose lines are not known is lost, and then no line of
+     * Neovim's has a place, though its text has as many lines as before.
+     */
+    @Test
+    void aMacroThatEndsAWaitWithAnEclipseEditFindsItsLines() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\ndelta\n");
+        sync.pushLocalChanges(() -> true, null);
+        document.replace(17, 5, "DELTA");
+        neovim.holding = true;
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("beta", "gamma", "delta"), null,
+                new BufferChange(0, 1, List.of()))); // dd on "alpha"
+        assertEquals("beta\ngamma\nDELTA\n", document.get());
+
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("gamma", "delta", "new"), null, BufferChange.ANYWHERE));
+        assertEquals("beta\ngamma\nDELTA\n", document.get(), "ddGo, and it is not known where: lost");
+        neovim.holding = false;
+        neovim.neovimChanged(new BufferChange(0, 1, List.of())); // dd on "gamma"
+        assertEquals("beta\ngamma\nDELTA\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of("beta", "gamma", "DELTA"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /** The same after a push that failed with nothing of Eclipse's unsent: every line has its place. */
+    @Test
+    void aMacroPlayedAfterAFailedPushIsKept() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\n");
+        sync.pushLocalChanges(() -> true, null);
+        sync.checkAfterSaveAsync(() -> true);
+        failPush("whole");
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("alpha", "gamma"), null, new BufferChange(1, 2, List.of())));
+        assertEquals("alpha\ngamma\n", document.get());
     }
 
     /** A push that fails again and again is one error in the log, until one succeeds. */

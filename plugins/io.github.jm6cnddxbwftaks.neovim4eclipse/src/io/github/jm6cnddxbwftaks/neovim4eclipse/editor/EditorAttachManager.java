@@ -631,7 +631,7 @@ public final class EditorAttachManager {
         editor.addPropertyListener(dirtyListener); // once per editor: a listener list holds it once
         session.setModifiedAsync(buffer, editor.isDirty());
         UnattachedDocumentSync sync = startUnattachedSync(document, buffer, session);
-        sync.setAttached(true); // before the controller's synchronizer takes over
+        sync.attach(); // before the controller's synchronizer takes over
         attachedBuffer = buffer;
         attachedDocument = document;
         EditorWindow window = windows.computeIfAbsent(editor, part -> new EditorWindow());
@@ -1190,7 +1190,7 @@ public final class EditorAttachManager {
         DocumentBuffer buffer = document == null ? null : documents.bufferOf(document).orElse(null);
         UnattachedDocumentSync sync = buffer == null ? null : unattachedSyncs.get(buffer);
         if (sync != null && (activeController == null || attachedBuffer != buffer)) {
-            sync.setAttached(false);
+            sync.detach(UnattachedDocumentSync.NeovimText.BEHIND); // the controller is gone, and with it what it knew of Neovim's text
         }
     }
 
@@ -1493,13 +1493,15 @@ public final class EditorAttachManager {
     }
 
     public synchronized void detachQuietly() {
+        UnattachedDocumentSync.NeovimText neovim = activeController != null ? activeController.neovimText()
+                : UnattachedDocumentSync.NeovimText.NOT_FOLLOWED; // its attach failed
         closeControllerQuietly();
         attachedPart = null;
         attachedDocument = null;
         if (attachedBuffer != null) {
             UnattachedDocumentSync sync = unattachedSyncs.get(attachedBuffer);
             if (sync != null) {
-                sync.setAttached(false); // after the synchronizer closed: from now on this one pushes
+                sync.detach(neovim); // after the synchronizer closed: from now on this one pushes
             }
             attachedBuffer = null;
         }

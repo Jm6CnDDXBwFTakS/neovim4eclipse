@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -145,11 +146,11 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
      */
     @Override
     public CompletableFuture<Object> request(String method, Object... params) {
-        return request(() -> { }, method, params);
+        return request(answer -> { }, method, params);
     }
 
     /**
-     * {@link #request(String, Object...)}, and runs {@code answered} at the answer's place among
+     * {@link #request(String, Object...)}, and gives {@code answered} the answer at its place among
      * Neovim's messages: on the reader thread, after everything Neovim sent before the answer was
      * handled and before anything it sent after is read. So it tells what Neovim did before the
      * call from what it did after. Example: a call sets a buffer's lines; a line event handled before
@@ -159,17 +160,18 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
      * <p>Not the same as {@code thenRun} on the returned future: that is added after the request is
      * sent, so the answer, and more messages after it, may have been handled by then.
      *
-     * @param answered must not block or throw. Not run when the request fails (Neovim refused it, the
+     * @param answered must not ask Neovim something and wait for it (this thread would read the answer),
+     *                 nor throw. Not run when the request fails (Neovim refused it, the
      *                 connection closed) or is cancelled: Neovim then did not do what was asked, and the
      *                 caller learns that from the future. Example: lines refused with {@code E565} are
      *                 not in the buffer, so a line event right behind the refusal is still of the lines
      *                 before
      */
     @Override
-    public CompletableFuture<Object> request(Runnable answered, String method, Object... params) {
+    public CompletableFuture<Object> request(Consumer<Object> answered, String method, Object... params) {
         long id = nextId.getAndIncrement() & 0xFFFF_FFFFL;
         CompletableFuture<Object> answer = new CompletableFuture<>();
-        answer.thenRun(answered); // added before the write: no answer can be earlier
+        answer.thenAccept(answered); // added before the write: no answer can be earlier
         if (closed) {
             answer.completeExceptionally(closedException(method));
             return answer;

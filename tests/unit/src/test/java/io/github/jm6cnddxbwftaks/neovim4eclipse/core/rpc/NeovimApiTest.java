@@ -133,6 +133,19 @@ class NeovimApiTest {
         assertSent("nvim_buf_get_lines", Handle.buffer(1), 0, -1, true);
     }
 
+    /** The future is done only once the lines were handed over, and tells what went wrong with that. */
+    @Test
+    void bufGetLinesHandsTheLinesOver() throws Exception {
+        answer = List.of("one", "two");
+        List<String> read = new ArrayList<>();
+        get(api.bufGetLines(Handle.buffer(1), 0, -1, false, read::addAll));
+        assertEquals(List.of("one", "two"), read);
+        assertSent("nvim_buf_get_lines", Handle.buffer(1), 0, -1, false);
+
+        answer = "no list";
+        assertTrue(api.bufGetLines(Handle.buffer(1), 0, -1, false, read::addAll).isCompletedExceptionally());
+    }
+
     @Test
     void bufLineCountAnswersAnInteger() throws Exception {
         answer = 3L;

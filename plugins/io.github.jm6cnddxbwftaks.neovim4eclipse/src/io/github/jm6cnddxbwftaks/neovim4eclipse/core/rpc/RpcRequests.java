@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * Sends a msgpack-rpc request and returns a future of the answer: all that
@@ -22,16 +23,16 @@ public interface RpcRequests {
     CompletableFuture<Object> request(String method, Object... params);
 
     /**
-     * {@link #request(String, Object...)}, and runs {@code answered} once the answer is here,
+     * {@link #request(String, Object...)}, and gives {@code answered} the answer once it is here,
      * unless the request failed.
      * {@link RpcChannel} runs it before it reads Neovim's next message; this default, for the
      * tests' lambdas, promises no order.
      *
-     * @see RpcChannel#request(Runnable, String, Object...)
+     * @see RpcChannel#request(Consumer, String, Object...)
      */
-    default CompletableFuture<Object> request(Runnable answered, String method, Object... params) {
+    default CompletableFuture<Object> request(Consumer<Object> answered, String method, Object... params) {
         CompletableFuture<Object> answer = request(method, params);
-        answer.thenRun(answered);
+        answer.thenAccept(answered);
         return answer;
     }
 }

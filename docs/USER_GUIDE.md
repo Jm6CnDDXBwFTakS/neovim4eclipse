@@ -1233,7 +1233,11 @@ the plugin makes sure everything you do is seen by Neovim as keys:
   recorded and `@:` works, `:w`, `:q` and the other commands Eclipse carries out too. The editor gets the
   macro's changes only when it ends, so a `:w` inside a macro saves the text from before the macro.
 - **Playback** is applied to the editor as one change when the macro finishes, which is much faster than
-  replaying each step and avoids half-finished states. Very long macros are given up to 60 seconds.
+  replaying each step and avoids half-finished states. Keys you type meanwhile wait for the macro, for up
+  to 60 seconds; the changes of one that runs longer still come when it ends.
+  If Eclipse changes the file meanwhile (a format, *Undo* in the Edit menu), both changes stay, unless
+  Eclipse's is between the first and the last line the macro changed, or you also switched to another
+  editor before the macro ended: then Eclipse's stays, and the macro can be run again.
 - `f/`, `t:`, `r/`, `@:`, `qa` ...: the character after `f F t T r @ m ' \` " q` is an *argument* and always goes
   to Neovim (previously `f/` opened the search box).
 
