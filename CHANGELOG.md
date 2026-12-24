@@ -56,7 +56,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   removed it does nothing, and Eclipse's text is sent again.
 - Text typed just before `Esc` and a switch to another editor stays right when Neovim is busy (a slow
   plug-in). A key typed after the `Esc` (`x`) could change the other file, or put a piece of it into the
-  first one, and `u` in the first file could bring up the other file's text.
+  first one, and `u` in the first file could bring up the other file's text. Of several lines typed, the
+  last ones could come twice.
 
 ## [0.4.2] - 2026-12-23
 

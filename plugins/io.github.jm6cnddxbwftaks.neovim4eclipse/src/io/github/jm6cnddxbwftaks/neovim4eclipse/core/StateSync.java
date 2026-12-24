@@ -282,6 +282,11 @@ final class StateSync {
         foldsEnabled = enabled;
     }
 
+    /** See {@link #suppressBufferEvents}. Any thread. */
+    boolean isSuppressingBufferEvents() {
+        return suppressBufferEvents;
+    }
+
     /** See {@link #suppressBufferEvents}. */
     void setSuppressBufferEvents(boolean suppress) {
         suppressBufferEvents = suppress;

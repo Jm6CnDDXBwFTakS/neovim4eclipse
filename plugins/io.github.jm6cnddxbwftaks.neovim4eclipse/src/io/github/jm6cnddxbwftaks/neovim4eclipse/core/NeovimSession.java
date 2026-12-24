@@ -2984,6 +2984,18 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     /**
+     * Whether a line event of buffer {@code bufnr} is of text Eclipse already has: the text typed in an
+     * insert, which Esc or a sync point types again in Neovim ({@code KeyInput#handOverTypedText}). Such
+     * an event takes the editor's way, where {@link StateSync#dispatchBufferChange} drops it, also when
+     * the editor has let go of the document meanwhile: the document would get the text a second time.
+     * Example: two lines typed, Esc, another editor activated while Neovim is busy: the second line was
+     * in the document twice. Reader thread.
+     */
+    private boolean isTypedText(int bufnr) {
+        return buffers.isAttached(bufnr) && state.isSuppressingBufferEvents();
+    }
+
+    /**
      * Gives a change to the document of a buffer that is not the attached editor's: another document's
      * ({@code :bufdo}, {@code :argdo}, a plug-in). A buffer that is no document's (help, {@code :enew})
      * is not mirrored in Eclipse, nor is a document's that has not got its text yet
@@ -3042,7 +3054,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             if (playbacks.hold(bufnr, firstLine, lastLine, newLines.size())) {
                 return; // a macro's: comes with deliverPlayback
             }
-            ChangeRoute.deliver(() -> goesToAttachedEditor(bufnr),
+            ChangeRoute.deliver(() -> goesToAttachedEditor(bufnr) || isTypedText(bufnr),
                     () -> state.dispatchBufferChange(firstLine, lastLine, newLines),
                     () -> mirrorUnattached(bufnr, new BufferChange(firstLine, lastLine, newLines)));
         }

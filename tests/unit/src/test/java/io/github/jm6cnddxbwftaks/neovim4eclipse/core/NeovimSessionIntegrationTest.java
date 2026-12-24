@@ -1366,6 +1366,29 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
+     * Two lines typed by Eclipse, Esc, and the editor is left before Neovim gets to the Esc: the document
+     * has the lines, so it hears nothing of their re-typing. What Neovim does after that is for it.
+     */
+    @Test
+    void theRetypedTextIsNotForTheDocumentOfAnEditorThatWasLeft() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer a = new DocumentBuffer("");
+            s.showBuffer(a);
+            s.setBufferLines(List.of("one"));
+            keys(s, "A");
+            List<BufferChange> ofDocument = new CopyOnWriteArrayList<>();
+            s.addUnattachedChangeListener(a, ofDocument::add);
+            s.setEditorMirrors(a, false);
+            finishEclipseInsert(s, "one\n", "one x\ny\n", 3, 7, List.of("one x", "y"));
+            assertEquals(List.of("one x", "y"), s.getBufferLines());
+            assertEquals(List.of(), ofDocument);
+            keys(s, "x");
+            NeovimBarrier.pass(s);
+            assertEquals(List.of(new BufferChange(1, 2, List.of(""))), ofDocument);
+        }
+    }
+
+    /**
      * A mode a plug-in changes inside another autocommand that is not {@code ++nested} (here
      * {@code :normal! v} in a {@code User} event) fires no {@code ModeChanged}; Neovim reports it as
      * it is about to wait for a key ({@code SafeState}, {@code core/StateSync}). Without that, the

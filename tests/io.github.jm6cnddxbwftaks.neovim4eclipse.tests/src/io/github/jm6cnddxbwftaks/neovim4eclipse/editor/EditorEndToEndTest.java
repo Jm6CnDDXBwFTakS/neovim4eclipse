@@ -1598,6 +1598,17 @@ class EditorEndToEndTest extends EndToEndTestBase {
         assertEquals("alpha NE beta gamma", text.trim().replace('\n', ' '));
     }
 
+    /** Two lines typed, Esc, then another editor before Neovim gets to the Esc: the second line was there twice. */
+    @Test
+    void linesTypedJustBeforeAnotherEditorComeOnceWhileNeovimIsBusy() throws Exception {
+        ITextEditor other = (ITextEditor) IDE.openEditor(page(), createFile("other.txt", "one\ntwo\n"), TEXT_EDITOR, true);
+        typeThenLeaveWhileNeovimIsBusy("NEW\rTWO", "", other);
+        assertEquals("alpha NEW TWO beta gamma", document.get().trim().replace('\n', ' '));
+        assertEquals("alpha NEW TWO beta gamma", SessionProbe.lua(session, "return table.concat("
+                + "vim.api.nvim_buf_get_lines(vim.fn.bufnr('test.txt'), 0, -1, true), ' ')"));
+        page().closeEditor(other, false);
+    }
+
     /**
      * Opens a line below "alpha", types {@code text}, then Esc and {@code keys}, and activates
      * {@code next}, with Neovim busy from before the Esc until after the switch.

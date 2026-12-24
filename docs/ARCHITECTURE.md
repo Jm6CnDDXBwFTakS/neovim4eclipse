@@ -1669,7 +1669,8 @@ controller for the sync point:
    the push is for the buffer `Esc` was pressed in (`NeovimSession.handingOver`), since another editor may
    be attached by the time a busy Neovim gets to it.
 4. While re-typing and pushing, Neovim's own buffer events are suppressed (`suppressBufferEvents`) because
-   the document already contains the text. Then they are on again, and `<Esc>` is sent: Neovim does all
+   the document already contains the text, also when its editor has let go of it meanwhile
+   (`NeovimSession.isTypedText`). Then they are on again, and `<Esc>` is sent: Neovim does all
    of Esc itself, as in a terminal. A count's copies (`3ihi` gives `hihihi`, `2o` two lines with
    Neovim's own indent) reach the document as buffer events; Neovim's cursor goes one character left.
    Only then is the editor's view sent: it may drag the cursor into the view (only if the editor no
