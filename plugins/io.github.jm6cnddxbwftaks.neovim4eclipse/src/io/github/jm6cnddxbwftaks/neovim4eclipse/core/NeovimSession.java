@@ -18,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -100,6 +101,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * request, a keystroke should cost a fraction of a second, not {@value #RPC_TIMEOUT_SEC}s.
      */
     private static final long STATE_TIMEOUT_MS = 750;
+    /**
+     * How long an Esc or a {@code Ctrl} key waits for a plug-in's handler that goes on once Neovim has taken
+     * the typed text. Longer than the second a synchronous request to a language server may take by default
+     * ({@code :help vim.lsp.buf_request_sync()}); a handler that waits for the user's next key
+     * ({@code getchar()}) costs all of it at every Esc.
+     */
+    private static final long TAKEN_TEXT_WAIT_SEC = 2;
 
     // ---- connection ----
 
@@ -208,7 +216,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private volatile DocumentBuffer wheelColumnsBuffer;
     /**
      * The waits for Neovim's {@code SafeState} notice, by their number, and the last number given
-     * ({@link KeyInputNeovim#awaitWaitingForKey}). Completed on the reader thread as the notice
+     * ({@link KeyInputNeovim#awaitSafeState}). Completed on the reader thread as the notice
      * arrives; the input thread waits for one, up to {@link Rpc#TIMEOUT_SEC}.
      */
     private final Map<Integer, CompletableFuture<Void>> safeStateWaits = new ConcurrentHashMap<>();
@@ -3519,15 +3527,36 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
         @Override
         public void awaitWaitingForKey() throws Exception {
+            awaitSafeState(false);
+        }
+
+        @Override
+        public void awaitTypedTextTaken() throws Exception {
+            awaitSafeState(true);
+        }
+
+        /** @param brieflyOnceTaken wait at most {@link #TAKEN_TEXT_WAIT_SEC} once Neovim has all fed text */
+        private void awaitSafeState(boolean brieflyOnceTaken) throws Exception {
             int token = safeStateTokens.incrementAndGet();
             CompletableFuture<Void> safe = new CompletableFuture<>();
             safeStateWaits.put(token, safe); // before asking: the notice may come before the answer is read
             try {
-                if (Boolean.TRUE.equals(await(api.execLua(LuaScripts.SAFE_STATE_NOTICE, List.of(token))))) {
+                Object answer = await(api.execLua(LuaScripts.SAFE_STATE_NOTICE, List.of(token)));
+                if (brieflyOnceTaken && "taken".equals(answer)) {
+                    awaitBriefly(safe);
+                } else if (!Boolean.FALSE.equals(answer)) {
                     await(safe);
                 }
             } finally {
                 safeStateWaits.remove(token);
+            }
+        }
+
+        private void awaitBriefly(CompletableFuture<Void> safe) throws Exception {
+            try {
+                safe.get(TAKEN_TEXT_WAIT_SEC, TimeUnit.SECONDS);
+            } catch (TimeoutException e) {
+                LOG.log(Level.FINE, "Neovim has the typed text, but a handler is still running", e);
             }
         }
 

@@ -101,7 +101,7 @@ t.test('outside insert mode the move is refused, so nothing is moved', function(
   t.eq({ 'keep' }, lines())
 end)
 
--- LuaScripts.SAFE_STATE_NOTICE: asked before a <C-c> (KeyInput.awaitIdleBeforeCtrlC). During a plain
+-- LuaScripts.SAFE_STATE_NOTICE: asked before a <C-c> (KeyInput.awaitIdleBeforeCtrlC) and after a re-typing. During a plain
 -- insert it arranges one notice at the next SafeState, whether Neovim was idle or inside a handler;
 -- in another mode (a handler's input() shows c) nothing, so the <C-c> cancels the prompt at once;
 -- nor when 'eventignore' ignores SafeState, where the notice would never come. Its test fire runs
@@ -117,13 +117,13 @@ t.test('a SafeState notice is arranged once per insert, never outside one or whe
   local users = 0
   vim.api.nvim_create_autocmd('SafeState', { callback = function() users = users + 1 end })
   t.eq(false, t.run('SAFE_STATE_NOTICE', 6), 'Normal mode, as in a prompt: no wait')
-  t.eq(true, in_insert(7), 'in an insert: wait for SafeState')
-  t.eq(true, in_insert(8, 'R'), 'in Replace mode too')
-  t.eq(true, in_insert(9, 'gR'), 'in Virtual Replace mode too')
+  t.eq('taken', in_insert(7), 'in an insert: wait for SafeState')
+  t.eq('taken', in_insert(8, 'R'), 'in Replace mode too')
+  t.eq('taken', in_insert(9, 'gR'), 'in Virtual Replace mode too')
   t.eq(0, users, "the test fire ran none of the user's SafeState autocommands")
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'one', '# vim: set tw=7:' })
   vim.bo.modeline, vim.bo.textwidth = true, 0
-  t.eq(true, in_insert(9), 'with a modeline in the buffer')
+  t.eq('taken', in_insert(9), 'with a modeline in the buffer')
   t.eq(0, vim.bo.textwidth, 'the test fire applied no modeline')
   vim.bo.modeline = false
   t.eq(1, ours(), 'one notice arranged: its group is cleared each time')
@@ -133,7 +133,7 @@ t.test('a SafeState notice is arranged once per insert, never outside one or whe
     t.eq(0, ours(), "'eventignore' " .. ignored .. ': none left behind')
   end
   vim.o.eventignore = 'all,-SafeState'
-  t.eq(true, in_insert(9), "'eventignore' all,-SafeState lets SafeState through: wait")
+  t.eq('taken', in_insert(9), "'eventignore' all,-SafeState lets SafeState through: wait")
   vim.o.eventignore = ''
   local sent = {}
   local rpcnotify = vim.rpcnotify
@@ -147,6 +147,20 @@ t.test('a SafeState notice is arranged once per insert, never outside one or whe
   vim.rpcnotify = rpcnotify -- restored before any check, so later tests send for real
   t.ok(ok, err)
   t.eq({ { 0, 'eclipse_safe_state', 9 } }, sent, 'sent once, for the last wait asked for')
+end)
+
+-- The answer says whether Neovim still has fed text to take. After a re-typing the wait is short once it has
+-- none (NeovimSession.awaitSafeState): a handler in getchar() lets no SafeState come.
+t.test('the answer about SafeState says whether fed text is still to be taken', function()
+  t.setup()
+  local before, after = unpack(t.during('i', function()
+    local none = t.run('SAFE_STATE_NOTICE', 1)
+    vim.api.nvim_feedkeys('text', 'n', true)
+    return { none, t.run('SAFE_STATE_NOTICE', 2) }
+  end))
+  t.type('<Esc>')
+  t.eq('taken', before)
+  t.eq('typed', after)
 end)
 
 -- LuaScripts.INSERT_KEY_MAPPED: asked right before a completion key goes to Neovim; a mapped one

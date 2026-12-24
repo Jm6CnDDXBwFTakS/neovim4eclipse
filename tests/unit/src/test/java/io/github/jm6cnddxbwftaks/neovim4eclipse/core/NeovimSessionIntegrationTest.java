@@ -1389,6 +1389,55 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
+     * A handler that waits once Neovim has taken the re-typed text, or as it takes the last letter: the push
+     * and the Esc come after it. In its middle the push would come before the letter, which was then there
+     * twice, and a {@code Ctrl-W} would be read back before Neovim had handled it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "vim.api.nvim_create_autocmd('TextChangedI', { callback = function() work() end })",
+            "vim.on_key(function(key) if key == 'o' then work() end end)" })
+    void thePushWaitsForAHandlerThatGoesOnOnceTheTextIsTaken(String handler) throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("one", "last"));
+            keys(s, "i");
+            s.lua("local function work() vim.wait(200) vim.g.ended = 1 end " + handler);
+            List<Object> endedAtPush = new CopyOnWriteArrayList<>();
+            s.setLeaveInsertPush(null, () -> {
+                try {
+                    endedAtPush.add(s.lua("return vim.g.ended or 0"));
+                    s.setBufferLines(List.of("one two", "last"));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            s.leaveInsertModeAsync(InsertReplay.syncPoint("one\nlast\n", "one two\nlast\n", 3, 7), "<Esc>");
+            waitFor(() -> "n".equals(s.getMode()), "Neovim to take the text and the Esc");
+            NeovimBarrier.pass(s);
+            assertEquals(List.of(1L), endedAtPush);
+            assertEquals(List.of("one two", "last"), s.getBufferLines());
+        }
+    }
+
+    /**
+     * A plug-in asks for a key at the insert's cursor moves ({@code getchar()}): the first call takes a
+     * letter of the re-typed text, as it would take a typed one, and the last waits for the user's next key.
+     * Neovim then never says that it waits for a key itself. It has the text, so the wait for that is short,
+     * and not {@link Rpc#TIMEOUT_SEC} five times over. The next key is the Esc.
+     */
+    @Test
+    void aHandlerThatAsksForAKeyDoesNotHoldUpTheEsc() throws Exception {
+        try (NeovimSession s = start(); ExpectedLog log = ExpectedLog.of(KeyInput.class, Level.FINE)) {
+            s.setBufferLines(List.of("one", "last"));
+            keys(s, "i");
+            s.lua("vim.api.nvim_create_autocmd('CursorMovedI', { callback = function() vim.fn.getchar() end })");
+            finishEclipseInsert(s, "one\nlast\n", "one two\nlast\n", 3, 7, List.of("one two", "last"));
+            assertEquals(List.of("one two", "last"), s.getBufferLines());
+            log.assertNotLoggedAtOrAbove(Level.FINE, "Neovim has not taken the re-typed text yet");
+        }
+    }
+
+    /**
      * An editor is come back to and left again before the input thread gets to either: the document has no
      * editor by the time a key typed in between reaches Neovim, so the key's change is the document's.
      */

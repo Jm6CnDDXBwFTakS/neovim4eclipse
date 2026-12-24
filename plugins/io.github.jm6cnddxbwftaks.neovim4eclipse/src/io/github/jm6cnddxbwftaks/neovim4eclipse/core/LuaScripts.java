@@ -1929,10 +1929,18 @@ final class LuaScripts {
      * Whether Neovim will send {@code eclipse_safe_state} with argument 1 (a number) at its next
      * {@code SafeState}, as it is about to wait for a key again ({@code :help SafeState}).
      * {@code KeyInput} asks it before a {@code <C-c>}, which interrupts what Neovim is running, and
-     * waits for the notice when the answer is {@code true}. And after each re-typing of what Eclipse typed
+     * waits for the notice unless the answer is {@code false}. And after each re-typing of what Eclipse typed
      * (at Esc and at a {@code Ctrl} key), before the document is pushed: text a handler holds up would
      * come after the push, a second time ({@code KeyInput.awaitTextTaken}). What follows speaks of the
      * {@code <C-c>}; it holds there too.
+     *
+     * <p><b>The answer.</b> {@code false} when no notice will come (below). Else {@code 'typed'} while text
+     * fed with {@code nvim_feedkeys} is still in Neovim's typeahead ({@code state('m')} is not empty then,
+     * {@code :help state()}), and {@code 'taken'} once none is. After {@code 'taken'} the text is nearly
+     * always in the buffer, but a handler may still run ({@code TextChangedI}, or a {@code vim.on_key} that
+     * holds the last letter), and a key sent now would be handled in its middle. So the hand-over waits for
+     * the notice then too, only not for long: a plug-in that calls {@code getchar()} at every
+     * {@code CursorMovedI} waits for the user's next key, and the notice never comes.
      *
      * <p><b>Why a request is not enough.</b> Neovim answers a request where it handles queued work:
      * normally once it waits for a key, after the autocommands have run. But a {@code :sleep} or a
@@ -1995,7 +2003,7 @@ final class LuaScripts {
                 vim.rpcnotify(0, 'eclipse_safe_state', token)
               end,
             })
-            return true
+            return vim.fn.state('m') == '' and 'taken' or 'typed'
             """;
 
     /**

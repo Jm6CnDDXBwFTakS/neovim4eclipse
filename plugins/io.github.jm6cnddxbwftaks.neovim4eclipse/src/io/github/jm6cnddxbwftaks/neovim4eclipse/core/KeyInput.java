@@ -131,6 +131,14 @@ final class KeyInput {
         void awaitWaitingForKey() throws Exception;
 
         /**
+         * Returns once Neovim has taken the text {@link #typeText} fed it and the handlers that started have
+         * ended, or it cannot say so: as {@link #awaitWaitingForKey}, with its time limits, while Neovim
+         * still has text to take. Once it has none, the wait is short and runs out without an exception: a
+         * handler that asks for a key itself ({@code getchar()}) keeps Neovim from ever waiting for one.
+         */
+        void awaitTypedTextTaken() throws Exception;
+
+        /**
          * The next key starts a macro in the attached buffer: from now until the answer to
          * {@link Playback#askForResult} the buffer's changes are held back ({@link HeldPlaybacks}).
          */
@@ -926,21 +934,22 @@ final class KeyInput {
      * Returns once Neovim has taken the re-typed text, so that the push comes after it and writes over it.
      * Text that comes after the push is in Neovim twice, and then in the document. The wait is for a
      * plug-in's handler that the cursor move at the base position started ({@code CursorMovedI}). It takes
-     * two forms, and {@link Neovim#awaitWaitingForKey}, asked again when it runs out of time, is right for both:
+     * two forms, and {@link Neovim#awaitTypedTextTaken}, asked again when it runs out of time, is right for both:
      * <ul>
      *   <li>The handler lets Neovim answer in its middle ({@code vim.wait()}, as a synchronous request to a
      *       language server; {@code :sleep}): the text was fed, but is taken only as the handler ends. An
      *       answer says nothing then; that Neovim is about to wait for a key does.</li>
      *   <li>The handler blocks Neovim (a loop, {@code system()}): nothing is answered until it ends.</li>
      * </ul>
-     * A handler that outlasts {@link #TEXT_TAKEN_TRIES} still brings the text twice, as does one that waits
+     * A handler that outlasts {@link #TEXT_TAKEN_TRIES} still brings the text twice, one that holds the last
+     * letter for longer than the short wait ({@code vim.on_key}) that letter, and the text also one that waits
      * where {@code 'eventignore'} holds {@code SafeState}, so that Neovim cannot say it. Input thread.
      */
     private void awaitTextTaken() {
         try {
             for (int tries = 0; tries < TEXT_TAKEN_TRIES; tries++) {
                 try {
-                    nvim.awaitWaitingForKey();
+                    nvim.awaitTypedTextTaken();
                     return;
                 } catch (TimeoutException e) {
                     LOG.log(Level.FINE, "Neovim has not taken the re-typed text yet", e);
