@@ -63,6 +63,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - Text typed before `Esc` no longer comes twice when a Neovim plug-in does something slow each time the
   cursor moves in insert mode: when it waits for an answer (from a language server, say), even for a
   moment, or when it keeps Neovim busy for more than five seconds. Longer than 25 seconds, it still can.
+- A key typed just before a switch to another editor (`x`, then at once `Ctrl-F6`) keeps its change when
+  the file is renamed or moved while Neovim is still busy. The change was lost.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
 

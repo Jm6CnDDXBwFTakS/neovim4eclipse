@@ -173,6 +173,8 @@ class BufferSynchronizerTest {
     static final class HeldUi implements UiExecutor {
         final List<Runnable> held = new ArrayList<>();
         boolean available = true;
+        /** {@link #syncExec} runs its work, as for a push once the UI thread is idle. */
+        boolean syncAtOnce;
 
         @Override
         public boolean isAvailable() {
@@ -191,7 +193,11 @@ class BufferSynchronizerTest {
 
         @Override
         public void syncExec(Runnable work) {
-            held.add(work); // a real syncExec would wait; the test decides when the UI thread gets to it
+            if (syncAtOnce) {
+                work.run();
+            } else {
+                held.add(work); // a real syncExec would wait; the test decides when the UI thread gets to it
+            }
         }
 
         void runHeld() {

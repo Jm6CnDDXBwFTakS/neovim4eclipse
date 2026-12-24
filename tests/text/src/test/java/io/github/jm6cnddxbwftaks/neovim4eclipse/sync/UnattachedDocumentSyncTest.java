@@ -550,6 +550,89 @@ class UnattachedDocumentSyncTest {
                 "without a final newline the line break starts an empty last line");
     }
 
+    /**
+     * {@code x}, another editor, and a rename of the first file, which gives its editor a new document: the
+     * change reaches the new one, whether it was on its way to the old one or comes later. Not one whose line
+     * numbers the old document would not have taken: Neovim gets the text then. "shown" is a change that
+     * comes when the editor shows the new document already, but the plug-in does not know that yet.
+     */
+    @Test
+    void aChangeOnItsWayAsTheFileIsRenamedReachesTheNewDocument() throws Exception {
+        BufferChange x = new BufferChange(0, 1, List.of("lpha"));
+        for (String when : new String[] { "before", "shown", "after", "renamed twice", "below a split line",
+                "below a split line, after" }) {
+            document.set("alpha\nbeta\ngamma\n");
+            HeldUi ui = new HeldUi();
+            ui.syncAtOnce = true; // the pushes read the document
+            UnattachedDocumentSync old = new UnattachedDocumentSync(document, buffer, neovim, ui);
+            old.start();
+            boolean split = when.startsWith("below");
+            if (split) {
+                neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("be\rta")));
+                ui.runHeld();
+            }
+            IDocument renamed = new Document(document.get());
+            if (when.equals("shown")) {
+                old.hold();
+                neovim.neovimChanged(buffer, x);
+                ui.runHeld();
+            } else if (!when.endsWith("after")) {
+                neovim.neovimChanged(buffer, x);
+            }
+            UnattachedDocumentSync next = old.moveTo(renamed);
+            if (when.equals("renamed twice")) {
+                renamed = new Document(document.get());
+                next = next.moveTo(renamed);
+            }
+            if (when.endsWith("after")) {
+                neovim.neovimChanged(buffer, x);
+            }
+            ui.runHeld();
+            assertEquals(split ? "alpha\nbe\rta\ngamma\n" : "lpha\nbeta\ngamma\n", renamed.get(), when);
+            neovim.pushed.clear();
+            neovim.runQueued();
+            assertEquals(List.of(split ? List.of("alpha", "be", "ta", "gamma") : List.of("lpha", "beta", "gamma")),
+                    neovim.pushed, when);
+            old.resume(); // after the move: nothing left to do
+            assertEquals(List.of(), neovim.queued, when);
+            next.close();
+        }
+    }
+
+    /** The editor got a new input, but the buffer stays with the document (another editor shows it): nothing is lost. */
+    @Test
+    void aChangeHeldForARenameThatWasNoneIsApplied() {
+        sync.start();
+        sync.hold();
+        neovim.neovimChanged(buffer, new BufferChange(0, 1, List.of("lpha")));
+        assertEquals("alpha\nbeta\ngamma\n", document.get());
+
+        sync.resume();
+        assertEquals("lpha\nbeta\ngamma\n", document.get());
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("eta")));
+        assertEquals("lpha\neta\ngamma\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of(List.of("lpha", "eta", "gamma")), neovim.pushed);
+    }
+
+    /** Eclipse's change waits for its push as the file is renamed: the new document's text is pushed, once. */
+    @Test
+    void aPushThatWaitsAsTheFileIsRenamedIsMadeOfTheNewDocument() throws Exception {
+        sync.start();
+        document.replace(0, 5, "ALPHA");
+        IDocument renamed = new Document(document.get());
+
+        UnattachedDocumentSync next = sync.moveTo(renamed);
+        neovim.runQueued();
+
+        assertEquals(List.of(List.of("ALPHA", "beta", "gamma")), neovim.pushed);
+        document.replace(0, 5, "old"); // nobody shows this one any more
+        renamed.replace(0, 5, "NEW");
+        neovim.runQueued();
+        assertEquals(List.of("NEW", "beta", "gamma"), neovim.pushed.get(1));
+        next.close();
+    }
+
     @Test
     void afterCloseNeitherSideIsMirrored() throws Exception {
         sync.start();

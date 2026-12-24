@@ -26,6 +26,7 @@ import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.ILogListener;
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.text.IDocument;
@@ -948,6 +949,48 @@ class EditorEndToEndTest extends EndToEndTestBase {
         } finally {
             page().closeEditor(saving, false);
         }
+    }
+
+    /**
+     * {@code x}, another editor, and a rename of the first file, all while Neovim is busy: the {@code x} is
+     * made once the file's editor, in the background, has its new document, and reaches it. It was Neovim's
+     * alone, or, with the file unsaved, Eclipse's text took it back.
+     */
+    @Test
+    void aKeyTypedBeforeARenameReachesTheRenamedFile() throws Exception {
+        ITextEditor other = (ITextEditor) IDE.openEditor(page(), createFile("other.txt", "one\n"), TEXT_EDITOR, true);
+        String name = "test.txt";
+        for (boolean unsaved : new boolean[] { false, true }) {
+            page().activate(editor);
+            waitForAttach(editor, name);
+            StyledText typedIn = widgetOf(editor);
+            if (unsaved) {
+                type(typedIn, "jx");
+                expectText(editor, "lpha\neta\ngamma\n");
+                type(typedIn, "j");
+            }
+            settle();
+            IFile renamed = project.getFile(unsaved ? "second.txt" : "first.txt");
+            CountDownLatch busy = keepNeovimBusy();
+            try {
+                type(typedIn, 'x');
+                activateWhileNeovimIsBusy(other);
+                project.getFile(name).move(renamed.getFullPath(), true, null);
+                waitUntil("the editor to show " + renamed.getName(), TIMEOUT_MS,
+                        () -> renamed.equals(editor.getEditorInput().getAdapter(IFile.class)));
+            } finally {
+                busy.countDown();
+            }
+            settle();
+            expectText(editor, unsaved ? "lpha\neta\namma\n" : "lpha\nbeta\ngamma\n");
+            name = renamed.getName();
+            page().activate(editor);
+            waitForAttach(editor, name);
+            settle();
+            assertEquals(documentOf(editor).get(), String.join("\n", session.getBufferLines()) + "\n");
+            editor.doSave(new NullProgressMonitor());
+        }
+        page().closeEditor(other, false);
     }
 
     /**

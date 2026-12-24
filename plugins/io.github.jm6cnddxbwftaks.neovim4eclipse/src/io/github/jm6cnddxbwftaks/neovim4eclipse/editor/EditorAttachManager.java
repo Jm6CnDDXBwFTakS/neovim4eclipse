@@ -176,7 +176,16 @@ public final class EditorAttachManager {
             }
             // After the event: the editor may still be setting itself up for the new input (a dirty
             // editor's text is put into the new document right after).
-            SwtUiExecutor.INSTANCE.asyncExec(() -> onInputChanged(text));
+            UnattachedDocumentSync held = holdSync(text);
+            SwtUiExecutor.INSTANCE.asyncExec(() -> {
+                try {
+                    onInputChanged(text);
+                } finally {
+                    if (held != null) {
+                        held.resume();
+                    }
+                }
+            });
         }
     };
     private volatile boolean autoAttach = true;
@@ -682,6 +691,36 @@ public final class EditorAttachManager {
     }
 
     /**
+     * Keeps Neovim's changes to the document {@code text} was bound to until {@link #onInputChanged} has
+     * found out where they belong ({@link UnattachedDocumentSync#hold}).
+     *
+     * @return its sync, to resume, or {@code null} if it has none
+     */
+    private synchronized UnattachedDocumentSync holdSync(ITextEditor text) {
+        Bound bound = boundDocuments.get(text);
+        DocumentBuffer buffer = bound == null ? null : documents.bufferOf(bound.document()).orElse(null);
+        UnattachedDocumentSync sync = buffer == null ? null : unattachedSyncs.get(buffer);
+        if (sync != null) {
+            sync.hold();
+        }
+        return sync;
+    }
+
+    /**
+     * The syncs of {@code buffer}, if it has any, go on with {@code fresh}, the document its text moved to
+     * ({@link UnattachedDocumentSync#moveTo}); {@code editor} is in the background. Guarded by {@code this}.
+     */
+    private void moveSyncs(ITextEditor editor, IDocument fresh, DocumentBuffer buffer, NeovimSession session) {
+        UnattachedDocumentSync before = unattachedSyncs.get(buffer);
+        stopDiagnostics(buffer); // it listens to the old document's annotation model
+        if (before != null) {
+            unattachedSyncs.put(buffer, before.moveTo(fresh));
+            QuickfixLists.changed(session); // as startUnattachedSync: the file's entries may be found again
+            startDiagnostics(editor, fresh, buffer, session);
+        }
+    }
+
+    /**
      * Starts sending {@code document}'s problems to its buffer, unless that already happens, the user
      * turned it off ({@code vim.g.neovim4eclipse_problems = 0}), or its editor has no annotation model
      * (some editors have none: nothing to send). Guarded by {@code this}.
@@ -1153,17 +1192,13 @@ public final class EditorAttachManager {
                         // name, for a buffer made again after Restart Neovim.
                         followedSession.renameBufferAsync(buffer, name);
                     }
-                    boolean hadSync = buffer != null && unattachedSyncs.containsKey(buffer);
-                    if (buffer != null) {
-                        stopSyncs(buffer); // they listen to the old document and its annotation model
-                    }
-                    if (hadSync && !wasAttached && followedSession != null) {
-                        // The attach below makes them again for an attached editor. One in the
-                        // background (a new file that :wa created) needs them now: without them a
-                        // later :bufdo %s/x/y/ | update changed Neovim's buffer but not the
-                        // document, and saved Eclipse's old text.
-                        startUnattachedSync(fresh, buffer, followedSession);
-                        startDiagnostics(editor, fresh, buffer, followedSession);
+                    if (buffer != null && !wasAttached && followedSession != null) {
+                        // One in the background (a new file that :wa created) needs its syncs now:
+                        // without them a later :bufdo %s/x/y/ | update changed Neovim's buffer but
+                        // not the document, and saved Eclipse's old text.
+                        moveSyncs(editor, fresh, buffer, followedSession);
+                    } else if (buffer != null) {
+                        stopSyncs(buffer); // the attach below makes them again
                     }
                 }
             }
@@ -1299,11 +1334,10 @@ public final class EditorAttachManager {
         if (kept) {
             documents.move(old, fresh);
             boundDocuments.replaceAll((text, b) -> b.document() == old ? new Bound(b.part(), fresh) : b);
-            boolean hadSync = unattachedSyncs.containsKey(buffer);
-            stopSyncs(buffer);
-            if (hadSync && reattach == null) {
-                startUnattachedSync(fresh, buffer, session); // an attached editor gets them at its attach
-                startDiagnostics(editor, fresh, buffer, session);
+            if (reattach == null) {
+                moveSyncs(editor, fresh, buffer, session);
+            } else {
+                stopSyncs(buffer); // an attached editor gets them at its attach
             }
             String name = bufferName(editor.getEditorInput());
             if (!buffer.name().equals(name)) {

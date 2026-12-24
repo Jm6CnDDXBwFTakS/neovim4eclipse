@@ -1572,8 +1572,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     @Override
     public void removeUnattachedChangeListener(DocumentBuffer buffer, Consumer<BufferChange> listener) {
-        unattachedListeners.remove(buffer, listener);
-        editorLetGo.remove(buffer);
+        // Not when another listener took its place already (a renamed file's new document): the buffer has
+        // a document then, whose editor may have let go of it.
+        if (unattachedListeners.remove(buffer, listener)) {
+            editorLetGo.remove(buffer);
+        }
     }
 
     @Override

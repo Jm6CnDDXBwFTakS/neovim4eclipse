@@ -281,8 +281,11 @@ recorded in `DocumentBuffer` at once, so a Neovim started by Restart Neovim make
 it. An editor reused for another file gives its buffer up instead, as that file's text must not get
 the old one's undo history; that holds for a file with the same text too (two empty files), which
 is why "moved" is not read from the text. The plug-in's own input changes (a new file's first `:w`, `:saveas`)
-keep the buffer through `replaceInputKeepingBuffer`, which makes the syncs again for a document in
-the background too.
+keep the buffer through `replaceInputKeepingBuffer`. In both, the sync of a document in the background
+moves to the new document (`UnattachedDocumentSync.moveTo`) and passes on what is still on its way to the
+old one. Example: Neovim is busy, and the user types `x` in `a.txt`, goes to another editor and renames
+`a.txt`: the `x` reaches the renamed file's document. A change that comes between the editor's new input
+and `onInputChanged` is kept until then (`UnattachedDocumentSync.hold`).
 
 A `BufEnter` autocmd reports buffer switches. Neovim's switch to another open document's buffer is
 followed: its editor is activated and attached, keeping Neovim's cursor. When several editors show
