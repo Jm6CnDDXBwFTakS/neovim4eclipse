@@ -73,6 +73,20 @@ public interface BufferPort {
     void runAsync(String what, Runnable work);
 
     /**
+     * Runs {@code work} on the input thread as soon as Neovim has handled the key it is at, before the
+     * next one and before an insert the key began is Eclipse's to type; {@link #runAsync} would run it
+     * behind every key typed ahead. For a push of what Eclipse did in answer to the key's own change:
+     * call it from that change's delivery ({@link #addBufferChangeListener}). A second call replaces
+     * the first.
+     *
+     * <p>Only an earlier chance, not a promise: a change that no key made (a plug-in's timer) leaves
+     * {@code work} waiting for a next key. So queue the same work with {@link #runAsync} too, and let
+     * whichever comes second do nothing. Nothing by default.
+     */
+    default void runBeforeNextKey(Runnable work) {
+    }
+
+    /**
      * Whether document work is held because Neovim waits for the rest of a command
      * ({@code NeovimSession.runAsync}). An Eclipse change waiting for its push then makes Neovim's
      * line numbers stale: the synchronizers drop Neovim's change, and the push restores its buffer.

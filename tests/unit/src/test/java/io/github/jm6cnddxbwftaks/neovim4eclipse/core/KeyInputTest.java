@@ -233,6 +233,36 @@ class KeyInputTest {
         assertEquals(List.of("type x", "bufferLines", "snapshot"), nvim.calls);
     }
 
+    /**
+     * Eclipse's answer to a key's change (a linked rename's copies) is pushed once the key is handled
+     * and the caret is where it put the cursor, before the whole text is read, and not again after
+     * the next key.
+     */
+    @Test
+    void workAskedForDuringAKeyRunsBeforeTheNextOne() throws Exception {
+        nvim.after.put("w", new Mode("i", false)); // the last key of ciw: the insert is Eclipse's after the sync
+        nvim.whileTyping = () -> {
+            nvim.whileTyping = () -> { };
+            keys.runBeforeNextKey(() -> nvim.calls.add("push"));
+        };
+
+        type("w", "x");
+
+        assertEquals(List.of("type w", "snapshot", "push", "bufferLines", "snapshot", "type x", "snapshot"), nvim.calls);
+    }
+
+    /** Neovim waits for the rest of a command and takes no push: it runs after the key that ends the wait. */
+    @Test
+    void workAskedForWaitsWhileNeovimDoes() throws Exception {
+        nvim.after.put("f", new Mode("n", true));
+        nvim.after.put("a", new Mode("n", false));
+        keys.runBeforeNextKey(() -> nvim.calls.add("push"));
+
+        type("f", "a");
+
+        assertEquals(List.of("type f", "type a", "snapshot", "push", "snapshot"), nvim.calls);
+    }
+
     /** Neovim shows the pending command itself ({@code msg_showcmd}, see StatusTrackerTest). */
     @Test
     void whileNeovimWaitsForTheRestOfACommandNothingIsAsked() throws Exception {

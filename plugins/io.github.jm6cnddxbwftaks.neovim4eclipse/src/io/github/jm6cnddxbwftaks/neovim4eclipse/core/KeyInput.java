@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -265,6 +266,8 @@ final class KeyInput {
      * Input thread only.
      */
     private boolean macroSyncPending;
+    /** {@link #runBeforeNextKey}'s work, or {@code null}. */
+    private final AtomicReference<Runnable> beforeNextKey = new AtomicReference<>();
 
     KeyInput(Neovim nvim, StateSync state, StatusTracker status, Supplier<Runnable> leaveInsertPush) {
         this(nvim, state, status, leaveInsertPush, MACRO_TIMEOUT);
@@ -543,6 +546,28 @@ final class KeyInput {
         return tookInput;
     }
 
+    /** See {@link BufferPort#runBeforeNextKey}. Any thread. */
+    void runBeforeNextKey(Runnable work) {
+        beforeNextKey.set(work);
+    }
+
+    /**
+     * Runs the work the key's own changes asked for ({@link #runBeforeNextKey}). Neovim has handled the
+     * key and its changes are delivered: the answer to the mode request came after them. The state is
+     * published first, since the push places Neovim's cursor at Eclipse's caret, which must be where
+     * the key put the cursor. Input thread.
+     */
+    private void finishKey() {
+        if (beforeNextKey.get() == null) {
+            return;
+        }
+        state.publishState();
+        Runnable work = beforeNextKey.getAndSet(null);
+        if (work != null) {
+            work.run();
+        }
+    }
+
     private void inputKey(String keys) throws Exception {
         LOG.fine(() -> "input(" + keys + ") mode=" + state.mode());
 
@@ -577,9 +602,11 @@ final class KeyInput {
         macroSyncPending = false;
         if (startsMacro) {
             syncBufferAfterMacro();
+            finishKey();
             state.publishState();
             return;
         }
+        finishKey(); // before the sync: once the editor has that, Eclipse may type
         ModeTransition transition = ModeTransition.after(modeBefore, state.mode(), neovimDrivenInsert,
                 !status.recordingRegister().isEmpty(), inFocusedFloat, keys);
         switch (transition) {

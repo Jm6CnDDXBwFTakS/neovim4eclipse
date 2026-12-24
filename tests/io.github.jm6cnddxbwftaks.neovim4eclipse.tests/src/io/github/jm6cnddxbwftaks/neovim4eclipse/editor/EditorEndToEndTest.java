@@ -1272,6 +1272,40 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code ciw} on the second name of the line: Eclipse deletes the first one too, and typing goes on
+     * where the second one was. The caret used to stand in Neovim's column, which is past the line's
+     * end by then, and the new name was typed after the {@code ;}.
+     */
+    @Test
+    void ciwOnALaterNameOfTheLineTypesInItsPlace() throws Exception {
+        LinkedModeModel model = linkTwoFoos();
+        new LinkedModeUI(model, (ITextViewer) editor.getAdapter(ITextOperationTarget.class)).enter();
+        type(widget, "gg06l");
+        settle();
+        type(widget, "ciw");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        assertEquals(3, widget.getCaretOffset(), "behind \" = \"");
+        type(widget, "bar");
+        escape(widget);
+        expectText("bar = bar;\n");
+    }
+
+    /**
+     * Keys typed ahead in a linked rename, with both names on one line. The second key reached Neovim
+     * before the first one's copy did, and its line took that copy back, which ended the rename too.
+     */
+    @Test
+    void keysTypedAtOnceInALinkedRenameChangeEveryOccurrence() throws Exception {
+        linkTwoFoos();
+        type(widget, "gg0xx");
+        expectText("o = o;\n");
+        settle();
+        assertTrue(LinkedModeModel.hasInstalledModel(document), "the rename goes on");
+        type(widget, "$x");
+        expectText("o = o\n");
+    }
+
+    /**
      * With Eclipse's linked-mode UI on (as a Java rename or a template starts it), Esc is taken by
      * Eclipse to leave linked mode before the plug-in's key listener sees it. One Esc must still end
      * Neovim's insert mode too ({@code KeyInterceptor.afterKeyDown}), not leave the user typing.

@@ -2378,6 +2378,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         submit(new Held(what, Level.WARNING, work::run, true));
     }
 
+    @Override
+    public void runBeforeNextKey(Runnable work) {
+        keyInput.runBeforeNextKey(work);
+    }
+
     /** Queues one key (Neovim notation) for ordered processing. */
     public void inputAsync(String keys) {
         keyInput.keyQueued(); // before the submit, so a hand-back sees it (KeyInput#handBackToEclipse)

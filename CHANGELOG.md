@@ -31,6 +31,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - A command typed just before Eclipse changes the text by itself (`dd`, then at once *Undo* in the
   Edit menu) changes the line it was typed on. When Eclipse's change added or removed lines above, it
   changed another line.
+- In a linked rename (Alt+Shift+R), `ciw` on a name that stands behind another one on its line now
+  types the new name in its place. In `foo = foo;`, `ciw` on the second name typed it after the `;`.
+- Keys typed quickly in a linked rename (`xx`, `~~`) change every occurrence on the line. The second
+  key took the first one's change back from the other names and ended the rename.
 
 ## [0.4.2] - 2026-12-23
 

@@ -137,6 +137,14 @@ class BufferSynchronizerTest {
             List.copyOf(inputHandled).forEach(Runnable::run);
         }
 
+        /** The work to run once the key is handled ({@link BufferPort#runBeforeNextKey}). */
+        Runnable beforeNextKey = () -> { };
+
+        @Override
+        public void runBeforeNextKey(Runnable work) {
+            beforeNextKey = work;
+        }
+
         /** Runs the queued work in order, as the input thread would. */
         void runQueued() {
             List<Runnable> work = new ArrayList<>(queued);
@@ -1159,6 +1167,46 @@ class BufferSynchronizerTest {
         assertEquals(OptionalInt.of(1), sync.documentLineOf(1));
         neovim.neovimChanged(new BufferChange(1, 2, List.of("FOo")));
         assertEquals("Foo\nFOo\nFoo\n", document.get());
+    }
+
+    /**
+     * Two names on one line: the copy is pushed before Neovim's next key, whose whole line would take
+     * it back, and the queued push then has nothing left to do. Until then Neovim's column is the one
+     * behind the copy ("\u00e9t\u00e9" is three characters and five bytes).
+     */
+    @Test
+    void aLinkedRenamesCopiesArePushedBeforeTheNextKey() throws Exception {
+        startComparedWhole("one\n\u00e9t\u00e9 = \u00e9t\u00e9;\n");
+        sync.pushLocalChanges(() -> true, null);
+        document.addDocumentListener(new IDocumentListener() {
+            private boolean done;
+
+            @Override
+            public void documentAboutToBeChanged(DocumentEvent event) {
+            }
+
+            @Override
+            public void documentChanged(DocumentEvent event) {
+                if (!done) {
+                    done = true;
+                    ((IDocumentExtension) document).registerPostNotificationReplace(this,
+                            (doc, owner) -> replace(doc, 4, 3, "")); // the first name
+                }
+            }
+        });
+        neovim.pushed.clear();
+        neovim.neovimChanged(new BufferChange(1, 2, List.of("\u00e9t\u00e9 = ;"))); // diw on the second
+        assertEquals("one\n = ;\n", document.get());
+        assertEquals(OptionalInt.of(3), sync.documentColumnOf(1, 8), "Neovim's cursor, where the name was");
+        assertEquals(OptionalInt.empty(), sync.documentColumnOf(0, 1), "a line without a copy");
+
+        neovim.beforeNextKey.run();
+        assertEquals(List.of(List.of("one", " = ;")), neovim.pushed);
+        assertEquals(OptionalInt.empty(), sync.documentColumnOf(1, 3), "both sides read the same");
+        neovim.runQueued();
+        assertEquals(1, neovim.pushed.size(), "pushed once");
+        neovim.neovimChanged(new BufferChange(1, 2, List.of(" = x;")));
+        assertEquals("one\n = x;\n", document.get());
     }
 
     /** Both changed one line: Eclipse's stays, and what Neovim changes below it still fits. */

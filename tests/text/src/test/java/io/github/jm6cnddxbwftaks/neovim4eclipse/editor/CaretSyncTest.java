@@ -155,6 +155,16 @@ class CaretSyncTest {
         caret.assertCaretPosition(3, 1);
     }
 
+    /** A linked rename copied Neovim's change to the cursor's line: the column is found past the copy. */
+    @Test
+    void neovimsCursorColumnIsFoundPastALinkedRenamesCopies() {
+        sync.findNeovimColumnsWith((line, column) -> line == 1 ? OptionalInt.of(column - 1) : OptionalInt.empty());
+        sync.onNeovimCursor(new CursorPos(2, 3));
+        caret.assertCaretPosition(2, 2);
+        sync.onNeovimCursor(new CursorPos(1, 3)); // a line without a copy
+        caret.assertCaretPosition(1, 3);
+    }
+
     /**
      * Eclipse's own edit waits for its push: Neovim's cursor line is another line of the document,
      * and the push places the cursor at the caret.

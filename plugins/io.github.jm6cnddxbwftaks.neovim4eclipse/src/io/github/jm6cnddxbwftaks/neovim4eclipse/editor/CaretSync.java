@@ -101,6 +101,7 @@ final class CaretSync implements DocumentPush.Caret {
     /** The newest report that came while {@link #pushingEclipseChange}, or {@code null}. */
     private CursorPos heldReport;
     private IntFunction<OptionalInt> documentLine = OptionalInt::of;
+    private ColumnFinder documentColumn = (line, byteColumn) -> OptionalInt.empty();
     /** Set while a caret change from Neovim is applied, so the listener does not echo it back. */
     private volatile boolean applyingFromNeovim;
 
@@ -158,6 +159,27 @@ final class CaretSync implements DocumentPush.Caret {
      */
     void findNeovimLinesWith(IntFunction<OptionalInt> documentLine) {
         this.documentLine = documentLine;
+    }
+
+    /** Finds the column Neovim's cursor is in on a line that reads differently in Neovim ({@link #findNeovimColumnsWith}). */
+    @FunctionalInterface
+    interface ColumnFinder {
+        /**
+         * @param documentLine     0-based
+         * @param neovimByteColumn 0-based
+         * @return the document's column in characters; empty when the line reads the same in Neovim
+         */
+        OptionalInt find(int documentLine, int neovimByteColumn);
+    }
+
+    /**
+     * Sets how Neovim's column is found on a line to which a linked rename copied Neovim's change
+     * ({@code BufferSynchronizer.documentColumnOf}). Example: {@code ciw} on the second name of
+     * {@code foo = foo;}: Neovim's cursor is in column 6, and Eclipse, which emptied the first name
+     * too, must type in column 3. Called once, at setup.
+     */
+    void findNeovimColumnsWith(ColumnFinder documentColumn) {
+        this.documentColumn = documentColumn;
     }
 
     /** See the class comment, <em>While Eclipse types</em>. Called once, at setup. */
@@ -286,8 +308,10 @@ final class CaretSync implements DocumentPush.Caret {
                 if (line.isEmpty()) {
                     return;
                 }
-                int offset = Math.min(DocumentPositions.byteColToOffset(doc, line.getAsInt() + 1, pos.col0Based()),
-                        doc.getLength());
+                OptionalInt column = documentColumn.find(line.getAsInt(), pos.col0Based());
+                int offset = Math.min(column.isPresent()
+                        ? doc.getLineOffset(line.getAsInt()) + column.getAsInt()
+                        : DocumentPositions.byteColToOffset(doc, line.getAsInt() + 1, pos.col0Based()), doc.getLength());
                 caret.moveCaret(offset); // unfolds code the cursor moved into
             } catch (Exception e) {
                 LOG.log(Level.FINE, "Cursor apply failed", e);

@@ -123,7 +123,13 @@ Eclipse can also change the document **in reaction to a change applied from Neov
 rename, `x` on the name is copied to every other occurrence, inside the same `IDocument.replace`.
 `BufferSynchronizer` counts the document changes while it applies one; more than one means Neovim
 is behind, so the result is pushed, and Neovim's full-text syncs are skipped until then (they would
-undo the copies).
+undo the copies). That push runs as soon as the key is handled, before Neovim takes the next one and
+before an insert the key began is Eclipse's to type (`BufferPort.runBeforeNextKey`,
+`KeyInput.finishKey`): Neovim reports whole lines, so a second `x` on `foo = foo`, typed at once,
+came with the copy missing and took it back, which ended the rename. Until the push Neovim's cursor
+column counts a line without the copies: after `ciw` on the second name it is 6, where Eclipse's line
+is ` = ;`. `util/LinkedCopies` keeps the copies made to each line and moves such a column past them
+(`CaretSync.findNeovimColumnsWith`); taken as it was, the new name was typed after the `;`.
 
 The **first push into a new buffer** loads the file and is not an undo step (`LuaScripts.LOAD_WITHOUT_UNDO`,
 Vim's `:help clear-undo`), so `u` right after opening a file does nothing, as in Vim.

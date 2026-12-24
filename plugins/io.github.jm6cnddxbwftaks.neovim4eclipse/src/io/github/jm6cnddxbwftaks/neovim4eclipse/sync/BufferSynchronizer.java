@@ -30,6 +30,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ChangedLines;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineTextUtil;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LinkedCopies;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TextDiff;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.UnpushedEdits;
 
@@ -65,6 +66,13 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.UnpushedEdits;
  * the one the plug-in edits. The same goes for a key's change that is on its way as Eclipse edits the
  * document. Only a change that reaches between the first and the last line Eclipse edited is dropped:
  * Eclipse's push follows.
+ *
+ * <p><b>Eclipse's answers to Neovim's changes.</b> In a linked rename Eclipse copies Neovim's change
+ * to the other places the name stands ({@link #applyChange}). Those copies are pushed before Neovim
+ * takes the next key ({@link BufferPort#runBeforeNextKey}): that key's change comes as whole lines
+ * without them, and would take a copy on the same line back. Example: {@code xx} typed at once on
+ * {@code foo = foo}. Until the push, Neovim's cursor columns are moved past the copies
+ * ({@link LinkedCopies}).
  *
  * <p>All document mutation happens on the UI thread; {@link #isApplyingRemote()} lets UI listeners
  * tell a Neovim-driven change (caret moves, etc.) from a user-driven one.
@@ -119,6 +127,11 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 int end = event.getOffset() + event.getLength();
                 firstEditedLine = document.getLineOfOffset(event.getOffset());
                 lineAfterEdit = document.getLineOfOffset(end);
+                if (applyingRemote.get() && changesWhileApplying > 0) {
+                    IRegion line = document.getLineInformation(firstEditedLine);
+                    lineBeforeCopy = document.get(line.getOffset(), line.getLength());
+                    copyColumn = event.getOffset() - line.getOffset();
+                }
                 if (end != document.getLineOffset(lineAfterEdit) || !endsALine(event)) {
                     lineAfterEdit++; // the edit reaches into this line
                 }
@@ -138,6 +151,14 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
         @Override
         public void documentChanged(DocumentEvent event) {
+            int addedLines = document.getNumberOfLines() - linesBeforeEdit;
+            if (applyingRemote.get() && changesWhileApplying > 0 && addedLines == 0
+                    && lineAfterEdit == firstEditedLine + 1) {
+                linkedCopies.copied(firstEditedLine, lineBeforeCopy, copyColumn, event.getLength(),
+                        event.getText() == null ? 0 : event.getText().length());
+            } else {
+                linkedCopies.edited(firstEditedLine, lineAfterEdit, addedLines);
+            }
             if (applyingRemote.get()) {
                 if (changesWhileApplying++ == 0) {
                     unpushed.neovimEdited(lastRemoteLine, linesBeforeEdit, document.getNumberOfLines());
@@ -164,6 +185,11 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * a linked rename's copies, unless they add or remove lines ({@link #localChangeListener}). UI thread.
      */
     private final UnpushedEdits unpushed = new UnpushedEdits();
+    /** What a linked rename copied to the document's lines and no push has read yet. UI thread. */
+    private final LinkedCopies linkedCopies = new LinkedCopies();
+    /** The copy {@link #localChangeListener} is told of: its line's text before it, and its column there. */
+    private String lineBeforeCopy = "";
+    private int copyColumn;
     /** The edit {@link #localChangeListener} is told of, measured before it ({@link UnpushedEdits#edited}). */
     private int firstEditedLine;
     private int lineAfterEdit;
@@ -254,6 +280,15 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         return shift.isEmpty() ? shift : OptionalInt.of(neovimLine + shift.getAsInt());
     }
 
+    /**
+     * The column (0-based, in characters) that Neovim's {@code neovimByteColumn} is in the document's
+     * line {@code documentLine}, while Neovim lacks what a linked rename copied to that line
+     * ({@link LinkedCopies}); empty when the line reads the same in Neovim. UI thread.
+     */
+    public OptionalInt documentColumnOf(int documentLine, int neovimByteColumn) {
+        return linkedCopies.columnOf(documentLine, neovimByteColumn);
+    }
+
     public void setCaretKeeper(CaretKeeper caretKeeper) {
         this.caretKeeper = caretKeeper;
     }
@@ -312,13 +347,18 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         if (!isPushingLocalChanges() || !localPushPending.compareAndSet(false, true)) {
             return; // a queued push that has not read the document yet will include this change
         }
-        session.runAsync("push Eclipse's change", () -> {
-            localPushPending.set(false); // before reading: a change from now on queues another push
-            if (closed) {
-                return;
-            }
+        session.runAsync("push Eclipse's change", this::runLocalPush);
+    }
+
+    /**
+     * Runs the push {@link #queueLocalPush} queued, unless it ran already: in the queue, or earlier,
+     * before the next key ({@link BufferPort#runBeforeNextKey}). Blocking RPC: input thread.
+     */
+    private void runLocalPush() {
+        // Cleared before reading: a change from now on queues another push.
+        if (localPushPending.compareAndSet(true, false) && !closed) {
             localPushRunner.accept(this::pushLocalChange);
-        });
+        }
     }
 
     /** The push {@link #queueLocalPush} queued. Blocking RPC: input thread. */
@@ -458,6 +498,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 changedLines.clear();
                 splitLines.clear(); // Neovim gets the document's lines, split as Eclipse splits them
                 unpushed.clear();
+                linkedCopies.clear();
                 // In the same step as the read: a change of Neovim's is in these lines, or dropped.
                 awaitedWrite = write;
                 startRemoteListening();
@@ -541,6 +582,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 // changed lines, and a line above the region has the same number on both sides.
                 splitLines.clear();
                 unpushed.clear();
+                linkedCopies.clear();
                 return new RegionPush(region, region.isEmpty() ? List.of() : linesOf(region.first(), region.end()));
             });
             if (push == null) {
@@ -749,11 +791,12 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         // same replace. In a linked rename (Alt+Shift+R), "x" on the name is copied to every other
         // occurrence; Neovim must get those copies, or its next edit would hit stale text. The
         // full-text sync Neovim sends after the key would also undo them, so those are skipped
-        // until the push (in insert mode, the one when insert mode ends).
-        //
+        // until the push (in insert mode, the one when insert mode ends). That push runs before
+        // Neovim takes the next key, which would otherwise change a line that lacks the copies.
         if (changesWhileApplying > 1) {
             neovimBehind = true;
             queueLocalPush();
+            session.runBeforeNextKey(this::runLocalPush);
         } else if (!splitLines.isEmpty()) {
             // A line of Neovim's holds a line break of Eclipse's: Neovim's "\ra" (Ctrl-V Ctrl-M, or
             // :s with nr2char(13)) is one line there and two here (SplitLines). Neovim splits its
