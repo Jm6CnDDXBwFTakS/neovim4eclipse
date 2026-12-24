@@ -1598,6 +1598,35 @@ class EditorEndToEndTest extends EndToEndTestBase {
         assertEquals("alpha NE beta gamma", text.trim().replace('\n', ' '));
     }
 
+    /**
+     * To another editor and back, a key, and to the other one again, all before Neovim gets to any of it.
+     * The key's change was in Neovim only, and gone when the user came back to the file.
+     */
+    @Test
+    void aKeyTypedOnTheWayBetweenTwoEditorsWhileNeovimIsBusyReachesItsFile() throws Exception {
+        ITextEditor other = (ITextEditor) IDE.openEditor(page(), createFile("other.txt", "one\ntwo\n"), TEXT_EDITOR, true);
+        for (String[] keys : new String[][] { { "x", "lpha beta gamma" }, { "dd", "beta gamma" }, { "rZ", "Zlpha beta gamma" } }) {
+            page().activate(editor);
+            waitForAttach(editor, "test.txt");
+            document.set("alpha\nbeta\ngamma\n");
+            settle();
+            type(widget, "gg0");
+            settle();
+            CountDownLatch busy = keepNeovimBusy();
+            try {
+                activateWhileNeovimIsBusy(other);
+                activateWhileNeovimIsBusy(editor);
+                type(widget, keys[0]);
+                activateWhileNeovimIsBusy(other);
+            } finally {
+                busy.countDown();
+            }
+            settle();
+            assertEquals(keys[1], document.get().trim().replace('\n', ' '), keys[0]);
+        }
+        page().closeEditor(other, false);
+    }
+
     /** Two lines typed, Esc, then another editor before Neovim gets to the Esc: the second line was there twice. */
     @Test
     void linesTypedJustBeforeAnotherEditorComeOnceWhileNeovimIsBusy() throws Exception {

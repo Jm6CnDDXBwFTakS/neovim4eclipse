@@ -123,9 +123,10 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private final Map<DocumentBuffer, Consumer<BufferChange>> unattachedListeners = new ConcurrentHashMap<>();
     /**
      * Documents whose editor has let go though Neovim may still be in their window
-     * ({@link #setEditorMirrors}): their changes take the unattached route. Any thread.
+     * ({@link #setEditorMirrors}): their changes take the unattached route. Each with an object of its
+     * own for this letting go, so that an attach ends only the one it came after. Any thread.
      */
-    private final Set<DocumentBuffer> editorLetGo = ConcurrentHashMap.newKeySet();
+    private final Map<DocumentBuffer, Object> editorLetGo = new ConcurrentHashMap<>();
     /**
      * The buffer whose line events are now the echo of {@link #setDocumentBufferLines}, or
      * {@link NotificationBridge#UNKNOWN_BUFFER}: set and cleared by the {@code eclipse_echo}
@@ -1580,9 +1581,15 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         if (mirrors) {
             // Queued, so that it stays behind held work: until the attach has run, a key finishing a
             // command in this buffer has no listening synchronizer, and takes the unattached route.
-            submit("the editor mirrors its document", Level.FINE, () -> editorLetGo.remove(buffer));
+            // The editor may let go again before this runs: that stands. Example: Neovim is busy, and the
+            // user goes from a.txt to b.txt and back, types x, and goes to b.txt once more. The x reaches
+            // Neovim after this, and a.txt has no editor then: its change is the document's.
+            Object letGo = editorLetGo.get(buffer);
+            if (letGo != null) {
+                submit("the editor mirrors its document", Level.FINE, () -> editorLetGo.remove(buffer, letGo));
+            }
         } else {
-            editorLetGo.add(buffer);
+            editorLetGo.put(buffer, new Object());
         }
     }
 
@@ -2990,7 +2997,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /** Whether a change of buffer {@code bufnr} is for the attached editor, not for {@link #mirrorUnattached}. */
     private boolean goesToAttachedEditor(int bufnr) {
         DocumentBuffer document = buffers.documentOf(bufnr);
-        return buffers.isAttached(bufnr) && (document == null || !editorLetGo.contains(document));
+        return buffers.isAttached(bufnr) && (document == null || !editorLetGo.containsKey(document));
     }
 
     /**

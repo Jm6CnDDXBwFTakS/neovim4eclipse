@@ -1366,6 +1366,37 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
+     * An editor is come back to and left again before the input thread gets to either: the document has no
+     * editor by the time a key typed in between reaches Neovim, so the key's change is the document's.
+     */
+    @Test
+    void aKeyTypedInAnEditorComeBackToAndLeftAgainReachesTheDocument() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer a = new DocumentBuffer("");
+            s.showBuffer(a);
+            s.setBufferLines(List.of("one"));
+            List<BufferChange> ofDocument = new CopyOnWriteArrayList<>();
+            s.addUnattachedChangeListener(a, ofDocument::add);
+            CountDownLatch busy = new CountDownLatch(1);
+            s.runAsync("a long piece of work", () -> {
+                try {
+                    busy.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            s.setEditorMirrors(a, false);
+            s.setEditorMirrors(a, true);
+            s.inputAsync("x");
+            s.setEditorMirrors(a, false);
+            busy.countDown();
+            waitFor(() -> uncheckedLines(s).equals(List.of("ne")), "the key");
+            NeovimBarrier.pass(s);
+            assertEquals(List.of(new BufferChange(0, 1, List.of("ne"))), ofDocument);
+        }
+    }
+
+    /**
      * Two lines typed by Eclipse, Esc, and the editor is left before Neovim gets to the Esc: the document
      * has the lines, so it hears nothing of their re-typing. What Neovim does after that is for it.
      */
