@@ -97,6 +97,21 @@ public final class DocumentBuffer {
         return repairReported.compareAndSet(false, true);
     }
 
+    /**
+     * Whether the document's text was written into the buffer since Neovim made it. A change of Neovim's
+     * before that says nothing about the document's lines. Example: a plug-in that starts empty files
+     * with a header finds the buffer empty in {@code BufEnter}, a moment before the text comes. Safe from
+     * any thread; on the reader thread it is right for the change being read.
+     */
+    public boolean isLoaded() {
+        return loaded;
+    }
+
+    /** The document's text is in the buffer. Reader thread, as Neovim answers the write. */
+    public void markLoaded() {
+        loaded = true;
+    }
+
     /** Neovim changed the buffer, or it was made anew: it is not known to equal the document. */
     void markOutOfSync() {
         syncedStamp = NO_STAMP;

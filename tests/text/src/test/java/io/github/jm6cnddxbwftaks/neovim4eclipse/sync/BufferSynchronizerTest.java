@@ -586,6 +586,61 @@ class BufferSynchronizerTest {
         assertEquals(List.of(true, false, false), during);
     }
 
+    /**
+     * A plug-in wiped the buffer, and Neovim mode was switched off and on: Neovim makes a new, empty
+     * buffer, where a plug-in puts a header into every empty file before the document's text comes. That
+     * is no change of the document. After the text has come, a change is.
+     */
+    @Test
+    void aChangeOfABufferWithoutTheDocumentsTextIsNotApplied() {
+        DocumentBuffer anew = new DocumentBuffer("/ws/a.txt");
+        FakeBufferPort port = new FakeBufferPort();
+        try (BufferSynchronizer s = new BufferSynchronizer(document, anew, port, UiExecutor.IMMEDIATE)) {
+            s.pushLocalChanges(() -> true, null);
+            s.startRemoteListening(); // it followed Neovim before
+            port.neovimChanged(new BufferChange(0, 0, List.of("header")));
+            assertEquals("alpha\nbeta\n", document.get());
+
+            assertEquals(List.of(), port.queued, "the text is on its way");
+
+            port.duringPush = () -> {
+                port.neovimChanged(new BufferChange(0, 1, List.of("alpha", "beta"))); // the load's own event
+                anew.markLoaded(); // Neovim's answer
+            };
+            s.pushDocumentToNeovim();
+            assertEquals("alpha\nbeta\n", document.get());
+            assertEquals(List.of(), port.queued, "loaded once: a second push could take back a key typed meanwhile");
+            port.neovimChanged(new BufferChange(0, 0, List.of("header")));
+            assertEquals("header\nalpha\nbeta\n", document.get());
+        }
+    }
+
+    /** The first load failed (Neovim did not answer in time): the next change in the empty buffer asks for it again. */
+    @Test
+    void aFirstLoadThatFailedIsTriedAgainAtTheNextChange() {
+        DocumentBuffer anew = new DocumentBuffer("/ws/a.txt");
+        FakeBufferPort port = new FakeBufferPort();
+        try (BufferSynchronizer s = new BufferSynchronizer(document, anew, port, UiExecutor.IMMEDIATE);
+                ExpectedLog log = ExpectedLog.of(BufferSynchronizer.class)) {
+            s.pushLocalChanges(() -> true, null);
+            port.duringPush = () -> {
+                throw new IllegalStateException("Neovim did not answer");
+            };
+            s.pushDocumentToNeovim();
+            port.duringPush = () -> {
+                port.neovimChanged(new BufferChange(0, 1, List.of("alpha", "beta"))); // the load's own event
+                anew.markLoaded(); // Neovim's answer
+            };
+
+            port.neovimChanged(new BufferChange(0, 1, List.of("typed")));
+            assertEquals("alpha\nbeta\n", document.get());
+            port.pushed.clear();
+            port.runQueued();
+            assertEquals(List.of(List.of("alpha", "beta")), port.pushed);
+            assertEquals(List.of(), port.queued, "once");
+        }
+    }
+
     @Test
     void aNeovimChangeIsAppliedToTheDocumentWithoutAnEcho() {
         sync.pushLocalChanges(() -> true, null);
@@ -921,6 +976,7 @@ class BufferSynchronizerTest {
     void theSplitIsForTheSynchronizersOwnBuffer() {
         IDocument doc = new Document("a\nb\n");
         DocumentBuffer buffer = new DocumentBuffer("/ws/p/a.txt");
+        buffer.markLoaded();
         try (BufferSynchronizer s = new BufferSynchronizer(doc, buffer, neovim, UiExecutor.IMMEDIATE)) {
             s.pushLocalChanges(() -> true, null);
             s.startRemoteListening();

@@ -821,6 +821,21 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             droppedForWrite = true; // from before a push's write, which puts the document's lines in its place
             return;
         }
+        if (!bufferHasText()) {
+            // Neovim made the buffer anew (a plug-in wiped it) and has none of the text: not a change of
+            // the document's lines, even for an editor that has followed Neovim all along. The push that
+            // brings the text is on its way, unless it failed: then this asks for it again. (The first
+            // load's own line event comes here too, but while its write is awaited: dropped above.)
+            if (ui.isAvailable()) {
+                ui.asyncExec(() -> {
+                    dropChange(change);
+                    if (neovimBehind) {
+                        queueLocalPush();
+                    }
+                });
+            }
+            return;
+        }
         if (!listening || (localPushPending.get() && session.isHoldingDocumentWork() && change.asLines() == null)) {
             // A Neovim change the document does not get. The second case is a key finishing a command
             // while Eclipse's own change waits for its push: the command was begun on the text from
@@ -853,15 +868,22 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         }
     }
 
+    /** Whether Neovim's buffer got the document's text yet ({@link DocumentBuffer#isLoaded}). */
+    private boolean bufferHasText() {
+        return buffer == null || buffer.isLoaded();
+    }
+
     /**
      * A change of Neovim's that came for this editor as it closed: the document's {@link #successor} gets
      * it. Example: {@code dd} and at once a switch to another editor. The change waits for the UI thread,
      * which is about to let go of this editor; lost here, the successor's push would put the line back in
-     * Neovim. Not a whole text that follows a key: the key's own line events came before it.
+     * Neovim. Not a whole text that follows a key: the key's own line events came before it. Nor a change
+     * of a buffer without the document's text.
      */
     private void passOn(BufferChange change) {
         UnattachedDocumentSync next = successor;
-        if (next != null && !change.changesNothing() && (change.lastLine() >= 0 || change.asLines() != null)) {
+        if (next != null && bufferHasText() && !change.changesNothing()
+                && (change.lastLine() >= 0 || change.asLines() != null)) {
             next.takeOver(change);
         }
     }

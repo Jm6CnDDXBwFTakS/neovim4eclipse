@@ -1586,6 +1586,33 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A plug-in wiped the file's buffer without the notice that closes the editor, and another one starts
+     * every empty file with a header. Neovim mode off and on makes the buffer anew, empty for a moment;
+     * the header it gets there is not the file's.
+     */
+    @Test
+    void aPluginsHeaderInABufferMadeAnewIsNotTheFiles() throws Exception {
+        document.set("alpha\nbeta\n");
+        settle();
+        SessionProbe.lua(session, "vim.api.nvim_create_autocmd('BufEnter', { group = vim.api.nvim_create_augroup('test_header', {}),"
+                + " callback = function(ev) if vim.api.nvim_buf_line_count(ev.buf) == 1 and vim.fn.getline(1) == '' then"
+                + " vim.g.test_header_added = true vim.api.nvim_buf_set_lines(ev.buf, 0, 0, true, { 'header' }) end end })"
+                + " vim.cmd('noautocmd bwipeout! ' .. vim.fn.bufnr('test.txt')) return true");
+        try {
+            NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+            controller.setNeovimModeActive(false);
+            controller.setNeovimModeActive(true);
+            settle();
+            assertEquals(true, SessionProbe.lua(session, "return vim.g.test_header_added"), "the case came up");
+            assertEquals("alpha\nbeta\n", document.get());
+            assertEquals("alpha beta", SessionProbe.lua(session,
+                    "return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, true), ' ')"));
+        } finally {
+            SessionProbe.lua(session, "vim.api.nvim_del_augroup_by_name('test_header') vim.g.test_header_added = nil return true");
+        }
+    }
+
+    /**
      * Eclipse edits the document right after a key (a formatter at a save, a refactoring). Neovim's
      * whole text, which follows the key, does not have that edit and used to take it out again.
      */

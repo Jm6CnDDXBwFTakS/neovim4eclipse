@@ -49,7 +49,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
  * recorded what Eclipse changed meanwhile. The push may be long in coming, since it is held while Neovim
  * waits for a key. Example: a macro {@code jddf} waits for the character of {@code f}; the user, taking
  * the editor for stuck, switches Neovim mode off and on and types it. The macro's {@code dd} comes before
- * the push, which would put the line back if the document had not got the change.
+ * the push, which would put the line back if the document had not got the change. One exception: a
+ * plug-in wiped the buffer meanwhile, and showing it makes a new, empty one. What Neovim changes there
+ * before the push is not applied, as for an editor just attached ({@code DocumentBuffer.isLoaded}).
  *
  * <p><b>The caret stays put meanwhile.</b> When the caret is to be kept, Neovim's cursor reports
  * are ignored from the start until Neovim's cursor is placed ({@link Caret}). A buffer Neovim has

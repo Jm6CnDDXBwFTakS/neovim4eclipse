@@ -1661,8 +1661,10 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         if (document != null && !document.loaded) {
             // By number: Neovim may be in a plug-in's float now. One list, however long.
             await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER, List.of(String.valueOf(document.bufnr), target),
-                    written));
-            document.loaded = true;
+                    () -> {
+                        document.markLoaded(); // here, in order with Neovim's changes: the next one is to this text
+                        written.run();
+                    }));
             applyModifiedAfterWrite(document);
             return null;
         }
@@ -2947,11 +2949,12 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /**
      * Gives a change to the document of a buffer that is not the attached editor's: another document's
      * ({@code :bufdo}, {@code :argdo}, a plug-in). A buffer that is no document's (help, {@code :enew})
-     * is not mirrored in Eclipse. Reader thread.
+     * is not mirrored in Eclipse, nor is a document's that has not got its text yet
+     * ({@link DocumentBuffer#isLoaded}). Reader thread.
      */
     private void mirrorUnattached(int bufnr, BufferChange change) {
         DocumentBuffer document = buffers.documentOf(bufnr);
-        Consumer<BufferChange> listener = document == null ? null : unattachedListeners.get(document);
+        Consumer<BufferChange> listener = document == null || !document.isLoaded() ? null : unattachedListeners.get(document);
         if (listener != null) {
             try {
                 listener.accept(change);

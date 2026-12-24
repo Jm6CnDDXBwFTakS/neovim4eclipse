@@ -237,6 +237,31 @@ class NeovimBufferIntegrationTest {
         }
     }
 
+    /** A buffer that has not got its document's text yet: what a plug-in writes there is not the document's. */
+    @Test
+    void aChangeOfABufferWithoutItsDocumentsTextIsNotTheDocuments() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer a = new DocumentBuffer("");
+            DocumentBuffer b = new DocumentBuffer("");
+            s.showBuffer(a);
+            s.showBuffer(b);
+            List<BufferChange> ofA = new CopyOnWriteArrayList<>();
+            s.addUnattachedChangeListener(a, ofA::add);
+            String header = "vim.api.nvim_buf_set_lines(" + a.bufnr() + ", 0, 0, false, {'header'})";
+
+            s.lua(header);
+            NeovimBarrier.pass(s);
+            assertEquals(List.of(), ofA);
+
+            s.showBuffer(a);
+            s.setBufferLines(List.of("text"));
+            s.showBuffer(b);
+            s.lua(header);
+            NeovimBarrier.pass(s);
+            assertEquals(List.of(new BufferChange(0, 0, List.of("header"))), ofA);
+        }
+    }
+
     /**
      * Eclipse's change to a document in the background reaches its buffer, without coming back as a
      * line event; a buffer that was never attached (so does not exist yet) is left alone.

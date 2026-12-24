@@ -2021,6 +2021,11 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   times in all (`DocumentPush.CURSOR_PLACINGS`): a line put above the caret would otherwise leave
   Neovim's cursor on the line above, and `dd` would delete that one.
 
+  *Before the document's text is in the buffer at all*, nothing Neovim changes there is applied
+  (`DocumentBuffer.isLoaded`). Example: a plug-in wiped the buffer, and Neovim mode was switched off and
+  on: Neovim makes an empty one, and another plug-in puts its header for new files there before the text
+  comes.
+
   Two pushes at `Esc` and at a sync point are different. One of only a part (`setBufferRegion`, in a
   document of more than 20,000 lines) drops nothing, since it does not write the lines around it. And
   around every push there, from the re-typing of the insert to the cursor's placing, the session drops
