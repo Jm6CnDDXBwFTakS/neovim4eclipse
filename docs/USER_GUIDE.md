@@ -1238,6 +1238,8 @@ the plugin makes sure everything you do is seen by Neovim as keys:
   If Eclipse changes the file meanwhile (a format, *Undo* in the Edit menu), both changes stay, unless
   Eclipse's is between the first and the last line the macro changed, or you also switched to another
   editor before the macro ended: then Eclipse's stays, and the macro can be run again.
+  If a macro pauses (`:sleep`, or a command that waits), stay in its editor until it ends: switch to another
+  one during the pause, and the rest of the macro runs there.
 - `f/`, `t:`, `r/`, `@:`, `qa` ...: the character after `f F t T r @ m ' \` " q` is an *argument* and always goes
   to Neovim (previously `f/` opened the search box).
 

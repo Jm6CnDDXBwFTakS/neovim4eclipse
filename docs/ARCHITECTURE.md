@@ -1577,6 +1577,9 @@ keys* and to keep the editor in step with playback.
   - It ends in a mapping's first key (`dd<Space>`): `'timeoutlen'` ends the wait, and the editor has the
     change without a key.
   - It runs longer than keys wait for it (`KeyInput.MACRO_TIMEOUT`, 60 s): the changes stay held until it ends.
+  - It pauses by itself (`:sleep`, a command that waits) and the user switches editors meanwhile: the switch
+    reaches Neovim in the pause, and the rest of the macro runs in the other editor's window. Preventing it
+    would mean holding every switch back until Neovim is idle, so the user guide says it instead.
   - The user switches editors meanwhile: the result goes to the document of the buffer the macro began in, as
     its line events would (`NeovimSession.deliverPlayback`). If Eclipse changed that document and Neovim
     lacks the change, the macro's is dropped there and Eclipse's text pushed: the record that moves line
