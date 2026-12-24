@@ -301,23 +301,40 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         }
         session.runAsync("push " + describe() + " to its buffer", () -> {
             pushPending.set(false); // before reading: a change from now on queues another push
-            if (closed) {
-                return;
-            }
-            Snapshot snapshot = documentOnUi();
-            if (snapshot == null) {
-                return;
-            }
-            try {
-                if (session.setDocumentBufferLines(buffer, snapshot.lines())) {
-                    pushedEdits = snapshot.edits();
-                    // The buffer equals the document at this stamp: the next attach can skip its push.
-                    buffer.markInSyncAt(snapshot.stamp());
-                }
-            } catch (Exception e) {
-                LOG.log(Level.WARNING, "Could not push " + describe() + " to Neovim", e);
-            }
+            push();
         });
+    }
+
+    /**
+     * Pushes the document at once if Neovim lacks a change of Eclipse's: in the place of a push of the
+     * document's {@link BufferSynchronizer} that comes to run after that closed. The one {@link #detach}
+     * queued runs behind the keys typed before the switch, which are for the text this one brings.
+     * Blocking RPC: input thread.
+     */
+    void pushNow() {
+        if (neovimLacksAChange()) {
+            push();
+        }
+    }
+
+    /** Makes the buffer equal to the document. Blocking RPC: input thread. */
+    private void push() {
+        if (closed) {
+            return;
+        }
+        Snapshot snapshot = documentOnUi();
+        if (snapshot == null) {
+            return;
+        }
+        try {
+            if (session.setDocumentBufferLines(buffer, snapshot.lines())) {
+                pushedEdits = snapshot.edits();
+                // The buffer equals the document at this stamp: the next attach can skip its push.
+                buffer.markInSyncAt(snapshot.stamp());
+            }
+        } catch (Exception e) {
+            LOG.log(Level.WARNING, "Could not push " + describe() + " to Neovim", e);
+        }
     }
 
     /** The document's lines, its modification stamp and {@link #eclipseEdits}, read together. */

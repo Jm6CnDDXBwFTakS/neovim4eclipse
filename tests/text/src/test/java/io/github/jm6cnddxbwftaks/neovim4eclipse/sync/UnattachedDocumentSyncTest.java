@@ -336,6 +336,72 @@ class UnattachedDocumentSyncTest {
     }
 
     /**
+     * A push of the editor's that comes to run after the editor closed, or while it closes, is made by
+     * the document's other synchronizer in its place, so before the keys queued behind it: they were
+     * typed on the text it brings. The one the detach queued would come after them.
+     */
+    @Test
+    void aPushOfAnEditorThatClosedIsMadeInItsPlace() throws Exception {
+        sync.start();
+        for (String when : new String[] { "closed before", "closed while it waits for the UI", "at Esc" }) {
+            document.set("alpha\nbeta\ngamma\n");
+            neovim.runQueued();
+            BufferSynchronizer[] editor = new BufferSynchronizer[1];
+            boolean[] closes = new boolean[1];
+            UiExecutor ui = new UiExecutor() {
+                @Override
+                public boolean isAvailable() {
+                    return true;
+                }
+
+                @Override
+                public boolean isUiThread() {
+                    return false;
+                }
+
+                @Override
+                public void asyncExec(Runnable work) {
+                    work.run();
+                }
+
+                @Override
+                public void syncExec(Runnable work) {
+                    if (closes[0]) {
+                        closes[0] = false;
+                        editor[0].close(); // the UI thread did this first
+                    }
+                    work.run();
+                }
+            };
+            BufferSynchronizerTest.FakeBufferPort editorPort = new BufferSynchronizerTest.FakeBufferPort();
+            sync.attach();
+            editor[0] = new BufferSynchronizer(document, editorPort, ui);
+            editor[0].pushLocalChanges(() -> !when.equals("at Esc"), null); // typed in an insert: pushed at Esc
+            editor[0].startRemoteListening();
+            editor[0].handOverTo(sync);
+            document.replace(0, 0, "top\n");
+            if (when.equals("closed before")) {
+                editor[0].close();
+            } else {
+                closes[0] = true;
+            }
+            int before = neovim.pushed.size();
+            if (when.equals("at Esc")) {
+                editor[0].pushChangedLinesToNeovim();
+            } else {
+                editorPort.queued.forEach(Runnable::run);
+            }
+            assertEquals(List.of(), editorPort.pushed, when);
+            assertEquals(List.of(List.of("top", "alpha", "beta", "gamma")),
+                    neovim.pushed.subList(before, neovim.pushed.size()), when);
+
+            // The key behind the push, on "alpha": its line has the document's number now.
+            neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("lpha")));
+            assertEquals("top\nlpha\nbeta\ngamma\n", document.get(), when);
+        }
+    }
+
+    /**
      * {@code dd}, and at once a switch to another editor: the change waits for the UI thread, or is just
      * being delivered, as the editor's synchronizer closes. The document gets it, and Neovim keeps it. Not
      * beside a line Eclipse put on top that Neovim lacks: it would take "alpha" out for "beta". Nor below a

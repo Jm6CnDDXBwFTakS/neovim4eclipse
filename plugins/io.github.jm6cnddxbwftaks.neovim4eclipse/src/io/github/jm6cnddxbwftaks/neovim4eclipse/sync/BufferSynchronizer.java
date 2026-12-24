@@ -387,8 +387,32 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     /** Runs the push {@link #queueLocalPush} queued, unless {@link #pushCopies} was first. Input thread. */
     private void runLocalPush() {
         // Cleared before reading: a change from now on queues another push.
-        if (localPushPending.compareAndSet(true, false) && !closed) {
-            localPushRunner.accept(this::pushLocalChange);
+        if (localPushPending.compareAndSet(true, false)) {
+            runPush(this::pushLocalChange);
+        }
+    }
+
+    /** {@code push} the way {@link #pushLocalChanges} asked for; {@link #pushAsClosed} if this has closed. */
+    private void runPush(Runnable push) {
+        if (closed) {
+            pushAsClosed();
+        } else {
+            localPushRunner.accept(push);
+        }
+    }
+
+    /**
+     * This closed before a push of its own had read the document: the {@link #successor} pushes now, in
+     * its place among the keys. The keys queued behind the push were typed on the text it brings.
+     * Example: Eclipse is busy for a moment and then does all of this at once: a refactoring's edit adds
+     * a line on top, {@code x} on "beta", a switch to another editor. Neovim has to have the line before
+     * the {@code x}: its answer "line 2 is now 'eta'" would else replace "alpha" in the document. Input
+     * thread.
+     */
+    private void pushAsClosed() {
+        UnattachedDocumentSync next = successor;
+        if (next != null) {
+            next.pushNow();
         }
     }
 
@@ -400,8 +424,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * RPC: input thread.
      */
     private void pushCopies() {
-        if ((localPushPending.getAndSet(false) || neovimBehind) && !closed) {
-            localPushRunner.accept(this::pushLocalChange);
+        if (localPushPending.getAndSet(false) || neovimBehind) {
+            runPush(this::pushLocalChange);
         }
     }
 
@@ -523,6 +547,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      */
     private void pushWhole(String checkWhen, int upToLines, BooleanSupplier when) {
         if (closed) {
+            pushAsClosed();
             return;
         }
         boolean checkRepair = checkWhen != null;
@@ -548,8 +573,12 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 startRemoteListening();
                 return new WholePush(lines, known, unsent);
             });
-            if (push == null || push == NOT_NOW) {
-                return; // the UI is gone, the editor closed meanwhile, or not now
+            if (push == NOT_NOW) {
+                return;
+            }
+            if (push == null) { // closed while this waited for the UI thread, or the UI is gone
+                pushAsClosed();
+                return;
             }
             List<String> lines = push.lines();
             List<String> before = session.setBufferLines(lines, () -> written(write));
@@ -659,6 +688,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      */
     public void pushChangedLinesToNeovim() {
         if (closed) {
+            pushAsClosed();
             return;
         }
         RegionPush push = null;

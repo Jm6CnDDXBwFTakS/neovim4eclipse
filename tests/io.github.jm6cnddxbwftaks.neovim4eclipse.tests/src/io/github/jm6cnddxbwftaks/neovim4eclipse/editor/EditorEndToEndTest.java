@@ -1509,6 +1509,35 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * Eclipse adds a line on top, and the user, on a line below, changes it and leaves the editor, all in
+     * one turn of the UI thread, so that nothing of it has reached Neovim. The keys are for the text with
+     * the new line: Neovim gets that before them. It used to get them first, and the changed "beta"
+     * then went over another line.
+     */
+    @Test
+    void anEclipseEditThenAKeyThenAnotherEditorKeepsAllThree() throws Exception {
+        ITextEditor other = (ITextEditor) IDE.openEditor(page(), createFile("other.txt", "one\ntwo\n"), TEXT_EDITOR, true);
+        for (String[] keys : new String[][] { { "dd", "top alpha gamma" }, { "x", "top alpha eta gamma" } }) {
+            page().activate(editor);
+            waitForAttach(editor, "test.txt");
+            document.set("alpha\nbeta\ngamma\n");
+            settle();
+            type(widget, "ggj");
+            settle();
+            document.replace(0, 0, "top\n");
+            type(widget, keys[0]);
+            EditorAttachManager.getInstance().detachQuietly();
+            page().activate(other);
+            waitForAttach(other, "other.txt");
+            settle();
+            assertEquals(keys[1], document.get().trim().replace('\n', ' '), keys[0]);
+            assertEquals(keys[1], SessionProbe.lua(session, "return table.concat(vim.api.nvim_buf_get_lines("
+                    + "vim.fn.bufnr('test.txt'), 0, -1, true), ' ')"), keys[0]);
+        }
+        page().closeEditor(other, false);
+    }
+
+    /**
      * Neovim mode is switched off and on while a macro waits for a key, as if the editor were stuck. The
      * push that follows is held until the wait's end, and the macro's change comes before it: also beside
      * a line Eclipse typed while the mode was off.

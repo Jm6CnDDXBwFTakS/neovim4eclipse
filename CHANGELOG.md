@@ -46,7 +46,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   next key, and a change Eclipse or a Neovim plug-in made before it could take them out or land on
   another line.
 - A change made just before a switch to another editor (`dd`, then at once `Ctrl-F6`), or by a macro
-  that ends during one, stays. If it came at a bad moment, the old text came back.
+  that ends during one, stays. If it came at a bad moment, the old text came back. If Eclipse had also
+  just changed the text by itself, the change could go over another line.
 - Neovim mode switched off and on while a macro waits for a key no longer loses what the macro did.
 - The changes of a macro that runs longer than a minute all come when it ends. The ones made after the
   first minute landed on the wrong lines.
