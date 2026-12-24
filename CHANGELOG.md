@@ -67,6 +67,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   the file is renamed or moved while Neovim is still busy. The change was lost.
 - A change Neovim makes to a file in the background (a plug-in's timer) while Eclipse changes that file
   too, within a few milliseconds, stays in Neovim. Eclipse had it, but Neovim lost it.
+- When Eclipse adds or removes lines in a file in the background (a refactoring, *Organize Imports*) and
+  Neovim changes that file within the same few milliseconds, Neovim's change goes to the right line. It
+  replaced another line, in the file and in Neovim. The same held for a file you had just left with text
+  Neovim did not have yet. If both change the same lines, Eclipse's stay.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
 

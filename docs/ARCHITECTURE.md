@@ -263,7 +263,22 @@ the document. On detach, one push leaves the buffer equal to the document, and r
 stamp in its `DocumentBuffer`. Any line event Neovim sends for the buffer clears it; an attach whose
 document still has that stamp skips its push (`DocumentPush`), so switching back to an unchanged
 editor reads neither the whole document nor the whole buffer. Both sides changing the same document at once
-is applied in arrival order; a Neovim change that no longer fits is logged and replaced by Eclipse's text.
+is applied in arrival order, each change of Neovim's to the lines it was made to, as in the attached
+editor (`util/UnpushedEdits`; "Neovim's changes around a push" below). Example: a refactoring puts an
+`import` on top of a background file just as a plug-in's timer changes Neovim's line 3, which is the
+document's line 4 by then. Three things are special here:
+
+- A change that comes while a push is on its way is not dropped: one from before Neovim's answer is of the
+  text before the push (`UnattachedDocumentSync.Write`), and finds its lines by the record of that text.
+- A change without a place (it reaches into lines Eclipse edited) is dropped, and so is every later one until
+  Neovim has Eclipse's text from the push that follows: a dropped change leaves Neovim's line numbers
+  unknown. The same goes when a push that got no answer in time arrives late, over newer changes.
+- The editor hands its own record over as it lets go (`BufferSynchronizer.close`), and a document that
+  takes a renamed file's place gets the old document's (`moveTo`). A push made in a closed editor's place
+  (`pushNow`) does not trust that record: at `Esc` Neovim has got the typed lines already, as keys.
+
+`tests/text` `BackgroundRaceTest` plays thousands of random orders of the three threads and checks that no line
+is lost that neither side took out. A Neovim change that does not fit the document at all is logged.
 A push writes over a change Neovim made after the push had read the document. The document gets that change,
 and Neovim gets it back with a second push (`UnattachedDocumentSync.pushAgain`). One follows also when a
 busy Neovim did not answer in time, since the first still arrives, later. Example: a refactoring and
@@ -1586,9 +1601,8 @@ keys* and to keep the editor in step with playback.
     would mean holding every switch back until Neovim is idle, so the user guide says it instead.
   - The user switches editors meanwhile: the result goes to the document of the buffer the macro began in, as
     its line events would (`NeovimSession.deliverPlayback`). If Eclipse changed that document and Neovim
-    lacks the change, the macro's is dropped there and Eclipse's text pushed: the record that moves line
-    numbers past Eclipse's edits (`util/UnpushedEdits`) ends with the editor's synchronizer, which only tells
-    `sync/UnattachedDocumentSync.detach` whether Neovim had everything.
+    lacks the change, the macro's is dropped there and Eclipse's text pushed: the macro may have played for
+    seconds, and can be run again.
 - **Arguments vs prompts:** outside insert mode every key goes to Neovim, which alone decides what it
   means: `:` `/` `?` open a command line or are the argument of the command before them (`f:`, `r/`,
   `d/foo`); `q` starts or stops a recording or is part of `gqq`; `Z` starts `ZZ` or is the argument of
@@ -2164,7 +2178,7 @@ reason is gone.
 | Eclipse's problems as Neovim diagnostics (`]d`, `[d`) | `util/DiagnosticPositions` (offsets to lines and byte columns), `util/Diagnostic` (severity, Lua arguments), `sync/DiagnosticsSync` (annotation model to session, through `core/DiagnosticsPort`), `editor/ProblemAnnotations` (which annotations are problems), `LuaScripts.SET_DIAGNOSTICS` and `SETUP` (namespace, `on_jump` echo), `LuaScripts.PROBLEMS` (the opt-out `vim.g.neovim4eclipse_problems`, and the message `]d` gives then) | `DiagnosticPositionsTest`, `DiagnosticTest`, `tests/text` `DiagnosticsSyncTest` (real `AnnotationModel`: debounce, unchanged lists, close), `diagnostics_spec.lua` (real Neovim: `]d` with a count, Ctrl-O, the echo, the opt-out), `NeovimProblemsIntegrationTest` (the opt-out read at start), UI `DiagnosticsEndToEndTest` (a problem marker, `]d`, its message) |
 | The workspace's problems and tasks in the quickfix list (`:Eproblems`, `:Etasks`, `:copen`) | `util/QuickfixEntries` (severity filter, task tags, order, Lua arguments), `editor/QuickfixLists` (markers and open editors, the job, the listener, the views), `core/QuickfixPort`, `LuaScripts.QUICKFIX`, `SET_QUICKFIX`, `QUICKFIX_CURRENT`, the `WinNew` net of `LuaScripts.WINDOWS` | `QuickfixEntriesTest`, `NotificationBridgeTest`, `NeovimQuickfixIntegrationTest` (held while Neovim waits for a key), `quickfix_spec.lua` (the commands, reuse, `'u'`, the column fix-up, `:copen`), UI `QuickfixEndToEndTest` (jumps, a closed file's column, updates, `:copen`, `:Etasks`) |
 | Attach push: buffer switch, indent options, push, listening, cursor; failures; Neovim's cursor reports ignored until its cursor is placed | `sync/DocumentPush` (session through `DocumentPush.Neovim`, document through `DocumentPush.Mirror` = `BufferSynchronizer`, caret through `DocumentPush.Caret` = `CaretSync`) | `tests/text` `DocumentPushTest` (fakes: order, each failure path), `CaretSyncTest`, UI `RestartNeovimEndToEndTest` (no scroll) |
-| A document that is not attached and its buffer in step (`:bufdo`, refactorings) | `sync/UnattachedDocumentSync` (session seen through `core/DocumentBufferPort`) | `tests/text` `UnattachedDocumentSyncTest` (fake port: both directions, coalescing, attach and detach, a change that no longer fits), `NeovimBufferIntegrationTest` (routing, echo), UI `EditorEndToEndTest` (`:bufdo` over three files) |
+| A document that is not attached and its buffer in step (`:bufdo`, refactorings) | `sync/UnattachedDocumentSync` (session seen through `core/DocumentBufferPort`) | `tests/text` `UnattachedDocumentSyncTest` (fake port: both directions, coalescing, attach and detach, a change that no longer fits), `BackgroundRaceTest` (both sides at once, random orders), `NeovimBufferIntegrationTest` (routing, echo), UI `EditorEndToEndTest` (`:bufdo` over three files) |
 | Document and buffer in step | `sync/BufferSynchronizer` (session seen through `core/BufferPort`, UI thread through `core/UiExecutor`) | `tests/text` `BufferSynchronizerTest` (fake port, real `Document`: edit bursts, edits during a push, linked-mode mirrors, echoes, close mid-event) |
 | Visual `v`/`V` selection: corner order, inclusive end, caret end | `util/VisualSelectionGeometry` (applied by `editor/VisualSelectionView` through `EditorCaret` and `BlockHighlight`) | `VisualSelectionGeometryTest`, `tests/text` `VisualSelectionViewTest` (`FakeCaret`, fake highlight) |
 | Blockwise overlay painting | `editor/BlockOverlay` (the editor's `BlockHighlight`) | `tests/swt` `BlockOverlayTest` (paints into an image) |

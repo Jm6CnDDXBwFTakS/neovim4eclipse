@@ -16,6 +16,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 
+import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.IDocument;
 import org.junit.jupiter.api.AfterEach;
@@ -47,6 +48,8 @@ class UnattachedDocumentSyncTest {
         Runnable duringPush;
         /** How many pushes are not answered in time: Neovim is busy, and gets them later. */
         int unanswered;
+        /** The answers to those, for a test that lets them come. */
+        final List<Runnable> lateAnswers = new ArrayList<>();
 
         @Override
         public boolean isHoldingDocumentWork() {
@@ -55,7 +58,8 @@ class UnattachedDocumentSyncTest {
         final Map<DocumentBuffer, Consumer<BufferChange>> listeners = new HashMap<>();
 
         @Override
-        public boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines) throws TimeoutException {
+        public boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines, Runnable written)
+                throws TimeoutException {
             if (failing) {
                 throw new IllegalStateException("Neovim is busy");
             }
@@ -67,8 +71,10 @@ class UnattachedDocumentSyncTest {
             pushed.add(List.copyOf(lines));
             if (unanswered > 0) {
                 unanswered--;
+                lateAnswers.add(written);
                 throw new TimeoutException();
             }
+            written.run();
             return true;
         }
 
@@ -497,9 +503,9 @@ class UnattachedDocumentSyncTest {
 
     /**
      * {@code dd}, and at once a switch to another editor: the change waits for the UI thread, or is just
-     * being delivered, as the editor's synchronizer closes. The document gets it, and Neovim keeps it. Not
-     * beside a line Eclipse put on top that Neovim lacks: it would take "alpha" out for "beta". Nor below a
-     * line Neovim has whole and Eclipse shows as two: it would take out the second half.
+     * being delivered, as the editor's synchronizer closes. The document gets it, and Neovim keeps it. Also
+     * beside a line Eclipse put on top that Neovim lacks: "beta" goes, not "alpha". Not below a line Neovim
+     * has whole and Eclipse shows as two: it would take out the second half.
      */
     @Test
     void aChangeOnItsWayAsTheEditorClosesReachesTheDocument() throws Exception {
@@ -520,7 +526,7 @@ class UnattachedDocumentSyncTest {
             if (edited) {
                 document.replace(0, 0, "top\n");
             }
-            String expected = edited ? "top\nalpha\nbeta\ngamma\n" : "alpha\ngamma\n";
+            String expected = edited ? "top\nalpha\ngamma\n" : "alpha\ngamma\n";
             if (when.startsWith("below")) {
                 delivery.accept(new BufferChange(0, 1, List.of("alpha\rx")));
                 ui.runHeld();
@@ -541,6 +547,142 @@ class UnattachedDocumentSyncTest {
         }
     }
 
+    /**
+     * Two lines typed in an insert, Esc, and at once another editor: Neovim gets the lines as keys, and the
+     * push that follows them, made in the closed editor's place, is not answered in time. The editor's record
+     * says that Neovim lacks the lines. Moved past them, a change of "beta" would replace "delta".
+     */
+    @Test
+    void aPushMadeForAClosedEditorDoesNotTrustItsRecord() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            document.set("alpha\nbeta\ngamma\ndelta\n");
+            sync.start();
+            sync.attach();
+            BufferSynchronizer editor = new BufferSynchronizer(document, new BufferSynchronizerTest.FakeBufferPort(),
+                    UiExecutor.IMMEDIATE);
+            editor.pushLocalChanges(() -> false, null); // typed in an insert: pushed at Esc
+            editor.startRemoteListening();
+            editor.handOverTo(sync);
+            document.replace(6, 0, "new1\nnew2\n");
+            editor.close();
+            neovim.unanswered = 1;
+            editor.pushChangedLinesToNeovim(); // at the Esc
+
+            neovim.neovimChanged(buffer, new BufferChange(3, 4, List.of("BETA")));
+
+            assertEquals("alpha\nnew1\nnew2\nbeta\ngamma\ndelta\n", document.get());
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /**
+     * The editor closes while its own push is on its way: whether a change that comes now is from before the
+     * write or after it is not known here, so it is dropped, and Neovim gets the text.
+     */
+    @Test
+    void aChangeAsTheEditorClosesDuringItsPushIsDropped() throws Exception {
+        sync.start();
+        sync.attach();
+        BufferSynchronizerTest.FakeBufferPort editorPort = new BufferSynchronizerTest.FakeBufferPort();
+        BufferSynchronizer editor = new BufferSynchronizer(document, editorPort, UiExecutor.IMMEDIATE);
+        editor.pushLocalChanges(() -> true, null);
+        editor.startRemoteListening();
+        editor.handOverTo(sync);
+        document.replace(0, 0, "top\n");
+        editorPort.duringPush = () -> {
+            editor.close();
+            neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("BETA"))); // of alpha, beta, gamma
+        };
+        editorPort.queued.forEach(Runnable::run);
+
+        assertEquals("top\nalpha\nbeta\ngamma\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of("top", "alpha", "beta", "gamma"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /**
+     * The editor's push of "BETA!" was not answered in time. The plug-in that kept Neovim busy put "top" on
+     * top, and the document has it. Then Neovim carries the push out after all, which takes "top" out of its
+     * text, unseen here. So once the editor has closed, none of Neovim's lines has a place: its line 3 is
+     * "delta" now, and "gamma" in the document.
+     */
+    @Test
+    void aChangeAfterTheClosedEditorsPushFailedIsDropped() throws Exception {
+        BufferSynchronizerTest.FakeBufferPort editorPort = new BufferSynchronizerTest.FakeBufferPort();
+        BufferSynchronizer editor = attachedEditor(editorPort);
+        editor.pushDocumentToNeovim();
+        document.replace(6, 4, "BETA!");
+        try (ExpectedLog log = ExpectedLog.of(BufferSynchronizer.class)) {
+            editorPort.duringPush = () -> {
+                throw new IllegalStateException("Neovim did not answer in time (expected by the test)");
+            };
+            editor.pushDocumentToNeovim();
+            log.assertLogged(Level.SEVERE, "Failed to push");
+        }
+        editorPort.neovimChanged(new BufferChange(0, 0, List.of("top")));
+        editor.close();
+
+        neovim.neovimChanged(buffer, new BufferChange(3, 4, List.of("DELTA")));
+
+        assertEquals("top\nalpha\nBETA!\ngamma\ndelta\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of("top", "alpha", "BETA!", "gamma", "delta"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /**
+     * The same for a push of only the changed lines (a long file) that fails as the editor closes: Neovim
+     * lacks the "import" that the push had taken from the record.
+     */
+    @Test
+    void aChangeAsTheEditorClosesDuringAPushOfTheChangedLinesIsDropped() throws Exception {
+        BufferSynchronizerTest.FakeBufferPort editorPort = new BufferSynchronizerTest.FakeBufferPort();
+        BufferSynchronizer editor = attachedEditor(editorPort);
+        editor.setCompareWholeUpToLines(0);
+        editor.pushDocumentToNeovim();
+        document.replace(0, 0, "import\n");
+        editorPort.regionsFail = true;
+        editorPort.beforeFailure = editor::close;
+        try (ExpectedLog log = ExpectedLog.of(BufferSynchronizer.class)) {
+            editor.pushChangedLinesToNeovim();
+            log.assertLogged(Level.SEVERE, "Failed to push the changed lines");
+        }
+
+        neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("GAMMA"))); // of alpha, beta, gamma, delta
+
+        assertEquals("import\nalpha\nbeta\ngamma\ndelta\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of("import", "alpha", "beta", "gamma", "delta"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /** An editor of the document, now of four lines, that hands over to {@link #sync} as it closes. */
+    private BufferSynchronizer attachedEditor(BufferSynchronizerTest.FakeBufferPort port) {
+        document.set("alpha\nbeta\ngamma\ndelta\n");
+        sync.start();
+        sync.attach();
+        BufferSynchronizer editor = new BufferSynchronizer(document, port, UiExecutor.IMMEDIATE);
+        editor.pushLocalChanges(() -> false, null);
+        editor.startRemoteListening();
+        editor.handOverTo(sync);
+        return editor;
+    }
+
+    /**
+     * Neovim has a line whole that Eclipse shows as two, and the push that splits it there is on its way: a
+     * change from before its write counts the line once. It would replace the second half.
+     */
+    @Test
+    void aChangeBeforeTheWriteThatSplitsALineIsDropped() {
+        sync.start();
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("be\rta")));
+        neovim.duringPush = () -> neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("GAMMA")));
+        neovim.runQueued();
+        assertEquals("alpha\nbe\rta\ngamma\n", document.get());
+
+        neovim.runQueued();
+        neovim.neovimChanged(buffer, new BufferChange(3, 4, List.of("GAMMA")));
+        assertEquals("alpha\nbe\rta\nGAMMA\n", document.get());
+    }
+
     /** The push that first gave Neovim the text failed: its buffer is empty, and a macro's text is not the document's. */
     @Test
     void aMacroInABufferThatNeverGotTheTextChangesNothing() {
@@ -551,6 +693,149 @@ class UnattachedDocumentSyncTest {
         assertEquals("alpha\nbeta\ngamma\n", document.get());
         neovim.runQueued();
         assertEquals(List.of(List.of("alpha", "beta", "gamma")), neovim.pushed);
+    }
+
+    /** Eclipse puts a line on top, and Neovim, which has not got it yet, changes its line 3: the document's 4. */
+    @Test
+    void aChangeBelowALineNeovimLacksFindsItsLine() throws Exception {
+        sync.start();
+        document.replace(0, 0, "top\n");
+        neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("GAMMA", "delta")));
+        neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("Gamma")));
+        neovim.neovimChanged(buffer, new BufferChange(0, 1, List.of()));
+        assertEquals("top\nbeta\nGamma\ndelta\n", document.get());
+
+        neovim.runQueued();
+        neovim.neovimChanged(buffer, new BufferChange(0, 1, List.of("TOP"))); // Neovim has the line now
+        assertEquals("TOP\nbeta\nGamma\ndelta\n", document.get());
+    }
+
+    /**
+     * Two changes around the write of a push that brings a line on top: the one before it is by the old line
+     * numbers, the one after it by the new ones. Eclipse puts another line on top in between, which Neovim
+     * lacks both times.
+     */
+    @Test
+    void changesAroundThePushsWriteFindTheirLines() throws Exception {
+        sync.start();
+        document.replace(0, 0, "top\n");
+        neovim.duringPush = () -> {
+            neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("BETA"))); // of alpha, beta, gamma
+            try {
+                document.replace(0, 0, "first\n");
+            } catch (BadLocationException e) {
+                throw new IllegalStateException(e);
+            }
+            neovim.neovimChanged(buffer, new BufferChange(0, 1, List.of("ALPHA")));
+        };
+        neovim.runQueued();
+        neovim.neovimChanged(buffer, new BufferChange(3, 4, List.of("GAMMA"))); // of top, alpha, beta, gamma
+
+        assertEquals("first\ntop\nALPHA\nBETA\nGAMMA\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of("first", "top", "ALPHA", "BETA", "GAMMA"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /**
+     * Neovim changes a line Eclipse changed too: Eclipse's stays. What Neovim changes after that is dropped as
+     * well, until it has Eclipse's text, since its lines are not where they were; then it counts again.
+     */
+    @Test
+    void afterADroppedChangeNoneCountsUntilThePush() throws Exception {
+        sync.start();
+        document.replace(6, 4, "by Eclipse");
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("two", "lines")));
+        neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("LINES"))); // of alpha, two, lines, gamma
+        assertEquals("alpha\nby Eclipse\ngamma\n", document.get());
+
+        neovim.runQueued();
+        assertEquals(List.of(List.of("alpha", "by Eclipse", "gamma")), neovim.pushed);
+        neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("GAMMA")));
+        assertEquals("alpha\nby Eclipse\nGAMMA\n", document.get());
+    }
+
+    /**
+     * A push that brings a new line is not answered in time: a busy Neovim has not got it, and counts its lines
+     * without it. It gets the push late, over what it changed since: from then on its lines have no place in
+     * the document until the next push.
+     */
+    @Test
+    void aPushThatIsNotAnsweredInTimeCountsFromItsLateAnswer() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            sync.start();
+            document.replace(6, 0, "new\n");
+            neovim.unanswered = 1;
+            neovim.runQueued();
+
+            neovim.neovimChanged(buffer, new BufferChange(0, 1, List.of())); // of alpha, beta, gamma
+            neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("GAMMA"))); // of beta, gamma
+            assertEquals("new\nbeta\nGAMMA\n", document.get());
+            neovim.lateAnswers.forEach(Runnable::run);
+            neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of())); // of alpha, new, beta, gamma
+            assertEquals("new\nbeta\nGAMMA\n", document.get());
+
+            neovim.runQueued();
+            assertEquals(List.of("new", "beta", "GAMMA"), neovim.pushed.get(neovim.pushed.size() - 1));
+            neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("BETA")));
+            assertEquals("new\nBETA\nGAMMA\n", document.get());
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /**
+     * A push that is not answered in time, and the user comes back to the editor before its late answer: that
+     * queues no push. It would run behind the attach's, amid text typed since, which Neovim gets at Esc.
+     */
+    @Test
+    void aLateAnswerPushesNothingIntoAnEditorComeBackTo() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            sync.start();
+            document.replace(0, 0, "top\n");
+            neovim.unanswered = 1;
+            neovim.runQueued();
+            sync.attach();
+            neovim.pushed.clear();
+
+            neovim.lateAnswers.forEach(Runnable::run);
+            document.replace(0, 3, "typed");
+            neovim.runQueued();
+
+            assertEquals(List.of(), neovim.pushed);
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /** An unsaved line on top as the file is renamed: the new document is the file as saved, then gets the text. */
+    @Test
+    void aChangeFindsItsLineInTheRenamedUnsavedFile() throws Exception {
+        sync.start();
+        String saved = document.get();
+        document.replace(0, 0, "top\n");
+        neovim.runQueued(); // Neovim has it
+        IDocument renamed = new Document(saved);
+
+        UnattachedDocumentSync next = sync.moveTo(renamed);
+        renamed.set(document.get());
+        neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("BETA"))); // of top, alpha, beta, gamma
+
+        assertEquals("top\nalpha\nBETA\ngamma\n", renamed.get());
+        next.close();
+    }
+
+    /** A push that comes to run while changes are kept back waits for them: it would write over them in Neovim. */
+    @Test
+    void noPushReadsTheDocumentWhileChangesAreKeptBack() throws Exception {
+        sync.start();
+        document.replace(0, 0, "top\n");
+        sync.hold();
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("BETA")));
+        neovim.runQueued();
+        assertEquals(List.of(), neovim.pushed);
+
+        sync.resume();
+        assertEquals("top\nalpha\nBETA\ngamma\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of(List.of("top", "alpha", "BETA", "gamma")), neovim.pushed);
     }
 
     /** Neovim waits for a key, so Eclipse's change is not pushed yet: a change by old line numbers is dropped. */

@@ -66,6 +66,16 @@ public final class UnpushedEdits {
         return taken;
     }
 
+    /** The same edits, on their own from now on. */
+    public UnpushedEdits copy() {
+        UnpushedEdits copy = new UnpushedEdits();
+        copy.untouchedAtStart = untouchedAtStart;
+        copy.untouchedAtEnd = untouchedAtEnd;
+        copy.added = added;
+        copy.countUnknown = countUnknown;
+        return copy;
+    }
+
     /**
      * The push that took {@code taken} failed: Neovim may lack those edits, besides the ones made since,
      * or have them. A push that timed out does either: Neovim, busy for longer than the wait, may carry

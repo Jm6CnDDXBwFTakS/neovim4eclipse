@@ -5,6 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.sync;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -21,6 +22,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBufferPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineTextUtil;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.UnpushedEdits;
 
 /**
  * Keeps an Eclipse document in step with its Neovim buffer while the document is <em>not</em>
@@ -55,11 +57,20 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineTextUtil;
  *
  * <h2>When both change it</h2>
  * Eclipse and Neovim changing the same document at the same moment is a race neither side can see
- * coming; the changes are applied in the order they arrive. A Neovim change that no longer fits the
- * document (it replaces lines the document does not have any more) is logged and replaced by a push
- * of Eclipse's text, so that the two agree again. A change that still fits is applied as it is, unless
- * the push of Eclipse's change is held while Neovim waits for a key: its line numbers are old then, and
- * the push restores Neovim.
+ * coming; the changes are applied in the order they arrive, each to the lines it was made to. Example: a
+ * refactoring puts an {@code import} on top of a background file as a plug-in's timer changes Neovim's
+ * line 3. Neovim has not got the import yet, so its line 3 is the document's line 4
+ * ({@link UnpushedEdits}, as in {@link BufferSynchronizer}).
+ *
+ * <p>Neovim's change is dropped where it has no such place: it reaches into the lines Eclipse edited, or it
+ * is Neovim's whole text beside an edit of Eclipse's. Once one is dropped Neovim's line numbers say nothing,
+ * so the later ones are dropped too, until Neovim has Eclipse's text from the push that follows. So neither
+ * side is left with a line that the other lacks, and no line of Eclipse's is replaced by another's. Dropped
+ * as well, as in the attached editor: a change while the push is held because Neovim waits for a key.
+ *
+ * <p>From a push's reading of the document to Neovim's answer there are two texts that a change can be of:
+ * the one before the push and the one it brings. One that comes before the answer is of the first
+ * ({@link Write}).
  *
  * <p>A push sends the text as it was when the push read it, so it writes over a change Neovim makes
  * between that and its arrival: the document gets the change, and Neovim lost it. Example: a refactoring
@@ -70,8 +81,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineTextUtil;
  * for seconds, or waited for a key, so this is no moment's race. Example: a macro's {@code jdd} is held
  * back while it waits for a key, Eclipse puts a line on top, and the user switches editors. Neovim's
  * line 2 is the document's line 3 then. Eclipse's text stays, Neovim gets it, and the macro can be run
- * again. (The attached editor moves the macro's lines past Eclipse's, {@code util/UnpushedEdits}; what
- * it recorded for that ends with it.)
+ * again.
  */
 public final class UnattachedDocumentSync implements AutoCloseable {
 
@@ -85,6 +95,9 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     private final IDocumentListener documentListener = new IDocumentListener() {
         @Override
         public void documentAboutToBeChanged(DocumentEvent event) {
+            if (!applyingNeovim && !closed) {
+                eclipseEdit = EditedLines.ofDifference(document, event.getOffset(), event.getLength(), event.getText());
+            }
         }
 
         @Override
@@ -141,11 +154,35 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     private volatile long eclipseEdits;
     /** What {@link #eclipseEdits} was as the last push that succeeded read the document. */
     private volatile long pushedEdits;
+    /** The edit {@link #documentListener} is told of, measured before it; {@code null} if it changes nothing. */
+    private EditedLines eclipseEdit;
     /**
-     * A change of Neovim's was dropped, so its line numbers are not the document's until a push has read
-     * the document: the changes after it are dropped too. UI thread only.
+     * Eclipse's edits since a push last read the document: where Neovim's lines are in it, once Neovim has
+     * that push. While the document is attached and its editor follows Neovim this means nothing, since
+     * Neovim's changes come through the editor's {@link BufferSynchronizer}; {@link #detach} sets it again.
+     * UI thread only.
      */
-    private boolean droppedOne;
+    private UnpushedEdits unpushed = new UnpushedEdits();
+    /** The push on its way, or {@code null}. UI thread only. */
+    private Write onItsWay;
+    /** A push came to run during {@link #hold}, and read nothing: {@link #resume} makes up for it. UI thread only. */
+    private boolean pushSkipped;
+
+    /**
+     * A push that has read the document and whose write Neovim has not answered. Neovim's answers and changes
+     * come in one order, and both are handed to the UI thread in it. So as long as this object is there, a
+     * change being applied is from before the write: of the text Neovim had until then. UI thread only.
+     */
+    private static final class Write {
+        /** Where the lines of that earlier text are in the document: {@link #unpushed} again if the push fails. */
+        private final UnpushedEdits before;
+        /** {@link UnattachedDocumentSync#written} was told of the answer: it is told twice. */
+        private boolean answered;
+
+        Write(UnpushedEdits before) {
+            this.before = before;
+        }
+    }
 
     /** @param ui the UI thread, where the document is read and changed ({@code SwtUiExecutor} in the editor) */
     public UnattachedDocumentSync(IDocument document, DocumentBuffer buffer, DocumentBufferPort session,
@@ -178,8 +215,15 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         if (neovimLacksAChange()) {
             next.eclipseEdits++;
         }
-        // Neovim counts its lines otherwise until a push: so does it for the new document.
-        next.droppedOne = droppedOne || !splitLines.isEmpty();
+        // Neovim counts its lines as it did. The new document may be the file as saved, and get the unsaved
+        // text a moment later: what differs from the old one is an edit, too.
+        next.unpushed = unpushed.copy();
+        next.onItsWay = onItsWay;
+        if (!splitLines.isEmpty()) {
+            next.unpushed.neovimUnknown(); // it counts the lines otherwise, as snapshot() has it for a push
+            next.neovimTextUnknown();
+        }
+        next.record(EditedLines.ofDifference(document, 0, document.getLength(), fresh.get()));
         applyHeld();
         next.pushSoon(); // always: in the place of one of this object's, which may be under way
         return next;
@@ -188,7 +232,8 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     /**
      * The editor shows another document from now on, and it is not known yet whether the buffer moves there
      * ({@link #moveTo}) or stays: Neovim's changes are kept until one of that and {@link #resume}. Applied
-     * now, one would be in the old document only. Nothing for an attached document. UI thread.
+     * now, one would be in the old document only. No push reads the document meanwhile: it would lack them.
+     * Nothing for an attached document. UI thread.
      */
     public void hold() {
         if (!attached && !closed && held == null) {
@@ -198,8 +243,9 @@ public final class UnattachedDocumentSync implements AutoCloseable {
 
     /** Ends {@link #hold}: the buffer is still this document's. Nothing after {@link #moveTo}. UI thread. */
     public void resume() {
-        if (applyHeld()) {
-            pushSoon(); // one made meanwhile read the document without them
+        if (applyHeld() | pushSkipped) {
+            pushSkipped = false;
+            pushSoon();
         }
     }
 
@@ -229,36 +275,48 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         session.setEditorMirrors(buffer, true);
     }
 
+    /** {@link #detach(NeovimText, UnpushedEdits)} by an editor that has no record of its edits (any more). */
+    public void detach(NeovimText neovim) {
+        UnpushedEdits edits = new UnpushedEdits();
+        edits.neovimUnknown();
+        detach(neovim, edits);
+    }
+
     /**
      * The document is not attached any more: this object pushes it once, and from now on Eclipse's
      * changes. Nothing to do if that is so already. UI thread.
      *
      * @param neovim what Neovim has of the changes made meanwhile
+     * @param edits  for {@link NeovimText#BEHIND}: where Neovim's lines are in the document; this object's
+     *               own from now on
      */
-    public void detach(NeovimText neovim) {
+    void detach(NeovimText neovim, UnpushedEdits edits) {
         if (!attached) {
             return;
         }
         attached = false;
         if (neovim == NeovimText.CURRENT) {
             pushedEdits = eclipseEdits;
+            unpushed = new UnpushedEdits();
+            onItsWay = null;
         } else if (neovim == NeovimText.BEHIND) {
             eclipseEdits++; // also if none was made: a push that failed left Neovim without the text
+            unpushed = edits;
+            onItsWay = null;
         }
         session.setEditorMirrors(buffer, false); // after the counts: Neovim's changes come here from now on
         pushSoon();
     }
 
     /**
-     * Applies a change that was on its way to the document's {@link BufferSynchronizer} as that closed.
-     * Not if Neovim lacks a change of Eclipse's: the synchronizer's record that would find the lines is
-     * gone. A push follows either way, since the one {@link #detach} queued may have read the document
-     * before this. Any thread.
+     * Applies a change that was on its way to the document's {@link BufferSynchronizer} as that closed. A
+     * push follows, since the one {@link #detach} queued may have read the document before this. Any thread.
      */
     void takeOver(BufferChange change) {
-        boolean outOfStep = neovimLacksAChange(); // here and as it is applied: see onNeovimChange
+        boolean macro = change.asLines() != null;
+        boolean outOfStep = macro && neovimLacksAChange(); // here and as it is applied: see onNeovimChange
         Runnable work = () -> {
-            apply(change, outOfStep || neovimLacksAChange());
+            apply(change, outOfStep || (macro && neovimLacksAChange()));
             current().pushSoon();
         };
         if (ui.isUiThread()) {
@@ -290,7 +348,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         changedSincePush = true;
     }
 
-    /** @param outOfStep its line numbers are from before a change of Eclipse's: the push restores Neovim */
+    /** @param outOfStep it is not to go in beside a change of Eclipse's that Neovim lacks: the push restores Neovim */
     private void apply(BufferChange change, boolean outOfStep) {
         if (held != null) {
             held.add(() -> apply(change, outOfStep));
@@ -298,24 +356,32 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         }
         if (closed) {
             if (movedTo != null) {
-                // Dropped there too if this document would have dropped it, or counted its lines otherwise.
-                movedTo.apply(change, outOfStep || droppedOne || !splitLines.isEmpty());
+                movedTo.apply(change, outOfStep);
             }
             return;
         }
-        if (outOfStep || droppedOne) {
+        // Neovim's line numbers, turned into the document's: while a line is split (SplitLines), and while
+        // Neovim lacks edits of Eclipse's (UnpushedEdits).
+        int first = splitLines.eclipseLine(change.firstLine());
+        int neovimLast = change.lastLine() < 0 ? -1 : splitLines.eclipseLine(change.lastLine());
+        UnpushedEdits edits = onItsWay != null ? onItsWay.before : unpushed;
+        OptionalInt shift = neovimLast >= 0 ? edits.shift(first, neovimLast, document.getNumberOfLines())
+                : edits.isEmpty() ? OptionalInt.of(0) : OptionalInt.empty(); // the whole text lacks Eclipse's edit
+        if (outOfStep || shift.isEmpty()) {
             LOG.fine(() -> "Eclipse changed " + describe() + " too, and Neovim gets its text: " + change);
-            droppedOne = true;
-            pushSoon();
+            drop();
             return;
         }
-        int first = splitLines.eclipseLine(change.firstLine());
-        int last = change.lastLine() < 0 ? -1 : splitLines.eclipseLine(change.lastLine());
+        int last = neovimLast;
+        if (last >= 0) {
+            first += shift.getAsInt();
+            last += shift.getAsInt();
+        }
         if (last > neovimLineCount(document, FinalNewlines.of(document))) {
             // LineRangeEdit would clamp the range to the end of the document and apply it there.
             LOG.warning("Neovim's change of " + describe() + " does not fit the document (did Eclipse change it "
                     + "at the same time?); Neovim gets Eclipse's text instead: " + change);
-            pushSoon();
+            drop();
             return;
         }
         applyingNeovim = true;
@@ -338,6 +404,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             if (edit != null) {
                 UndoSteps.beforeChangeOnItsOwn(document); // see UndoSteps: Ctrl+Z back to the save clears the marker
                 document.replace(edit.offset(), edit.length(), edit.text());
+                applied(first, last, neovimLast, linesBefore);
             }
             // The lines the new text takes now, as the document counts them (SplitLines.correct), as
             // BufferSynchronizer does. Example: :bufdo s/$/\=nr2char(13)/ makes Neovim's "alpha\r",
@@ -354,9 +421,52 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Could not apply Neovim's change of " + describe() + "; Neovim gets Eclipse's "
                     + "text instead: " + change, e);
-            pushSoon();
+            drop();
         } finally {
             applyingNeovim = false;
+        }
+    }
+
+    /**
+     * Neovim's change replaced the document's lines {@code first .. last - 1} ({@code last} negative: all);
+     * the document had {@code linesBefore}. {@code neovimLast} is {@code last} before it was moved past
+     * Eclipse's edits ({@link UnpushedEdits#neovimEdited}). UI thread.
+     */
+    private void applied(int first, int last, int neovimLast, int linesBefore) {
+        int linesNow = document.getNumberOfLines();
+        if (onItsWay == null) {
+            unpushed.neovimEdited(neovimLast, linesBefore, linesNow);
+            return;
+        }
+        onItsWay.before.neovimEdited(neovimLast, linesBefore, linesNow);
+        // The write takes the change out of Neovim again (pushAgain gives it back): from then on it is an
+        // edit of the document that Neovim lacks, as Eclipse's own.
+        unpushed.edited(first, last < 0 ? linesBefore : last, linesBefore, linesNow);
+    }
+
+    /**
+     * The document does not get a change of Neovim's: Neovim gets the document's text, and until then none
+     * of its lines has a place in the document. UI thread.
+     */
+    private void drop() {
+        neovimTextUnknown();
+        pushSoon();
+    }
+
+    /** None of the lines of the text Neovim has now has a place in the document; those a push brings will. UI thread. */
+    private void neovimTextUnknown() {
+        (onItsWay != null ? onItsWay.before : unpushed).neovimUnknown();
+    }
+
+    /** Eclipse made {@code edit} to the document ({@code null}: it changed nothing). UI thread. */
+    private void record(EditedLines edit) {
+        if (edit == null) {
+            return;
+        }
+        int linesNow = document.getNumberOfLines();
+        unpushed.edited(edit.first(), edit.after(), edit.linesBefore(), linesNow);
+        if (onItsWay != null) {
+            onItsWay.before.edited(edit.first(), edit.after(), edit.linesBefore(), linesNow);
         }
     }
 
@@ -377,6 +487,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         if (applyingNeovim || closed) {
             return;
         }
+        record(eclipseEdit);
         eclipseEdits++; // while attached too: an editor just come back to does not follow Neovim yet
         if (!attached) {
             pushSoon();
@@ -402,10 +513,14 @@ public final class UnattachedDocumentSync implements AutoCloseable {
      * document's {@link BufferSynchronizer} that comes to run after that closed. The one {@link #detach}
      * queued runs behind the keys typed before the switch, which are for the text this one brings.
      * Blocking RPC: input thread.
+     *
+     * <p>At {@code Esc} Neovim has got the text typed in the insert already, as keys, though the editor's
+     * record still says that it lacks those lines. So until the write none of its lines has a place.
      */
     void pushNow() {
         UnattachedDocumentSync sync = current();
         if (sync.neovimLacksAChange()) {
+            onUi(sync::neovimTextUnknown);
             sync.push();
         }
     }
@@ -420,8 +535,16 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         if (snapshot == null) {
             return;
         }
+        boolean done = false;
         try {
-            if (session.setDocumentBufferLines(buffer, snapshot.lines())) {
+            Runnable written = () -> {
+                if (ui.isAvailable()) {
+                    ui.asyncExec(() -> written(snapshot.write())); // behind Neovim's changes from before it
+                }
+            };
+            done = session.setDocumentBufferLines(buffer, snapshot.lines(), written);
+            if (done) {
+                written.run(); // this thread may go on, and read the next push, before the reader's has said it
                 pushedEdits = snapshot.edits();
                 // The buffer equals the document at this stamp: the next attach can skip its push.
                 buffer.markInSyncAt(snapshot.stamp());
@@ -437,6 +560,52 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             if (e instanceof TimeoutException && ++unansweredPushes < UNANSWERED_PUSHES) {
                 pushAgain(); // Neovim is busy, and gets this one later: maybe over a change of its own
             }
+        } finally {
+            if (!done) {
+                onUi(() -> notWritten(snapshot.write()));
+            }
+        }
+    }
+
+    /** Neovim has the lines {@code write} brought, and its changes from now on are of them. UI thread. */
+    private void written(Write write) {
+        if (held != null) {
+            held.add(() -> written(write)); // in order with the changes kept back
+            return;
+        }
+        if (movedTo != null) {
+            movedTo.written(write);
+            return;
+        }
+        if (write.answered) {
+            return;
+        }
+        write.answered = true;
+        if (onItsWay == write) {
+            onItsWay = null;
+            splitLines.clear(); // a line split meanwhile: the write brought Eclipse's lines
+        } else {
+            // A busy Neovim carries it out after the push gave up waiting (notWritten). It has the text of
+            // back then now, without what it changed since: its lines count again after another push. That one
+            // is queued already (pushAgain), or comes with the editor (attached), unless Neovim has kept
+            // silent too often.
+            neovimTextUnknown();
+        }
+    }
+
+    /**
+     * The push {@code write} failed: Neovim has the text from before it. Also when it did not answer in time:
+     * should it carry the write out later, {@link #written} hears of that, before any change made after it.
+     * UI thread.
+     */
+    private void notWritten(Write write) {
+        if (held != null) {
+            held.add(() -> notWritten(write));
+        } else if (movedTo != null) {
+            movedTo.notWritten(write);
+        } else if (onItsWay == write) {
+            onItsWay = null;
+            unpushed = write.before;
         }
     }
 
@@ -459,31 +628,44 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         });
     }
 
-    /** The document's lines, its modification stamp and {@link #eclipseEdits}, read together. */
-    private record Snapshot(List<String> lines, long stamp, long edits) {
+    /** The document's lines, its modification stamp and {@link #eclipseEdits}, read together, and the push that sends them. */
+    private record Snapshot(List<String> lines, long stamp, long edits, Write write) {
     }
 
-    /** The document's lines and stamp, read on the UI thread (see {@link BufferSynchronizer#pushDocumentToNeovim}). */
+    /**
+     * The document's lines and stamp, read on the UI thread (see {@link BufferSynchronizer#pushDocumentToNeovim});
+     * {@code null} when there is nothing to push: closed meanwhile, or changes are kept back ({@link #hold}).
+     */
     private Snapshot documentOnUi() {
-        if (ui.isUiThread()) {
-            return snapshot();
-        }
-        if (!ui.isAvailable()) {
-            return null;
-        }
         List<Snapshot> taken = new ArrayList<>(1);
-        ui.syncExec(() -> {
-            if (!closed) {
+        onUi(() -> {
+            pushSkipped |= held != null;
+            if (!closed && held == null) {
                 taken.add(snapshot());
             }
         });
         return taken.isEmpty() ? null : taken.get(0);
     }
 
+    /** Runs {@code work} on the UI thread and waits for it; not at all if the UI is gone. */
+    private void onUi(Runnable work) {
+        if (ui.isUiThread()) {
+            work.run();
+        } else if (ui.isAvailable()) {
+            ui.syncExec(work);
+        }
+    }
+
     private Snapshot snapshot() {
+        UnpushedEdits before = unpushed.copy();
+        if (!splitLines.isEmpty()) {
+            before.neovimUnknown(); // Neovim counts those lines otherwise, until the write
+        }
         splitLines.clear(); // Neovim gets the document's lines, split as Eclipse splits them
-        droppedOne = false;
-        return new Snapshot(FinalNewlines.linesToPush(document), BufferSynchronizer.stampOf(document), eclipseEdits);
+        unpushed.take();
+        onItsWay = new Write(before);
+        return new Snapshot(FinalNewlines.linesToPush(document), BufferSynchronizer.stampOf(document), eclipseEdits,
+                onItsWay);
     }
 
     private String describe() {

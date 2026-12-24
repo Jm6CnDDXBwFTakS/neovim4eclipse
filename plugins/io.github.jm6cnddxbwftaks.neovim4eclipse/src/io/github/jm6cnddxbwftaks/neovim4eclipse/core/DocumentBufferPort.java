@@ -33,11 +33,15 @@ public interface DocumentBufferPort {
      * ({@link LuaScripts#SET_DOCUMENT_LINES}). Blocking RPC: call on the session's
      * input thread, that is, from work given to {@link #runAsync}.
      *
+     * @param written run when Neovim's answer to the write arrives, also one that comes after this gave up
+     *                waiting, on the thread that delivers Neovim's changes: every change delivered before is
+     *                from before the write, every one after it was made to the written lines
+     *                ({@link BufferPort#setBufferLines}). Must not block
      * @return {@code false}, having done nothing, when the buffer does not exist in this session
      *         (never attached, wiped, or from a Neovim that was restarted) or has not been loaded:
      *         the next attach loads it
      */
-    boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines) throws Exception;
+    boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines, Runnable written) throws Exception;
 
     /**
      * Runs {@code work} on the input thread, after every key and command queued before it.

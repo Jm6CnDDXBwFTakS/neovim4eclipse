@@ -112,6 +112,12 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      */
     private volatile Object awaitedWrite;
     /**
+     * A push of only the changed lines ({@link #pushChangedLinesToNeovim}) has read them and is not over.
+     * Neovim's changes are applied meanwhile, but {@link #unpushed} has nothing of those lines any more, and
+     * Neovim may lack them: a {@link #handOverTo successor} must not take it that Neovim has them.
+     */
+    private volatile boolean changedLinesOnTheirWay;
+    /**
      * A change of Neovim's was dropped for {@link #awaitedWrite}: the push then finds a line that no
      * change of the document's explains, which is no drift to report ({@link TextRepairs}).
      */
@@ -128,50 +134,36 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         @Override
         public void documentAboutToBeChanged(DocumentEvent event) {
             eclipseEditing = !applyingRemote.get() && isPushingLocalChanges();
-            linesBeforeEdit = document.getNumberOfLines();
-            try {
-                int end = event.getOffset() + event.getLength();
-                firstEditedLine = document.getLineOfOffset(event.getOffset());
-                lineAfterEdit = document.getLineOfOffset(end);
-                if (applyingRemote.get() && changesWhileApplying > 0) {
-                    IRegion line = document.getLineInformation(firstEditedLine);
+            editedLines = EditedLines.of(document, event.getOffset(), event.getLength(), event.getText());
+            if (applyingRemote.get() && changesWhileApplying > 0) {
+                try {
+                    IRegion line = document.getLineInformation(editedLines.first());
                     // Read once for each line: a name may stand on a very long line many times.
-                    lineBeforeCopy = linkedCopies.isCopiedTo(firstEditedLine) ? null
+                    lineBeforeCopy = linkedCopies.isCopiedTo(editedLines.first()) ? null
                             : document.get(line.getOffset(), line.getLength());
                     copyColumn = event.getOffset() - line.getOffset();
+                } catch (BadLocationException e) {
+                    int lines = editedLines.linesBefore();
+                    editedLines = new EditedLines(0, lines, lines); // cannot tell where: every line
                 }
-                if (end != document.getLineOffset(lineAfterEdit) || !endsALine(event)) {
-                    lineAfterEdit++; // the edit reaches into this line
-                }
-            } catch (BadLocationException e) {
-                firstEditedLine = 0; // cannot tell where: every line
-                lineAfterEdit = linesBeforeEdit;
             }
-        }
-
-        /** Whether what is below the edit begins a line after it too: whole lines came or went. */
-        private boolean endsALine(DocumentEvent event) throws BadLocationException {
-            String text = event.getText();
-            return text == null || text.isEmpty()
-                    ? event.getOffset() == document.getLineOffset(firstEditedLine)
-                    : text.endsWith("\n");
         }
 
         @Override
         public void documentChanged(DocumentEvent event) {
             eclipseEditing = false;
-            int addedLines = document.getNumberOfLines() - linesBeforeEdit;
+            int addedLines = document.getNumberOfLines() - editedLines.linesBefore();
             if (applyingRemote.get() && changesWhileApplying > 0 && addedLines == 0
-                    && lineAfterEdit == firstEditedLine + 1) {
-                linkedCopies.copied(firstEditedLine, lineBeforeCopy, copyColumn, event.getLength(),
+                    && editedLines.after() == editedLines.first() + 1) {
+                linkedCopies.copied(editedLines.first(), lineBeforeCopy, copyColumn, event.getLength(),
                         event.getText() == null ? 0 : event.getText().length());
             } else if (!editKeepsCopies || changesWhileApplying > 0) {
-                linkedCopies.edited(firstEditedLine, lineAfterEdit, addedLines);
+                linkedCopies.edited(editedLines.first(), editedLines.after(), addedLines);
             }
             if (applyingRemote.get()) {
                 if (changesWhileApplying++ == 0) {
-                    unpushed.neovimEdited(lastRemoteLine, linesBeforeEdit, document.getNumberOfLines());
-                } else if (document.getNumberOfLines() != linesBeforeEdit) {
+                    unpushed.neovimEdited(lastRemoteLine, editedLines.linesBefore(), document.getNumberOfLines());
+                } else if (addedLines != 0) {
                     // Eclipse's reaction, pushed after it (applyChange). The copies a linked rename
                     // makes move no lines and are not recorded: Neovim's next keys are on the name
                     // too, and must reach it. Example: "~~" on the first of "foo = foo".
@@ -189,7 +181,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         }
 
         private void recordUnpushed() {
-            unpushed.edited(firstEditedLine, lineAfterEdit, linesBeforeEdit, document.getNumberOfLines());
+            unpushed.edited(editedLines.first(), editedLines.after(), editedLines.linesBefore(),
+                    document.getNumberOfLines());
         }
     };
     /**
@@ -207,9 +200,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     /** Eclipse is making a change that will be pushed ({@link #isEclipseEditing}). UI thread. */
     private boolean eclipseEditing;
     /** The edit {@link #localChangeListener} is told of, measured before it ({@link UnpushedEdits#edited}). */
-    private int firstEditedLine;
-    private int lineAfterEdit;
-    private int linesBeforeEdit;
+    private EditedLines editedLines;
     /** While a change of Neovim's is applied, the line after the ones it replaces ({@link UnpushedEdits#neovimEdited}). */
     private int lastRemoteLine;
 
@@ -291,7 +282,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * its way, or was in a push that failed. For the {@link #handOverTo successor}. UI thread.
      */
     UnattachedDocumentSync.NeovimText neovimText() {
-        if (awaitedWrite != null || neovimBehind) {
+        if (isPushUnsettled()) {
             return UnattachedDocumentSync.NeovimText.BEHIND;
         }
         if (!listening) {
@@ -301,6 +292,25 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         return unpushed.isEmpty() && linkedCopies.isEmpty() && splitLines.isEmpty()
                 ? UnattachedDocumentSync.NeovimText.CURRENT
                 : UnattachedDocumentSync.NeovimText.BEHIND;
+    }
+
+    /**
+     * Where Neovim's lines are in the document as this closes, for the {@link #handOverTo successor}: a
+     * change of Neovim's that comes after it finds its lines by them. None has a place, until the successor's
+     * push, where this object's other records would be needed to find it, nor where a push is on its way or
+     * failed: Neovim may carry that one out yet, and it takes out what Neovim changed meanwhile. UI thread.
+     */
+    private UnpushedEdits unsentEdits() {
+        UnpushedEdits edits = unpushed.copy();
+        if (isPushUnsettled() || !linkedCopies.isEmpty() || !splitLines.isEmpty()) {
+            edits.neovimUnknown();
+        }
+        return edits;
+    }
+
+    /** Whether Neovim may lack text that a push took from {@link #unpushed}: it is on its way, or it failed. */
+    private boolean isPushUnsettled() {
+        return awaitedWrite != null || changedLinesOnTheirWay || neovimBehind;
     }
 
     /**
@@ -720,6 +730,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 // The region holds every split line: Neovim's applied changes count among the
                 // changed lines, and a line above the region has the same number on both sides.
                 splitLines.clear();
+                changedLinesOnTheirWay = !region.isEmpty();
                 return new RegionPush(region, region.isEmpty() ? List.of() : linesOf(region.first(), region.end()),
                         takeUnsent());
             });
@@ -741,6 +752,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             // As for a failed whole push: Neovim may lack the typed lines, so its whole-buffer text
             // must not replace the document's, and the next push writes everything.
             pushFailed("the changed lines", push == null ? null : push.unsent(), e);
+        } finally {
+            changedLinesOnTheirWay = false; // after neovimBehind says how it ended
         }
     }
 
@@ -1321,7 +1334,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             if (next != null) {
                 // First: from then on the session sends Neovim's changes there, and one that still comes
                 // here finds the successor ready for it (passOn).
-                next.detach(neovimText());
+                next.detach(neovimText(), unsentEdits());
             }
         } finally {
             closed = true;

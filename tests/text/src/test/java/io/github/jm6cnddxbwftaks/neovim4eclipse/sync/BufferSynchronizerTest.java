@@ -85,6 +85,7 @@ class BufferSynchronizerTest {
         @Override
         public boolean setBufferRegion(int first, int unchangedAtEnd, List<String> lines) {
             if (regionsFail) {
+                beforeFailure.run();
                 throw new IllegalStateException("Neovim did not answer");
             }
             if (!regionsAccepted) {

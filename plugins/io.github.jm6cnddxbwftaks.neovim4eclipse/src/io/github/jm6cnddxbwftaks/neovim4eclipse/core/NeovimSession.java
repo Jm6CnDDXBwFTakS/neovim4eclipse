@@ -1555,15 +1555,20 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         submit("forget the Ctrl-O trail", Level.FINE, () -> await(api.execLua(LuaScripts.HISTORY_FORGET, List.of())));
     }
 
-    @Override
+    /** {@link #setDocumentBufferLines(DocumentBuffer, List, Runnable)} for a caller that need not know when it is written. */
     public boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines) throws Exception {
+        return setDocumentBufferLines(buffer, lines, () -> { });
+    }
+
+    @Override
+    public boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines, Runnable written) throws Exception {
         Handle handle = buffers.handleOf(buffer);
         if (handle == null || !buffer.loaded) {
             return false;
         }
         // Read, compared and set in one script, which marks its own echo (see SET_DOCUMENT_LINES).
         Object outcome = await(api.execLua(LuaScripts.SET_DOCUMENT_LINES,
-                List.of(String.valueOf(buffer.bufnr), List.copyOf(lines))));
+                List.of(String.valueOf(buffer.bufnr), List.copyOf(lines)), written));
         if ("gone".equals(outcome)) {
             return false; // wiped in Neovim meanwhile
         }

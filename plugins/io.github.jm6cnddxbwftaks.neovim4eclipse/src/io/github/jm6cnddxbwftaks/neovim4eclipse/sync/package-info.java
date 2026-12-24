@@ -15,7 +15,8 @@
  * {@link io.github.jm6cnddxbwftaks.neovim4eclipse.sync.UnattachedDocumentSync}, both ways, so that
  * {@code :bufdo} reaches every open file and a refactoring reaches every buffer. Both ask
  * {@link io.github.jm6cnddxbwftaks.neovim4eclipse.sync.FinalNewlines} whether a document's last line
- * break is a final newline, which its text alone cannot tell.
+ * break is a final newline, which its text alone cannot tell. Both find the lines a change of Neovim's belongs
+ * to beside Eclipse's own edits with {@code util/UnpushedEdits}, told of each edit by {@code EditedLines}.
  *
  * <p>A push that finds Neovim's buffer different in a line no recorded change explains has repaired
  * a drift between the two copies; {@link io.github.jm6cnddxbwftaks.neovim4eclipse.sync.TextRepairs}
