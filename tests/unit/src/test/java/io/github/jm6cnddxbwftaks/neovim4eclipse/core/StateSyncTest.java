@@ -98,9 +98,10 @@ class StateSyncTest {
         }
 
         @Override
-        public void bufferChange(BufferChange change) {
+        public boolean bufferChange(BufferChange change) {
             heard.add("buffer " + change.firstLine() + ".." + change.lastLine() + " " + change.newLines());
             changes.add(change);
+            return true;
         }
     }
 

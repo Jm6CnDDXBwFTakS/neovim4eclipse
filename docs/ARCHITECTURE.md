@@ -254,7 +254,12 @@ change Eclipse makes to the document is pushed to its buffer (`setDocumentBuffer
 echo of its own write). While the document is attached, `BufferSynchronizer` does the pushing. As the
 editor lets go, it hands over (`BufferSynchronizer.handOverTo`): it says what Neovim has of Eclipse's
 changes, and passes on a change of Neovim's that was still on its way (`dd`, then at once another
-editor). On detach, one push leaves the buffer equal to the document, and records the document's modification
+editor). A change that nobody heard, since the editor stopped listening right after it was chosen, goes
+to the document as well (`core/ChangeRoute`). And a push of the editor's that comes to run after it
+closed is made by the document's sync in its place (`UnattachedDocumentSync.pushNow`), so before the
+keys queued behind it. Example: Eclipse adds a line, `x`, another editor, all in one go: typed on the
+text without that line, the `x` would report its changed line under an old number, over another line of
+the document. On detach, one push leaves the buffer equal to the document, and records the document's modification
 stamp in its `DocumentBuffer`. Any line event Neovim sends for the buffer clears it; an attach whose
 document still has that stamp skips its push (`DocumentPush`), so switching back to an unchanged
 editor reads neither the whole document nor the whole buffer. Both sides changing the same document at once
@@ -2150,6 +2155,7 @@ reason is gone.
 | The status bar's labels: mode texts, widths, the cap, which parts show | `util/ModeLabels`, `util/StatusBarWidths`, `util/StatusItem`, `editor/StatusBarLabels`, `editor/ModeStatusContribution` | `ModeLabelsTest`, `StatusBarWidthsTest`, `StatusItemTest`, `tests/swt` `StatusBarLabelsTest`, `state_snapshot_spec.lua`, UI `StatusBarEndToEndTest` |
 | Ordered RPC thread | `core/InputThread` | `InputThreadTest` |
 | Typed `:` commands and searches, `:normal!` | `core/CommandRunner` (Neovim seen through `CommandRunner.Neovim`) | `CommandRunnerTest` (fake: order of calls, timeout) |
+| Whether a change of Neovim's goes to the attached editor or to its document, also as the editor lets go | `core/ChangeRoute` | `ChangeRouteTest` |
 | A macro's line events, held back until Neovim answers with the lines, and which lines they changed | `core/HeldPlaybacks`, `core/HeldChanges` | `HeldPlaybacksTest`, `HeldChangesTest` |
 | Mode, cursor and typing state; reading it from Neovim and publishing it | `core/StateSync` (Neovim seen through `StateSync.Neovim`, listeners through `StateSync.Listeners`) | `StateSyncTest` (fake: blocked gate, unattached buffer, visual selection, when Eclipse may type, suppressed events) |
 | Session listeners (mode, buffer change, cursor, selection, IDE action) | `core/SessionEvents` (on `core/ListenerList`) | `SessionEventsTest`, `ListenerListTest` |

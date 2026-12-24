@@ -87,7 +87,8 @@ final class StateSync {
 
         void selection(VisualSelection selection);
 
-        void bufferChange(BufferChange change);
+        /** @return whether anybody was listening ({@link ChangeRoute}) */
+        boolean bufferChange(BufferChange change);
 
         /**
          * The closed folds of the attached buffer, after each key (and after a fold reopen, which
@@ -490,20 +491,28 @@ final class StateSync {
         listeners.cursor(pos);
     }
 
-    /** Tells the listeners what a macro changed ({@link HeldPlaybacks}). Reader thread. */
-    void dispatchPlayback(BufferChange change) {
-        listeners.bufferChange(change);
+    /**
+     * Tells the listeners what a macro changed ({@link HeldPlaybacks}). Reader thread.
+     *
+     * @return whether anybody was listening
+     */
+    boolean dispatchPlayback(BufferChange change) {
+        return listeners.bufferChange(change);
     }
 
-    void dispatchBufferChange(int firstLine, int lastLine, List<String> newLines) {
-        dispatchBufferChange(firstLine, lastLine, newLines, null);
+    /** @return whether anybody was listening, or the change is meant for nobody */
+    boolean dispatchBufferChange(int firstLine, int lastLine, List<String> newLines) {
+        return dispatchBufferChange(firstLine, lastLine, newLines, null);
     }
 
-    /** @param afterApply run by the editor once it applied the change, or {@code null} */
-    void dispatchBufferChange(int firstLine, int lastLine, List<String> newLines, Runnable afterApply) {
+    /**
+     * @param afterApply run by the editor once it applied the change, or {@code null}
+     * @return as {@link #dispatchBufferChange(int, int, List)}
+     */
+    boolean dispatchBufferChange(int firstLine, int lastLine, List<String> newLines, Runnable afterApply) {
         if (suppressBufferEvents) {
-            return;
+            return true;
         }
-        listeners.bufferChange(new BufferChange(firstLine, lastLine, newLines, afterApply));
+        return listeners.bufferChange(new BufferChange(firstLine, lastLine, newLines, afterApply));
     }
 }

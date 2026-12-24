@@ -219,9 +219,10 @@ class KeyInputTest {
         }
 
         @Override
-        public void bufferChange(BufferChange change) {
+        public boolean bufferChange(BufferChange change) {
             heard.add("buffer " + change.newLines());
             changes.add(change);
+            return true;
         }
     }
 

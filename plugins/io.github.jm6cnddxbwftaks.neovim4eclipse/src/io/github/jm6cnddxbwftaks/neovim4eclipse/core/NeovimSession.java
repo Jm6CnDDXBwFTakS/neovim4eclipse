@@ -2968,11 +2968,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      */
     private void deliverPlayback(int bufnr, List<String> lines) {
         BufferChange change = playbacks.end(bufnr, lines);
-        if (goesToAttachedEditor(bufnr)) {
-            state.dispatchPlayback(change);
-        } else if (change.asLines() != null) {
-            mirrorUnattached(bufnr, change);
-        }
+        ChangeRoute.deliver(() -> goesToAttachedEditor(bufnr), () -> state.dispatchPlayback(change), () -> {
+            if (change.asLines() != null) {
+                mirrorUnattached(bufnr, change);
+            }
+        });
     }
 
     /** Routes {@link NotificationBridge} events into this session. */
@@ -3002,11 +3002,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             if (playbacks.hold(bufnr, firstLine, lastLine, newLines.size())) {
                 return; // a macro's: comes with deliverPlayback
             }
-            if (goesToAttachedEditor(bufnr)) {
-                state.dispatchBufferChange(firstLine, lastLine, newLines);
-            } else {
-                mirrorUnattached(bufnr, new BufferChange(firstLine, lastLine, newLines));
-            }
+            ChangeRoute.deliver(() -> goesToAttachedEditor(bufnr),
+                    () -> state.dispatchBufferChange(firstLine, lastLine, newLines),
+                    () -> mirrorUnattached(bufnr, new BufferChange(firstLine, lastLine, newLines)));
         }
 
         @Override

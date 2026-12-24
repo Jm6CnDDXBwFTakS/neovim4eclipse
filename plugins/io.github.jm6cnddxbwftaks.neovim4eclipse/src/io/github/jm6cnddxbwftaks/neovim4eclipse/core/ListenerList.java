@@ -42,13 +42,17 @@ final class ListenerList<T> {
         listeners.remove(listener);
     }
 
-    void fire(T value) {
+    /** @return whether there was a listener to tell; one that is removed meanwhile may count, but was then told */
+    boolean fire(T value) {
+        boolean told = false;
         for (Consumer<T> listener : listeners) {
+            told = true;
             try {
                 listener.accept(value);
             } catch (Exception e) {
                 LOG.log(failureLevel, name + " listener failed", e);
             }
         }
+        return told;
     }
 }

@@ -71,8 +71,8 @@ final class SessionEvents implements StateSync.Listeners {
     }
 
     @Override
-    public void bufferChange(BufferChange change) {
-        bufferChangeListeners.fire(change);
+    public boolean bufferChange(BufferChange change) {
+        return bufferChangeListeners.fire(change);
     }
 
     @Override
