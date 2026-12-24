@@ -583,10 +583,12 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         LOG.log(failedBefore ? Level.FINE : Level.SEVERE, "Failed to push " + what + " to Neovim", e);
         failedBefore = true;
         neovimBehind = true;
-        putBack(unsent);
         onUi(() -> {
+            // In one step, so that every change of Neovim's comes before it (dropped, and seen below) or
+            // after it (judged by the record put back here).
+            putBack(unsent);
             changedLines.forget();
-            awaitedWrite = null; // from here on a change of Neovim's is judged by the record, not dropped
+            awaitedWrite = null;
             if (droppedForWrite || !pushedOnce) {
                 unpushed.neovimUnknown();
             }
@@ -618,7 +620,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     /**
      * Neovim has the lines of the whole push {@code write}: its changes from now on are of those
      * lines, and are applied. Once for each push (the second call finds it done), and not for one that
-     * gave up waiting. On the thread that delivers Neovim's changes, in order with them.
+     * gave up waiting or was refused ({@link BufferPort#setBufferLines}). On the thread that delivers Neovim's changes, in order with them.
      */
     private synchronized void written(Object write) {
         if (awaitedWrite == write) {

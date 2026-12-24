@@ -22,7 +22,8 @@ public interface RpcRequests {
     CompletableFuture<Object> request(String method, Object... params);
 
     /**
-     * {@link #request(String, Object...)}, and runs {@code answered} once the answer is here.
+     * {@link #request(String, Object...)}, and runs {@code answered} once the answer is here,
+     * unless the request failed.
      * {@link RpcChannel} runs it before it reads Neovim's next message; this default, for the
      * tests' lambdas, promises no order.
      *
@@ -30,7 +31,7 @@ public interface RpcRequests {
      */
     default CompletableFuture<Object> request(Runnable answered, String method, Object... params) {
         CompletableFuture<Object> answer = request(method, params);
-        answer.whenComplete((result, failure) -> answered.run());
+        answer.thenRun(answered);
         return answer;
     }
 }

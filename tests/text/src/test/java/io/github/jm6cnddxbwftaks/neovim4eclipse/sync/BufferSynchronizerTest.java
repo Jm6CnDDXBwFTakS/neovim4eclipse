@@ -1232,6 +1232,7 @@ class BufferSynchronizerTest {
         sync.checkAfterSaveAsync(() -> true);
         failPush("whole");
         neovim.neovimChanged(new BufferChange(0, -1, List.of("alpha", "gamma", "delta"))); // @q: dd on "beta"
+        assertEquals(1, neovim.queued.size(), "the skipped text asks for a push");
         neovim.neovimChanged(new BufferChange(1, 2, List.of())); // dd on "gamma"
         assertEquals("alpha\nbeta\ngamma\ndelta\n", document.get());
         neovim.runQueued();
@@ -1470,6 +1471,73 @@ class BufferSynchronizerTest {
         failPush("whole");
         neovim.neovimChanged(new BufferChange(2, 3, List.of())); // dd on "beta", Neovim's line 2
         assertEquals("ALPHA\nbeta\ngamma\n", document.get());
+    }
+
+    /**
+     * A plug-in's change reaches the UI thread right behind the step that records the failed push, while
+     * the input thread has more to do. It is above Eclipse's edit, so it has a place and is applied.
+     */
+    @Test
+    void aChangeRightAfterAPushFailedIsApplied() throws Exception {
+        IDocument doc = new Document("alpha\nbeta\n");
+        List<Runnable> afterFailure = new ArrayList<>();
+        FakeBufferPort port = new FakeBufferPort();
+        UiExecutor ui = new UiExecutor() {
+            private boolean inStep;
+
+            @Override
+            public boolean isAvailable() {
+                return true;
+            }
+
+            @Override
+            public boolean isUiThread() {
+                return inStep;
+            }
+
+            @Override
+            public void asyncExec(Runnable work) {
+                syncExec(work);
+            }
+
+            @Override
+            public void syncExec(Runnable work) {
+                inStep = true;
+                work.run();
+                inStep = false;
+                List<Runnable> next = List.copyOf(afterFailure);
+                afterFailure.clear();
+                next.forEach(Runnable::run);
+            }
+        };
+        try (BufferSynchronizer sync = new BufferSynchronizer(doc, port, ui);
+                ExpectedLog log = ExpectedLog.of(BufferSynchronizer.class)) {
+            sync.pushDocumentToNeovim();
+            sync.pushLocalChanges(() -> true, null);
+            doc.replace(doc.getLength(), 0, "gamma\n");
+            port.duringPush = () -> {
+                afterFailure.add(() -> port.neovimChanged(new BufferChange(0, 1, List.of("ALPHA"))));
+                throw new IllegalStateException("Neovim did not answer in time (expected by the test)");
+            };
+            port.runQueued();
+            log.assertLogged(Level.SEVERE, "Failed to push");
+            assertEquals("ALPHA\nbeta\ngamma\n", doc.get());
+        }
+    }
+
+    /**
+     * A document too long to compare: coming back to it pushes nothing, so what a push failed to send is
+     * still unsent, and {@code dd} on "beta" (Neovim's line 1 or 2) must not delete another line.
+     */
+    @Test
+    void comingBackToAVeryLongDocumentKeepsWhatAFailedPushLeft() throws Exception {
+        startComparedWhole("alpha\nbeta\n" + "x\n".repeat(ChangedLines.CHECK_WHOLE_UP_TO_LINES));
+        sync.pushLocalChanges(() -> true, null);
+        document.replace(0, 0, "top\n");
+        failPush("whole");
+        sync.checkDocumentAgainstNeovim();
+        neovim.neovimChanged(new BufferChange(1, 2, List.of()));
+        assertEquals("top\nalpha\nbeta\nx\n", document.get(0, 17));
     }
 
     /** Runs the queued push, or one of the changed lines ({@code "part"}, {@code "refused part"}), which fails. */

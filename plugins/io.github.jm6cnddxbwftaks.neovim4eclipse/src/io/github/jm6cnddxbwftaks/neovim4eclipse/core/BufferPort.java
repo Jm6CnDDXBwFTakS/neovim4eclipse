@@ -24,7 +24,9 @@ public interface BufferPort {
      * @param written run when Neovim's answer to the write arrives, on the thread that delivers its
      *                changes ({@link #addBufferChangeListener}): every change delivered before is
      *                from before the write (or its echo), every one after it was made to the
-     *                written lines. Must not block. Also run when Neovim refuses the write
+     *                written lines. Must not block. Not run when Neovim refuses the write
+     *                ({@code E565} while an {@code <expr>} mapping waits, say): the buffer then has
+     *                the lines from before, and this method throws
      * @return the buffer's lines as the push found them, for telling a repair from an ordinary push
      *         ({@code util/ChangedLines.Known}); {@code null} when the push loaded a new buffer, which
      *         had nothing to compare

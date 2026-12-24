@@ -159,14 +159,17 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
      * <p>Not the same as {@code thenRun} on the returned future: that is added after the request is
      * sent, so the answer, and more messages after it, may have been handled by then.
      *
-     * @param answered must not block or throw; also run when the request fails or is cancelled, then
-     *                 on whichever thread ends it
+     * @param answered must not block or throw. Not run when the request fails (Neovim refused it, the
+     *                 connection closed) or is cancelled: Neovim then did not do what was asked, and the
+     *                 caller learns that from the future. Example: lines refused with {@code E565} are
+     *                 not in the buffer, so a line event right behind the refusal is still of the lines
+     *                 before
      */
     @Override
     public CompletableFuture<Object> request(Runnable answered, String method, Object... params) {
         long id = nextId.getAndIncrement() & 0xFFFF_FFFFL;
         CompletableFuture<Object> answer = new CompletableFuture<>();
-        answer.whenComplete((result, failure) -> answered.run()); // before the write: no answer can be earlier
+        answer.thenRun(answered); // added before the write: no answer can be earlier
         if (closed) {
             answer.completeExceptionally(closedException(method));
             return answer;

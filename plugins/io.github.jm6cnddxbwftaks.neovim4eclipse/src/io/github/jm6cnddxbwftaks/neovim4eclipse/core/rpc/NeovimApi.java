@@ -51,7 +51,7 @@ public interface NeovimApi {
      * messages, on the reader thread: what Neovim sent before the chunk ended is handled by then,
      * and nothing it sent later is ({@link RpcChannel#request(Runnable, String, Object...)}).
      *
-     * @param answered must not block or throw
+     * @param answered must not block or throw; not run when the chunk fails
      */
     CompletableFuture<Object> execLua(String code, List<?> args, Runnable answered);
 
