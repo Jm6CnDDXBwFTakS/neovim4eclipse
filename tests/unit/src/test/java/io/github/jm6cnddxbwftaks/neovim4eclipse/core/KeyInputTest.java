@@ -233,6 +233,7 @@ class KeyInputTest {
     /** The register being recorded into, as the state snapshot reports it ("" = not recording). */
     private String recording = "";
     private Runnable push = () -> nvim.calls.add("push document");
+    private Runnable view;
     private final StateSync state = new StateSync(nvim, editor, status, (winid, bufnr) -> bufnr == 1, this::modeChanged);
     private final KeyInput keys = new KeyInput(nvim, state, status, Duration.ofMillis(50));
 
@@ -242,15 +243,15 @@ class KeyInputTest {
     }
 
     private void leaveInsertMode(InsertReplay.SyncPoint sync, String key) throws Exception {
-        keys.leaveInsertMode(sync, key, push);
+        keys.leaveInsertMode(sync, key, new KeyInput.EditorSteps(push, view));
     }
 
     private void syncInsertThenInput(InsertReplay.SyncPoint sync, String key) throws Exception {
-        keys.syncInsertThenInput(sync, key, push);
+        keys.syncInsertThenInput(sync, key, new KeyInput.EditorSteps(push, view));
     }
 
     private void syncInsertThenComplete(InsertReplay.SyncPoint sync, String completionKeys) throws Exception {
-        keys.syncInsertThenComplete(sync, completionKeys, push);
+        keys.syncInsertThenComplete(sync, completionKeys, new KeyInput.EditorSteps(push, view));
     }
 
     private void type(String... sequence) throws Exception {
@@ -535,7 +536,7 @@ class KeyInputTest {
      */
     @Test
     void atEscTheViewStepRunsOnceNeovimHandledTheEsc() throws Exception {
-        keys.setLeaveInsertView(() -> nvim.calls.add("view"));
+        view = () -> nvim.calls.add("view");
 
         leaveInsertMode(new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("abc"), 1, 0), 1, 3), "<Esc>");
 
@@ -634,7 +635,7 @@ class KeyInputTest {
     void aSyncPointHandsTheTypedTextOverThenSendsTheKeyInTheSameInsert() throws Exception {
         nvim.mode = new Mode("i", false);
         nvim.keyWithLineEvent = "foo bar"; // the re-typing's echo: Eclipse has that text already
-        keys.setLeaveInsertView(() -> nvim.calls.add("view"));
+        view = () -> nvim.calls.add("view");
         InsertReplay.Plan typed = new InsertReplay.Plan(List.of("foo bar"), 1, 2);
 
         syncInsertThenInput(new InsertReplay.SyncPoint(typed, 1, 9), "<C-w>");

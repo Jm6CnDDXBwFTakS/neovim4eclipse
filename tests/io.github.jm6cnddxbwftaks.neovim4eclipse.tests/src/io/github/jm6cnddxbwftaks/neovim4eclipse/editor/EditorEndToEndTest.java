@@ -1615,11 +1615,7 @@ class EditorEndToEndTest extends EndToEndTestBase {
      */
     private void typeThenLeaveWhileNeovimIsBusy(String text, String keys, ITextEditor next) throws Exception {
         typeThenWhileNeovimIsBusy(text, keys, () -> {
-            page().activate(next);
-            waitUntil("the next editor to attach", TIMEOUT_MS, () -> { // not waitForAttach: it waits for Neovim too
-                NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
-                return c != null && c.getEditor() == next;
-            });
+            activateWhileNeovimIsBusy(next);
         });
     }
 
@@ -1638,14 +1634,7 @@ class EditorEndToEndTest extends EndToEndTestBase {
         type(widget, "ggo");
         waitUntil("Eclipse types", TIMEOUT_MS, session::isEclipseTypingReady);
         type(widget, text);
-        CountDownLatch busy = new CountDownLatch(1);
-        session.runAsync("a long piece of work", () -> {
-            try {
-                busy.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
+        CountDownLatch busy = keepNeovimBusy();
         try {
             escape(widget);
             type(widget, keys);

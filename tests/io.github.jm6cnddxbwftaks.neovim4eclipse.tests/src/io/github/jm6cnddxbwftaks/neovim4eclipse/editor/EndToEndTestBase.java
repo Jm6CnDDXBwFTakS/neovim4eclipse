@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.lang.reflect.Method;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 
@@ -711,6 +712,31 @@ abstract class EndToEndTestBase {
             return c != null && c.getEditor() == target && !c.isClosed();
         });
         settle();
+    }
+
+    /**
+     * Neovim gets no key and no push from now on, as if a plug-in kept it busy, until the test counts the
+     * latch down (in a {@code finally}). Until then nothing may wait for Neovim ({@link #settle}).
+     */
+    CountDownLatch keepNeovimBusy() {
+        CountDownLatch busy = new CountDownLatch(1);
+        session.runAsync("a long piece of work", () -> {
+            try {
+                busy.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        return busy;
+    }
+
+    /** Activates {@code next} and waits until it is attached, but, unlike {@link #waitForAttach}, not for Neovim. */
+    void activateWhileNeovimIsBusy(ITextEditor next) {
+        page().activate(next);
+        waitUntil("the next editor to attach", TIMEOUT_MS, () -> {
+            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            return c != null && c.getEditor() == next;
+        });
     }
 
     /** Types one key at a time, letting each selection update reach the widget before the next key. */

@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.runtime.NullProgressMonitor;
@@ -80,6 +81,39 @@ class TwoEditorsEndToEndTest extends EndToEndTestBase {
         settle();
         assertEquals(secondWindow, currentWindow());
         assertEquals(true, SessionProbe.lua(session, "return vim.wo.list"), "kept in its window");
+        page().closeEditor(second, false);
+    }
+
+    /**
+     * Esc and {@code x} in the first editor, then the second one, scrolled far away, before Neovim gets to
+     * the keys. The {@code x} is for the first editor's line: the second one's view used to drag Neovim's
+     * cursor to the line it showed, and the {@code x} went there.
+     */
+    @Test
+    void escAndAKeyThenTheOtherEditorScrolledAwayChangeTheLineTypedOn() throws Exception {
+        StringBuilder lines = new StringBuilder();
+        for (int i = 1; i <= 300; i++) {
+            lines.append("line ").append(i).append('\n');
+        }
+        document.set(lines.toString());
+        ITextEditor second = openSecondEditor();
+        widgetOf(second).setTopIndex(200);
+        settle();
+        page().activate(editor);
+        waitForAttach(editor, "the first editor");
+        type(widget, "50GA");
+        waitUntil("Eclipse types", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, " NEW");
+        CountDownLatch busy = keepNeovimBusy();
+        try {
+            type(widget, "\u001b");
+            type(widget, "x");
+            activateWhileNeovimIsBusy(second);
+        } finally {
+            busy.countDown();
+        }
+        settle();
+        assertEquals(lines.toString().replace("line 50\n", "line 50 NE\n"), document.get());
         page().closeEditor(second, false);
     }
 

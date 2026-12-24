@@ -268,6 +268,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private volatile Consumer<DocumentBuffer> reloadHandler;
     /** Pushes the attached editor's document before an insert ends; read only by {@link #handingOver}. */
     private volatile EditorPush leaveInsertPush;
+    /** Sends the attached editor's view as an insert ends, or {@code null}; read only by {@link #handingOver}. */
+    private volatile Runnable leaveInsertView;
     /** Answers a command Neovim waits for; see {@link #setCommandWaitHandler}. */
     private volatile CommandWaitHandler commandWaitHandler;
     /** Saves a document when Neovim writes its buffer; see {@link #setWriteHandler}. */
@@ -889,10 +891,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /**
      * Runs at Esc on the input thread once Neovim's cursor is final, before Neovim's state is read:
-     * the editor sends its view ({@link #leaveInsertTopLine}). {@code null} for none.
+     * the editor sends its view ({@link #leaveInsertTopLine}). A key keeps the view that is set when it is
+     * pressed ({@link #handingOver}). {@code null} for none.
      */
     public void setLeaveInsertView(Runnable view) {
-        keyInput.setLeaveInsertView(view);
+        this.leaveInsertView = view;
     }
 
     /** Register being recorded into, or "" when not recording. */
@@ -2606,7 +2609,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      */
     @Override
     public void leaveInsertModeAsync(InsertReplay.SyncPoint sync, String key) {
-        handOver("leave insert mode", push -> keyInput.leaveInsertMode(sync, key, push));
+        handOver("leave insert mode", editor -> keyInput.leaveInsertMode(sync, key, editor));
     }
 
     /**
@@ -2618,7 +2621,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * @param sync what to hand over, or {@code null} for nothing but the document
      */
     public void syncInsertThenInputAsync(InsertReplay.SyncPoint sync, String key) {
-        handOver(key + " after the typed text", push -> keyInput.syncInsertThenInput(sync, key, push));
+        handOver(key + " after the typed text", editor -> keyInput.syncInsertThenInput(sync, key, editor));
     }
 
     /**
@@ -2630,7 +2633,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     @Override
     public void completeInNeovimAsync(InsertReplay.SyncPoint sync, String keys) {
         keyInput.handOverCompletion(task -> submitPastHeld(keys + " (completion) after the typed text", Level.WARNING, task),
-                handingOver(push -> keyInput.syncInsertThenComplete(sync, keys, push)));
+                handingOver(editor -> keyInput.syncInsertThenComplete(sync, keys, editor)));
     }
 
     /**
@@ -2758,10 +2761,10 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         keyInput.handOver(task -> submitPastHeld(what, Level.WARNING, task), handingOver(work));
     }
 
-    /** What Esc or a sync point does on the input thread, given the push of the editor it was pressed in. */
+    /** What Esc or a sync point does on the input thread, given the steps of the editor it was pressed in. */
     @FunctionalInterface
     private interface HandOver {
-        void run(Runnable push) throws Exception;
+        void run(KeyInput.EditorSteps editor) throws Exception;
     }
 
     /**
@@ -2773,14 +2776,21 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      *
      * <p>If the editor attached by then shows the same buffer, the push is its own: after a rename or a
      * Save As the buffer has a new document and a new push, and the old one, whose document no editor
-     * shows any more, does nothing. UI thread.
+     * shows any more, does nothing.
+     *
+     * <p>The view is always the one of the editor the key was pressed in, which sends nothing once it has
+     * closed. Two editors can show one buffer (Window › Editor › Clone), each with a scroll position of its
+     * own. Example: a word typed on line 50 in the first, Esc, {@code x}, and the second activated at
+     * once, scrolled to line 200: with the second's view, Neovim's cursor was dragged there and the
+     * {@code x} deleted a character on line 200. UI thread.
      */
     private InputThread.Task handingOver(HandOver work) {
         EditorPush pressedIn = leaveInsertPush;
+        Runnable view = leaveInsertView;
         return () -> {
             EditorPush now = leaveInsertPush;
             EditorPush ofItsBuffer = pressedIn != null && now.buffer() == pressedIn.buffer() ? now : pressedIn;
-            work.run(ofItsBuffer == null ? null : ofItsBuffer.push());
+            work.run(new KeyInput.EditorSteps(ofItsBuffer == null ? null : ofItsBuffer.push(), view));
         };
     }
 
