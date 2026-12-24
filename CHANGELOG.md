@@ -20,6 +20,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - For contributors: `LikeCi` without options now runs what `--all` ran, and `--ci-only` runs only CI's
   test groups, as `LikeCi` without options did. `--all` is gone, and Maven's profile `-Pall` is now
   `-PbeforePush`: other switches add tests that neither name covered (`--download`, `--clipboard`).
+- For contributors: a Maven profile that does not exist (`-Pall`, a misspelled `-Pintegraton`) stops the
+  build. Maven only warned, and the build passed without that profile's tests.
 
 ### Fixed
 

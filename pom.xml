@@ -384,6 +384,31 @@
         <groupId>org.eclipse.tycho</groupId>
         <artifactId>target-platform-configuration</artifactId>
       </plugin>
+      <!-- An unknown profile stops the build. Maven itself only warns and builds without it, so
+           "verify" with a misspelled or renamed profile would run no UI or integration test and still
+           pass. Example: -Pintegraton fails with "The requested profile doesn't exist: integraton".
+           The rule looks in the POMs of the modules being built, their parents and your
+           settings.xml: -Pui with "-f tests/unit/pom.xml" fails too, since that module has no such
+           profile. Every module inherits it. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>known-profiles</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requireProfileIdsExist>
+                  <message>Unknown -P profile, so the tests it stands for would not run. CONTRIBUTING.md, "Build and test", lists the profiles.</message>
+                </requireProfileIdsExist>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
     </plugins>
   </build>
 

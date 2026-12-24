@@ -26,9 +26,12 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.RepositoryFiles;
 import release.LocalTests;
 
 /**
- * {@code releng/tools/ci/LikeCi.java} runs on a developer's machine what the Build workflow runs on
- * GitHub, which is its whole point: when one changes and the other does not, a local run no
- * longer predicts CI. So the workflow must still contain LikeCi's commands, word for word.
+ * {@code releng/tools/ci/LikeCi.java} runs the tests on a developer's machine the way the Build
+ * workflow runs them on GitHub, which is its whole point: when one changes and the other does not, a
+ * local run no longer predicts CI. So the workflow must still contain, word for word, the commands
+ * both run: the Maven commands of {@code --ci-only}, the Neovim install, the shell scripts' lint and
+ * the text stack's print. Without {@code --ci-only} LikeCi runs two test groups more
+ * ({@link LikeCi#BEFORE_PUSH}), which the workflow does not have.
  */
 class LikeCiTest {
 
@@ -45,6 +48,11 @@ class LikeCiTest {
     private static String buildYml() throws IOException {
         // Folded YAML lines (run: >) are joined with single spaces, as the runner sees them.
         return Files.readString(root().resolve(".github/workflows/build.yml")).replaceAll("\\s*\\n\\s*", " ");
+    }
+
+    /** A POM without its comments (a profile in a comment does not exist) and without white space between tags. */
+    private static String pom(String path) throws IOException {
+        return Files.readString(root().resolve(path)).replaceAll("(?s)<!--.*?-->", "").replaceAll(">\\s+", ">").replaceAll("\\s+<", "<");
     }
 
     @Test
@@ -126,9 +134,9 @@ class LikeCiTest {
     }
 
     /**
-     * Each profile LikeCi names is in the POMs that use it. Maven only warns about one it does not
-     * know and builds without it, so after a rename in one place the run would pass with most tests
-     * left out. Example: {@code -PbeforePush} without that profile runs no UI test.
+     * Each profile LikeCi names is in every POM that needs it. The root POM's rule against unknown
+     * profiles (next test) is content when one module has it, so {@code beforePush} renamed in the UI
+     * tests' POM alone would leave those tests out of a run that passes.
      */
     @Test
     void theProfilesLikeCiNamesExist() throws IOException {
@@ -141,10 +149,48 @@ class LikeCiTest {
             Matcher profile = Pattern.compile("-P(\\w+)").matcher(run.getKey());
             assertTrue(profile.find(), "no profile in: " + run.getKey());
             for (String pom : run.getValue()) {
-                assertTrue(Files.readString(root().resolve(pom)).contains("<id>" + profile.group(1) + "</id>"),
+                assertTrue(pom(pom).contains("<profile><id>" + profile.group(1) + "</id>"),
                         pom + " has no profile " + profile.group(1) + ", which LikeCi runs: " + run.getKey());
             }
         }
+    }
+
+    /**
+     * The root POM refuses a profile that does not exist, in every module (they inherit it). Maven
+     * only warns: without the rule, {@code ./mvnw verify} with a misspelled profile runs no UI test
+     * and passes. The whole block is compared, not the rule's name looked for, since many small
+     * additions turn it off and leave the name there: {@code <phase>none</phase>}, {@code
+     * <level>WARN</level>}, {@code <inherited>false</inherited>}. For the same reason no other POM
+     * may name the execution (it would change the inherited one), no POM may set the Enforcer's
+     * properties, and each configures the Enforcer only inside an execution of its own. Example:
+     * {@code <skip>} beside {@code <executions>} instead of in one skips the inherited rule too.
+     */
+    @Test
+    void theBuildRefusesAnUnknownProfile() throws IOException {
+        String rootPom = pom("pom.xml").replaceAll("<message>[^<]*</message>", "");
+        // The main build's own plug-ins: not those a <profile> further down would add only when it is on.
+        String active = rootPom.substring(rootPom.indexOf("</pluginManagement>"), rootPom.indexOf("</build>"));
+        String rule = "<plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-enforcer-plugin</artifactId>"
+                + "<executions><execution><id>known-profiles</id><goals><goal>enforce</goal></goals>"
+                + "<configuration><rules><requireProfileIdsExist></requireProfileIdsExist></rules></configuration>"
+                + "</execution></executions></plugin>";
+        assertTrue(active.contains(rule), "pom.xml no longer has, as an active plug-in and with nothing added: " + rule);
+
+        List<Path> poms = RepositoryFiles.paths(root()).stream().filter(f -> f.getFileName().toString().equals("pom.xml")).toList();
+        assertTrue(poms.size() > 5, "the modules' POMs are found: " + poms);
+        Pattern forEveryExecution = Pattern.compile("(?s)<artifactId>maven-enforcer-plugin</artifactId>(?:(?!</plugin>).)*<configuration");
+        List<Path> naming = new ArrayList<>();
+        for (Path file : poms) {
+            String text = pom(root().relativize(file).toString());
+            assertFalse(text.contains("enforcer.skip") || text.contains("enforcer.fail"), file + " turns the Enforcer's rules off");
+            String outsideExecutions = text.replaceAll("(?s)<execution>.*?</execution>", "");
+            assertFalse(forEveryExecution.matcher(outsideExecutions).find(), file + " configures the Enforcer for every execution, known-profiles too");
+            if (text.contains("known-profiles")) {
+                naming.add(root().relativize(file));
+            }
+        }
+        assertEquals(List.of(Path.of("pom.xml")), naming, "only the root POM has the execution");
+        assertFalse(Files.readString(root().resolve(".mvn/maven.config")).contains("enforcer."), ".mvn/maven.config changes the Enforcer");
     }
 
     /**
@@ -156,7 +202,7 @@ class LikeCiTest {
     void onlyTheNetworkProfileRunsTheDownloadTest() throws Exception {
         Tag tag = Class.forName("io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimDownloadLiveTest").getAnnotation(Tag.class);
         assertTrue(tag != null && tag.value().equals("network"), "NeovimDownloadLiveTest has lost its tag: " + tag);
-        String pom = Files.readString(root().resolve("tests/unit/pom.xml")).replaceAll("(?s)<!--.*?-->", "");
+        String pom = pom("tests/unit/pom.xml");
         int own = pom.indexOf("<id>network</id>");
         assertTrue(own >= 0 && LikeCi.DOWNLOAD.endsWith("-Pnetwork"), "LikeCi runs a profile tests/unit/pom.xml has");
         int ownEnd = pom.indexOf("</profile>", own);

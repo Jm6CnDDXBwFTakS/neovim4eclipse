@@ -77,6 +77,11 @@ xvfb-run -a ./mvnw verify -PbeforePush -Dnvim.path=...   # the groups LikeCi run
 taskset -c 0,1 ./mvnw verify -Pui               # any of these on two cores, as a CI runner (Linux; Windows and macOS below)
 ```
 
+**An unknown profile fails.** `-P` with a name that neither the modules being built, their parent
+POMs nor your `settings.xml` have stops the build at its start ("The requested profile doesn't
+exist: ..."), by a rule in the root `pom.xml`. Maven alone only warns and leaves the profile's tests
+out, so a misspelled `-Pintegraton` would pass without running them.
+
 **Downloads during a build.** `.mvn/maven.config` (it can hold no comments, so the reason is here)
 raises Maven's retries of a failed artifact download from 3 to 5
 (`aether.transport.http.retryHandler.count`): one dropped connection to Maven Central should not
