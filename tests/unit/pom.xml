@@ -30,7 +30,7 @@
     <!-- Same Java release as the plug-in (root pom.xml). -->
     <maven.compiler.release>${java.release}</maven.compiler.release>
     <!-- Whether the run may go without -Dnvim.path: yes, unless a profile that starts Neovim is on
-         (integration, timeoutReliant, all), which sets it to ${skipTests}. -->
+         (integration, timeoutReliant, beforePush), which sets it to ${skipTests}. -->
     <nvim.optional>true</nvim.optional>
     <!-- -DskipTests sets it to true, and with it nvim.optional in those profiles. -->
     <skipTests>false</skipTests>
@@ -269,18 +269,18 @@
         </plugins>
       </build>
     </profile>
-    <!-- ./mvnw verify -Pall (from the top, with the UI tests too) or
-         ./mvnw test -f tests/unit/pom.xml -Pall -Dnvim.path=...: every test of this module in one
+    <!-- ./mvnw verify -PbeforePush (from the top, with the UI tests too) or
+         ./mvnw test -f tests/unit/pom.xml -PbeforePush -Dnvim.path=...: every test of this module in one
          run, the unit tests, the integration tests (real Neovim, Lua tests included) and the
          timeoutReliant ones, with one coverage report for them all; not the network one, which
          has a profile of its own below. -Pintegration,timeoutReliant would not add up: both set
          <groups>, and the last one wins. -->
     <profile>
-      <id>all</id>
+      <id>beforePush</id>
       <properties>
         <nvim.optional>${skipTests}</nvim.optional>
-        <jacoco.dataFile>${project.build.directory}/jacoco-all.exec</jacoco.dataFile>
-        <jacoco.reportDir>${project.build.directory}/site/jacoco-all</jacoco.reportDir>
+        <jacoco.dataFile>${project.build.directory}/jacoco-beforePush.exec</jacoco.dataFile>
+        <jacoco.reportDir>${project.build.directory}/site/jacoco-beforePush</jacoco.reportDir>
       </properties>
       <build>
         <plugins>
@@ -296,8 +296,8 @@
     </profile>
     <!-- ./mvnw test -f tests/unit/pom.xml -Pnetwork: only the test tagged "network"
          (NeovimDownloadLiveTest), which downloads the pinned Neovim from GitHub with Get Neovim's own
-         code, installs it and runs it. No other profile runs it, -Pall included: its answer changes
-         only with the pin or that code, and -Pall runs often, so each run would fetch the same
+         code, installs it and runs it. No other profile runs it, -PbeforePush included: its answer changes
+         only with the pin or that code, and -PbeforePush runs often, so each run would fetch the same
          archive from GitHub for nothing. LikeCi's download switch runs this, right before a
          release (CONTRIBUTING.md, "The download test"). It needs no -Dnvim.path: the Neovim it
          runs is the one it downloads. -->

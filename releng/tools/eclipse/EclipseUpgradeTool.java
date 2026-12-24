@@ -75,7 +75,7 @@ import common.VersionCopies;
  * it needs a newer Java (that upgrade is its own commit, first); read the eight test jars'
  * versions from its {@code plugins/} folder; set the entry's Java to the plug-in's; set {@code <eclipse-repo.url>} and those
  * {@code <eclipse.*.version>} properties, the first smoke entry, the {@code [eclipse.oldest]}
- * copies and the changelog; run every test ({@code LikeCi --all}) and install into the new oldest
+ * copies and the changelog; run every test ({@code LikeCi}) and install into the new oldest
  * and the newest Eclipse; commit.
  *
  * <p>Every step before the commit only reads, downloads into {@code .tool-cache/eclipse-upgrade/} or
@@ -290,7 +290,7 @@ public final class EclipseUpgradeTool {
                 "rewrite " + from.name() + " and " + from.number() + " to " + to.name() + " and " + to.number()
                         + " in " + files(names, numbers) + " (" + VersionCopies.FILE + ")",
                 Changelog.FILE + ", Unreleased, Changed: " + EclipseFiles.oldestEntry(from, to)));
-        plan.add(tests ? "java releng/tools/ci/LikeCi.java --all; install the built site into " + to + " and " + newest
+        plan.add(tests ? "java releng/tools/ci/LikeCi.java; install the built site into " + to + " and " + newest
                 : "no tests (--no-tests)");
         boolean committed = commit("Raise the oldest supported Eclipse from " + from + " to " + to + ", then commit", plan,
                 "Move the oldest supported Eclipse to " + to, () -> {
@@ -309,7 +309,7 @@ public final class EclipseUpgradeTool {
                     write(Changelog.FILE, Changelog.withChangedEntry(earlier.changelog(), EclipseFiles.oldestEntry(was, to)));
                     ok(Changelog.FILE + ": the entry under Unreleased, Changed");
                     if (tests) {
-                        if (shell.show(Shell.java("releng/tools/ci/LikeCi.java", "--all")) != 0) {
+                        if (shell.show(Shell.java("releng/tools/ci/LikeCi.java")) != 0) {
                             throw new ToolFailure("the tests failed against Eclipse " + to + " (see above)");
                         }
                         ok("every test passed against Eclipse " + to);
@@ -322,7 +322,7 @@ public final class EclipseUpgradeTool {
         }
         System.out.println();
         System.out.println("The plug-in now needs Eclipse " + to + " or newer. What stays yours:");
-        System.out.println("  - On macOS and Windows: java releng/tools/ci/LikeCi.java --all, then java " + TOOL + " smoke");
+        System.out.println("  - On macOS and Windows: java releng/tools/ci/LikeCi.java, then java " + TOOL + " smoke");
         System.out.println("  - The release notes: users of an older Eclipse keep their installed version and get no updates.");
         System.out.println("  - Remove each workaround for a release older than " + to.name() + ", in a commit of its own;");
         System.out.println("    and read the comments that name " + from.number() + " for one release only (4.34's eclipse.ini, Java 24).");

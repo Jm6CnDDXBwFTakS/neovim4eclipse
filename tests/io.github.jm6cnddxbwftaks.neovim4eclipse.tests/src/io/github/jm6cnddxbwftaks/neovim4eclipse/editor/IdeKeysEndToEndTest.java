@@ -53,7 +53,7 @@ class IdeKeysEndToEndTest extends EndToEndTestBase {
     /**
      * Whether the text editor offers Quick Fix, by Eclipse's own test (its Quick Fix action is enabled
      * only when the viewer can do it). It depends on the runtime: found 2026-10-29, a text editor can
-     * with the Java tools (-Pall) and cannot without them (-Pui, CI), most likely because the default
+     * with the Java tools (-PbeforePush) and cannot without them (-Pui, CI), most likely because the default
      * spelling engine, whose proposals are a text file's quick fixes, comes with {@code org.eclipse.jdt.ui}.
      */
     private static boolean quickFixOffered(ITextEditor in) {
@@ -103,7 +103,7 @@ class IdeKeysEndToEndTest extends EndToEndTestBase {
      * Visual {@code gra} runs Quick Fix with Neovim's visual selection as the editor's selection, so a
      * Quick Assist works on the selected text (Extract Local Variable, in Java). Seen from the
      * command's execution: the editor's selection when Quick Fix starts. Only where the text editor
-     * offers Quick Fix ({@link #quickFixOffered}: with the Java tools, -Pall).
+     * offers Quick Fix ({@link #quickFixOffered}: with the Java tools, -PbeforePush).
      */
     @Test
     void visualGraRunsQuickFixOnTheSelection() {

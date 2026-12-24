@@ -100,12 +100,12 @@ in) looks where Dependabot looks and commits what it would propose:
    the same as the copies in `plugins/.../licenses/` (else the diff is shown and the tool stops),
    and its POM must need no new jar at run time. Its commit adds a changelog line, since it ships
    inside the plug-in; the others change only the build.
-6. **Every test once**, after the last commit (`LikeCi --all`); on a failure the tool lists the
+6. **Every test once**, after the last commit (`LikeCi`); on a failure the tool lists the
    commits, to find the one at fault and `git revert` it. With only actions moved, no test runs
    here: they run on GitHub, so the next CI run is their test.
 
 `--dry-run` shows every step; `--no-tests` skips step 6. Then read each release's notes and run
-`LikeCi --all` on macOS and Windows; after a Tycho move, test signing as *Build tools* says.
+`LikeCi` on macOS and Windows; after a Tycho move, test signing as *Build tools* says.
 `Release.java check` prints a line when there are updates to make. The tool's settings
 (`releng/tools/dependencies/settings.properties`) name the embedded library's license files; a
 property's copies are its section in `releng/version-copies.txt` (`[tycho.version]`).
@@ -132,11 +132,11 @@ Eclipse is installed on a Java below the plug-in's), and adds the changelog entr
 `./mvnw` builds with it: `EclipseUpgrade.java smoke`, which installs the plug-in into the oldest
 and the newest pinned Eclipse, each on its entry's Java (the new JDK, or for an entry already
 above it, a JDK of that release from `eclipse.java` in `releng/tools/common/local.properties`),
-and `LikeCi --all`. Only after both does it
+and `LikeCi`. Only after both does it
 commit *Raise the Java release to 25*; a failure puts every file back. If the oldest Eclipse does
 not start on the new Java (4.34 refuses 24 and newer), raise it first, on today's Java (next
 section). `--no-tests` skips the proof, `--dry-run` shows the steps. Steps 1, 2 and 7 stay yours,
-and `LikeCi --all` and `smoke` on macOS and Windows (on Windows from Git Bash: CONTRIBUTING.md,
+and `LikeCi` and `smoke` on macOS and Windows (on Windows from Git Bash: CONTRIBUTING.md,
 "Developer tools: where they run").
 
 To raise it by hand (example: 21 to 25):
@@ -209,7 +209,7 @@ and puts the working tree back if a step fails. Downloads are kept in
   core.commands, swt, jface, jface.text, core.runtime, osgi) from the Platform's `plugins/` folder:
   `tests/text` and `tests/swt` take these jars from Maven Central, and they should be the ones the
   plug-in is built against. Then it sets `<eclipse-repo.url>` and those properties, the first smoke
-  entry (on the plug-in's Java), the `[eclipse.oldest]` copies and the changelog, runs every test (`LikeCi --all`), installs
+  entry (on the plug-in's Java), the `[eclipse.oldest]` copies and the changelog, runs every test (`LikeCi`), installs
   into the new oldest and the newest Eclipse, and commits. What stays yours: the release notes,
   the workarounds for older releases, and the comments that name the old release for itself
   (such as 4.34's `eclipse.ini`, which does not start on Java 24).
@@ -317,11 +317,11 @@ and actions* above); the bullets say what each needs besides, and how to move it
   3. Checks what the plug-in wrote: `mvnw` and `mvnw.cmd` must be the checked archive's, and the
      settings file must name Maven's archive on Central (the plug-in takes the address from your
      `~/.m2/settings.xml`, so a mirror there would end up in the file) with that SHA-256.
-  4. Runs every test (`LikeCi --all`, which downloads the new Maven through `./mvnw`) once, after
+  4. Runs every test (`LikeCi`, which downloads the new Maven through `./mvnw`) once, after
      the last of the two moves, then commits *Move to Maven Wrapper …* and *Move to Maven …*.
 
   Then read the release notes ([Maven](https://maven.apache.org/docs/history.html),
-  [wrapper](https://github.com/apache/maven-wrapper/releases)) and run `LikeCi --all` on macOS and
+  [wrapper](https://github.com/apache/maven-wrapper/releases)) and run `LikeCi` on macOS and
   Windows. Stay on the 3.9 line until Tycho supports Maven 4; moving to it means changing
   `maven.line`, deliberately. `Release.java check` prints a line when either has a newer release.
 
@@ -507,7 +507,7 @@ put back as it was. It needs a JDK of release 22 or newer, as the Release tool d
    Linux all six are installed; on macOS or Windows, whose file names ignore case, only that
    system's, and the others are hashed. This replaces running *Get Neovim* once in a development
    Eclipse.
-5. **Every test** with the new Neovim: `java releng/tools/ci/LikeCi.java --all`. Run it on macOS and
+5. **Every test** with the new Neovim: `java releng/tools/ci/LikeCi.java`. Run it on macOS and
    Windows too. Among them, the ui2 checks must pass: `tests/unit/src/test/lua/ui2_spec.lua` (each
    ui2 behavior the plug-in relies on: the four windows and their ids, `'cmdheight'` 1, the windows'
    width, the marks, `:messages` to its page, the command-line type) and
@@ -528,7 +528,7 @@ put back as it was. It needs a JDK of release 22 or newer, as the Release tool d
    minimum. Example: 0.13.1 changes `run` to keep `local exec2 = api.nvim_exec2`: the spec fails,
    and the adapter needs another way to see the line before adding the fingerprint.
 
-   `LikeCi --all` does not test Get Neovim's own download of the new release: `LikeCi --download` does,
+   LikeCi without `--download` does not test Get Neovim's own download of the new release: `LikeCi --download` does,
    right before the plug-in's release (CONTRIBUTING.md, "The download test").
 
 What stays yours: read the release notes (`:help news`, and each patch release's changelog on

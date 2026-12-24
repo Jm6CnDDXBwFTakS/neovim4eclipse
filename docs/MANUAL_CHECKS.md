@@ -788,7 +788,7 @@ releng/tools/shell/n4e-shell.bash
 These follow [CONTRIBUTING.md](../CONTRIBUTING.md), "Releasing"; each is done once, on any machine
 that has the platform.
 
-### `rl-pall-linux` Every test on Linux
+### `rl-tests-linux` Every test on Linux
 
 - **On:** any
 - **Launch:** none
@@ -799,18 +799,18 @@ java releng/tools/release/Release.java check
 ```
 
 **Expect:** every module passes, on the commit that will be released (the Release tool's `check`
-runs `LikeCi.java --all --download --clipboard` and records the commit for `promote`). A `warning:` line about
+runs `LikeCi.java --download --clipboard` and records the commit for `promote`). A `warning:` line about
 `--download` or `--clipboard` means the download test, or on macOS and Windows the tests of the
 computer's clipboard, did not run: a `local.properties` changed the `tests` setting.
 
-### `rl-pall-macos` Every test on macOS
+### `rl-tests-macos` Every test on macOS
 
 - **On:** any
 - **Launch:** none
 - **Areas:** always
 
 ```sh
-java releng/tools/ci/LikeCi.java --all --download --clipboard
+java releng/tools/ci/LikeCi.java --download --clipboard
 ```
 
 **Expect:** every module passes, on the commit `check` printed. Copy nothing while it runs, here or
@@ -829,7 +829,7 @@ The tests that send keys and clicks through the system (a real Ctrl+W in a page 
 click on a picker's list and in the text, Cmd+click) run on macOS only where the app running them
 has the Accessibility permission, which lets that app control the whole Mac; so they are run with
 it for a release, and it is turned off again (CONTRIBUTING.md, "Real keys and clicks on macOS").
-After `rl-pall-macos`, which installs the pinned Neovim these use.
+After `rl-tests-macos`, which installs the pinned Neovim these use.
 
 1. In *System Settings → Privacy & Security → Accessibility* (*Device Control and Data Access* on
    newer macOS), turn on the app you run the tests from (Terminal, iTerm2, your IDE).
@@ -850,7 +850,7 @@ grep -l "Accessibility not granted" tests/io.github.jm6cnddxbwftaks.neovim4eclip
 
 **Expect:** each step's result, after its ⇒.
 
-### `rl-pall-windows` Every test on Windows
+### `rl-tests-windows` Every test on Windows
 
 - **On:** any
 - **Launch:** none
@@ -859,13 +859,13 @@ grep -l "Accessibility not granted" tests/io.github.jm6cnddxbwftaks.neovim4eclip
 In Git Bash:
 
 ```sh
-java releng/tools/ci/LikeCi.java --all --download --clipboard
+java releng/tools/ci/LikeCi.java --download --clipboard
 ```
 
 **Expect:** every module passes, on the commit `check` printed. Copy nothing while it runs, as in
-`rl-pall-macos`, and do not run the two at the same time where they share a clipboard.
+`rl-tests-macos`, and do not run the two at the same time where they share a clipboard.
 
-### `rl-pall-windows-1core` Every test on Windows, on one core
+### `rl-tests-windows-1core` Every test on Windows, on one core
 
 - **On:** any
 - **Launch:** none
@@ -880,7 +880,7 @@ use every core again:
 
 ```sh
 powershell -Command "(Get-Process -Id $(cat /proc/$$/winpid)).ProcessorAffinity = 1"
-JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=1 java releng/tools/ci/LikeCi.java --all
+JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=1 java releng/tools/ci/LikeCi.java
 ```
 
 **Expect:** every module passes.

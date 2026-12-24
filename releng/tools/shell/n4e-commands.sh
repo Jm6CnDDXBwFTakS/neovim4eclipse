@@ -16,7 +16,7 @@
 # ManualChecks: the cards due, a card's Eclipse (n4e-mc launch ime-keys).
 n4e-mc() { (builtin cd "$N4E_REPO" && command java releng/tools/checks/ManualChecks.java "$@"); }
 
-# LikeCi: the tests as CI runs them (n4e-likeci --all).
+# LikeCi: the tests, run as CI runs them (n4e-likeci --clean).
 n4e-likeci() { (builtin cd "$N4E_REPO" && command java releng/tools/ci/LikeCi.java "$@"); }
 
 # The Release tool: status and next step, or a step (n4e-release prepare).

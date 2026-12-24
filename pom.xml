@@ -388,7 +388,7 @@
   </build>
 
   <profiles>
-    <!-- -PsystemClipboard, beside -Pui or -Pall: also the few tests that use the computer's own
+    <!-- -PsystemClipboard, beside -Pui or -PbeforePush: also the few tests that use the computer's own
          clipboard (tests/swt and the UI tests, tag systemClipboard). Left out otherwise: they fail when
          someone copies something meanwhile, and they replace what was copied. On by itself where
          CI=true, as GitHub's runners set it: nobody copies there. LikeCi passes it with its switch

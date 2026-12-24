@@ -61,18 +61,18 @@ Read first: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (design), [docs/LEARNIN
   against them, a crafted input that can only spoil its own result, or a message's wording is noted
   in the report, not fixed in another round. Ask the reviewer to sort its findings by this rule. At
   most two rounds (the review, and one over its fixes); list what is left and ask before a third.
-  Then `LikeCi --all` or `-Pall`, last, since review fixes change the code that run must test.
+  Then `LikeCi` or `-PbeforePush`, last, since review fixes change the code that run must test.
 
 ## Commands
 
 ```bash
-java releng/tools/ci/LikeCi.java                  # BEFORE A PUSH: the tests as the Build workflow runs them (pinned Neovim, xvfb-run)
-java releng/tools/ci/LikeCi.java --all            # the same with every test group but the download test (-Pall; the unit tests beside the rest on 4 or more processors)
-java releng/tools/ci/LikeCi.java --all --clean    # the same from an empty build (not while a runtime Eclipse is open)
-java releng/tools/ci/LikeCi.java --all --clipboard # also the tests that use the computer's own clipboard (macOS, Windows; under xvfb-run they always run)
-java releng/tools/ci/LikeCi.java --all --download --clipboard # right before a release only: also downloads the pinned Neovim from GitHub (NeovimDownloadLiveTest)
+java releng/tools/ci/LikeCi.java                  # BEFORE A PUSH: the tests, run as the Build workflow runs them (pinned Neovim, xvfb-run), with two groups it leaves out (heavyJava, timeoutReliant: -PbeforePush; the unit tests beside the rest on 4 or more processors)
+java releng/tools/ci/LikeCi.java --clean          # the same from an empty build (not while a runtime Eclipse is open)
+java releng/tools/ci/LikeCi.java --ci-only        # only the test groups the Build workflow runs
+java releng/tools/ci/LikeCi.java --clipboard      # also the tests that use the computer's own clipboard (macOS, Windows; under xvfb-run they always run)
+java releng/tools/ci/LikeCi.java --download --clipboard # right before a release only: also downloads the pinned Neovim from GitHub (NeovimDownloadLiveTest)
 java releng/tools/ci/LikeCi.java --text-stack     # this machine's fonts and text libraries, as the Build prints the runner's (Debian, Ubuntu)
-./mvnw verify -Pall -Dnvim.path=/usr/bin/nvim     # the same groups by hand (integration, heavyJava, timeoutReliant; not screenshots, not the download test); slow
+./mvnw verify -PbeforePush -Dnvim.path=/usr/bin/nvim   # LikeCi's groups by hand (integration, heavyJava, timeoutReliant; not screenshots, not the download test); slow
 ./mvnw verify -Pui -Dnvim.path=/usr/bin/nvim      # as CI: plug-in, unit, text, SWT and UI tests, feature, ZIP (not integration: add the -Pintegration line)
 ./mvnw verify                                     # the same without the UI tests (no Eclipse window)
 ./mvnw verify -PuiHeavyJava -Dnvim.path=/usr/bin/nvim   # only the UI tests that need Java tooling (slow; not in CI)

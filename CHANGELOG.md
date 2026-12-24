@@ -17,6 +17,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - For contributors: the tests no longer use the computer's clipboard, so a run on macOS or Windows
   leaves what you copied alone. The few tests about the real one run in CI, on Linux, and with
   `LikeCi --clipboard` (CONTRIBUTING.md, "The clipboard in tests").
+- For contributors: `LikeCi` without options now runs what `--all` ran, and `--ci-only` runs only CI's
+  test groups, as `LikeCi` without options did. `--all` is gone, and Maven's profile `-Pall` is now
+  `-PbeforePush`: other switches add tests that neither name covered (`--download`, `--clipboard`).
 
 ### Fixed
 

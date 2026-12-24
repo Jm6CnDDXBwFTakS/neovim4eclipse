@@ -16,7 +16,7 @@ import common.ToolFailure;
  * <p>The file, two lines:
  * <pre>
  *   0bdfae21720724ac8070be1b8b1db1e85ff4aee8
- *   tests=--all --download
+ *   tests=--download --clipboard
  * </pre>
  * A file from before the setting was recorded holds only the commit: it still counts for
  * {@code promote}, and the status says the setting was not recorded.
@@ -56,8 +56,8 @@ public record TestedRecord(String commit, Optional<String> setting) {
     }
 
     /**
-     * How the status names the run. Examples: {@code "LikeCi --all --download"}; {@code "LikeCi
-     * with no options: only what CI runs; no download test"}; {@code "setting not recorded"}.
+     * How the status names the run. Examples: {@code "LikeCi --download"}; {@code "LikeCi
+     * with no options; no download test"}; {@code "setting not recorded"}.
      */
     public String describe() {
         return setting.map(s -> {

@@ -33,12 +33,13 @@
        another, passed on as -Dneovim4eclipse.nvim (the nvim-path profile below).
 
        The tests tagged "heavyJava" need the Java development tools (a Java editor, Format, Rename,
-       Open Declaration) in the test Eclipse. They are left out of -Pui and run only with
-       ./mvnw verify -PuiHeavyJava, which adds the tools (a larger download, a slower start) and
-       runs only those tests. Not run in CI.
+       Open Declaration) in the test Eclipse. They are left out of -Pui; -PbeforePush
+       and ./mvnw verify -PuiHeavyJava add the tools (a larger download, a slower start) and run
+       them, the second one only them. Not run in CI.
 
        Tests tagged "timeoutReliant" depend on how fast the machine is; -Pui leaves them out and
-       ./mvnw verify -PtimeoutReliant runs only them (here and in tests/unit). Not run in CI.
+       ./mvnw verify -PtimeoutReliant runs only them (here and in tests/unit); -PbeforePush has
+       them too. Not run in CI.
 
        ScreenshotCaptureTest and DemoRecordingTest (tagged "screenshots") are not tests: they take
        the Marketplace screenshots and the README demo's pictures. Only ./mvnw verify -Pscreenshots
@@ -244,7 +245,7 @@
          option -Dneovim4eclipse.nvim (see the nvim-path profile). -->
     <nvim.path></nvim.path>
     <!-- Whether the run may go without -Dnvim.path: yes, unless a profile that starts Neovim is on
-         (ui, uiHeavyJava, timeoutReliant, screenshots, gallery, all), which sets it to ${skipTests}. -->
+         (ui, uiHeavyJava, timeoutReliant, screenshots, gallery, beforePush), which sets it to ${skipTests}. -->
     <nvim.optional>true</nvim.optional>
     <!-- -DskipTests sets it to true; the ui profile passes it on to ui.skip. -->
     <skipTests>false</skipTests>
@@ -473,16 +474,16 @@
         </plugins>
       </build>
     </profile>
-    <!-- ./mvnw verify -Pall: every test group but one in one run, here and in tests/unit (there
-         also the integration tests): the -Pui tests, heavyJava (so with the Java development tools,
-         as uiHeavyJava) and timeoutReliant. The one left out is in tests/unit, the download of
-         Neovim from GitHub (-Pnetwork runs it). "screenshots" and "gallery" stay out too, since
+    <!-- ./mvnw verify -PbeforePush: what LikeCi runs before a push, in one run, here and in tests/unit
+         (there also the integration tests): the -Pui tests, heavyJava (so with the Java development tools,
+         as uiHeavyJava) and timeoutReliant. The download of Neovim from GitHub, in tests/unit, is
+         left out (-Pnetwork runs it). "screenshots" and "gallery" stay out too, since
          they are not tests: one rewrites the Marketplace images, the other only draws pictures. Combining the other profiles (-Pui,uiHeavyJava) does not
          add them up: each sets ui.groups, and the last one wins. The tests that use the
-         computer's clipboard need -PsystemClipboard beside it (the root pom.xml). Slow; for a release or a big
-         change, not CI. See CONTRIBUTING.md, "Running every test" (a paragraph under the build commands). -->
+         computer's clipboard need -PsystemClipboard beside it (the root pom.xml). Slow; not run in CI.
+         See CONTRIBUTING.md, "Running the tests before a push" (a paragraph under the build commands). -->
     <profile>
-      <id>all</id>
+      <id>beforePush</id>
       <properties>
         <ui.skip>${skipTests}</ui.skip>
         <nvim.optional>${skipTests}</nvim.optional>

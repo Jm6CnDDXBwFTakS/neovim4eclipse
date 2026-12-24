@@ -49,7 +49,7 @@ import common.VersionCopies;
  *       {@code .tool-cache/neovim-upgrade/<version>/archives} (one download serves both),
  *       installs each with the plug-in's own {@code util/NeovimInstaller} into a scratch folder,
  *       as Get Neovim does; this machine's Neovim must run.</li>
- *   <li><b>Every test</b> with the new Neovim: {@code java releng/tools/ci/LikeCi.java --all},
+ *   <li><b>Every test</b> with the new Neovim: {@code java releng/tools/ci/LikeCi.java},
  *       which installs exactly the Neovim of the data file, as CI does.</li>
  *   <li><b>The commit</b>, {@code Move to Neovim <version>}, in UTC.</li>
  * </ol>
@@ -147,7 +147,7 @@ public final class NeovimUpgradeTool {
                 "rewrite the copies of " + from + " in " + String.join(", ", copyFiles) + " (" + VersionCopies.FILE + ")",
                 "CHANGELOG.md, Unreleased, Changed: " + NeovimFiles.entry(from, target),
                 "compile the plug-in; unpack all six archives with its extractor; run this machine's Neovim",
-                tests ? "java releng/tools/ci/LikeCi.java --all, with Neovim " + target : "no tests (--no-tests)");
+                tests ? "java releng/tools/ci/LikeCi.java, with Neovim " + target : "no tests (--no-tests)");
         String trailer = settings.get("commit.trailer", "");
         String message = "Move to Neovim " + target;
         boolean committed = git.editAndCommit(ask, "Move the plug-in from Neovim " + from + " to " + target + ", then commit", plan,
@@ -187,7 +187,7 @@ public final class NeovimUpgradeTool {
 
         checkArchives();
         if (tests) {
-            if (shell.show(Shell.java("releng/tools/ci/LikeCi.java", "--all")) != 0) {
+            if (shell.show(Shell.java("releng/tools/ci/LikeCi.java")) != 0) {
                 throw new ToolFailure("the tests failed with Neovim " + target + " (see above)");
             }
             ok("every test passed with Neovim " + target);
@@ -221,7 +221,7 @@ public final class NeovimUpgradeTool {
     private void done(Version from) {
         System.out.println();
         System.out.println("Moved to Neovim " + target + ". What stays yours:");
-        System.out.println("  - On macOS and Windows: java releng/tools/ci/LikeCi.java --all");
+        System.out.println("  - On macOS and Windows: java releng/tools/ci/LikeCi.java");
         System.out.println("  - Read :help news and each patch release's notes from " + from + " to " + target
                 + " (https://github.com/neovim/neovim/releases) for what the plug-in uses: core/rpc, the Lua in core/lua");
         System.out.println("    and LuaScripts, ext_cmdline, autocommand events, the options it sets.");

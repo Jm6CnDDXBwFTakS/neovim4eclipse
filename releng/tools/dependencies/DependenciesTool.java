@@ -55,7 +55,7 @@ import common.VersionCopies;
  *   <li>Before an embedded library's commit, its license files and dependencies are checked
  *       ({@link Embedded}), and its commit gets a changelog entry: it ships inside the plug-in.
  *       Nothing else does, so the other commits have none.</li>
- *   <li>Every test once, after the last commit ({@code LikeCi --all}). Actions run only on
+ *   <li>Every test once, after the last commit ({@code LikeCi}). Actions run only on
  *       GitHub, so with nothing but actions moved no test runs here: the next CI run is theirs.</li>
  * </ol>
  */
@@ -205,7 +205,7 @@ public final class DependenciesTool {
                 }
                 // The commits made so far stay; their tests were to run after the last one.
                 throw new ToolFailure(f.getMessage() + "\nThese commits are made, but no test ran with them:\n  " + String.join("\n  ", made)
-                        + "\nRun java releng/tools/ci/LikeCi.java --all, or take one back with git revert <commit>.");
+                        + "\nRun java releng/tools/ci/LikeCi.java, or take one back with git revert <commit>.");
             }
             testable |= !c.maven().isEmpty();
         }
@@ -213,10 +213,10 @@ public final class DependenciesTool {
         if (!testable) {
             System.out.println("No test runs here: only actions moved, and they run on GitHub; the next CI run tests them.");
         } else if (!tests) {
-            System.out.println("No tests (--no-tests): run java releng/tools/ci/LikeCi.java --all before you push.");
+            System.out.println("No tests (--no-tests): run java releng/tools/ci/LikeCi.java before you push.");
         } else if (ask.mode() == Ask.Mode.DRY_RUN) {
-            System.out.println("[dry run] would run: java releng/tools/ci/LikeCi.java --all");
-        } else if (shell.show(Shell.java("releng/tools/ci/LikeCi.java", "--all")) != 0) {
+            System.out.println("[dry run] would run: java releng/tools/ci/LikeCi.java");
+        } else if (shell.show(Shell.java("releng/tools/ci/LikeCi.java")) != 0) {
             throw new ToolFailure("the tests failed (see above). The commits are made:\n  " + String.join("\n  ", made)
                     + "\nFind the one at fault (git revert <commit> takes one back), fix it, and run the tests again.");
         } else {
@@ -225,7 +225,7 @@ public final class DependenciesTool {
         System.out.println();
         System.out.println("What stays yours: read the release notes of each move" + releaseNotes(found)
                 + ", and on macOS and Windows run");
-        System.out.println("  java releng/tools/ci/LikeCi.java --all");
+        System.out.println("  java releng/tools/ci/LikeCi.java");
         if (found.maven().stream().anyMatch(m -> m.property().equals("tycho.version"))) {
             System.out.println("Tycho moved: test signing with a throwaway key before the next release (the commands are at the top of"
                     + " releng/sign.sh; docs/UPGRADING.md, \"Build tools\").");

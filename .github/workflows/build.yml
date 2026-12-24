@@ -13,8 +13,8 @@
 # run the same tests on those systems, but only when a Run workflow asks for them (the inputs of
 # the same names): those runners cost 2x and 10x Linux's minutes and sometimes wait long for a
 # machine, and the maintainer runs every test on all three systems before a release (LikeCi
-# --all --download --clipboard). Ticking platforms-only as well runs just those, for a commit whose Linux jobs already
-# ran (with neither system ticked, the inputs-check job fails the run). Example, the release commit
+# --download --clipboard). Ticking platforms-only as well runs just those, for a commit whose Linux
+# jobs already ran (with neither system ticked, the inputs-check job fails the run). Example, the release commit
 # on main afterwards:
 #   gh workflow run build.yml --ref main -f windows=true -f macos=true -f platforms-only=true
 #

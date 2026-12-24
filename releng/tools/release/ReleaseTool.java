@@ -61,7 +61,7 @@ import maven.MavenFiles;
  *       Maven plug-in or an action has ({@code Dependencies.java}), and one when the Marketplace
  *       listing's facts differ from the one last submitted ({@code Marketplace.java}); the manual checks due
  *       ({@code ManualChecks.java due}). Then every test on this machine ({@code LikeCi.java
- *       --all --download --clipboard}, the one run that also tests Get Neovim's real download; another
+ *       --download --clipboard}, the one run that also tests Get Neovim's real download; another
  *       {@code tests} setting is checked and warned about, {@link LocalTests}):
  *       the commit that passes is written to {@code .tool-cache/release-tool/tested}, with the setting
  *       the run used ({@link TestedRecord}), and {@code promote} wants it. It prints the same test
@@ -375,7 +375,7 @@ public final class ReleaseTool {
         tests.missingClipboard().ifPresent(w -> System.out.println("  warning: " + w));
     }
 
-    /** LikeCi with the {@code tests} setting, as a person types it: {@code java releng/tools/ci/LikeCi.java --all --download --clipboard}. */
+    /** LikeCi with the {@code tests} setting, as a person types it: {@code java releng/tools/ci/LikeCi.java --download --clipboard}. */
     private static List<String> likeCiLine(LocalTests tests) {
         List<String> line = new ArrayList<>(List.of("java", "releng/tools/ci/LikeCi.java"));
         line.addAll(tests.args());

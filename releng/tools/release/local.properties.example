@@ -3,7 +3,8 @@
 #
 # Copy to local.properties (ignored by git) to override settings.properties on this machine only.
 
-# LikeCi's arguments for the check step; empty runs only what CI runs (-Pui, then the integration tests).
+# LikeCi's arguments for the check step; empty runs LikeCi without options, as before a push, and
+# --ci-only runs only what CI runs (-Pui, then the integration tests).
 # Without --download the release does not test Get Neovim's real download, and check warns so.
 #tests=
 

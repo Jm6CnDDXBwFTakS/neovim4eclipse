@@ -57,7 +57,7 @@ import common.Version;
  *       checks that the scripts are the ones in the checked archive and that the file names
  *       Central's archive and its SHA-256, and commits <i>Move to Maven Wrapper 3.3.5</i>.</li>
  *   <li>A new Maven, after y/N: the same goal with the new Maven and its SHA-256, the same checks,
- *       every test ({@code LikeCi --all}, which downloads the new Maven through {@code ./mvnw}),
+ *       every test ({@code LikeCi}, which downloads the new Maven through {@code ./mvnw}),
  *       and the commit <i>Move to Maven 3.9.17</i>.</li>
  * </ol>
  * One commit per upgrade (AGENTS.md, "one upgrade per commit"), one test run after both: when
@@ -194,7 +194,7 @@ public final class MavenUpgradeTool {
             List<String> plan = List.of(
                     Shell.display(Shell.maven(MavenFiles.wrapperGoal(wrapper.to(), now.maven(), now.sha256()).toArray(String[]::new))),
                     "check that mvnw and mvnw.cmd are the ones in the checked archive, and " + MavenFiles.PROPERTIES,
-                    testsHere ? "java releng/tools/ci/LikeCi.java --all" : tests ? "the tests run after the Maven step" : "no tests (--no-tests)");
+                    testsHere ? "java releng/tools/ci/LikeCi.java" : tests ? "the tests run after the Maven step" : "no tests (--no-tests)");
             wrapperCommitted = commit("Move to Maven Wrapper " + wrapper.to() + " (from " + wrapper.from() + "), then commit", plan,
                     "Move to Maven Wrapper " + wrapper.to(), () -> {
                         writeWrapper(expected, scripts);
@@ -212,7 +212,7 @@ public final class MavenUpgradeTool {
             List<String> plan = List.of(
                     Shell.display(Shell.maven(MavenFiles.wrapperGoal(now.wrapper(), maven.to(), sha256).toArray(String[]::new))),
                     "check " + MavenFiles.PROPERTIES + ": " + expected.distributionUrl() + ", SHA-256 " + sha256,
-                    tests ? "java releng/tools/ci/LikeCi.java --all, with Maven " + maven.to() : "no tests (--no-tests)");
+                    tests ? "java releng/tools/ci/LikeCi.java, with Maven " + maven.to() : "no tests (--no-tests)");
             boolean alsoWrapper = wrapperCommitted; // a lambda needs a final copy
             try {
                 commit("Move to Maven " + maven.to() + " (from " + maven.from() + "), then commit", plan, "Move to Maven " + maven.to(), () -> {
@@ -227,14 +227,14 @@ public final class MavenUpgradeTool {
                 }
                 // The wrapper's commit is made and stays; its tests were to run in this step.
                 throw new ToolFailure(f.getMessage() + "\nThe commit \"Move to Maven Wrapper " + wrapper.to() + "\" (" + git.head().substring(0, 7)
-                        + ") is made, but no test ran with it" + (tests ? "" : " (--no-tests)") + ": run java releng/tools/ci/LikeCi.java --all,"
+                        + ") is made, but no test ran with it" + (tests ? "" : " (--no-tests)") + ": run java releng/tools/ci/LikeCi.java,"
                         + " or take it back with git revert.");
             }
         }
         System.out.println();
         System.out.println("What stays yours: read the release notes (https://maven.apache.org/docs/history.html,"
                 + " https://github.com/apache/maven-wrapper/releases), and on macOS and Windows run");
-        System.out.println("  java releng/tools/ci/LikeCi.java --all");
+        System.out.println("  java releng/tools/ci/LikeCi.java");
     }
 
     /** The version to move to: the one given (which must exist, on the line, not older), or the newest. */
@@ -340,7 +340,7 @@ public final class MavenUpgradeTool {
     }
 
     private void runTests(String what) {
-        if (shell.show(Shell.java("releng/tools/ci/LikeCi.java", "--all")) != 0) {
+        if (shell.show(Shell.java("releng/tools/ci/LikeCi.java")) != 0) {
             throw new ToolFailure("the tests failed with " + what + " (see above)");
         }
         System.out.println("ok: every test passed with " + what);

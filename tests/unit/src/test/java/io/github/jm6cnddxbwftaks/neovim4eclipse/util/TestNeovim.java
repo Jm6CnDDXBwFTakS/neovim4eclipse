@@ -5,7 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 
 /**
  * The Neovim the integration tests start: {@code -Dnvim.path=...}, the absolute path of the program
- * ({@code <release>/bin/nvim}). The integration, timeoutReliant and all profiles require it (the
+ * ({@code <release>/bin/nvim}). The integration, timeoutReliant and beforePush profiles require it (the
  * enforcer rule in this module's {@code pom.xml}): these tests run in a data folder of their own
  * under {@code target/}, without the dedicated Neovim a developer's machine has, as on a CI runner.
  *

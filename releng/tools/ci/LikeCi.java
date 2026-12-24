@@ -17,18 +17,21 @@ import java.util.stream.Stream;
 
 /**
  * Runs the tests the way GitHub's Build workflow ({@code .github/workflows/build.yml}) runs them, on
- * this machine, so a failure that only CI would see shows up before a push. The check to run before
- * pushing (AGENTS.md, CONTRIBUTING.md).
+ * this machine, so a failure that only CI would see shows up before a push. It also runs two test
+ * groups CI leaves out (the Java editor's, and those that measure time); {@code --ci-only} does not.
+ * The check to run before pushing (AGENTS.md, CONTRIBUTING.md).
  *
  * <h2>Usage</h2>
  * <pre>
- *   java releng/tools/ci/LikeCi.java          what CI runs: -Pui, then the integration tests
- *   java releng/tools/ci/LikeCi.java --all    every test group but the download (-Pall)
- *   java releng/tools/ci/LikeCi.java --clean  first deletes the build output; goes with the others
- *   java releng/tools/ci/LikeCi.java --all --download   also Get Neovim's real download: before a release
- *   java releng/tools/ci/LikeCi.java --all --clipboard   also the tests that use this computer's clipboard
- *   java releng/tools/ci/LikeCi.java --text-stack   only prints this machine's fonts and text libraries
+ *   java releng/tools/ci/LikeCi.java              before a push: CI's test groups and two it leaves out (-PbeforePush)
+ *   java releng/tools/ci/LikeCi.java --ci-only    only what CI runs: -Pui, then the integration tests
+ *   java releng/tools/ci/LikeCi.java --clean      first deletes the build output
+ *   java releng/tools/ci/LikeCi.java --download   also Get Neovim's real download: before a release
+ *   java releng/tools/ci/LikeCi.java --clipboard  also the tests that use this computer's clipboard
+ *   java releng/tools/ci/LikeCi.java --text-stack only prints this machine's fonts and text libraries
  * </pre>
+ * The switches go together in any order ({@code --clean --clipboard}), except {@code --text-stack},
+ * which stands alone.
  *
  * <p>{@code --text-stack} runs {@link #TEXT_STACK}, the command the Linux build job runs in its
  * step "Runner's text stack", and nothing else: the fonts {@code monospace} and
@@ -39,10 +42,10 @@ import java.util.stream.Stream;
  *
  * <p>{@code --download} adds {@link #DOWNLOAD}: the one test that downloads the pinned Neovim from
  * GitHub, installs it and runs it ({@code NeovimDownloadLiveTest}). It has a switch of its own because
- * {@code --all} runs many times a day, and each download would prove again what the last one did: the
+ * LikeCi runs many times a day, and each download would prove again what the last one did: the
  * answer changes only with the pin or with Get Neovim's code. So it runs right before a release,
- * once per system ({@code Release.java check} passes it; docs/MANUAL_CHECKS.md, "rl-pall-macos" and
- * "rl-pall-windows"). The download code itself is tested in every run, against a local server.
+ * once per system ({@code Release.java check} passes it; docs/MANUAL_CHECKS.md, "rl-tests-macos" and
+ * "rl-tests-windows"). The download code itself is tested in every run, against a local server.
  *
  * <p>{@code --clipboard} adds {@link #CLIPBOARD}: the few tests that use the computer's own clipboard.
  * Every other test has a clipboard in memory (CONTRIBUTING.md, "The clipboard in tests"), so without
@@ -76,8 +79,8 @@ import java.util.stream.Stream;
  *   <li><b>With {@code --clean}, runs {@link #CLEAN}</b>, after the steps above so that a failed
  *       download leaves the last build in place. If it fails the run stops: tests on half-deleted
  *       output would say nothing.</li>
- *   <li><b>Runs CI's Maven commands</b> ({@link #UI}, then {@link #INTEGRATION}; other options run
- *       others, {@link Options#mavenRuns}, and {@code --all} two at a time where there is room) with
+ *   <li><b>Runs the tests with Maven</b> ({@link Options#mavenRuns}: two runs at a time where there
+ *       is room; with {@code --ci-only} CI's own commands, {@link #UI}, then {@link #INTEGRATION}) with
  *       {@code -Dnvim.path} set to it, from the repository's root, so everything is compiled first,
  *       as in CI (a change that does not compile fails here, not on GitHub). On Linux under
  *       {@code xvfb-run -a}, as the Linux job: the UI tests then get CI's virtual screen and no
@@ -128,20 +131,24 @@ public final class LikeCi {
      */
     public static final String SHELLCHECK = "shellcheck releng/*.sh releng/tools/shell/*.sh releng/tools/shell/n4e-shell.bash releng/tools/shell/n4e-bashrc mvnw";
 
-    /** Every test group but the download, in one Maven run: {@code --all} on fewer than {@link #ENOUGH_PROCESSORS}. */
-    public static final String ALL = "-B -ntp verify -Pall";
+    /**
+     * CI's test groups and two it leaves out, {@code heavyJava} and {@code timeoutReliant} (the poms'
+     * {@code beforePush} profile), in one Maven run: what LikeCi runs without {@code --ci-only} on
+     * fewer than {@link #ENOUGH_PROCESSORS}. The download is left out here too ({@link #DOWNLOAD}).
+     */
+    public static final String BEFORE_PUSH = "-B -ntp verify -PbeforePush";
 
     /**
-     * {@code --all} on a machine with room, in three parts that together run what {@link #ALL} runs:
+     * The same on a machine with room, in three parts that together run what {@link #BEFORE_PUSH} runs:
      * every module but the unit tests, the unit tests (at the same time), and then, alone, those of
      * them that measure time. The unit module can run beside the rest because it shares nothing with
      * it: it compiles the plug-in's classes for itself, opens no window, and uses no clipboard. The
      * SWT tests, which do both, stay in the first part, before the UI tests, as they always ran.
      */
-    public static final String ALL_BUT_UNIT = ALL + " -pl !tests/unit";
+    public static final String BEFORE_PUSH_BUT_UNIT = BEFORE_PUSH + " -pl !tests/unit";
 
-    /** The unit module's part of {@code --all}: every group but {@code timeoutReliant} (and the download, as in {@link #ALL}). */
-    public static final String UNIT = "-B -ntp test -f tests/unit/pom.xml -Pall -Dgroups=!timeoutReliant";
+    /** The unit module's part: every group but {@code timeoutReliant} (and the download, as in {@link #BEFORE_PUSH}). */
+    public static final String UNIT = "-B -ntp test -f tests/unit/pom.xml -PbeforePush -Dgroups=!timeoutReliant";
 
     /**
      * The unit tests that measure time, run with nothing beside them (CONTRIBUTING.md, "Tests on a
@@ -155,8 +162,8 @@ public final class LikeCi {
 
     /**
      * The fewest processors for running the unit tests beside the UI tests: fewer (a small VM, or a
-     * run pinned to one or two cores to imitate one) run {@link #ALL}, one module after another. The
-     * UI tests need about one, and the unit tests start many Neovims.
+     * run pinned to one or two cores to imitate one) run {@link #BEFORE_PUSH}, one module after
+     * another. The UI tests need about one, and the unit tests start many Neovims.
      */
     public static final int ENOUGH_PROCESSORS = 4;
 
@@ -165,7 +172,7 @@ public final class LikeCi {
 
     /**
      * The Maven profile that adds the tests that use the computer's clipboard to {@link #UI}, {@link
-     * #ALL} and {@link #ALL_BUT_UNIT}. Not part of those commands: CI's runners turn it on by themselves
+     * #BEFORE_PUSH} and {@link #BEFORE_PUSH_BUT_UNIT}. Not part of those commands: CI's runners turn it on by themselves
      * (the root {@code pom.xml}: {@code CI=true}).
      */
     public static final String CLIPBOARD = "-PsystemClipboard";
@@ -188,12 +195,12 @@ public final class LikeCi {
     /**
      * What the command line asked for.
      *
-     * @param all      run every test group but the download ({@code --all})
+     * @param ciOnly   run only the test groups CI runs, with its own commands ({@code --ci-only})
      * @param clean    delete the build output first ({@code --clean})
      * @param download run the test that downloads Neovim from GitHub too ({@code --download})
      * @param clipboard run the tests that use the computer's clipboard on a real screen too ({@code --clipboard})
      */
-    public record Options(boolean all, boolean clean, boolean download, boolean clipboard) {
+    public record Options(boolean ciOnly, boolean clean, boolean download, boolean clipboard) {
 
         /**
          * The options in {@code args}, in any order; empty for an unknown or repeated argument, so
@@ -201,32 +208,32 @@ public final class LikeCi {
          */
         public static Optional<Options> parse(String... args) {
             List<String> given = List.of(args);
-            boolean all = given.contains("--all");
+            boolean ciOnly = given.contains("--ci-only");
             boolean clean = given.contains("--clean");
             boolean download = given.contains("--download");
             boolean clipboard = given.contains("--clipboard");
-            return given.size() == (all ? 1 : 0) + (clean ? 1 : 0) + (download ? 1 : 0) + (clipboard ? 1 : 0)
-                    ? Optional.of(new Options(all, clean, download, clipboard)) : Optional.empty();
+            return given.size() == (ciOnly ? 1 : 0) + (clean ? 1 : 0) + (download ? 1 : 0) + (clipboard ? 1 : 0)
+                    ? Optional.of(new Options(ciOnly, clean, download, clipboard)) : Optional.empty();
         }
 
         /**
          * The Maven runs these options ask for on a machine with {@code processors}, step by step;
-         * the runs of one step go at the same time. Example: {@code --all --download} gives, with 10
-         * processors, {@link #ALL_BUT_UNIT} beside {@link #UNIT}, then {@link #TIMED}, then {@link
-         * #DOWNLOAD}; with 2, {@link #ALL}, then {@link #DOWNLOAD}. Without {@code --all} the runs are
+         * the runs of one step go at the same time. Example: {@code --download} gives, with 10
+         * processors, {@link #BEFORE_PUSH_BUT_UNIT} beside {@link #UNIT}, then {@link #TIMED}, then {@link
+         * #DOWNLOAD}; with 2, {@link #BEFORE_PUSH}, then {@link #DOWNLOAD}. With {@code --ci-only} the runs are
          * CI's own, one after another as there: both write the unit module's {@code target/}. Each
          * step runs whatever the one before it did; the download is last because it is the extra
          * one, whose output is then easy to find.
          */
         public List<List<String>> mavenRuns(int processors) {
             List<List<String>> steps = new ArrayList<>();
-            if (!all) {
+            if (ciOnly) {
                 steps.add(List.of(UI));
                 steps.add(List.of(INTEGRATION));
             } else if (processors < ENOUGH_PROCESSORS) {
-                steps.add(List.of(ALL));
+                steps.add(List.of(BEFORE_PUSH));
             } else {
-                steps.add(List.of(ALL_BUT_UNIT, UNIT));
+                steps.add(List.of(BEFORE_PUSH_BUT_UNIT, UNIT));
                 steps.add(List.of(TIMED));
             }
             if (download) {
@@ -265,7 +272,7 @@ public final class LikeCi {
         }
         Optional<Options> parsed = Options.parse(args);
         if (parsed.isEmpty()) {
-            System.err.println("Usage: java releng/tools/ci/LikeCi.java [--all] [--clean] [--download] [--clipboard] | --text-stack");
+            System.err.println("Usage: java releng/tools/ci/LikeCi.java [--ci-only] [--clean] [--download] [--clipboard] | --text-stack");
             System.exit(2);
         }
         Options options = parsed.get();
@@ -295,7 +302,7 @@ public final class LikeCi {
         if (!failed.isEmpty()) {
             fail("failed: " + String.join("; ", failed));
         }
-        System.out.println("LikeCi: everything passed, as CI would run it.");
+        System.out.println("LikeCi: everything passed.");
     }
 
     /**
@@ -398,14 +405,14 @@ public final class LikeCi {
     private static Process start(Path root, String arguments, String nvim, boolean clipboard, ProcessBuilder.Redirect output) throws IOException {
         List<String> command = new ArrayList<>();
         // The unit module's own runs, the download test and clean open no window and need no display.
-        boolean ui = arguments.equals(UI) || arguments.equals(ALL) || arguments.equals(ALL_BUT_UNIT);
+        boolean ui = arguments.equals(UI) || arguments.equals(BEFORE_PUSH) || arguments.equals(BEFORE_PUSH_BUT_UNIT);
         if (WINDOWS) {
             // .\ as in a shell: cmd does not look in the current folder when
             // NoDefaultCurrentDirectoryInExePath is set, as some shells and tools set it (Claude
             // Code's does). Not root.resolve("mvnw.cmd"): cmd would quote it once the path has a space.
             command.addAll(List.of("cmd", "/c", ".\\mvnw.cmd"));
         } else {
-            // As the Linux build job: the UI tests (and -Pall, which has them) under xvfb-run.
+            // As the Linux build job: the UI tests (and -PbeforePush, which has them) under xvfb-run.
             if (ui && onVirtualScreen()) {
                 command.addAll(List.of("xvfb-run", "-a", "-s", SCREEN));
                 // On a Wayland desktop GTK would otherwise take the desktop's screen, and its clipboard.

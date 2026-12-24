@@ -55,7 +55,7 @@ import common.VersionCopies;
  *       builds with it): the Eclipse tool's {@code smoke}, which builds the update site and
  *       installs it into the oldest and the newest pinned Eclipse, each on its entry's Java (this
  *       JDK, or for an entry above it one of that release from {@code eclipse.java}), then every
- *       test ({@code LikeCi --all}). A failure puts every file back.</li>
+ *       test ({@code LikeCi}). A failure puts every file back.</li>
  *   <li>The commit <i>Raise the Java release to 25</i>.</li>
  * </ol>
  */
@@ -164,7 +164,7 @@ public final class JavaUpgradeTool {
         Map<String, String> onJdk = Map.of("JAVA_HOME", javaHome.toString(),
                 "PATH", javaHome.resolve("bin") + (path == null || path.isEmpty() ? "" : File.pathSeparator + path));
         List<String> smoke = Shell.java("releng/tools/eclipse/EclipseUpgrade.java", "smoke", "--java", javaHome.toString());
-        List<String> likeCi = Shell.java("releng/tools/ci/LikeCi.java", "--all");
+        List<String> likeCi = Shell.java("releng/tools/ci/LikeCi.java");
         List<String> plan = new ArrayList<>();
         plan.add("pom.xml: <java.release>" + from + "</java.release> to " + to);
         for (VersionCopies.Copy c : copies) {
@@ -199,7 +199,7 @@ public final class JavaUpgradeTool {
         }
         System.out.println();
         System.out.println("What stays yours (docs/UPGRADING.md, \"JDK / Java release\"):");
-        System.out.println("  - On macOS and Windows, with a JDK " + to + ": java releng/tools/ci/LikeCi.java --all, then java "
+        System.out.println("  - On macOS and Windows, with a JDK " + to + ": java releng/tools/ci/LikeCi.java, then java "
                 + "releng/tools/eclipse/EclipseUpgrade.java smoke --java <its home> (and a --java for each smoke entry above " + to + ")");
         System.out.println("  - In the IDE: a JDK " + to + " under Preferences > Java > Installed JREs > Execution Environments, then Maven > Update Project");
         System.out.println("  - If smoke skipped an Eclipse (no Platform for this machine), install into it on another machine:"

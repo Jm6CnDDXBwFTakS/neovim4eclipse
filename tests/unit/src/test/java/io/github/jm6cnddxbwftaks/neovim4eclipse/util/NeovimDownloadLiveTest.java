@@ -30,7 +30,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
  * <p>
  * Tagged {@code network}: it downloads a whole Neovim release (the size the data file gives), so
  * it runs only with {@code -Pnetwork} ({@code LikeCi --download}, which a release runs once on each
- * platform), never in CI or with {@code -Pall}: those run often, and the answer changes only with
+ * platform), never in CI or with {@code -PbeforePush}: those run often, and the answer changes only with
  * the pinned release or the plug-in's download code. It
  * downloads nothing the build has not pinned: the installer refuses an archive whose SHA-256 or file
  * tree is not the one in the data file, before anything from it runs. It uses Java's default

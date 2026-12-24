@@ -12,8 +12,8 @@ import common.ToolFailure;
 /**
  * The {@code tests} setting of the Release tool: the arguments {@code check} passes to
  * {@code releng/tools/ci/LikeCi.java} for its local test run, and prints for macOS and Windows.
- * {@code settings.properties} gives {@code --all --download --clipboard}; a {@code local.properties} may give
- * another, such as {@code --all} or nothing (only what CI runs) on a machine without a network.
+ * {@code settings.properties} gives {@code --download --clipboard}; a {@code local.properties} may give
+ * another, such as nothing (LikeCi without options) on a machine without a network.
  *
  * <p>Two rules, each checked in one place:
  * <ul>
@@ -34,15 +34,15 @@ import common.ToolFailure;
 public record LocalTests(String setting, List<String> args, LikeCi.Options options) {
 
     /**
-     * The setting, or a failure that names it. Example: {@code "--all --download"} gives the
-     * arguments {@code [--all, --download]}; {@code "--text-stack"} and {@code "--al"} fail.
+     * The setting, or a failure that names it. Example: {@code "--clean --download"} gives the
+     * arguments {@code [--clean, --download]}; {@code "--text-stack"} and {@code "--cleam"} fail.
      */
     public static LocalTests parse(String setting) {
         String text = setting == null ? "" : setting.strip();
         List<String> args = text.isEmpty() ? List.of() : List.of(text.split("\\s+"));
         Optional<LikeCi.Options> options = LikeCi.Options.parse(args.toArray(String[]::new));
         if (options.isEmpty()) {
-            throw new ToolFailure("the tests setting \"" + text + "\" is not a LikeCi test run (it takes --all, --clean,"
+            throw new ToolFailure("the tests setting \"" + text + "\" is not a LikeCi test run (it takes --ci-only, --clean,"
                     + " --download and --clipboard, each once); fix it in releng/tools/release/local.properties or settings.properties");
         }
         // The setting as the run takes it, one space between arguments: a setting written across
@@ -52,7 +52,7 @@ public record LocalTests(String setting, List<String> args, LikeCi.Options optio
 
     /**
      * The warning when this run leaves out the download test, or nothing. Example, for
-     * {@code --all}: "the tests setting (--all) has no --download, so this release does not test
+     * {@code --clean}: "the tests setting (--clean) has no --download, so this release does not test
      * Get Neovim's real download ...".
      */
     public Optional<String> missingDownload() {
@@ -76,8 +76,8 @@ public record LocalTests(String setting, List<String> args, LikeCi.Options optio
                 + " test the computer's own clipboard (most likely a releng/tools/release/local.properties sets it). Add --clipboard there");
     }
 
-    /** The setting for a message: {@code "--all --download"}, or for an empty one {@code "with no options: only what CI runs"}. */
+    /** The setting for a message: {@code "--download --clipboard"}, or for an empty one {@code "with no options"}. */
     public String describe() {
-        return setting.isEmpty() ? "with no options: only what CI runs" : setting;
+        return setting.isEmpty() ? "with no options" : setting;
     }
 }

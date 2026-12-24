@@ -80,7 +80,7 @@ class ShellDisplayTest {
     }
 
     /** Words that have tripped a quoting rule somewhere: a shell character, a path, a non-ASCII letter, a control or invisible one. */
-    private static final List<String> TRYING = List.of("", "plain", "-Pall", "-Dnvim.path=C:\\nvim", "--format=%H", "C:\\jdk-25\\",
+    private static final List<String> TRYING = List.of("", "plain", "-PbeforePush", "-Dnvim.path=C:\\nvim", "--format=%H", "C:\\jdk-25\\",
             "/opt/my jdk", "a b", "a&b", "a|b", "a;b", "a,b", "<in", ">out", "(x)", "a^b", "it's", "$HOME", "$(calc)", "`calc`", "%PATH%",
             "@args", "@{a}", "~", "~/x", "#x", "a!b", "a*b", "a?b", "[x]", "{a,b}", "=ls", "a=b", "caf\u00e9", "x\u2028&calc",
             "x\u0085&calc", "\u201cx\u201d&calc", "a\u00a0b", "a\nb", "a\r\n&calc", "a\tb", "\"", "a\"&calc&\"b", "a\\\"b", "\\",

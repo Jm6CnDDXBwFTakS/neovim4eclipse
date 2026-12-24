@@ -162,19 +162,19 @@ class ReleaseToolTest {
      */
     @Test
     void theTestsSettingMustRunTestsAndNamesAMissingDownload() {
-        LocalTests release = LocalTests.parse("--all --download");
-        assertEquals(List.of("--all", "--download"), release.args());
+        LocalTests release = LocalTests.parse("--clean --download");
+        assertEquals(List.of("--clean", "--download"), release.args());
         assertTrue(release.missingDownload().isEmpty());
         assertTrue(release.missingClipboard().orElseThrow().contains("has no --clipboard"));
-        assertTrue(LocalTests.parse("--all --download --clipboard").missingClipboard().isEmpty());
-        assertEquals(List.of(), LocalTests.parse("").args(), "empty: what CI runs");
-        assertEquals(List.of("--all"), LocalTests.parse("  --all  ").args());
-        for (String withoutDownload : List.of("", "--all", "--clean --all")) {
+        assertTrue(LocalTests.parse("--download --clipboard").missingClipboard().isEmpty());
+        assertEquals(List.of(), LocalTests.parse("").args(), "empty: LikeCi without options");
+        assertEquals(List.of("--clean"), LocalTests.parse("  --clean  ").args());
+        for (String withoutDownload : List.of("", "--clean", "--ci-only --clean")) {
             assertTrue(LocalTests.parse(withoutDownload).missingDownload().orElseThrow().contains("has no --download"), withoutDownload);
         }
         assertTrue(LocalTests.parse("").missingDownload().orElseThrow().startsWith(
-                "the tests setting (with no options: only what CI runs) has no --download"), "an empty setting is named, not \"\"");
-        for (String refused : List.of("--text-stack", "--al", "--all --all", "--all extra")) {
+                "the tests setting (with no options) has no --download"), "an empty setting is named, not \"\"");
+        for (String refused : List.of("--text-stack", "--cleam", "--clean --clean", "--clean extra")) {
             assertThrows(ToolFailure.class, () -> LocalTests.parse(refused), refused);
         }
     }
@@ -186,12 +186,12 @@ class ReleaseToolTest {
     @Test
     void theTestedRecordKeepsTheSettingOfItsRun() {
         String commit = "0bdfae21720724ac8070be1b8b1db1e85ff4aee8";
-        TestedRecord release = TestedRecord.of(commit, LocalTests.parse("--all --download"));
-        assertEquals(commit + "\ntests=--all --download\n", release.text());
+        TestedRecord release = TestedRecord.of(commit, LocalTests.parse("--clean --download"));
+        assertEquals(commit + "\ntests=--clean --download\n", release.text());
         assertEquals(release, TestedRecord.parse(release.text()), "read back as written");
-        assertEquals("LikeCi --all --download", release.describe());
-        assertEquals("LikeCi --all; no download test", TestedRecord.parse(commit + "\ntests=--all\n").describe());
-        assertEquals("LikeCi with no options: only what CI runs; no download test",
+        assertEquals("LikeCi --clean --download", release.describe());
+        assertEquals("LikeCi --clean; no download test", TestedRecord.parse(commit + "\ntests=--clean\n").describe());
+        assertEquals("LikeCi with no options; no download test",
                 TestedRecord.of(commit, LocalTests.parse("")).describe());
         assertEquals(TestedRecord.of(commit, LocalTests.parse("")), TestedRecord.parse(TestedRecord.of(commit, LocalTests.parse("")).text()),
                 "an empty setting is recorded, not lost");
@@ -200,10 +200,10 @@ class ReleaseToolTest {
         assertEquals(commit, old.commit(), "a record from before still counts");
         assertEquals("setting not recorded", old.describe());
         assertEquals("a recorded setting that is not a test run LikeCi takes", TestedRecord.parse(commit + "\ntests=--text-stack\u001b]0;x").describe());
-        LocalTests acrossLines = LocalTests.parse("--all\n--download");
-        assertEquals("--all --download", acrossLines.setting(), "on one line, as the run takes it");
-        assertEquals("LikeCi --all --download", TestedRecord.parse(TestedRecord.of(commit, acrossLines).text()).describe());
-        for (String noCommit : List.of("", "\n", "abc\ntests=--all", "tests=--all --download\n" + commit)) {
+        LocalTests acrossLines = LocalTests.parse("--clean\n--download");
+        assertEquals("--clean --download", acrossLines.setting(), "on one line, as the run takes it");
+        assertEquals("LikeCi --clean --download", TestedRecord.parse(TestedRecord.of(commit, acrossLines).text()).describe());
+        for (String noCommit : List.of("", "\n", "abc\ntests=--clean", "tests=--clean --download\n" + commit)) {
             assertEquals(TestedRecord.NONE, TestedRecord.parse(noCommit), noCommit);
         }
     }
@@ -294,8 +294,8 @@ class ReleaseToolTest {
 
     @Test
     void localSettingsOverrideTheTrackedOnes(@TempDir Path dir) throws IOException {
-        Files.writeString(dir.resolve("settings.properties"), "tests=--all\ncommit.trailer=\n");
-        assertEquals("--all", Settings.load(dir, Map.of()).get("tests"));
+        Files.writeString(dir.resolve("settings.properties"), "tests=--clean\ncommit.trailer=\n");
+        assertEquals("--clean", Settings.load(dir, Map.of()).get("tests"));
         Files.writeString(dir.resolve("local.properties"), "tests=\n");
         assertEquals("", Settings.load(dir, Map.of()).get("tests"));
         assertEquals("x", Settings.load(dir, Map.of("tests", "x")).get("tests"), "the command line wins");

@@ -25,7 +25,7 @@ import java.util.Properties;
  *       {@code local.properties.example} lists the keys.</li>
  *   <li>Values given on the command line, such as {@code --next 0.3.0}.</li>
  * </ol>
- * For example, with {@code tests=--all} in {@code settings.properties} and {@code tests=} in a
+ * For example, with {@code tests=--clean} in {@code settings.properties} and {@code tests=} in a
  * {@code local.properties}, {@link #get get("tests")} is the empty string.
  */
 public final class Settings {

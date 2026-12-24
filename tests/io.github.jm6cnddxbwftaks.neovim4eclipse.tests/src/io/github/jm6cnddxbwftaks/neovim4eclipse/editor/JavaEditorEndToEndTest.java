@@ -62,8 +62,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
  * Imports, a save action, a template) reach Neovim, {@code gd} and {@code K} run Open Declaration
  * and the Javadoc hover, folded imports, and {@code ZQ} in a Java editor.
  *
- * <p>Runs only with {@code ./mvnw verify -PuiHeavyJava}, which adds the Java development tools to
- * the test Eclipse (see the test module's pom.xml); tagged so that {@code -Pui} leaves it out. JDT is
+ * <p>Runs with {@code ./mvnw verify -PuiHeavyJava} (only these tests) and {@code -PbeforePush} (what
+ * LikeCi runs), which add the Java development tools to the test Eclipse (see the test module's
+ * pom.xml); tagged so that {@code -Pui}, and so CI, leaves it out. JDT is
  * used only through IDs (editor, commands, natures, preferences), so the fragment does not depend
  * on it and still compiles and starts without it.
  *
@@ -240,7 +241,7 @@ class JavaEditorEndToEndTest extends EndToEndTestBase {
      */
     private void waitForJdtSyntaxTree() throws Exception {
         Bundle jdtUi = Platform.getBundle("org.eclipse.jdt.ui");
-        assertNotNull(jdtUi, "JDT is not installed in the test Eclipse (use -PuiHeavyJava or -Pall)");
+        assertNotNull(jdtUi, "JDT is not installed in the test Eclipse (use -PuiHeavyJava or -PbeforePush)");
         Class<?> javaUi = jdtUi.loadClass("org.eclipse.jdt.ui.JavaUI");
         Object typeRoot = javaUi.getMethod("getEditorInputTypeRoot", IEditorInput.class).invoke(null, javaEditor.getEditorInput());
         assertNotNull(typeRoot, "JDT knows no Java element for the editor's input");
