@@ -1543,7 +1543,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             return false; // wiped in Neovim meanwhile
         }
         if ("changed".equals(outcome)) {
-            applyModified(buffer); // writing lines set 'modified'; Eclipse's dirty flag decides
+            applyModifiedAfterWrite(buffer); // writing lines set 'modified'; Eclipse's dirty flag decides
         }
         return true;
     }
@@ -1661,12 +1661,12 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER, List.of(String.valueOf(document.bufnr), target),
                     written));
             document.loaded = true;
-            applyModified(document);
+            applyModifiedAfterWrite(document);
             return null;
         }
         List<?> answer = setAttachedLines(0, 0, target, true, written);
         if ("changed".equals(answer.get(0)) && document != null) {
-            applyModified(document); // the change set 'modified'; Eclipse decides (a revert is not dirty)
+            applyModifiedAfterWrite(document); // the change set 'modified'; Eclipse decides (a revert is not dirty)
         }
         List<String> before = new ArrayList<>();
         if (answer.size() > 1 && answer.get(1) instanceof List<?> old) {
@@ -1753,7 +1753,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             return false;
         }
         if ("changed".equals(outcome) && document != null) {
-            applyModified(document);
+            applyModifiedAfterWrite(document);
         }
         return true;
     }
@@ -1775,6 +1775,22 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             return;
         }
         await(api.execLua(LuaScripts.SET_MODIFIED, List.of(String.valueOf(buffer.bufnr), buffer.eclipseDirty ? "1" : "0")));
+    }
+
+    /**
+     * {@link #applyModified} after Eclipse's lines were written. A failure is only logged: the lines are
+     * in Neovim, and a push that failed now would count as not carried out. Example: a plug-in formats
+     * on {@code TextChanged} for longer than a request may take; the write was answered before that, and
+     * this request waits behind it. The next push or save sets the flag again.
+     */
+    private void applyModifiedAfterWrite(DocumentBuffer buffer) throws InterruptedException {
+        try {
+            applyModified(buffer);
+        } catch (InterruptedException e) {
+            throw e; // the session closes
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Could not set 'modified' after a push", e);
+        }
     }
 
     @Override

@@ -131,7 +131,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 lineAfterEdit = document.getLineOfOffset(end);
                 if (applyingRemote.get() && changesWhileApplying > 0) {
                     IRegion line = document.getLineInformation(firstEditedLine);
-                    lineBeforeCopy = document.get(line.getOffset(), line.getLength());
+                    // Read once for each line: a name may stand on a very long line many times.
+                    lineBeforeCopy = linkedCopies.isCopiedTo(firstEditedLine) ? null
+                            : document.get(line.getOffset(), line.getLength());
                     copyColumn = event.getOffset() - line.getOffset();
                 }
                 if (end != document.getLineOffset(lineAfterEdit) || !endsALine(event)) {
@@ -172,10 +174,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 }
                 return;
             }
-            // Also what no push follows at once, since the gate is closed: typing in insert mode, and a
-            // change of Eclipse's as an insert begins, before the whole text that comes with it. While
-            // Neovim is not listened to (Neovim mode is off) nothing is recorded: the text is pushed
-            // when it is again, or was changed back and is the one Neovim has.
+            // Also what no push follows at once, since the gate is closed: typing in insert mode or with
+            // Neovim mode off, and a change of Eclipse's as an insert begins, before the whole text that
+            // comes with it. Not before the first push if the gate is closed: it gives Neovim all of the text.
             if (listening || isPushingLocalChanges()) {
                 recordUnpushed();
             }
@@ -193,8 +194,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     private final UnpushedEdits unpushed = new UnpushedEdits();
     /** What a linked rename copied to the document's lines and no push has read yet. UI thread. */
     private final LinkedCopies linkedCopies = new LinkedCopies();
-    /** The copy {@link #localChangeListener} is told of: its line's text before it, and its column there. */
-    private String lineBeforeCopy = "";
+    /** The copy {@link #localChangeListener} is told of: its line's text before it ({@code null}: not the first there), and its column. */
+    private String lineBeforeCopy;
     private int copyColumn;
     /** The edit {@link #localChangeListener} is told of, measured before it ({@link UnpushedEdits#edited}). */
     private int firstEditedLine;
@@ -279,10 +280,15 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     /**
      * The document's line that Neovim's cursor line {@code neovimLine} is (both 0-based): another one
      * while Neovim lacks lines Eclipse added or removed above it ({@link UnpushedEdits}). Empty when
-     * Eclipse edited that line. UI thread.
+     * Eclipse edited that line, or a failed push left it unknown: the caret then stays, and a push is
+     * asked for, after which it follows again. (Without that, motions would go on moving only Neovim's
+     * cursor until a key changed the text.) UI thread.
      */
     public OptionalInt documentLineOf(int neovimLine) {
         OptionalInt shift = unpushed.shift(neovimLine, neovimLine + 1, document.getNumberOfLines());
+        if (shift.isEmpty()) {
+            queueLocalPush(); // on its way already, unless it failed or the text was typed in an insert
+        }
         return shift.isEmpty() ? shift : OptionalInt.of(neovimLine + shift.getAsInt());
     }
 
@@ -356,15 +362,23 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         session.runAsync("push Eclipse's change", this::runLocalPush);
     }
 
-    /**
-     * Runs the push {@link #queueLocalPush} queued, unless it ran already: in the queue, or earlier,
-     * before the next key ({@link BufferPort#runBeforeNextKey}). Blocking RPC: input thread.
-     */
+    /** Runs the push {@link #queueLocalPush} queued, unless it ran already, before a key. Input thread. */
     private void runLocalPush() {
         // Cleared before reading: a change from now on queues another push.
         if (localPushPending.compareAndSet(true, false) && !closed) {
             localPushRunner.accept(this::pushLocalChange);
         }
+    }
+
+    /** What a push takes with the document's lines, to put it back if it fails. */
+    private record Unsent(UnpushedEdits.Taken edits, boolean copies) {
+    }
+
+    /** A push reads the document in this same step: Neovim gets every edit and copy. UI thread. */
+    private Unsent takeUnsent() {
+        Unsent unsent = new Unsent(unpushed.take(), !linkedCopies.isEmpty());
+        linkedCopies.clear();
+        return unsent;
     }
 
     /** The push {@link #queueLocalPush} queued. Blocking RPC: input thread. */
@@ -424,6 +438,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      */
     @Override
     public void checkDocumentAgainstNeovim() {
+        if (!neovimBehind) { // else a push failed since, and Neovim may not have that text
+            onUi(unpushed::take); // edits recorded since then were undone: the text is the one last pushed
+        }
         pushWhole("on switching to the editor", ChangedLines.CHECK_WHOLE_UP_TO_LINES, null);
     }
 
@@ -459,11 +476,11 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     }
 
     /** The document's lines for a whole push, and what {@link #changedLines} knew as they were read. */
-    private record WholePush(List<String> lines, ChangedLines.Known known) {
+    private record WholePush(List<String> lines, ChangedLines.Known known, Unsent unsent) {
     }
 
     /** {@link #pushWhole}'s answer when the document is too long, or the gate closed: nothing pushed. */
-    private static final WholePush NOT_NOW = new WholePush(List.of(), null);
+    private static final WholePush NOT_NOW = new WholePush(List.of(), null, null);
 
     /**
      * {@link #pushDocumentToNeovim}, and with a {@code checkWhen} also reports a difference the push
@@ -489,8 +506,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         }
         boolean checkRepair = checkWhen != null;
         Object write = new Object();
+        WholePush push = null;
         try {
-            WholePush push = onUi(() -> {
+            push = onUi(() -> {
                 if (document.getNumberOfLines() > upToLines || (when != null && !when.getAsBoolean())) {
                     return NOT_NOW; // read nothing, clear nothing: the next push still knows every change
                 }
@@ -503,12 +521,11 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                         : null;
                 changedLines.clear();
                 splitLines.clear(); // Neovim gets the document's lines, split as Eclipse splits them
-                unpushed.clear();
-                linkedCopies.clear();
+                Unsent unsent = takeUnsent();
                 // In the same step as the read: a change of Neovim's is in these lines, or dropped.
                 awaitedWrite = write;
                 startRemoteListening();
-                return new WholePush(lines, known);
+                return new WholePush(lines, known, unsent);
             });
             if (push == null || push == NOT_NOW) {
                 return; // the UI is gone, the editor closed meanwhile, or not now
@@ -520,23 +537,70 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 TextRepairs.check(push.known(), before, LineTextUtil.nonEmptyLines(lines), // as the push wrote them
                         checkWhen, reporting, this::firstRepairReport);
             }
+            failedBefore = false;
+            pushedOnce = true;
             LOG.fine(() -> "Pushed " + lines.size() + " lines to Neovim");
         } catch (Exception e) {
             // Neovim lacks the document now (an empty buffer, if this was the first load), so
             // Neovim's whole-buffer text must not replace it: the next push writes everything
             // instead. Without this, a failed first load (before 0.2.1, a file of 33,000 lines did
             // that) let the next full-buffer sync from Neovim empty the Eclipse document.
-            neovimBehind = true;
-            onUi(() -> {
-                changedLines.forget();
-                return null;
-            });
-            LOG.log(Level.SEVERE, "Failed to push document to Neovim", e);
+            pushFailed("document", push == null ? null : push.unsent(), e);
         } finally {
             awaitedWrite = null; // nothing was pushed, or it failed: Neovim's changes are applied again
             droppedForWrite = false;
         }
     }
+
+    /**
+     * A push failed: the next one writes everything. Until then Neovim's whole text is not applied, and
+     * its line numbers below the edits it was sent say nothing if those added or removed lines: Neovim
+     * may have them or not ({@link UnpushedEdits#putBack}). Nor do any if a change of Neovim's was
+     * dropped for this push, or if no push succeeded yet: Neovim's buffer may still be empty. A key's
+     * change there is dropped, and queues the next push. Example: Eclipse put a line on top and
+     * the push timed out; {@code dd} on "gamma" then deleted "beta" above it.
+     *
+     * <p>Each such change may push again and fail again (a buffer set {@code nomodifiable}), so only
+     * the first failure in a row is logged as an error.
+     *
+     * @param what   what was pushed, for the log
+     * @param unsent what the push had taken; {@code null} if it read nothing
+     */
+    private void pushFailed(String what, Unsent unsent, Exception e) {
+        LOG.log(failedBefore ? Level.FINE : Level.SEVERE, "Failed to push " + what + " to Neovim", e);
+        failedBefore = true;
+        neovimBehind = true;
+        putBack(unsent);
+        onUi(() -> {
+            changedLines.forget();
+            awaitedWrite = null; // from here on a change of Neovim's is judged by the record, not dropped
+            if (droppedForWrite || !pushedOnce) {
+                unpushed.neovimUnknown();
+            }
+            return null;
+        });
+    }
+
+    /**
+     * Records {@code unsent} again; {@code null}: nothing to do. Copies are on Neovim's own line, which
+     * it may have with them or not, so none of its lines has a place then. UI thread or input thread.
+     */
+    private void putBack(Unsent unsent) {
+        if (unsent != null) {
+            onUi(() -> {
+                unpushed.putBack(unsent.edits());
+                if (unsent.copies()) {
+                    unpushed.neovimUnknown();
+                }
+                return null;
+            });
+        }
+    }
+
+    /** The last push failed ({@link #pushFailed}). Input thread. */
+    private boolean failedBefore;
+    /** A push of the whole document succeeded: Neovim's lines are the document's, but for what is recorded. */
+    private volatile boolean pushedOnce;
 
     /**
      * Neovim has the lines of the whole push {@code write}: its changes from now on are of those
@@ -573,8 +637,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         if (closed) {
             return;
         }
+        RegionPush push = null;
         try {
-            RegionPush push = onUi(() -> {
+            push = onUi(() -> {
                 if (document.getNumberOfLines() <= compareWholeUpToLines) {
                     return null; // cheap enough to compare all of it, which repairs any difference
                 }
@@ -587,9 +652,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 // The region holds every split line: Neovim's applied changes count among the
                 // changed lines, and a line above the region has the same number on both sides.
                 splitLines.clear();
-                unpushed.clear();
-                linkedCopies.clear();
-                return new RegionPush(region, region.isEmpty() ? List.of() : linesOf(region.first(), region.end()));
+                return new RegionPush(region, region.isEmpty() ? List.of() : linesOf(region.first(), region.end()),
+                        takeUnsent());
             });
             if (push == null) {
                 // the whole document, or the UI is gone (then it does nothing)
@@ -598,20 +662,17 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             }
             if (!push.region().isEmpty() && !session.setBufferRegion(push.region().first(),
                     push.region().unchangedAtEnd(), push.lines())) {
+                putBack(push.unsent()); // for the whole push to take, in case it fails
                 pushDocumentToNeovim(); // the record was cleared with the region read: nothing to check
                 return;
             }
             neovimBehind = false;
-            LOG.fine(() -> "Pushed lines " + push.region() + " to Neovim");
+            failedBefore = false;
+            LOG.log(Level.FINE, "Pushed lines {0} to Neovim", push.region());
         } catch (Exception e) {
             // As for a failed whole push: Neovim may lack the typed lines, so its whole-buffer text
             // must not replace the document's, and the next push writes everything.
-            neovimBehind = true;
-            onUi(() -> {
-                changedLines.forget();
-                return null;
-            });
-            LOG.log(Level.SEVERE, "Failed to push the changed lines to Neovim", e);
+            pushFailed("the changed lines", push == null ? null : push.unsent(), e);
         }
     }
 
@@ -626,8 +687,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         }
     }
 
-    /** What {@link #pushChangedLinesToNeovim} writes: the region and the document's lines in it. */
-    private record RegionPush(ChangedLines.Region region, List<String> lines) {
+    /** What {@link #pushChangedLinesToNeovim} writes: the region, the document's lines in it, and what they give Neovim. */
+    private record RegionPush(ChangedLines.Region region, List<String> lines, Unsent unsent) {
     }
 
     /** The document's lines {@code first .. end - 1}, without their line delimiters. UI thread. */
@@ -798,7 +859,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             applyingRemote.set(false);
             restoreCaret(caretAfterwards != null ? caretAfterwards : caretBeforeChange(null, eclipseAhead));
         }
-        if (skipped && eclipseAhead) {
+        if (skipped) {
             queueLocalPush(); // on its way already, unless it failed
         }
         // More than one change: Eclipse reacted to Neovim's edit with edits of its own, inside the

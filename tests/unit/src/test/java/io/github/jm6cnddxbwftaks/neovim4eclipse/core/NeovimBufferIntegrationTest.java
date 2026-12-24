@@ -475,6 +475,35 @@ class NeovimBufferIntegrationTest {
         }
     }
 
+    /**
+     * Neovim has the lines when only the request after the write fails, so the push succeeded. A
+     * {@code vim.bo} that refuses {@code modified} stands for a plug-in that keeps Neovim busy past that
+     * request's time.
+     */
+    @Test
+    void aPushSucceedsThoughModifiedCouldNotBeSetAfterIt() throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer a = new DocumentBuffer(System.getProperty("java.io.tmpdir") + "/neovim4eclipse-test/A.txt");
+            s.showBuffer(a);
+            s.lua("""
+                    local bo = vim.bo
+                    vim.bo = setmetatable({}, { __newindex = bo, __index = function(_, key)
+                      if type(key) ~= 'number' then return bo[key] end
+                      return setmetatable({}, { __index = bo[key], __newindex = function(_, name, value)
+                        if name == 'modified' then error('refused') end
+                        bo[key][name] = value
+                      end })
+                    end })
+                    return true
+                    """);
+            s.setBufferLines(List.of("a", "b")); // the first load
+            s.setBufferLines(List.of("a", "c"));
+            assertTrue(s.setBufferRegion(0, 1, List.of("x")));
+            assertTrue(s.setDocumentBufferLines(a, List.of("x", "d")));
+            assertEquals(List.of("x", "d"), s.getBufferLines());
+        }
+    }
+
     private static Object lua(NeovimSession s, String code) {
         try {
             return s.lua(code);

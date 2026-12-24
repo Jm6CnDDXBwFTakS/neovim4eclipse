@@ -38,6 +38,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - A change Eclipse makes right after a key (`x`, `p`, `r`, `u` and others, or a key that begins an
   insert), within about a millisecond, is no longer lost. Example: a format or a refactoring that ends
   just as you type. A macro (`@q`) run in that same moment is lost instead, and can be run again.
+- When Eclipse's own change could not be sent to Neovim (a busy Neovim did not answer in time), the
+  next `dd` or other change no longer lands on the wrong line. Below lines that Eclipse added or
+  removed it does nothing, and Eclipse's text is sent again.
 
 ## [0.4.2] - 2026-12-23
 

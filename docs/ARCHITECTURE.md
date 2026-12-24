@@ -1959,12 +1959,17 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   document before the push had read it. The key's own line events have brought its change by then.
   The cost: a macro's line events are held back (`KeyInput.syncBufferAfterMacro`), so a macro run in
   the same instant as an Eclipse edit is lost, on both sides, and can be run again; if it changed the
-  number of lines, so are the keys typed after it and before the push. The record is cleared where a push reads
-  the document. The cursor lines Neovim reports meanwhile are moved the same way
-  (`CaretSync.findNeovimLinesWith`), and the push places Neovim's cursor at the caret. What
-  Eclipse types in insert mode is recorded too, though it reaches Neovim only at `Esc`. Not recorded:
+  number of lines, so are the keys typed after it and before the push. The record is cleared where a
+  push reads the document, and put back if that push fails (`UnpushedEdits.take`, `putBack`). A push
+  that timed out may still reach a busy Neovim later, so if it added or removed lines, Neovim's numbers
+  below them could be the old ones or the new ones: a change there is dropped, and queues the push
+  again. Example: a line put on top, a push that timed out, and `dd` on the third line: applied by
+  either number it could delete the line above or below that one. The cursor lines Neovim reports
+  meanwhile are moved the same way (`CaretSync.findNeovimLinesWith`); on a line without a place the
+  caret stays, and a push is asked for. The push places Neovim's cursor at the caret. What Eclipse
+  types in insert mode is recorded too, though it reaches Neovim only at `Esc`. Not recorded:
   the copies a linked rename makes of a change of Neovim's, which move no lines (its next keys are on
-  the name too), and what is edited while Neovim mode is off.
+  the name too).
 
   One mark tells which: Neovim's answer to the write. Neovim sends its answers and its line events on
   one channel in the order they happen, and `RpcChannel` handles them one at a time, so what it runs

@@ -63,10 +63,47 @@ class UnpushedEditsTest {
         assertEquals(NOWHERE, edits.shift(8, 9, 11), "the last line");
     }
 
+    /** The same with no edit of Eclipse's: the text was skipped since a push had failed. */
+    @Test
+    void aSkippedTextOfAnotherLengthCountsWithoutAnEditToo() {
+        edits.skippedText(10, 10);
+        assertTrue(edits.isEmpty());
+        edits.skippedText(9, 10);
+        assertEquals(NOWHERE, edits.shift(3, 4, 10));
+    }
+
+    /** A line put above line 2, whose push fails: Neovim may have it or not, so what is below has no place. */
+    @Test
+    void afterAFailedPushOfNewLinesOnlyWhatIsAboveThemHasAPlace() {
+        edits.edited(2, 2, 10, 11);
+        UnpushedEdits.Taken taken = edits.take();
+        edits.edited(5, 6, 11, 11);
+        edits.putBack(taken);
+        assertEquals(OptionalInt.of(0), edits.shift(1, 2, 11));
+        assertEquals(NOWHERE, edits.shift(8, 9, 11));
+        edits.putBack(edits.take()); // the next push fails too, with nothing new
+        assertEquals(NOWHERE, edits.shift(8, 9, 11));
+        edits.take();
+        assertEquals(OptionalInt.of(0), edits.shift(8, 9, 11), "pushed");
+    }
+
+    /** An edit inside a line, whose push fails: the others have the same numbers on both sides. */
+    @Test
+    void afterAFailedPushWithoutNewLinesTheOthersKeepTheirPlace() {
+        edits.edited(2, 3, 10, 10);
+        edits.putBack(edits.take());
+        assertEquals(NOWHERE, edits.shift(2, 3, 10));
+        assertEquals(OptionalInt.of(0), edits.shift(8, 9, 10));
+
+        UnpushedEdits none = new UnpushedEdits();
+        none.putBack(none.take());
+        assertTrue(none.isEmpty(), "a failed push that had nothing to send");
+    }
+
     @Test
     void afterAPushTheNumbersAreTheSameAgain() {
         edits.edited(0, 0, 10, 11);
-        edits.clear();
+        edits.take();
         assertEquals(OptionalInt.of(0), edits.shift(0, 10, 11));
     }
 

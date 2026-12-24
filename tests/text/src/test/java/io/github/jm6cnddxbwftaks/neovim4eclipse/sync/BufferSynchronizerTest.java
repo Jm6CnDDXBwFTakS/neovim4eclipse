@@ -49,6 +49,8 @@ class BufferSynchronizerTest {
         final List<Consumer<BufferChange>> listeners = new ArrayList<>();
         /** Runs inside each push, as if things happened while the input thread was writing the buffer. */
         Runnable duringPush = () -> { };
+        /** Runs inside a push that fails, before it does. */
+        Runnable beforeFailure = () -> { };
         /** Runs once Neovim has written a push, before the push returns to the input thread. */
         Runnable afterWrite = () -> { };
 
@@ -1169,6 +1171,81 @@ class BufferSynchronizerTest {
         assertEquals("Foo\nFOo\nFoo\n", document.get());
     }
 
+    /** On "foo = foo;", as the second name is deleted: a linked rename deletes the first one too. */
+    private void deleteTheFirstNameWithTheSecond() {
+        document.addDocumentListener(new IDocumentListener() {
+            private boolean done;
+
+            @Override
+            public void documentAboutToBeChanged(DocumentEvent event) {
+            }
+
+            @Override
+            public void documentChanged(DocumentEvent event) {
+                if (!done) {
+                    done = true;
+                    ((IDocumentExtension) document).registerPostNotificationReplace(this,
+                            (doc, owner) -> replace(doc, 0, 3, ""));
+                }
+            }
+        });
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("foo = ;")));
+        assertEquals(" = ;\n", document.get());
+    }
+
+    /** The copies' push failed: the next key's line lacks them, or has them, and is dropped. */
+    @Test
+    void afterAFailedPushALinkedRenamesCopiesAreNotTakenBack() throws Exception {
+        startComparedWhole("foo = foo;\n");
+        sync.pushLocalChanges(() -> true, null);
+        deleteTheFirstNameWithTheSecond();
+        failPush("whole");
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("foo = b;")));
+        assertEquals(" = ;\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of(" = ;"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /**
+     * The comparison after a save failed: nothing of Eclipse's was unsent, yet Neovim's whole text is
+     * skipped from then on. A macro's change is lost with it, and the skipped text asks for a push.
+     */
+    @Test
+    void aTextSkippedAfterAFailedPushAsksForAnother() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\ndelta\n");
+        sync.pushLocalChanges(() -> true, null);
+        sync.checkAfterSaveAsync(() -> true);
+        failPush("whole");
+        neovim.neovimChanged(new BufferChange(0, -1, List.of("alpha", "gamma", "delta"))); // @q: dd on "beta"
+        neovim.neovimChanged(new BufferChange(1, 2, List.of())); // dd on "gamma"
+        assertEquals("alpha\nbeta\ngamma\ndelta\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of("alpha", "beta", "gamma", "delta"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /** A push that fails again and again is one error in the log, until one succeeds. */
+    @Test
+    void onlyTheFirstFailedPushInARowIsAnError() throws Exception {
+        startComparedWhole("alpha\n");
+        neovim.duringPush = () -> {
+            throw new IllegalStateException("Buffer is not modifiable (expected by the test)");
+        };
+        for (int round = 0; round < 2; round++) {
+            try (ExpectedLog log = ExpectedLog.of(BufferSynchronizer.class)) {
+                sync.pushDocumentToNeovim();
+                log.assertLogged(Level.SEVERE, "Failed to push document");
+            }
+            try (ExpectedLog log = ExpectedLog.of(BufferSynchronizer.class, Level.FINE)) {
+                sync.pushDocumentToNeovim();
+                log.assertNothingAtOrAbove(Level.INFO);
+            }
+            Runnable fail = neovim.duringPush;
+            neovim.duringPush = () -> { };
+            sync.pushDocumentToNeovim();
+            neovim.duringPush = fail;
+        }
+    }
+
     /**
      * Two names on one line: the copy is pushed before Neovim's next key, whose whole line would take
      * it back, and the queued push then has nothing left to do. Until then Neovim's column is the one
@@ -1279,18 +1356,127 @@ class BufferSynchronizerTest {
         assertEquals(List.of(), neovim.queued);
     }
 
-    /** With Neovim mode off nothing is recorded: Neovim's text is then pushed, or found the same, at the return. */
+    /** Typed and undone with Neovim mode off, in a document too long to compare: both texts are the same. */
     @Test
-    void editsMadeWhileNeovimIsNotListenedToMoveNoNumbers() throws Exception {
-        startComparedWhole("alpha\nbeta\n");
+    void editsUndoneWithNeovimModeOffMoveNoNumbers() throws Exception {
+        startComparedWhole("x\n".repeat(ChangedLines.CHECK_WHOLE_UP_TO_LINES + 1));
         sync.pushLocalChanges(() -> false, null);
-        sync.stopRemoteListening();
+        document.replace(0, 1, "typed");
+        document.replace(0, 5, "x");
+        sync.checkDocumentAgainstNeovim();
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("X")));
+        assertEquals("X\nx\n", document.get(0, 4));
+    }
+
+    /**
+     * Eclipse put a line on top and its push fails, whole, in part, or whole after a refused part. A push
+     * that timed out may reach Neovim after all, so "gamma" is its line 2 or 3: {@code dd} there used to
+     * delete "beta" in the one case, and would delete "delta" in the other if the number were moved.
+     * It deletes nothing, and the next push makes the texts equal.
+     */
+    @Test
+    void afterAFailedPushNoOtherLineIsDeleted() throws Exception {
+        for (String kind : List.of("whole", "part", "refused part")) {
+            for (int gamma : new int[] { 2, 3 }) {
+                startComparedWhole("alpha\nbeta\ngamma\ndelta\n");
+                sync.pushLocalChanges(() -> true, null);
+                document.replace(0, 0, "x\n");
+                failPush(kind);
+                neovim.neovimChanged(new BufferChange(gamma, gamma + 1, List.of()));
+                neovim.neovimChanged(new BufferChange(0, -1, List.of("Neovim's", "own")));
+                assertEquals("x\nalpha\nbeta\ngamma\ndelta\n", document.get(), kind);
+                assertEquals(OptionalInt.empty(), sync.documentLineOf(gamma), "the caret stays");
+
+                assertEquals(1, neovim.queued.size(), "the dropped change asks for a push");
+                neovim.runQueued();
+                assertEquals(List.of("x", "alpha", "beta", "gamma", "delta"), neovim.pushed.get(neovim.pushed.size() - 1), kind);
+                neovim.neovimChanged(new BufferChange(3, 4, List.of()));
+                assertEquals("x\nalpha\nbeta\ndelta\n", document.get(), kind);
+            }
+        }
+    }
+
+    /** The file never reached Neovim, whose buffer is empty: {@code o} there is no line of the document's. */
+    @Test
+    void afterAFailedFirstPushNeovimsLinesHaveNoPlace() throws Exception {
+        sync.pushLocalChanges(() -> true, null);
+        neovim.queued.add(sync::pushDocumentToNeovim);
+        failPush("whole");
+        neovim.neovimChanged(new BufferChange(1, 1, List.of("")));
+        assertEquals("alpha\nbeta\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of("alpha", "beta"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /**
+     * A motion after a failed push, and after an insert Neovim ended by itself (a plug-in's
+     * {@code stopinsert}): the caret cannot follow, and the push that lets it is asked for.
+     */
+    @Test
+    void aCursorLineWithoutAPlaceAsksForAPush() throws Exception {
+        boolean[] gate = { false };
+        startComparedWhole("alpha\nbeta\n");
+        sync.pushLocalChanges(() -> gate[0], null);
+        document.replace(0, 0, "typed "); // in an insert
+        assertEquals(OptionalInt.empty(), sync.documentLineOf(0));
+        assertEquals(List.of(), neovim.queued, "Eclipse still types");
+        gate[0] = true;
+        assertEquals(OptionalInt.empty(), sync.documentLineOf(0));
+        neovim.runQueued();
+        assertEquals(OptionalInt.of(0), sync.documentLineOf(0));
+
         document.replace(0, 0, "x\n");
-        document.replace(0, 2, "");
-        sync.startRemoteListening();
-        neovim.neovimChanged(new BufferChange(0, 1, List.of("ALPHA")));
-        neovim.neovimChanged(new BufferChange(0, -1, List.of("ALPHA", "b")));
-        assertEquals("ALPHA\nb\n", document.get());
+        failPush("whole");
+        assertEquals(OptionalInt.empty(), sync.documentLineOf(1));
+        neovim.runQueued();
+        assertEquals(OptionalInt.of(1), sync.documentLineOf(1));
+    }
+
+    /** The failed push was of an edit inside a line: the numbers are the same with it and without it. */
+    @Test
+    void afterAFailedPushOfAnEditedLineTheOthersAreStillFound() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\n");
+        sync.pushLocalChanges(() -> true, null);
+        document.replace(0, 5, "ALPHA");
+        failPush("whole");
+        neovim.neovimChanged(new BufferChange(2, 3, List.of())); // dd on "gamma"
+        assertEquals("ALPHA\nbeta\n", document.get());
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("lpha"))); // x on the line Neovim may not have
+        assertEquals("ALPHA\nbeta\n", document.get());
+    }
+
+    /** A plug-in put a line on top before the push that then failed: the document never had it. */
+    @Test
+    void aChangeDroppedForAPushThatFailedLeavesNoLineAPlace() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\n");
+        sync.pushLocalChanges(() -> true, null);
+        document.replace(0, 5, "ALPHA");
+        neovim.beforeFailure = () -> neovim.neovimChanged(new BufferChange(0, 0, List.of("header")));
+        failPush("whole");
+        neovim.neovimChanged(new BufferChange(2, 3, List.of())); // dd on "beta", Neovim's line 2
+        assertEquals("ALPHA\nbeta\ngamma\n", document.get());
+    }
+
+    /** Runs the queued push, or one of the changed lines ({@code "part"}, {@code "refused part"}), which fails. */
+    private void failPush(String kind) {
+        neovim.duringPush = () -> {
+            neovim.beforeFailure.run();
+            throw new IllegalStateException("Neovim did not answer in time (expected by the test)");
+        };
+        try (ExpectedLog log = ExpectedLog.of(BufferSynchronizer.class)) {
+            if (kind.equals("whole")) {
+                neovim.runQueued();
+            } else {
+                sync.setCompareWholeUpToLines(0);
+                neovim.regionsFail = kind.equals("part");
+                neovim.regionsAccepted = false;
+                sync.pushChangedLinesToNeovim();
+            }
+            log.assertLogged(Level.SEVERE, "Failed to push");
+        }
+        neovim.duringPush = () -> { };
+        neovim.regionsFail = false;
+        neovim.regionsAccepted = true;
     }
 
     private void assertNoRepairInQueuedPush() {
@@ -1372,7 +1558,7 @@ class BufferSynchronizerTest {
         FakeBufferPort slow = new FakeBufferPort() {
             @Override
             public List<String> setBufferLines(List<String> lines, Runnable written) {
-                if (lateAnswer[0] == null) {
+                if (pushed.size() == 1 && lateAnswer[0] == null) { // the second push
                     lateAnswer[0] = written;
                     throw new IllegalStateException("Neovim did not answer in time (expected by the test)");
                 }
@@ -1382,6 +1568,7 @@ class BufferSynchronizerTest {
         IDocument doc = new Document("alpha\nbeta\n");
         try (BufferSynchronizer sync = new BufferSynchronizer(doc, slow, UiExecutor.IMMEDIATE);
                 ExpectedLog log = ExpectedLog.of(BufferSynchronizer.class)) {
+            sync.pushDocumentToNeovim();
             sync.pushDocumentToNeovim();
             log.assertLogged(Level.SEVERE, "Failed to push document to Neovim");
             slow.neovimChanged(new BufferChange(0, 1, List.of("ALPHA")));

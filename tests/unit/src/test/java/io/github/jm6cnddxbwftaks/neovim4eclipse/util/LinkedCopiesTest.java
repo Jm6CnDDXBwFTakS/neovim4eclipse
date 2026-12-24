@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.OptionalInt;
 
@@ -43,7 +44,8 @@ class LinkedCopiesTest {
     @Test
     void severalCopiesAddUp() {
         copies.copied(0, "a + a + long", 0, 1, 4); // "long + a + long"
-        copies.copied(0, "long + a + long", 7, 1, 4); // "long + long + long"
+        assertTrue(copies.isCopiedTo(0));
+        copies.copied(0, null, 7, 1, 4); // "long + long + long"
         assertEquals(OptionalInt.of(14), copies.columnOf(0, 8));
     }
 

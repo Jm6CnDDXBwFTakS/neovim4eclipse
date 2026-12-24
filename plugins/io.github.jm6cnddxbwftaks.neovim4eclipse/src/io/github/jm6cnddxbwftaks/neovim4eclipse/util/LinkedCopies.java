@@ -48,10 +48,21 @@ public final class LinkedCopies {
         lines.clear();
     }
 
+    /** Whether no line has a copy: every line reads the same in Neovim. */
+    public boolean isEmpty() {
+        return lines.isEmpty();
+    }
+
+    /** Whether {@code line} has a copy already, and so its text of before the first one. */
+    public boolean isCopiedTo(int line) {
+        return lines.containsKey(line);
+    }
+
     /**
      * Eclipse copied a change of Neovim's to {@code line}, inside that line.
      *
-     * @param lineBefore the line's text before this copy
+     * @param lineBefore the line's text before this copy; used for the line's first only
+     *                   ({@link #isCopiedTo})
      */
     public void copied(int line, String lineBefore, int column, int removed, int added) {
         lines.computeIfAbsent(line, l -> new Line(lineBefore, new ArrayList<>()))

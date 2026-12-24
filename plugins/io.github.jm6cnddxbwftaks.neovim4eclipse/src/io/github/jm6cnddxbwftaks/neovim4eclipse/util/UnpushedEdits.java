@@ -45,12 +45,45 @@ public final class UnpushedEdits {
     private int untouchedAtEnd = ALL;
     /** The document's lines minus Neovim's. */
     private int added;
+    /** It is not known how many lines Neovim has: only a line above the edits has a place. */
+    private boolean countUnknown;
 
-    /** Neovim gets the document's lines as they are now. */
-    public void clear() {
+    /** What {@link #take} took, for {@link #putBack}. */
+    public record Taken(int untouchedAtStart, int untouchedAtEnd, int added, boolean countUnknown) {
+    }
+
+    /**
+     * A push reads the document now: Neovim gets its lines as they are, and there is no edit any more.
+     *
+     * @return the edits it sends; {@link #putBack} takes them back if the push fails
+     */
+    public Taken take() {
+        Taken taken = new Taken(untouchedAtStart, untouchedAtEnd, added, countUnknown);
         untouchedAtStart = ALL;
         untouchedAtEnd = ALL;
         added = 0;
+        countUnknown = false;
+        return taken;
+    }
+
+    /**
+     * The push that took {@code taken} failed: Neovim may lack those edits, besides the ones made since,
+     * or have them. A push that timed out does either: Neovim, busy for longer than the wait, may carry
+     * it out afterwards. So if the edits added or removed lines, no line below them has a place until
+     * the next push. Example: a line put on top; Neovim's line 2 is the document's line 3, or its line 2
+     * by now, and {@code dd} there would delete one line or the other.
+     */
+    public void putBack(Taken taken) {
+        untouchedAtStart = Math.min(untouchedAtStart, taken.untouchedAtStart());
+        untouchedAtEnd = Math.min(untouchedAtEnd, taken.untouchedAtEnd());
+        added += taken.added();
+        countUnknown |= taken.countUnknown() || taken.added() != 0;
+    }
+
+    /** Neovim changed lines, and what it changed is lost: none of its lines has a place. */
+    public void neovimUnknown() {
+        untouchedAtStart = 0;
+        countUnknown = true;
     }
 
     /** Whether Neovim has every edit of Eclipse's. */
@@ -81,7 +114,7 @@ public final class UnpushedEdits {
         if (isEmpty() || last <= untouchedAtStart) {
             return OptionalInt.of(0);
         }
-        return first >= linesNow - added - untouchedAtEnd ? OptionalInt.of(added) : OptionalInt.empty();
+        return !countUnknown && first >= linesNow - added - untouchedAtEnd ? OptionalInt.of(added) : OptionalInt.empty();
     }
 
     /**
@@ -124,11 +157,8 @@ public final class UnpushedEdits {
      * @param neovimLines the text's line count as {@code getNumberOfLines} would count it
      */
     public void skippedText(int neovimLines, int linesNow) {
-        if (isEmpty() || neovimLines == linesNow - added) {
-            return;
+        if (neovimLines != linesNow - added) {
+            neovimUnknown();
         }
-        untouchedAtStart = 0;
-        untouchedAtEnd = 0;
-        added = linesNow - neovimLines;
     }
 }
