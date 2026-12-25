@@ -4,24 +4,24 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Arrays;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 
 import org.eclipse.core.filebuffers.FileBuffers;
 import org.eclipse.core.filebuffers.ITextFileBuffer;
 import org.eclipse.core.filebuffers.ITextFileBufferManager;
-import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.filesystem.EFS;
+import org.eclipse.core.filesystem.IFileStore;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
-import org.eclipse.core.resources.ResourcesPlugin;
-import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.ui.IEditorInput;
@@ -33,6 +33,7 @@ import org.eclipse.ui.texteditor.IDocumentProvider;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentWrite;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TextEncoding;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TextLines;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WrittenMessage;
@@ -349,34 +350,32 @@ final class OtherFileWrites {
     }
 
     /**
-     * The file buffer of an Eclipse editor open on the file at {@code place}, or {@code null}. Looked up
-     * as a workspace file, by location (how a new file's editor is opened, {@link NewFiles}) and as a
-     * file outside the workspace, under the name given and at the place Eclipse writes: the editor may
-     * have come by the real path, or by another link to the same file.
+     * The file buffer of an Eclipse editor open on the file at {@code place}, or {@code null}. Every open
+     * buffer is asked for its real place, and compared by the one path rule, which follows symbolic links
+     * ({@link FilePaths#same}). A lookup by name would miss names: the editor may have come by the real
+     * path, by another Eclipse link to the file, or by a symbolic link to it or to a folder above it.
      */
     private static ITextFileBuffer openBufferOf(WritePlace place) {
         ITextFileBufferManager manager = FileBuffers.getTextFileBufferManager();
-        List<IFile> files = new ArrayList<>();
-        if (place.workspaceFile() != null) {
-            files.add(place.workspaceFile());
+        // The first are those of workspace files and paths, the second those of files outside the workspace.
+        return Stream.of(manager.getFileBuffers(), manager.getFileStoreFileBuffers()).flatMap(Arrays::stream)
+                .filter(ITextFileBuffer.class::isInstance).map(ITextFileBuffer.class::cast)
+                .filter(buffer -> isAt(buffer, place)).findFirst().orElse(null);
+    }
+
+    private static boolean isAt(ITextFileBuffer buffer, WritePlace place) {
+        IFile file = place.workspaceFile();
+        if (file != null && file.getFullPath().equals(buffer.getLocation())) {
+            return true; // also a file on a server, which has no place on the disk
         }
-        files.addAll(List.of(ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(place.onDisk().toUri())));
-        for (IFile file : files) {
-            ITextFileBuffer buffer = manager.getTextFileBuffer(file.getFullPath(), LocationKind.IFILE);
-            if (buffer != null) {
-                return buffer;
-            }
+        try {
+            IFileStore store = buffer.getFileStore();
+            File local = store == null ? null : store.toLocalFile(EFS.NONE, null);
+            return local != null && FilePaths.same(local.toPath(), place.onDisk());
+        } catch (CoreException e) {
+            LOG.log(Level.FINE, "No local file for the open " + buffer.getLocation(), e);
+            return false;
         }
-        for (Path path : List.of(place.named(), place.onDisk())) {
-            ITextFileBuffer buffer = manager.getTextFileBuffer(IPath.fromOSString(path.toString()), LocationKind.LOCATION);
-            if (buffer == null) {
-                buffer = manager.getFileStoreTextFileBuffer(EFS.getLocalFileSystem().getStore(path.toUri()));
-            }
-            if (buffer != null) {
-                return buffer;
-            }
-        }
-        return null;
     }
 
     /** Vim's refusal of a write over a file another buffer has, with {@code !} too. */

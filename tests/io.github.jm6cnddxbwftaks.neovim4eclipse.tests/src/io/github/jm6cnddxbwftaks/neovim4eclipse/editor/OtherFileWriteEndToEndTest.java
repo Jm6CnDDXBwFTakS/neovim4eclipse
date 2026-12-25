@@ -915,6 +915,44 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * The same when a symbolic link is part of the way: {@code sym.txt} is a symbolic link to the file, and
+     * {@code alias.txt} an Eclipse link by a folder that is one. The editor's file is found by where it
+     * really is, not by a name. Skipped where symbolic links cannot be made.
+     */
+    @Test
+    void aFileOpenByASymbolicLinkIsNotWrittenOverByAnEclipseLink(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path real = Files.createDirectory(dir.resolve("real"));
+        Path outside = Files.writeString(real.resolve("x.txt"), "precious\n");
+        IFile sym = project.getFile("sym.txt");
+        try {
+            Files.createSymbolicLink(dir.resolve("alias"), real);
+            Files.createSymbolicLink(sym.getLocation().toPath(), outside);
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "cannot make a symbolic link here: " + e);
+        }
+        try {
+            sym.refreshLocal(IResource.DEPTH_ZERO, null);
+            link("direct.txt", outside);
+            link("alias.txt", dir.resolve("alias/x.txt"));
+            for (IFile file : List.of(sym, project.getFile("alias.txt"))) {
+                ITextEditor open = openExisting(file);
+                waitForAttach(open, file.getName());
+                documentOf(open).set("mine\n");
+                backToTheTestFile();
+                expectError(widget, "w! direct.txt", "E139");
+                assertEquals("precious\n", Files.readString(outside), file.getName());
+                assertTrue(open.isDirty(), file.getName());
+                page().closeEditor(open, false);
+            }
+        } finally {
+            page().closeAllEditors(false);
+            Files.deleteIfExists(sym.getLocation().toPath());
+            leave(dir);
+        }
+    }
+
     /** A linked file is written in the folder its link names: missing, it takes {@code ++p}, as any folder does. */
     @Test
     void theFolderOfAnEclipseLinksTargetIsMadeOnlyWhenAsked(@TempDir Path temp) throws Exception {
