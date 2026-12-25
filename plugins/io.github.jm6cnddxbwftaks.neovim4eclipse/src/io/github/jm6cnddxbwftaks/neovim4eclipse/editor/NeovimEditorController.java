@@ -1714,6 +1714,11 @@ public final class NeovimEditorController implements AutoCloseable {
         }
 
         @Override
+        public List<String> takeChangedText() {
+            return session.takeChangedText(buffer);
+        }
+
+        @Override
         public boolean goToLastPosition() throws Exception {
             return session.goToLastPositionIfReopened(buffer);
         }

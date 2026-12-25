@@ -1760,3 +1760,116 @@ t.test('an abandoned line is in the history as typed before the next line begins
   t.type(':wa | q<Esc>:<Up><CR>') -- recalls the line as typed, which is refused again
   t.eq('wa | q', vim.fn.histget(':', -1))
 end)
+
+-- A :cfdo over files without an editor leaves their text in Neovim's buffers alone.
+local function changed_file(text)
+  local name = vim.fn.tempname() .. '.txt'
+  vim.fn.writefile({ 'foo' }, name)
+  vim.cmd('edit ' .. vim.fn.fnameescape(name))
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { text })
+  return name, vim.api.nvim_get_current_buf()
+end
+
+t.test(':wa writes the files Neovim changed that no editor shows, then Eclipse saves its own', function()
+  start()
+  local a = changed_file('A')
+  local b = changed_file('B')
+  local doc, shown = t.document('doc.txt', { 'eclipse' })
+  vim.bo[doc].modified = true
+  t.type(':wa<CR>')
+  t.eq({ 'A' }, vim.fn.readfile(a))
+  t.eq({ 'B' }, vim.fn.readfile(b))
+  t.eq({}, t.sent('eclipse_write'), "a document's write is Eclipse's own Save All")
+  t.eq(true, vim.bo[doc].modified)
+  t.eq({ { 'wall', false, {} } }, t.commands())
+end)
+
+t.test(':wa goes on after a file it cannot write; :wqa then closes nothing', function()
+  start()
+  local a, buf = changed_file('A')
+  vim.bo[buf].readonly = true
+  local b = changed_file('B')
+  vim.v.errmsg = ''
+  t.type(':wa<CR>')
+  t.eq({ 'foo' }, vim.fn.readfile(a))
+  t.eq({ 'B' }, vim.fn.readfile(b))
+  t.ok(vim.v.errmsg:find('E45', 1, true), vim.v.errmsg)
+  t.eq({ { 'wall', false, {} } }, t.commands(), 'the editors are saved all the same')
+  t.forget()
+  t.type(':wqa<CR>')
+  t.eq({}, t.commands())
+  t.type(':wa!<CR>')
+  t.eq({ 'A' }, vim.fn.readfile(a))
+end)
+
+-- "Written" is asked of the buffer: under :silent! a failed write raises no error.
+t.test(':wqa closes nothing when a write failed without an error', function()
+  start()
+  local a, buf = changed_file('A')
+  vim.bo[buf].readonly = true
+  vim.v.errmsg = ''
+  pcall(vim.cmd, 'silent! Eclipse wqall')
+  t.eq({ 'foo' }, vim.fn.readfile(a))
+  t.eq({}, t.commands())
+  t.ok(vim.v.errmsg:find('E162', 1, true), vim.v.errmsg)
+end)
+
+if vim.fn.has('win32') == 0 then
+  t.test(':wa leaves a file Neovim did not read alone, and asks for ! at a link to nothing', function()
+    start()
+    t.run('PROJECT_FILES')
+    local refused = vim.fn.tempname() .. 'a\nb.txt' -- not read for the line break in its name
+    vim.fn.writefile({ 'precious' }, refused)
+    local link, target = vim.fn.tempname() .. '.txt', vim.fn.tempname() .. '-target.txt'
+    vim.uv.fs_symlink(target, link)
+    for _, name in ipairs({ refused, link }) do
+      local buf = vim.fn.bufadd(name)
+      vim.fn.bufload(buf)
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { ';' })
+    end
+    t.type(':wa<CR>')
+    t.eq(0, vim.fn.filereadable(target), 'not made without !')
+    t.type(':wa!<CR>')
+    t.eq({ ';' }, vim.fn.readfile(target))
+    t.eq({ 'precious' }, vim.fn.readfile(refused))
+  end)
+end
+
+t.test(':wa asks for ! where a file was made since its name was opened as a new one', function()
+  start()
+  t.run('PROJECT_FILES')
+  local name = vim.fn.tempname() .. '-new.txt'
+  vim.cmd('edit ' .. vim.fn.fnameescape(name))
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'mine' })
+  vim.fn.writefile({ 'other' }, name)
+  t.type(':wqa<CR>')
+  t.eq({ 'other' }, vim.fn.readfile(name))
+  t.eq({}, t.commands(), 'nothing closes')
+  t.type(':wa!<CR>')
+  t.eq({ 'mine' }, vim.fn.readfile(name))
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'more' })
+  t.type(':wa<CR>')
+  t.eq({ 'more' }, vim.fn.readfile(name), 'its own file now')
+end)
+
+if vim.fn.has('win32') == 0 then
+  -- Not only :wa: 'readonly' stops each command that writes, until a read or a write with ! gives it the text.
+  t.test('no command without ! writes a file Neovim did not read', function()
+    start()
+    t.run('PROJECT_FILES')
+    local refused = vim.fn.tempname() .. 'a\nb.txt'
+    vim.fn.writefile({ 'precious' }, refused)
+    local buf = vim.fn.bufadd(refused)
+    vim.cmd('silent! buffer ' .. buf)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'LICENSE' })
+    for _, write in ipairs({ 'update', 'write', 'noautocmd wall' }) do
+      local ok, err = pcall(vim.cmd, write)
+      t.eq(false, ok, write)
+      t.ok(tostring(err):find('E45', 1, true), tostring(err))
+    end
+    t.eq({ 'precious' }, vim.fn.readfile(refused))
+    vim.cmd('write!')
+    t.eq({ 'LICENSE' }, vim.fn.readfile(refused), 'with ! as asked')
+    t.eq(false, vim.bo[buf].readonly)
+  end)
+end

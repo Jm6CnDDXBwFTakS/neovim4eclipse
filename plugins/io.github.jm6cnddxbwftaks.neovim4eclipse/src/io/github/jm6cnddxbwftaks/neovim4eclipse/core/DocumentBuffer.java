@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -38,6 +39,17 @@ public final class DocumentBuffer {
      * and {@code :wall} write exactly what Eclipse would save, and {@code :ls} shows {@code +}.
      */
     volatile boolean eclipseDirty;
+    /**
+     * The buffer's text when Neovim had changed it before an editor showed the file
+     * ({@link LuaScripts#CREATE_DOCUMENT_BUFFER}), until the document takes it
+     * ({@link NeovimSession#takeChangedText}); else {@code null}.
+     */
+    volatile List<String> changedText;
+    /**
+     * Neovim had changed the buffer before an editor showed the file, and so had another program the
+     * file on disk: the document keeps the file's text, and {@code u} brings Neovim's.
+     */
+    volatile boolean changedElsewhere;
 
     /** No modification stamp: the buffer is not known to equal the document. */
     public static final long NO_STAMP = -1;

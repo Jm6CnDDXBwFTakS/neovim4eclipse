@@ -59,6 +59,19 @@ class DocumentPushTest {
             step("showBuffer");
         }
 
+        /** Neovim's text of a file it changed before any editor showed it. */
+        List<String> changedText;
+
+        @Override
+        public List<String> takeChangedText() {
+            return changedText;
+        }
+
+        @Override
+        public void takeNeovimText(List<String> lines) {
+            calls.add("take " + lines);
+        }
+
         @Override
         public void setIndentation(int tabWidth, Indentation indentation) throws Exception {
             step("indent " + tabWidth);
@@ -136,6 +149,16 @@ class DocumentPushTest {
 
     private final Fake fake = new Fake();
     private final DocumentPush push = new DocumentPush(fake, fake, fake);
+
+    /** Neovim's own change of a file no editor showed goes into the document before the push. */
+    @Test
+    void aTextNeovimChangedBeforeTheEditorIsTakenFirst() {
+        fake.changedText = List.of("BAR");
+        push.start(4, INDENT, 1, 0, true);
+        fake.runQueued();
+        int taken = fake.calls.indexOf("take [BAR]");
+        assertEquals(taken + 1, fake.calls.indexOf("push"), fake.calls.toString());
+    }
 
     /** The editor was left before its queued push ran: Neovim does not visit its buffer. */
     @Test

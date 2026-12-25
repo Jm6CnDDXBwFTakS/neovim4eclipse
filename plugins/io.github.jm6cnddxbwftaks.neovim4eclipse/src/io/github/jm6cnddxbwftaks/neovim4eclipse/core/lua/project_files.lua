@@ -99,7 +99,8 @@
 --
 -- Functions: `set_folders(list)`; `file_of(buf)`, the buffer's file name when the hook is on it and
 -- the buffer is a plain one (`'buftype'` empty), else `""` (sent with `eclipse_buf_enter`,
--- LuaScripts.SETUP); `eclipse_reads(name)`; `is_help(name)`; `inside(path)`;
+-- LuaScripts.SETUP); `unread(buf)` and `as_read(buf)`, what the last read of the buffer's file came
+-- to; `eclipse_reads(name)`; `is_help(name)`; `inside(path)`;
 -- `file_url_path(url, windows)`, the path a `file://` link names, or nil and why.
 --
 -- Sent as LuaScripts.PROJECT_FILES (core/LuaModules runs this file as a chunk of its own).
@@ -116,6 +117,15 @@ local group = vim.api.nvim_create_augroup('neovim4eclipse_projects', { clear = t
 local roots = {} -- the folders, as paths.canonical() gives them
 local hooked = {} -- buffer number -> true, for the buffers that have the read hook
 local unwatched = {} -- buffer number -> true, for those a refused read gave a local 'noautoread'
+-- What the hook's last read of a buffer came to. A buffer whose file was refused or could not be read is
+-- empty, and a write of it would put that in the file's place (or into the pipe the read was kept from),
+-- so `:wa` asks before it writes one (host_commands.lua, `write_own`), as does an editor that takes the
+-- buffer over (LuaScripts.CREATE_DOCUMENT_BUFFER), which also asks whether the file is still the one read.
+-- Every other write (`:argdo ... | update`, a mapping's `<Cmd>wall<CR>`) is stopped by Neovim itself: such a
+-- buffer is 'readonly' (E45), which only `!` overrides. One option on the buffer, not a check on each command.
+local unread = {} -- buffer number -> true: there is a file, and its text is not in the buffer
+local stamps = {} -- buffer number -> stamp() of the file the text was read from, or written to
+local locked = {} -- buffer number -> true, for those that are 'readonly' because they are unread
 local checked = {} -- buffer number -> the name check() last looked at
 
 function M.inside(path)
@@ -168,6 +178,32 @@ local function quietly(buf, settings)
   end)
 end
 
+-- Which version of a file is on disk: its size and the time it was last written, or NO_FILE.
+local NO_FILE = 'no file'
+local function stamp_of(name)
+  local stat = vim.uv.fs_stat(name)
+  return stat and ('%d.%d %d'):format(stat.mtime.sec, stat.mtime.nsec, stat.size) or NO_FILE
+end
+
+-- The buffer's file is there, and its text is not in the buffer (see `unread`).
+local function refuse(buf)
+  unread[buf] = true
+  if not vim.bo[buf].readonly then
+    locked[buf] = true
+    quietly(buf, 'readonly')
+  end
+end
+
+-- The buffer has its file's text, or its file is new: `stamp` is the file's.
+local function accept(buf, stamp)
+  unread[buf] = nil
+  stamps[buf] = stamp
+  if locked[buf] then
+    locked[buf] = nil
+    quietly(buf, 'noreadonly')
+  end
+end
+
 -- `events`: let `:read` run its FileReadPre and FileReadPost (the search's read; see above).
 local function read(ev, events)
   local buf = ev.buf
@@ -180,6 +216,11 @@ local function read(ev, events)
     return
   end
   local name = ev.match
+  local stamp = stamp_of(name) -- before the read: a change during it counts as one after it
+  stamps[buf] = nil
+  if stamp == NO_FILE then
+    accept(buf, stamp)
+  end
   -- The file was refused before (below), and may be an ordinary one by now: the global value again.
   if unwatched[buf] then
     unwatched[buf] = nil
@@ -202,15 +243,20 @@ local function read(ev, events)
         vim.cmd('noautocmd setlocal noautoread')
       end)
     end
+    refuse(buf)
     return
   end
   if vim.fn.filereadable(name) == 0 then
+    if stamp ~= NO_FILE then
+      refuse(buf) -- no permission to read it
+    end
     return
   end
   -- Another reader came first (Neovim's zip.lua or tar.vim browse an archive with a
   -- BufReadCmd of their own, defined before this one): the buffer is theirs.
   local first = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]
   if not vim.bo[buf].modifiable or vim.api.nvim_buf_line_count(buf) > 1 or (first and first ~= '') then
+    accept(buf, stamp)
     return
   end
   -- No filetype either: an unloaded buffer keeps its 'filetype', and Neovim fires FileType for it
@@ -228,6 +274,7 @@ local function read(ev, events)
   if name:find('[\r\n]') then
     vim.api.nvim_echo({ { 'Neovim for Eclipse does not read a file whose name has a line break: '
       .. vim.inspect(name), 'ErrorMsg' } }, true, {})
+    refuse(buf)
     return
   end
   -- No modeline of the file applies (NO_MODELINES says why). Said for this buffer
@@ -257,8 +304,10 @@ local function read(ev, events)
   vim.bo[buf].modified = false
   if not ok then
     vim.api.nvim_echo({ { tostring(err), 'ErrorMsg' } }, true, {})
+    refuse(buf)
     return
   end
+  accept(buf, stamp)
   if vim.b[buf].neovim4eclipse_file and vim.api.nvim_get_current_buf() == buf then
     local mark = vim.api.nvim_buf_get_mark(buf, '"')
     if mark[1] >= 1 and mark[1] <= vim.api.nvim_buf_line_count(buf) then
@@ -404,6 +453,31 @@ function M.file_of(buf)
   end
   return vim.api.nvim_buf_get_name(buf)
 end
+
+--- Whether the buffer's file exists and its text is not in the buffer: the read was refused, or failed.
+function M.unread(buf)
+  return unread[buf] == true
+end
+
+--- Whether the buffer's file is still the one its text was read from, or was last written to by Neovim.
+--- False when that is not known (a file read or written under :noautocmd, or before the hook was there).
+function M.as_read(buf)
+  return stamps[buf] ~= nil and stamps[buf] == stamp_of(vim.api.nvim_buf_get_name(buf))
+end
+
+--- Whether there was no file when the buffer was made, and there is one now: `:w` needs `!` then (E13).
+--- Neovim's own check does not see it, since it counts a buffer that a BufReadCmd read as one with a file.
+function M.made_since(buf)
+  return stamps[buf] == NO_FILE and stamp_of(vim.api.nvim_buf_get_name(buf)) ~= NO_FILE
+end
+
+-- Neovim wrote the buffer's own file (`:cfdo ... | update`), not a copy (`:w other.txt`).
+vim.api.nvim_create_autocmd('BufWritePost', { group = group, callback = function(ev)
+  local name = vim.api.nvim_buf_get_name(ev.buf)
+  if hooked[ev.buf] and paths.canonical(vim.fn.fnamemodify(ev.match, ':p')) == paths.canonical(name) then
+    accept(ev.buf, stamp_of(name))
+  end
+end })
 
 vim.api.nvim_create_autocmd('BufNew', { group = group, callback = function(ev)
   check(ev.buf)

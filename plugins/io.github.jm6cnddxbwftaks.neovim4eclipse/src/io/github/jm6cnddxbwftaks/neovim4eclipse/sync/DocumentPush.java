@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.sync;
 
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -117,6 +118,15 @@ public final class DocumentPush {
         }
 
         /**
+         * The text Neovim gave the file before this editor showed it, which the document takes first
+         * ({@code NeovimSession.takeChangedText}); {@code null} normally. Example: {@code :cfdo
+         * %s/foo/BAR/} changed the file while it had no editor.
+         */
+        default List<String> takeChangedText() {
+            return null;
+        }
+
+        /**
          * Whether the document's buffer is known to equal the document at modification stamp
          * {@code stamp} ({@code DocumentBuffer.isInSyncAt}): then the push is skipped.
          */
@@ -154,6 +164,10 @@ public final class DocumentPush {
          */
         default boolean isClosed() {
             return false;
+        }
+
+        /** Gives the document {@code lines}, Neovim's text of a file it changed before any editor showed it. */
+        default void takeNeovimText(List<String> lines) {
         }
 
         /**
@@ -255,6 +269,10 @@ public final class DocumentPush {
             nvim.fitScreen();
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Could not size Neovim's screen for the editor", e);
+        }
+        List<String> changed = nvim.takeChangedText();
+        if (changed != null) {
+            mirror.takeNeovimText(changed); // before the push, which would put the disk's text over it
         }
         try {
             // The stamp now, where the push would read the document: one read when start() was

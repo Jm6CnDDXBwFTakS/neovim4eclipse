@@ -177,6 +177,22 @@ final class LuaScripts {
      * the help editor shows that page, the document's buffer stays unnamed instead, as for any
      * special buffer. The third result says whether the
      * buffer was reused: its first push then puts the cursor on {@code '"} ({@link #GO_TO_LAST_POSITION}).
+     *
+     * <p>The fourth result is the buffer's lines when Neovim changed it before any editor showed the
+     * file, else {@code false}. That text is on no disk and in no document, so the document takes it
+     * ({@code sync/DocumentPush}) instead of being pushed over it. Example: {@code :cfdo %s/foo/BAR/}
+     * changes b.txt, which has no editor; opened later, its editor shows BAR, unsaved. A carriage return
+     * at a line's end is left out: in a file with both CRLF and LF Neovim shows a CRLF as {@code ^M}, and the
+     * document has a line break there. Two cases it is not taken (PROJECT_FILES knows both):
+     * <ul>
+     *   <li>A file Neovim did not read ({@code unread}: a pipe, a name with a line break): its buffer is
+     *       empty but for the change, and is no text of the file's.</li>
+     *   <li>A file that may not be the one Neovim read any more ({@code as_read}, {@code "stale"} here):
+     *       another program changed it, or Neovim read or wrote it under {@code :noautocmd}, unseen by the
+     *       hook. A save of the old text would undo a program's change without a question, since Eclipse
+     *       has just read the file. The editor shows the file, a message says so, and {@code u} brings
+     *       Neovim's text.</li>
+     * </ul>
      */
     static final String CREATE_DOCUMENT_BUFFER = """
             local name = select(1, ...)
@@ -189,10 +205,26 @@ final class LuaScripts {
                 buf = vim.fn.bufadd(name)
                 reused = false
               elseif vim.bo[buf].buftype ~= '' then
-                return { vim.api.nvim_create_buf(true, true), false, false }
+                return { vim.api.nvim_create_buf(true, true), false, false, false }
               end
             else
               buf = vim.fn.bufadd(name)
+            end
+            local changed = false
+            local files = package.loaded['neovim4eclipse.project_files']
+            if reused and files and vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].modified
+                and not files.unread(buf) then
+              if files.as_read(buf) then
+                changed = vim.tbl_map(function(line) return (line:gsub(string.char(13) .. '$', '')) end,
+                  vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+              else
+                changed = 'stale'
+                vim.schedule(function() -- once the editor shows the file's text
+                  vim.api.nvim_echo({ { '"' .. vim.fn.fnamemodify(name, ':t')
+                    .. '" may have changed on disk since Neovim read and changed it, so its editor shows the file;'
+                    .. ' u brings the change back', 'WarningMsg' } }, true, {})
+                end)
+              end
             end
             vim.bo[buf].buftype = 'nofile'
             vim.bo[buf].bufhidden = 'hide'
@@ -202,7 +234,7 @@ final class LuaScripts {
               vim.cmd('noautocmd call bufload(' .. buf .. ')')
             end
             vim.bo[buf].buflisted = true
-            return { buf, true, reused }
+            return { buf, true, reused, changed }
             """;
 
     /**

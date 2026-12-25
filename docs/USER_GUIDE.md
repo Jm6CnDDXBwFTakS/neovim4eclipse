@@ -615,7 +615,7 @@ File and tab commands are carried out by Eclipse, everything else by Neovim.
 | Command | Eclipse does |
 |---------|--------------|
 | `:w`, `:up[date]` | save the editor, with Vim's message (`"A.java" 12L, 340B written`); these are Neovim's own writes, see below |
-| `:wa[ll]` | *File > Save All* |
+| `:wa[ll]` | *File > Save All*. Files Neovim changed that no editor shows (`:cfdo %s/old/new/` over closed files) are written too, by Neovim itself (see below) |
 | `:q[uit]` | close the editor (Eclipse asks about changes; `:q!` discards them). When another editor shows the same file (a split, a clone), it closes without asking, as Vim closes one of two windows: the changes stay in the other |
 | `:clo[se]`, `:tabc[lose]` | close the editor, as `:q`: the editor is its Neovim window and tab (`:close!` discards changes). `:tabclose 2` closes another editor tab (see [Splits](#splits-split-vsplit-ctrl-w)). In a floating window you entered (hover documentation), `:q`, `:close`, `Ctrl+W q`, `Ctrl+W c` and `:wincmd q` close that window, as in Neovim; `:bd`, `:wq` and `:x` act on its own buffer (where it shows a file, on that file's editor, and they are refused when none is open) |
 | `:bd[elete]`, `:bw[ipeout]`, `:bun[load]` | close the editor, as `:q` (each buffer is an editor; `:bd!` discards changes). The buffer is kept, as after Vim's `:bd`: `:b 3` (its number) or Ctrl-^ opens the file again |
@@ -685,8 +685,12 @@ A buffer that Neovim deletes by itself (a Lua plug-in, `<Cmd>bd<CR>`, `:bufdo bd
 editor too, and so does a `:quit` Neovim runs itself; Eclipse asks about changes as for `:q`.
 
 Writes are Neovim's own: `:w`, `:update`, `:bufdo update`, `vim.cmd.write()` in Lua. Neovim never writes
-a file itself; it asks Eclipse to save it (so save actions run as usual) and shows Vim's message. Neovim's
-"modified" flag follows Eclipse's unsaved-changes marker, so `:update` saves exactly what Eclipse would,
+the file of an open editor itself; it asks Eclipse to save it (so save actions run as usual) and shows Vim's
+message. A file no editor shows, changed by `:cfdo %s/old/new/` say, Neovim writes, with `:update` in the
+same command or with `:wa`, `:wqa` or `:xa` later; Eclipse sees that write at its next refresh, and
+Eclipse's local history has no copy of it. Opened before it is written, its editor shows the change as
+unsaved; if the file may have changed on disk meanwhile, it shows the file's text, a line says so,
+and `u` brings yours back. Neovim's "modified" flag follows Eclipse's unsaved-changes marker, so `:update` saves exactly what Eclipse would,
 and `:ls` shows `+` for those files. `:w !cmd` pipes the text to a command, as in Neovim.
 
 If another program changed the file since Eclipse read it, `:w` brings Eclipse's question (*Update
@@ -987,7 +991,7 @@ It draws them all, one that takes the keyboard (a picker's prompt) with Neovim's
   deleted this way closes once Eclipse checks its file (as the editor comes to the front, or as
   the workspace refreshes), as for any file deleted outside Eclipse. An editor with unsaved
   changes keeps them under the old name, still unsaved, and a moved file opens in an editor of its
-  own as it was saved. Back in that editor, Eclipse asks (*File Not Accessible*): *Save* goes
+  own that shows them too, unsaved: oil copies them to the new name. Back in the first editor, Eclipse asks (*File Not Accessible*): *Save* goes
   through *Save As*, which proposes the old name (and may ask whether to replace it, as the
   workspace may still list it), so the file comes back with your changes, beside the moved one if
   it was moved; *Close* discards them. Eclipse's workspace (the Project Explorer) shows such a

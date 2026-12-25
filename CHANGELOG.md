@@ -90,6 +90,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   docs`) works at once too, no longer E212.
 - Closing an editor or a page with its tab's x while a `:` line is open cancels the line. The keys typed
   in the next editor went into that line.
+- `:cfdo %s/old/new/` followed by `:wa` (or `:wqa`, `:xa`) writes the files that have no editor open.
+  Their changes were lost without a message. An editor opened on such a file before that shows the
+  change, unsaved.
 
 ## [0.4.2] - 2026-12-23
 

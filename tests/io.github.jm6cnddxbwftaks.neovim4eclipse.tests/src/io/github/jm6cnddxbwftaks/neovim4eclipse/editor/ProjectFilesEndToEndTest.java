@@ -474,6 +474,67 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code :cfdo} over files without an editor, then {@code :wa}: all are written, as in Vim. Opened
+     * before that, a file's editor shows Neovim's change, unsaved, not the text on disk over it.
+     */
+    @Test
+    void wholeListChangesWithoutEditorsAreShownUnsavedAndWrittenByWa() throws Exception {
+        List<String> names = List.of("wa.txt", "wb.txt", "wc.txt");
+        for (String name : names) {
+            createFile(name, "foo\n");
+        }
+        try {
+            runCommandLine(widget, "vimgrep /foo/j w*.txt");
+            settle();
+            runCommandLine(widget, "cfdo %s/foo/BAR/");
+            waitForFollowInto("wc.txt"); // the last file of the list, where Neovim stays
+            ITextEditor first = open(project.getFile("wa.txt"));
+            expectText(first, "BAR\n");
+            assertTrue(first.isDirty(), "Neovim's change is not on disk yet");
+            for (String name : names) {
+                assertEquals("foo\n", fileText(name), name);
+            }
+
+            runCommandLine(widgetOf(first), "wa");
+
+            for (String name : names) {
+                waitUntil(name + " written", TIMEOUT_MS, () -> "BAR\n".equals(fileText(name)), () -> ": " + fileText(name));
+            }
+            waitUntil("the editor clean", TIMEOUT_MS, () -> !first.isDirty());
+        } finally {
+            closeAllBut(null);
+        }
+    }
+
+    /**
+     * As above, but another program changes the file too before its editor opens ({@code git pull}): the
+     * editor shows that program's text, so that a save cannot undo it unasked, and {@code u} brings
+     * Neovim's change back.
+     */
+    @Test
+    void aChangeWithoutAnEditorDoesNotReplaceANewerFile() throws Exception {
+        createFile("wa.txt", "foo\n");
+        createFile("wb.txt", "foo\n");
+        try {
+            runCommandLine(widget, "vimgrep /foo/j w*.txt");
+            settle();
+            runCommandLine(widget, "cfdo %s/foo/BAR/");
+            waitForFollowInto("wb.txt");
+            Files.writeString(project.getFile("wa.txt").getLocation().toFile().toPath(), "foo\npulled\n");
+            project.getFile("wa.txt").refreshLocal(IResource.DEPTH_ZERO, null);
+
+            ITextEditor first = open(project.getFile("wa.txt"));
+            expectText(first, "foo\npulled\n");
+            settle();
+            assertFalse(first.isDirty(), "the file's own text");
+            UiTestSupport.type(widgetOf(first), "u");
+            expectText(first, "BAR\n");
+        } finally {
+            closeAllBut(null);
+        }
+    }
+
+    /**
      * A job that holds the workspace as a build does ({@code buildRule()}: the root), from
      * {@code holding} until {@code release}.
      */

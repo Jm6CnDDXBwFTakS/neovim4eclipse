@@ -139,8 +139,9 @@ class OilEndToEndTest extends EndToEndTestBase {
     /**
      * open-me.txt with an unsaved change ({@code x} took its first letter) renamed in oil's float:
      * the file on disk moves as saved, and its editor keeps the change under the old name, still
-     * unsaved, with Neovim's buffer of that name holding it too; moved.txt opens in an editor of
-     * its own with the file's saved text. Nothing typed is lost.
+     * unsaved, with Neovim's buffer of that name holding it too; oil copies the
+     * change into its buffer of the new name too, so moved.txt opens in an editor of its own that
+     * shows it, unsaved, over the file as saved. Nothing typed is lost.
      */
     @Test
     void anUnsavedChangeStaysInItsEditorUnderTheOldName() throws Exception {
@@ -160,7 +161,9 @@ class OilEndToEndTest extends EndToEndTestBase {
                 settle();
                 return editorNamed("moved.txt") != null && editors().contains("open-me.txt");
             }, () -> "; editors " + editors() + ", dialogs " + dialogs.seen());
-            assertEquals("one\ntwo\n", documentOf(editorNamed("moved.txt")).get(), "moved.txt's editor, the text saved");
+            ITextEditor moved = editorNamed("moved.txt");
+            expectText(moved, "ne\ntwo\n");
+            assertTrue(moved.isDirty(), "moved.txt's editor shows the change as unsaved");
             if (dialogs.seen().isEmpty()) { // Eclipse has not checked open-me.txt's file yet
                 assertEquals("ne\ntwo\n", documentOf(open).get(), "open-me.txt's editor kept the change");
                 assertTrue(open.isDirty(), "and it is still unsaved");

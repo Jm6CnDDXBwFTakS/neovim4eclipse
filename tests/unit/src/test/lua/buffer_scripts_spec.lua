@@ -146,6 +146,42 @@ t.test('a buffer Neovim loaded from disk itself (:b, Ctrl-^) is reused as it is'
   t.eq({ 'on disk' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false), 'Eclipse\'s text comes next')
 end)
 
+-- A file Neovim changed before it had an editor (`:cfdo %s/foo/BAR/`), read by the read hook.
+local function changed_before(text, change)
+  t.run('PROJECT_FILES')
+  local name = vim.fn.tempname() .. '-f.txt'
+  vim.fn.writefile(vim.split(text, '\n'), name, 'b')
+  vim.cmd('edit ' .. vim.fn.fnameescape(name))
+  vim.cmd(change)
+  return name
+end
+
+t.test('a file Neovim changed before it had an editor hands its text over', function()
+  t.eq({ 'BAR', 'two' }, t.run('CREATE_DOCUMENT_BUFFER', changed_before('foo\ntwo\n', 'silent %s/foo/BAR/'))[4])
+  t.eq(false, t.run('CREATE_DOCUMENT_BUFFER', changed_before('foo\n', 'let g:x = 1'))[4], 'unchanged')
+  local name = changed_before('foo\n', 'silent %s/foo/BAR/ | silent update | silent %s/BAR/BAZ/')
+  t.eq({ 'BAZ' }, t.run('CREATE_DOCUMENT_BUFFER', name)[4], 'the file is the one Neovim wrote')
+end)
+
+t.test('a CRLF in a file with both kinds is a line break there too', function()
+  t.eq({ 'BAR', 'b', 'c' }, t.run('CREATE_DOCUMENT_BUFFER', changed_before('foo\r\nb\r\nc\n', 'silent %s/foo/BAR/'))[4])
+end)
+
+t.test('not when another program changed the file since, nor when it was not read', function()
+  local name = changed_before('foo\n', 'silent %s/foo/BAR/')
+  vim.fn.writefile({ 'pulled', 'text' }, name)
+  t.eq('stale', t.run('CREATE_DOCUMENT_BUFFER', name)[4])
+  t.ok(vim.wait(1000, function() return vim.fn.execute('messages'):find('may have changed on disk', 1, true) ~= nil end), 'it is said')
+  if vim.fn.has('win32') == 0 then
+    local refused = vim.fn.tempname() .. 'a\nb.txt'
+    vim.fn.writefile({ 'precious' }, refused)
+    local buf = vim.fn.bufadd(refused)
+    vim.fn.bufload(buf)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { ';' })
+    t.eq(false, t.run('CREATE_DOCUMENT_BUFFER', refused)[4])
+  end
+end)
+
 -- GO_TO_LAST_POSITION: the first push into a reused buffer puts the cursor where its window left it.
 t.test('the cursor goes to the buffer\'s last position, if it has one inside the text', function()
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { '1', '2', '3' })

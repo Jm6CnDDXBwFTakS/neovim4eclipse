@@ -691,10 +691,68 @@ local function write_quit(name, bang, args)
 end
 package.loaded['neovim4eclipse.host_commands'].write_quit = write_quit
 
+-- :wa, :wqa and :xa: Eclipse saves its editors, but a file Neovim changed that no editor shows is only
+-- in its buffer (`:cfdo %s/foo/BAR/` over closed files), so Neovim writes those itself first, as its own
+-- `:update` in the :cfdo would. Every changed buffer of a file but the documents', which are Eclipse's.
+-- All are tried, as Vim's :wa does; returns the first error (E45 for a read-only file), or nil when each
+-- one is written. Written means that the buffer is no longer changed, never only that no error was
+-- raised: `n` at Neovim's "Do you really want to write to it" (the file changed on disk) raises none, nor
+-- does an error under `:silent!`, and `:wqa` would then close the editors and end the text with Neovim.
+--
+-- Not written at all, and an error too:
+--   a file whose text Neovim did not read (project_files `unread`: a pipe, a name with a line break): its
+--   buffer is empty but for the change, so the write would empty the file, or wait at the pipe for ever;
+--   without `!`, a file made since Neovim opened its name as a new one (`made_since`; E13, as in Vim);
+--   without `!`, a link to a missing file, which a cloned repository can point anywhere: the same rule as
+--   for an editor's (editor/DanglingLinks).
+local WRITE_ALL = { wall = true, wqall = true, xall = true }
+local function write_one(buf, name, bang)
+  local files = package.loaded['neovim4eclipse.project_files']
+  if files and files.unread(buf) then
+    return 'E212: Can\'t open file for writing: "' .. name .. '" was not read either'
+  end
+  if files and not bang and files.made_since(buf) then
+    return 'E13: File exists (add ! to override): "' .. name .. '"'
+  end
+  local link = vim.uv.fs_lstat(name)
+  if not bang and link and link.type == 'link' and not vim.uv.fs_stat(name) then
+    return '"' .. name .. '" is a link to a file that does not exist; add ! to write there'
+  end
+  local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
+    vim.api.nvim_cmd({ cmd = 'write', bang = bang }, {})
+  end)
+  if not ok then
+    return error_text(err)
+  end
+  if vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modified then
+    return 'E162: No write since last change for buffer "' .. name .. '"'
+  end
+end
+local function write_own(bang)
+  local documents = package.loaded['neovim4eclipse.document_buffer']
+  local first
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    local name = vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_name(buf) or ''
+    if name ~= '' and vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].modified and vim.bo[buf].buftype == ''
+        and not documents.is_document(buf) then
+      local unwritten = write_one(buf, name, bang)
+      first = first or unwritten
+    end
+  end
+  return first
+end
+
 local function run_eclipse(name, bang, args)
   if WRITE_QUIT[name] then
     write_quit(name, bang, args)
     return
+  end
+  local unwritten = WRITE_ALL[name] and write_own(bang)
+  if unwritten then
+    if name == 'wall' then
+      tell(name, bang, args) -- the editors are saved all the same; the others close nothing
+    end
+    fail(unwritten)
   end
   args = vim.deepcopy(args)
   local command -- the +cmd of :e +cmd name, which Neovim runs itself (open_commands)

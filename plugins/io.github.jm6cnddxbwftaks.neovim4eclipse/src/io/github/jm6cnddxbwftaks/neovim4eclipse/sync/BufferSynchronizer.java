@@ -517,6 +517,22 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         pushWhole(null, Integer.MAX_VALUE, null);
     }
 
+    @Override
+    public void takeNeovimText(List<String> lines) {
+        onUi(() -> {
+            Edit edit = fullBufferEdit(document, lines, FinalNewlines.of(document));
+            if (edit != null) {
+                UndoSteps.beforeChangeOnItsOwn(document); // Eclipse's Undo takes it back as one step
+                try {
+                    document.replace(edit.offset(), edit.length(), edit.text());
+                } catch (BadLocationException e) {
+                    LOG.log(Level.WARNING, "Could not take Neovim's text", e);
+                }
+            }
+            return null;
+        });
+    }
+
     /**
      * Compares the whole document with Neovim's buffer and repairs any difference, when an editor
      * comes back whose document did not change since its last push ({@link DocumentPush}): a whole

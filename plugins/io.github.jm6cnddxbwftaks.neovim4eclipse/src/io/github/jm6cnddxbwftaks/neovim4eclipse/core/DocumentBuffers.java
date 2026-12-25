@@ -431,6 +431,8 @@ final class DocumentBuffers {
             Created made = create(buffer.name);
             target = made.handle();
             buffer.reopened = made.reused();
+            buffer.changedText = made.changed();
+            buffer.changedElsewhere = made.stale();
             buffer.bufnr = bufnr(target);
             buffer.owner = this;
             buffer.loaded = false;
@@ -707,16 +709,18 @@ final class DocumentBuffers {
     /**
      * A document's buffer: new, or the file's buffer kept from a closed editor ({@code reused}).
      * {@code named}: it has the document's name (a buffer of {@link LuaScripts#CREATE_DOCUMENT_BUFFER}
-     * that took it), rather than being an unnamed scratch buffer.
+     * that took it), rather than being an unnamed scratch buffer. {@code changed}: its lines when
+     * Neovim had changed it before any editor showed the file, else {@code null}; {@code stale}: it had,
+     * and another program the file too.
      */
-    private record Created(Handle handle, boolean reused, boolean named) {
+    private record Created(Handle handle, boolean reused, boolean named, List<String> changed, boolean stale) {
     }
 
     private Created create(String name) throws Exception {
         // Listed, so :ls and :b see it. Scratch: no swap file, and no filetype detection runs. Its
         // buftype=nofile is then changed to acwrite, so that a write asks Eclipse to save
         // (LuaScripts.DOCUMENT_BUFFER): Neovim never writes the file itself.
-        Created made = name.isEmpty() ? new Created(await(api.createBuf(true, true)), false, false) : createNamed(name);
+        Created made = name.isEmpty() ? new Created(await(api.createBuf(true, true)), false, false, null, false) : createNamed(name);
         Handle buffer = made.handle();
         try {
             await(api.execLua(LuaScripts.DOCUMENT_BUFFER, List.of(String.valueOf(bufnr(buffer)))));
@@ -768,7 +772,7 @@ final class DocumentBuffers {
      */
     private Created createNamed(String name) throws Exception {
         Object result = await(api.execLua(LuaScripts.CREATE_DOCUMENT_BUFFER, List.of(name)));
-        if (!(result instanceof List<?> answer) || answer.size() != 3 || !(answer.get(0) instanceof Number bufnr)) {
+        if (!(result instanceof List<?> answer) || answer.size() < 3 || !(answer.get(0) instanceof Number bufnr)) {
             throw new IllegalStateException("Unexpected answer creating the buffer for " + name + ": " + result);
         }
         boolean named = Boolean.TRUE.equals(answer.get(1));
@@ -779,7 +783,10 @@ final class DocumentBuffers {
         if (reused) {
             LOG.fine(() -> "Reusing the buffer kept from a closed editor of " + name + ": " + bufnr);
         }
-        return new Created(Handle.buffer(bufnr.longValue()), reused, named);
+        List<String> changed = answer.size() > 3 && answer.get(3) instanceof List<?> lines
+                ? lines.stream().map(String::valueOf).toList() : null;
+        return new Created(Handle.buffer(bufnr.longValue()), reused, named, changed,
+                answer.size() > 3 && "stale".equals(answer.get(3)));
     }
 
     /**

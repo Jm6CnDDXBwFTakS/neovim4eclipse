@@ -1543,6 +1543,33 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     /**
+     * The text Neovim gave {@code buffer}'s file before an editor showed it, for the document to take,
+     * or {@code null}: there is none, another program changed the file since
+     * ({@link DocumentBuffer#changedElsewhere}), or the document has unsaved changes of its own, which stay (its
+     * push then replaces Neovim's text, as for any reused buffer). Asked once, before the first push.
+     * The buffer counts as loaded then, so that the push finds the texts equal and Neovim's undo
+     * history stays: {@code u} takes the {@code :cfdo} change back. Input thread.
+     */
+    public List<String> takeChangedText(DocumentBuffer buffer) {
+        List<String> text = buffer.changedText;
+        buffer.changedText = null;
+        if (text == null) {
+            if (buffer.changedElsewhere) {
+                buffer.changedElsewhere = false;
+                buffer.markLoaded(); // so the push of the file's text is a step u takes back
+            }
+            return null;
+        }
+        if (buffer.eclipseDirty) {
+            LOG.warning("Neovim and Eclipse both changed " + buffer.name() + " before Neovim knew its editor;"
+                    + " Eclipse's text stays");
+            return null;
+        }
+        buffer.markLoaded();
+        return text;
+    }
+
+    /**
      * Tells Neovim that Eclipse's Back went nowhere for {@code steps} {@code Ctrl-O} steps from
      * step id {@code first} on (the start of its history), so {@code Ctrl-I} does not first undo
      * steps that moved nothing ({@link LuaScripts#HISTORY_NOWHERE}).
