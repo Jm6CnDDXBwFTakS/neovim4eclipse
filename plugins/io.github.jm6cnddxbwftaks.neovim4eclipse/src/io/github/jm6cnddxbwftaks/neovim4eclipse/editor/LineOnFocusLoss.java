@@ -36,6 +36,12 @@ import org.eclipse.swt.widgets.Listener;
  * keyboard going to a control inside the widget (the command-line window's panel, a float) does
  * not: that is still the editor.
  *
+ * <h2>The part closed</h2>
+ * Closing an editor or a page takes the keyboard away too, and its widget is gone when the check
+ * runs. Its line has no part left to be drawn in, so it is abandoned, whatever has the keyboard then.
+ * Example: {@code :messag} typed, the tab closed with its x: left open, the line took the
+ * {@code dd} typed in the next editor. So whether the line was open is read as the keyboard leaves.
+ *
  * <p>UI thread only. Tested in {@code tests/swt} ({@code LineOnFocusLossTest}).
  */
 final class LineOnFocusLoss {
@@ -52,7 +58,8 @@ final class LineOnFocusLoss {
     /**
      * @param widget   the widget keys are typed into (the editor's text, a page's canvas)
      * @param lineOpen whether a line is open now, typed from this widget ({@code NeovimSession.commandLineOpen})
-     * @param abandon  abandons the line ({@code <C-c>} to Neovim)
+     * @param abandon  abandons the line ({@code <C-c>} to Neovim); also called when the widget is
+     *                 gone, so it must not depend on the part being open
      * @param floatNow the plug-in's float Neovim's cursor is in, -1 for none
      *                 ({@code NeovimSession.pluginFloat}): read as the keyboard leaves
      * @param leaveFloat moves Neovim out of that float, its insert ended
@@ -64,15 +71,24 @@ final class LineOnFocusLoss {
         this.lineOpen = lineOpen;
         this.abandon = abandon;
         this.leaveFloat = leaveFloat;
-        this.onFocusOut = e -> later(floatNow.getAsInt());
+        this.onFocusOut = e -> later(floatNow.getAsInt(), lineOpen.getAsBoolean());
         widget.addListener(SWT.FocusOut, onFocusOut);
     }
 
-    /** @param floatAtLeave the float the cursor was in as the keyboard left, -1 for none */
-    private void later(int floatAtLeave) {
+    /**
+     * @param floatAtLeave the float the cursor was in as the keyboard left, -1 for none
+     * @param openAtLeave  whether a line was open as the keyboard left
+     */
+    private void later(int floatAtLeave, boolean openAtLeave) {
         Display display = widget.getDisplay();
         display.asyncExec(() -> {
-            if (widget.isDisposed() || insideWidget(display.getFocusControl())) {
+            if (widget.isDisposed()) { // the part closed: its line goes with it
+                if (openAtLeave) {
+                    abandon.run();
+                }
+                return;
+            }
+            if (insideWidget(display.getFocusControl())) {
                 return; // back already, never really left (a transient focus change), or inside it
             }
             if (display.getActiveShell() == null) {

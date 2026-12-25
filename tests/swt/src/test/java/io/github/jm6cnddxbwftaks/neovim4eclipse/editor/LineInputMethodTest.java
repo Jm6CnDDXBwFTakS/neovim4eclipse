@@ -120,6 +120,33 @@ class LineInputMethodTest {
         assertEquals(List.of('x'), keysSeen, "the echo dropped, the next key kept");
     }
 
+    /**
+     * The editor closed with the line open: its widget is gone when it is disposed. The display's
+     * filters go all the same; left on, they would keep the closed editor in memory until Eclipse exits.
+     */
+    @Test
+    void theFiltersGoAlsoWhenTheWidgetIsGone() throws Exception {
+        int before = filters();
+        line.lineOpen(true);
+        assertEquals(before + 3, filters(), "input method, key and click");
+        widget.dispose();
+        line.dispose();
+        assertEquals(before, filters());
+    }
+
+    /** How many filters the display has: SWT tells it nowhere, so its table is read. */
+    private int filters() throws Exception {
+        var field = Display.class.getDeclaredField("filterTable");
+        field.setAccessible(true);
+        Object table = field.get(shell.getDisplay());
+        if (table == null) {
+            return 0;
+        }
+        var types = table.getClass().getDeclaredField("types");
+        types.setAccessible(true);
+        return (int) java.util.Arrays.stream((int[]) types.get(table)).filter(type -> type != 0).count();
+    }
+
     /** Closed, the line takes nothing: keys and the input method are the editor's again. */
     @Test
     void afterTheLineClosedNothingIsTaken() {

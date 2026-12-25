@@ -330,7 +330,8 @@ entered outside an insert, or in one begun in a float or in `q:`, showing no doc
 Neovim is left, so that the insert the picker starts begins there. Leaving the editor moves Neovim
 out of the float, which stays open unless its plug-in closes it on `BufLeave`, as in a terminal
 (`WINDOWS`' `move_out_of_float`). The leave comes from the two places every leave passes:
-`editor/LineOnFocusLoss` as the keyboard goes to another part, the float read as it goes, and the
+`editor/LineOnFocusLoss` as the keyboard goes to another part (also because its editor closed, so an
+open `:` line does not take the next editor's keys), the float read as it goes, and the
 click handler before a click in the text, `NeovimEditorController.abandonLineAndFloat`. An insert
 begun in the float ends first, in the float, in a call of its own (`DocumentBuffers.leavingFloat`,
 `end_float_insert`), since an insert that has only auto-indented removes the white space at the

@@ -92,7 +92,8 @@ final class LineInputMethod {
     private final Listener paintListener = this::onPaint;
     /** The composing text, drawn over the line; {@code null} until the first composition. */
     private Canvas box;
-    private boolean attached;
+    /** The display the filters are on, or {@code null} while they are off: the widget may be gone when they come off. */
+    private Display filtered;
     /** Where the editor's caret was before a composition moved it to the line, or {@code null}. */
     private Point caretBefore;
     /** The caret {@link #caretBefore} belongs to: only that one is put back there. */
@@ -123,29 +124,40 @@ final class LineInputMethod {
 
     /**
      * Neovim's cursor went into a window it draws ({@code true}: a command line opened, a plug-in's
-     * float entered) or out of the last one: the filters go on or off.
+     * float entered) or out of the last one: the filters go on or off. They come off also when the
+     * widget is gone, as it is when an editor closes with a line open: a filter belongs to the
+     * display, which would keep it, and through it the closed editor, until Eclipse exits.
      */
     void lineOpen(boolean open) {
-        if (open == attached || widget.isDisposed()) {
+        if (open == (filtered != null)) {
             return;
         }
-        Display display = widget.getDisplay();
         if (open) {
+            if (widget.isDisposed()) {
+                return;
+            }
+            Display display = widget.getDisplay();
             display.addFilter(SWT.ImeComposition, imeFilter);
             display.addFilter(SWT.KeyDown, keyFilter);
             display.addFilter(SWT.MouseDown, endFilter);
             widget.addListener(SWT.FocusOut, endFilter);
             widget.addListener(SWT.Paint, paintListener);
+            filtered = display;
         } else {
-            end();
-            restoreCaret();
-            display.removeFilter(SWT.ImeComposition, imeFilter);
-            display.removeFilter(SWT.KeyDown, keyFilter);
-            display.removeFilter(SWT.MouseDown, endFilter);
-            widget.removeListener(SWT.FocusOut, endFilter);
-            widget.removeListener(SWT.Paint, paintListener);
+            if (!widget.isDisposed()) { // else its listeners, its caret and a composition went with it
+                end(); // with the filters still on: they keep what it sends from the document
+                restoreCaret();
+                widget.removeListener(SWT.FocusOut, endFilter);
+                widget.removeListener(SWT.Paint, paintListener);
+            }
+            Display display = filtered;
+            filtered = null;
+            if (!display.isDisposed()) {
+                display.removeFilter(SWT.ImeComposition, imeFilter);
+                display.removeFilter(SWT.KeyDown, keyFilter);
+                display.removeFilter(SWT.MouseDown, endFilter);
+            }
         }
-        attached = open;
     }
 
     void dispose() {

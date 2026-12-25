@@ -1885,6 +1885,22 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * An editor closed with a {@code :} line open (its tab's x) takes the line with it: the keys typed
+     * in the next editor are that editor's.
+     */
+    @Test
+    void closingAnEditorCancelsItsOpenCommandLine() throws Exception {
+        ITextEditor other = openOtherFile();
+        openCommandLine(widgetOf(other), "messag");
+        page().closeEditor(other, false);
+        page().activate(editor);
+        waitForAttach(editor, "test.txt");
+        settle();
+        type(widget, "dd");
+        expectText("beta\ngamma\n");
+    }
+
+    /**
      * The Vim key contexts switch on the letters chosen for the mode (KeyContextRule): in normal mode
      * the Normal choices (Ctrl+F and Ctrl+W on, Ctrl+S off: {@link VimCtrlKeys#toNeovimByDefault}),
      * in insert mode the Insert choices (Ctrl+W on, Ctrl+F Eclipse's), whether Eclipse types or

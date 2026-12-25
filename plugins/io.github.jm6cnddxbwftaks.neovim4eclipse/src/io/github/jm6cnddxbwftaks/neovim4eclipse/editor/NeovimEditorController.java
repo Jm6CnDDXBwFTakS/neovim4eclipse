@@ -1214,10 +1214,11 @@ public final class NeovimEditorController implements AutoCloseable {
      * is abandoned ({@code <C-c>}), as clicking away from a field does; a click then lands in the
      * text, in that order on the input thread. The float the cursor is in goes too: for a click
      * {@link #abandonLineAndFloat}, for the keyboard leaving {@link LineOnFocusLoss} itself: Neovim
-     * moves out of it, and its plug-in decides whether it closes. UI thread.
+     * moves out of it, and its plug-in decides whether it closes. Also right after this editor
+     * closed, for the line it left open: the session goes on with the next editor. UI thread.
      */
     private void abandonLine() {
-        if (!closed && neovimModeActive && VimModes.isCmdline(session.getMode())) {
+        if (neovimModeActive && VimModes.isCmdline(session.getMode())) {
             session.abandonLineAsync();
         }
     }

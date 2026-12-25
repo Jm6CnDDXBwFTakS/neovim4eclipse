@@ -162,6 +162,31 @@ class LineOnFocusLossTest {
         }
     }
 
+    /**
+     * The editor closed with the line open: its widget is gone when the check runs, and the watch
+     * was disposed (the controller's close). The line, which no part draws now, is abandoned.
+     */
+    @Test
+    void theEditorClosingAbandonsItsLine() {
+        text.notifyListeners(SWT.FocusOut, new org.eclipse.swt.widgets.Event());
+        text.dispose();
+        watch.dispose();
+        drain();
+        assertEquals(true, abandoned.get() >= 1, "abandoned");
+    }
+
+    /** Closed without a line: one the next editor opens before the check runs is not touched. */
+    @Test
+    void theEditorClosingLeavesALineOpenedSince() {
+        lineOpen = false;
+        KeyboardFocus.require(other, TIMEOUT_MS);
+        text.notifyListeners(SWT.FocusOut, new org.eclipse.swt.widgets.Event());
+        lineOpen = true;
+        text.dispose();
+        drain();
+        assertEquals(0, abandoned.get());
+    }
+
     @Test
     void afterDisposeNothingIsWatched() {
         watch.dispose();

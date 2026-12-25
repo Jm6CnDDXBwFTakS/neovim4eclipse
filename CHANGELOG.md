@@ -88,6 +88,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   the project's file, as `gf` does. It opened as a file without a project, and a second editor on it
   could lose its text and fail to save. A write or `:file` into a folder made outside Eclipse (`:!mkdir
   docs`) works at once too, no longer E212.
+- Closing an editor or a page with its tab's x while a `:` line is open cancels the line. The keys typed
+  in the next editor went into that line.
 
 ## [0.4.2] - 2026-12-23
 
