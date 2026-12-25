@@ -68,7 +68,7 @@ public final class WelcomeNote {
      * which binding is active (see {@code WelcomeNotice.toggleKey}); {@code PluginXmlConsistencyTest}
      * checks that it matches {@code plugin.xml}.
      */
-    public static final String DEFAULT_TOGGLE_SEQUENCE = "M1+M2+M";
+    public static final String DEFAULT_TOGGLE_SEQUENCE = "M1+M2+F2";
 
     /**
      * Menu paths as the notes write them: the parts joined by {@code ›} with no-break spaces around
@@ -121,10 +121,10 @@ public final class WelcomeNote {
 
     /**
      * The welcome's parts, which {@code dialogs/HeadedMessageDialog} lays out. For example, with the default key binding on Linux, the first point is
-     * "Enable, Disable" with "Ctrl+Shift+M, the Neovim toolbar button, or Quick Access ...".
+     * "Enable, Disable" with "Ctrl+Shift+F2, the Neovim toolbar button, or Quick Access ...".
      *
-     * @param toggleKey the toggle command's key binding as Eclipse formats it ({@code "Ctrl+Shift+M"},
-     *                  on macOS {@code "⇧⌘M"}), or {@code null} / empty if the user removed it
+     * @param toggleKey the toggle command's key binding as Eclipse formats it ({@code "Ctrl+Shift+F2"},
+     *                  on macOS {@code "⇧⌘F2"}), or {@code null} / empty if the user removed it
      */
     public static HeadedMessage welcome(String toggleKey) {
         String ways = "the Neovim toolbar button, or Quick Access (search \"Toggle Neovim\")";

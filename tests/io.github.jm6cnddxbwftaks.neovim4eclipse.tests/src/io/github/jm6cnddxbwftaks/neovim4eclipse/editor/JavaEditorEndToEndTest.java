@@ -56,6 +56,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.IdeAction;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.IdeKeys;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WelcomeNote;
 
 /**
  * The end-to-end checks that need Java tooling: Eclipse's own Java edits (Format, Rename, Organize
@@ -1187,6 +1188,23 @@ class JavaEditorEndToEndTest extends EndToEndTestBase {
 
         waitUntil("the editor to close", TIMEOUT_MS, () -> page().findEditor(javaEditor.getEditorInput()) == null);
         assertEquals(List.of(), errorLog);
+    }
+
+    /**
+     * The key that switches between Neovim and Eclipse mode does so in the Java editor too, in both
+     * modes: the Java tools bind it to nothing there, as they do Ctrl+Shift+M, the key it had before
+     * (Add Import), and a binding for the Java editor would win over the plug-in's for the window.
+     * Two bindings Eclipse cannot choose between would give no command here.
+     */
+    @Test
+    void theToggleKeyIsThePluginsInTheJavaEditorInBothModes() throws Exception {
+        openJava("A.java", CALLER);
+        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        for (String mode : List.of("Neovim mode", "Eclipse mode")) {
+            assertEquals(WelcomeNote.TOGGLE_COMMAND_ID,
+                    KeyBindings.commandIdFor(WelcomeNote.DEFAULT_TOGGLE_SEQUENCE), mode);
+            controller.toggleNeovimMode(); // the second time back to Neovim mode
+        }
     }
 
     // ---- Neovim's language keys (gr*) run Java's commands ----

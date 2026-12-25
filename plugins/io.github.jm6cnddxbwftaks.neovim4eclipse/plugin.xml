@@ -626,11 +626,15 @@
    <extension point="org.eclipse.ui.bindings">
       <!-- Attach has no key (Ctrl+Shift+N until 0.1.9): it attaches by itself, and is rarely needed
            by hand (Neovim > Attach Neovim, Quick Access). A user can bind one in General > Keys. -->
+      <!-- The switch between Neovim and Eclipse mode, for the whole window, so it has to be a key no
+           editor binds: of two bindings Eclipse runs the one in the deeper context. Ctrl+Shift+M, the
+           key until 0.4.2, is Add Import in the Java editor, which ran there instead. Eclipse and its
+           Java tools leave Ctrl+Shift+F2 free; Mylyn has F9 and F12 with these modifiers. -->
       <key
             commandId="io.github.jm6cnddxbwftaks.neovim4eclipse.commands.toggleMode"
             contextId="org.eclipse.ui.contexts.window"
             schemeId="org.eclipse.ui.defaultAcceleratorConfiguration"
-            sequence="M1+M2+M">
+            sequence="M1+M2+F2">
       </key>
       <!-- Redo on Ctrl+Shift+Z on Windows, while Neovim owns the editor's keys. Why: Eclipse binds
            Redo to Ctrl+Y on Windows only (on Linux it is Ctrl+Shift+Z, on macOS Cmd+Shift+Z), and

@@ -12,8 +12,8 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  *   not a text editor       greyed out  color logo  "Neovim mode unavailable: not a text editor."
  *   no editor open          greyed out  color logo  "Neovim mode unavailable: no editor open."
  *   text editor, no Neovim  greyed out  color logo  "Neovim mode unavailable (Neovim > Attach Neovim attaches it)."
- *   Neovim mode             pressed     color logo  "Neovim mode: Neovim gets the keys. Click or (Ctrl+Shift+M) to switch to Eclipse mode."
- *   Eclipse mode            raised      grey logo   "Eclipse mode: Eclipse gets the keys. Click or (Ctrl+Shift+M) to switch to Neovim mode."
+ *   Neovim mode             pressed     color logo  "Neovim mode: Neovim gets the keys. Click or (Ctrl+Shift+F2) to switch to Eclipse mode."
+ *   Eclipse mode            raised      grey logo   "Eclipse mode: Eclipse gets the keys. Click or (Ctrl+Shift+F2) to switch to Neovim mode."
  * </pre>
  *
  * <p>The button is an Eclipse <em>toggle</em> item ({@code style="toggle"} in {@code plugin.xml}):
@@ -63,7 +63,7 @@ public record ToggleButtonState(boolean enabled, boolean checked, String icon, S
     /**
      * @param editor     the active editor's kind
      * @param neovimMode Neovim gets the keys (ignored unless {@link Editor#ATTACHED})
-     * @param toggleKey  the toggle's key binding as shown to the user ({@code Ctrl+Shift+M}), or
+     * @param toggleKey  the toggle's key binding as shown to the user ({@code Ctrl+Shift+F2}), or
      *                   {@code null} if it has none
      * @param attachKey  a key binding the user gave the attach command (say {@code Ctrl+Alt+A}), or
      *                   {@code null} (the default: the tooltip then names the menu entry,
@@ -86,7 +86,7 @@ public record ToggleButtonState(boolean enabled, boolean checked, String icon, S
             default:
                 break;
         }
-        // "Click or (Ctrl+Shift+M)"; just "Click" if the user removed the key binding.
+        // "Click or (Ctrl+Shift+F2)"; just "Click" if the user removed the key binding.
         String click = isBlank(toggleKey) ? "Click" : "Click or (" + toggleKey + ")";
         return neovimMode
                 ? new ToggleButtonState(true, true, ICON_ON,

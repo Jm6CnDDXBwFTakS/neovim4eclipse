@@ -115,13 +115,13 @@ final class WelcomeNotice {
         create(shell, WelcomeNote.Kind.WELCOME, null).open();
     }
 
-    /** The toggle's key binding, formatted for this OS ({@code Ctrl+Shift+M}; {@code ⇧⌘M} on macOS). */
+    /** The toggle's key binding, formatted for this OS ({@code Ctrl+Shift+F2}; {@code ⇧⌘F2} on macOS). */
     static String toggleKey() {
         return keyBinding(WelcomeNote.TOGGLE_COMMAND_ID, WelcomeNote.DEFAULT_TOGGLE_SEQUENCE);
     }
 
     /**
-     * A command's key binding, formatted for this OS ({@code Ctrl+Shift+M}; {@code ⇧⌘M} on macOS).
+     * A command's key binding, formatted for this OS ({@code Ctrl+Shift+F2}; {@code ⇧⌘F2} on macOS).
      *
      * <p>First the binding the user's key scheme has now, which includes the user's own changes
      * (<em>Preferences › General › Keys</em>). Eclipse only answers that for bindings whose context
@@ -131,7 +131,7 @@ final class WelcomeNotice {
      * unless the user rebound the key.
      *
      * @param commandId       the command, as in {@code plugin.xml}
-     * @param defaultSequence its binding in {@code plugin.xml}, in Eclipse's notation ({@code M1+M2+M}),
+     * @param defaultSequence its binding in {@code plugin.xml}, in Eclipse's notation ({@code M1+M2+F2}),
      *                        or {@code null} if it has none (the attach command)
      * @return the binding, or {@code null} if none can be named
      */

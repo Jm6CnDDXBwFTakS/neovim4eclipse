@@ -14,6 +14,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Changed
 
+- The key that switches between Neovim and Eclipse mode is `Ctrl+Shift+F2` (`Cmd+Shift+F2` on macOS),
+  and no longer `Ctrl+Shift+M`. In the Java editor `Ctrl+Shift+M` is Eclipse's *Add Import*, which ran
+  instead. To have the old key back in the other editors, bind *Neovim: Toggle Neovim / Eclipse Mode* to
+  it under *Preferences → General → Keys*; a key you chose there yourself stays.
 - When Neovim ends by itself (a crash), a new one starts for the editors at once, and a line says so.
   The editor in front stayed without Neovim: `dd` was typed into the file as two letters, no message
   came, and *Neovim → Attach Neovim* did nothing. If Neovim ended before you typed or clicked anything,

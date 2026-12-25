@@ -16,7 +16,7 @@ class ToggleButtonStateTest {
     /** A key the user bound to attach (plugin.xml binds none). */
     @Test
     void aTextEditorWithoutNeovimIsGreyedOutAndNamesTheAttachKey() {
-        ToggleButtonState state = ToggleButtonState.of(Editor.TEXT_WITHOUT_NEOVIM, true, "Ctrl+Shift+M", "Ctrl+Shift+N");
+        ToggleButtonState state = ToggleButtonState.of(Editor.TEXT_WITHOUT_NEOVIM, true, "Ctrl+Shift+F2", "Ctrl+Shift+N");
         assertFalse(state.enabled());
         assertFalse(state.checked(), "a greyed-out button is never drawn pressed");
         assertEquals(ToggleButtonState.ICON_ON, state.icon(), "Eclipse pales the color logo itself");
@@ -27,13 +27,13 @@ class ToggleButtonStateTest {
     @Test
     void withoutAnAttachKeyTheTooltipNamesTheCommand() {
         assertEquals("Neovim mode unavailable (Neovim > Attach Neovim attaches it).",
-                ToggleButtonState.of(Editor.TEXT_WITHOUT_NEOVIM, false, "Ctrl+Shift+M", null).tooltip());
+                ToggleButtonState.of(Editor.TEXT_WITHOUT_NEOVIM, false, "Ctrl+Shift+F2", null).tooltip());
     }
 
     /** The attach key cannot help in an image or a form page, so the tooltip does not offer it. */
     @Test
     void anEditorWithoutTextIsGreyedOutAndSaysSo() {
-        ToggleButtonState state = ToggleButtonState.of(Editor.NOT_TEXT, true, "Ctrl+Shift+M", "Ctrl+Shift+N");
+        ToggleButtonState state = ToggleButtonState.of(Editor.NOT_TEXT, true, "Ctrl+Shift+F2", "Ctrl+Shift+N");
         assertFalse(state.enabled());
         assertFalse(state.checked());
         assertEquals("Neovim mode unavailable: not a text editor.", state.tooltip());
@@ -41,28 +41,28 @@ class ToggleButtonStateTest {
 
     @Test
     void withoutAnyEditorTheButtonIsGreyedOutAndSaysSo() {
-        ToggleButtonState state = ToggleButtonState.of(Editor.NONE, false, "Ctrl+Shift+M", "Ctrl+Shift+N");
+        ToggleButtonState state = ToggleButtonState.of(Editor.NONE, false, "Ctrl+Shift+F2", "Ctrl+Shift+N");
         assertFalse(state.enabled());
         assertEquals("Neovim mode unavailable: no editor open.", state.tooltip());
     }
 
     @Test
     void neovimModeIsPressedWithTheColorLogo() {
-        ToggleButtonState state = ToggleButtonState.of(Editor.ATTACHED, true, "Ctrl+Shift+M", "Ctrl+Shift+N");
+        ToggleButtonState state = ToggleButtonState.of(Editor.ATTACHED, true, "Ctrl+Shift+F2", "Ctrl+Shift+N");
         assertTrue(state.enabled());
         assertTrue(state.checked());
         assertEquals(ToggleButtonState.ICON_ON, state.icon());
-        assertEquals("Neovim mode: Neovim gets the keys. Click or (Ctrl+Shift+M) to switch to Eclipse mode.",
+        assertEquals("Neovim mode: Neovim gets the keys. Click or (Ctrl+Shift+F2) to switch to Eclipse mode.",
                 state.tooltip());
     }
 
     @Test
     void eclipseModeIsRaisedWithTheGreyLogo() {
-        ToggleButtonState state = ToggleButtonState.of(Editor.ATTACHED, false, "⇧⌘M", "⇧⌘N");
+        ToggleButtonState state = ToggleButtonState.of(Editor.ATTACHED, false, "⇧⌘F2", "⇧⌘N");
         assertTrue(state.enabled());
         assertFalse(state.checked());
         assertEquals(ToggleButtonState.ICON_OFF, state.icon());
-        assertEquals("Eclipse mode: Eclipse gets the keys. Click or (⇧⌘M) to switch to Neovim mode.",
+        assertEquals("Eclipse mode: Eclipse gets the keys. Click or (⇧⌘F2) to switch to Neovim mode.",
                 state.tooltip());
     }
 

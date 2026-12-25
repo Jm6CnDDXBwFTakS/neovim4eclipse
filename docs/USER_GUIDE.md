@@ -1371,10 +1371,10 @@ anyway:
 expanded): which Neovim runs, with *Get Neovim* (see [Finding Neovim](#finding-neovim); a Neovim of
 your own is a startup option, not a preference), whether to show the toolbar toggle, and
 whether to show the *Neovim* menu in the menu bar (`Alt+V` opens it on Linux and Windows). With the menu hidden, its entries stay reachable:
-the toggle through `Ctrl+Shift+M`, the toolbar button or Quick Access (`Ctrl+3`), the preferences
+the toggle through `Ctrl+Shift+F2`, the toolbar button or Quick Access (`Ctrl+3`), the preferences
 through *Window → Preferences*.
 
-The *Neovim* menu, top to bottom: *Neovim Mode* (the toggle, `Ctrl+Shift+M`); *Attach Neovim*,
+The *Neovim* menu, top to bottom: *Neovim Mode* (the toggle, `Ctrl+Shift+F2`); *Attach Neovim*,
 for an editor that did not attach by itself, which also starts a new Neovim if
 the old one stopped; *Restart Neovim...*, which asks, then stops Neovim and starts a new one, for
 example after changing `init.lua` (lost: the undo history, and what you set by hand with `:set`,

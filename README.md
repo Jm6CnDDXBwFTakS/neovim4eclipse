@@ -108,7 +108,7 @@ To use the plug-in in your own Eclipse, without building it.
    own Save, Close and Open.
 5. **Use the IDE from Vim.** `gd` opens the declaration, `K` shows the hover information, `]d`
    goes to the next problem, `:Eproblems` puts the workspace's problems in the quickfix list.
-6. **Give the keys back.** `Ctrl+Shift+M` (`Cmd+Shift+M` on macOS), or the Neovim button in the
+6. **Give the keys back.** `Ctrl+Shift+F2` (`Cmd+Shift+F2` on macOS), or the Neovim button in the
    toolbar, turns Neovim mode off in the editor (Eclipse then handles every key there) and on again.
    `Ctrl+S` and `Ctrl+Z` keep their Eclipse meaning (on macOS the `Cmd` shortcuts all stay
    Eclipse's); which other `Ctrl+letter` keys go to Neovim is chosen on

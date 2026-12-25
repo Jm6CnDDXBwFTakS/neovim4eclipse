@@ -34,7 +34,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WelcomeNote;
 class ActingDialogsTest {
 
     /** A key as the welcome names it; which one the workbench binds is not this test's. */
-    private static final String KEY = "Ctrl+Shift+M";
+    private static final String KEY = "Ctrl+Shift+F2";
 
     /** A dialog takes its icon from the display when it is built, so this thread must be the UI thread first. */
     @BeforeAll

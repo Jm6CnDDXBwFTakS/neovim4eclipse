@@ -78,8 +78,8 @@ class WelcomeNoteTest {
 
     @Test
     void theWelcomeNamesTheToggleKeyAndThePreferences() {
-        String message = WelcomeNote.welcomeMessage("Ctrl+Shift+M");
-        assertTrue(message.contains("Ctrl+Shift+M, the Neovim toolbar button"), message);
+        String message = WelcomeNote.welcomeMessage("Ctrl+Shift+F2");
+        assertTrue(message.contains("Ctrl+Shift+F2, the Neovim toolbar button"), message);
         assertTrue(message.contains("init.lua"), message);
         assertTrue(message.contains("Preferences\u00A0\u203A\u00A0Neovim"), message);
         assertTrue(message.contains("Ctrl Keys"), message);
@@ -88,12 +88,12 @@ class WelcomeNoteTest {
 
     @Test
     void theWelcomeIsAnIntroThreeHeadedPointsAndAClosingLine() {
-        HeadedMessage welcome = WelcomeNote.welcome("Ctrl+Shift+M");
+        HeadedMessage welcome = WelcomeNote.welcome("Ctrl+Shift+F2");
         assertEquals(List.of("Enable, Disable", "Eclipse Actions", "Settings"),
                 welcome.points().stream().map(HeadedMessage.Point::heading).toList());
         assertTrue(welcome.intro().startsWith("Neovim now handles the keys"), welcome.intro());
         assertTrue(welcome.footer().contains("Welcome shows this again"), welcome.footer());
-        assertEquals(welcome.plain(), WelcomeNote.welcomeMessage("Ctrl+Shift+M"));
+        assertEquals(welcome.plain(), WelcomeNote.welcomeMessage("Ctrl+Shift+F2"));
     }
 
     @Test
