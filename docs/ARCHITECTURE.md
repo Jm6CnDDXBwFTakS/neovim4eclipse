@@ -1980,7 +1980,10 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   `lastLine == -1` means "whole buffer".
 - `util/LineRangeEdit` turns that into one `(offset, length, text)` replacement for an Eclipse
   document. It handles pure insertion (`first == last`), deletion, joins, and EOF edge cases, and is
-  covered by randomized tests against a line-list model.
+  covered by randomized tests against a line-list model. A line that stays keeps its own line ending (until
+  Neovim puts a carriage return into the text, `sync/OwnLineBreaks`), and no
+  edit begins or ends between the two characters of a CRLF: a JFace document miscounts its lines after half
+  a line break, so the next line events land on the wrong line (`MixedLineBreaksTest`).
 - `util/TextDiff` makes full re-syncs a minimal local edit rather than `IDocument.set()`, so
   annotations, folding and the caret survive.
 - **Undo steps:** the changes of one Neovim command are one step in Eclipse's undo history
@@ -2009,8 +2012,8 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   `:s/x/\=nr2char(13)/`, a put of a register holding one); Eclipse's document takes it as a line
   break. So `"\ra"` is one line in Neovim and two in Eclipse, and every line below it would be
   numbered differently on each side: Neovim's next `dd` would delete the wrong line in Eclipse. The
-  change is applied as Eclipse splits it (the `\r` stays in the document, so a save writes the same
-  bytes), and Neovim then splits its line the same way (`LuaScripts.SPLIT_LINE_BREAKS`), so both count
+  change is applied as Eclipse splits it (the `\r` stays in the document until Neovim's next whole text
+  makes it the file's own line break, `sync/OwnLineBreaks`), and Neovim then splits its line the same way (`LuaScripts.SPLIT_LINE_BREAKS`), so both count
   the same lines. Neovim does it, not a push of Eclipse's lines, because Neovim knows its cursor: it
   goes onto the part it was in, where the caret is. The split is queued behind the keys already sent;
   it is one step in Neovim between two keys, so it needs no pause in an insert. Until it runs,

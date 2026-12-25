@@ -3,6 +3,9 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -76,9 +79,11 @@ public final class LineRangeEdit {
      * @param finalNewline whether the document's last line break is a final newline after Neovim's
      *                 last line (see the class comment); ignored when the document does not end
      *                 with a line break
+     * @param ownBreaks whether a line that stays keeps its own line break ({@link #endings}); else every line of {@code newLines} gets {@code delim}. False where
+     *                 Neovim's lines hold carriage returns ({@code sync/OwnLineBreaks})
      */
     public static Edit compute(LineSource doc, int first, int last, List<String> newLines, String delim,
-            boolean finalNewline) {
+            boolean finalNewline, boolean ownBreaks) {
         List<String> lines = newLines == null ? List.of() : newLines;
         boolean finalLineBreak = finalNewline && endsWithLineBreak(doc);
         // Neovim's line count: Eclipse's phantom empty last line is not a Neovim line.
@@ -87,8 +92,12 @@ public final class LineRangeEdit {
         int lastLine = last < 0 ? count : Math.max(firstLine, Math.min(last, count));
 
         // Fast path: one existing line replaced by one line. Touch only its content so the
-        // delimiter and later lines are left alone.
-        if (lines.size() == 1 && firstLine < count && lastLine == firstLine + 1) {
+        // delimiter and later lines are left alone. Not for a line with a carriage return, which goes in
+        // with its line break: Neovim's "beta1\r" before the document's "\n" is one line here, "beta1\r\n".
+        // Example: Ctrl-V Ctrl-M at the end of "beta1", then "2": Neovim sends "beta1\r2". Replacing the
+        // line's text "beta1" kept the "\r\n" after it, one carriage return too many; "beta1\r\n" to
+        // "beta1\r2\n" is Neovim's text.
+        if (lines.size() == 1 && lines.get(0).indexOf('\r') < 0 && firstLine < count && lastLine == firstLine + 1) {
             return diff(doc, doc.lineOffset(firstLine), doc.lineContentLength(firstLine), lines.get(0));
         }
 
@@ -100,18 +109,136 @@ public final class LineRangeEdit {
         if (!lines.isEmpty() && firstLine >= count && !finalLineBreak) {
             replacement.append(delim);
         }
-        replacement.append(String.join(delim, lines));
-        // The replaced span [start, end) includes the line break of its last line whenever a later
-        // line exists (or the document ends with a line break), so the replacement must end with one.
-        if (!lines.isEmpty() && (lastLine < count || finalLineBreak)) {
-            replacement.append(delim);
+        List<String> endings = ownBreaks ? endings(doc, firstLine, lastLine, lines, delim)
+                : Collections.nCopies(lines.size(), delim);
+        for (int i = 0; i < lines.size(); i++) {
+            replacement.append(lines.get(i));
+            // The replaced span [start, end) includes the line break of its last line whenever a later
+            // line exists (or the document ends with a line break), so the replacement must end with one.
+            if (i < lines.size() - 1 || lastLine < count || finalLineBreak) {
+                replacement.append(endings.get(i));
+            }
         }
         // Deleting through an unterminated last line: also remove the line break that preceded it,
         // otherwise the document would gain a final line break it did not have.
         if (lines.isEmpty() && firstLine < lastLine && lastLine >= count && !finalLineBreak && firstLine > 0) {
             start = doc.lineOffset(firstLine - 1) + doc.lineContentLength(firstLine - 1);
         }
-        return diff(doc, start, end - start, replacement.toString());
+        String text = doc.text(start, end - start);
+        Edit inSpan = TextDiff.documentEdit(text, replacement.toString());
+        return inSpan == null ? null : new Edit(start + inSpan.offset(), inSpan.length(), inSpan.text());
+    }
+
+    /** Up to this many pairs of lines are compared to find the ones that stay ({@link #endings}): a few MB. */
+    private static final int MOST_PAIRS = 1_000_000;
+
+    /**
+     * The line break that follows each of {@code lines}, which replace the document's lines
+     * {@code first .. last - 1}: Neovim knows one line ending for the whole file, the document one for each
+     * line. A line that reads the same as before keeps its own, wherever it is now (the longest common
+     * subsequence of the two lists). Between two such lines, as many new lines as old ones are the old ones
+     * changed ({@code >>} on two lines) and keep theirs in order; with another number the last one keeps the
+     * last one's (Enter typed in a line), and the rest are new and get {@code delim}.
+     *
+     * <p>Example: {@code "a\r\n", "b\n", "c\r\n"} in a CRLF file, and a macro that deletes {@code a} and
+     * appends {@code new}: {@code "b\n", "c\r\n", "new\r\n"}. With {@code delim} for each, or by position, a
+     * save changed the line break of a line nobody touched.
+     */
+    private static List<String> endings(LineSource doc, int first, int last, List<String> lines, String delim) {
+        int before = last - first;
+        int after = lines.size();
+        List<String> endings = new ArrayList<>(Collections.nCopies(after, delim));
+        boolean mixed = false;
+        for (int line = first; line < last && !mixed; line++) {
+            mixed = !ending(doc, line, delim).equals(delim);
+        }
+        if (!mixed) {
+            return endings; // nearly every file: no line is compared
+        }
+        int[] stays = linesThatStay(doc, first, before, lines);
+        int oldGap = 0; // where the lines since the last one that stayed begin, in the old and the new list
+        int newGap = 0;
+        for (int line = 0; line <= after; line++) {
+            int old = line < after ? stays[line] : before;
+            if (old < 0) {
+                continue;
+            }
+            if (old - oldGap == line - newGap) {
+                for (int i = 0; newGap + i < line; i++) {
+                    endings.set(newGap + i, ending(doc, first + oldGap + i, delim));
+                }
+            } else if (old > oldGap && line > newGap) {
+                endings.set(line - 1, ending(doc, first + old - 1, delim));
+            }
+            if (line < after) {
+                endings.set(line, ending(doc, first + old, delim));
+            }
+            oldGap = old + 1;
+            newGap = line + 1;
+        }
+        return endings;
+    }
+
+    /**
+     * For each of {@code lines} the old line (counted from {@code first}) it is, or -1: the lines both
+     * begin and end with, and between those a longest common subsequence, unless that is more than
+     * {@link #MOST_PAIRS} to compare.
+     */
+    private static int[] linesThatStay(LineSource doc, int first, int before, List<String> lines) {
+        int after = lines.size();
+        int[] stays = new int[after];
+        Arrays.fill(stays, -1);
+        int top = 0;
+        while (top < Math.min(before, after) && reads(doc, first + top, lines.get(top))) {
+            stays[top] = top;
+            top++;
+        }
+        int bottom = 0;
+        while (bottom < Math.min(before, after) - top && reads(doc, first + before - 1 - bottom, lines.get(after - 1 - bottom))) {
+            bottom++;
+            stays[after - bottom] = before - bottom;
+        }
+        int olds = before - top - bottom;
+        int news = after - top - bottom;
+        if ((long) olds * news > MOST_PAIRS) {
+            return stays;
+        }
+        String[] old = new String[olds];
+        for (int o = 0; o < olds; o++) {
+            old[o] = doc.text(doc.lineOffset(first + top + o), doc.lineContentLength(first + top + o));
+        }
+        // length[o][n]: how many lines the old ones from o on and the new ones from n on have in common.
+        int[][] length = new int[olds + 1][news + 1];
+        for (int o = olds - 1; o >= 0; o--) {
+            for (int n = news - 1; n >= 0; n--) {
+                length[o][n] = old[o].equals(lines.get(top + n)) ? length[o + 1][n + 1] + 1
+                        : Math.max(length[o + 1][n], length[o][n + 1]);
+            }
+        }
+        for (int o = 0, n = 0; o < olds && n < news;) {
+            if (old[o].equals(lines.get(top + n))) {
+                stays[top + n++] = top + o++;
+            } else if (length[o + 1][n] >= length[o][n + 1]) {
+                o++;
+            } else {
+                n++;
+            }
+        }
+        return stays;
+    }
+
+    private static boolean reads(LineSource doc, int line, String text) {
+        int length = doc.lineContentLength(line);
+        return length == text.length() && doc.text(doc.lineOffset(line), length).equals(text);
+    }
+
+    /** The document's own line break after {@code line}, or {@code delim} where it has none (its last line). */
+    private static String ending(LineSource doc, int line, String delim) {
+        if (line + 1 >= doc.lineCount()) {
+            return delim;
+        }
+        int end = doc.lineOffset(line) + doc.lineContentLength(line);
+        return doc.text(end, doc.lineOffset(line + 1) - end);
     }
 
     /**

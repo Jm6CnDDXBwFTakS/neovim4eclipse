@@ -1066,9 +1066,9 @@ class BufferSynchronizerTest {
     }
 
     /**
-     * Ctrl-V Ctrl-M at the end of "beta1", then "2" and "x". A "\r" typed before the "\n" is a line
-     * of its own in a JFace document (its line tracker does not join them after an insert), so Neovim's
-     * one line is two here at once; each key's line event still lands on its lines, and the "2" goes
+     * Ctrl-V Ctrl-M at the end of "beta1", then "2" and "x". The "\r" typed before the "\n" goes in with
+     * it, as one line break (inserted alone, a JFace document counts it as a line of its own), and with
+     * the "2" Neovim's one line is two here; each key's line event still lands on its lines, and the "2" goes
      * between the carriage return and the newline. The split Neovim is asked for has the document's
      * lines.
      */
@@ -1080,7 +1080,7 @@ class BufferSynchronizerTest {
             s.startRemoteListening();
             neovim.neovimChanged(new BufferChange(1, 2, List.of("beta1\r")));
             assertEquals("alpha\nbeta1\r\ngamma\n", doc.get());
-            assertEquals(5, doc.getNumberOfLines(), "the typed \\r is a line break of its own");
+            assertEquals(4, doc.getNumberOfLines(), "one line, as in Neovim");
             neovim.neovimChanged(new BufferChange(1, 2, List.of("beta1\r2")));
             assertEquals("alpha\nbeta1\r2\ngamma\n", doc.get());
             neovim.neovimChanged(new BufferChange(1, 2, List.of("beta1\r2x")));

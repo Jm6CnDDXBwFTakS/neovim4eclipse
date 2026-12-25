@@ -60,7 +60,10 @@ Maven/Tycho builds the OSGi plug-in, feature, and p2 update site. Unit tests (`t
 
 ## Line endings
 
-- Buffer sync uses the Eclipse document’s default delimiter when available.
+- Buffer sync uses the Eclipse document’s default delimiter when available, for new lines. In a file with
+  both kinds, a line Neovim did not change keeps its own (`LineRangeEdit`): Neovim has one line ending for
+  the whole file (`'fileformat'`), so its text says nothing about a single line's. Once a `^M` was typed
+  or pasted in Neovim, the lines it sends all get the default delimiter (`sync/OwnLineBreaks`).
 - Fallback is `System.lineSeparator()` (`\n` on Linux/macOS, `\r\n` on Windows).
 - `LineTextUtil` splits `\n`, `\r\n`, and `\r` when reading document text.
 

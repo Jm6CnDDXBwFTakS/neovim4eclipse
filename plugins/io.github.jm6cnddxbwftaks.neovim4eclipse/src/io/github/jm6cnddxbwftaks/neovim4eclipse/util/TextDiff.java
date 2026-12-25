@@ -46,4 +46,39 @@ public final class TextDiff {
         }
         return new Edit(prefix, a.length() - prefix - suffix, b.substring(prefix, b.length() - suffix));
     }
+
+    /**
+     * {@link #minimalEdit} for a JFace document that reads {@code oldText}: it never cuts a CRLF in two
+     * ({@link #aroundLineBreaks}), so the document counts its lines right afterwards. {@code null} when
+     * the texts are equal.
+     */
+    public static Edit documentEdit(String oldText, String newText) {
+        Edit edit = minimalEdit(oldText, newText);
+        return edit == null ? null : aroundLineBreaks(oldText, edit);
+    }
+
+    /**
+     * {@code edit} of {@code oldText}, widened where it begins or ends between the two characters of a
+     * CRLF, in the old text or in the new one: a JFace document counts its lines wrong after an edit that
+     * adds or takes away one half of a line break.
+     *
+     * <p>Example: {@code "b\n"} to {@code "b\r\n"} is "insert {@code \r}", after which the document has
+     * two line breaks there; widened, it is "replace {@code \n} with {@code \r\n}".
+     */
+    static Edit aroundLineBreaks(String oldText, Edit edit) {
+        int start = edit.offset();
+        int end = start + edit.length();
+        String text = edit.text();
+        boolean returnBefore = start > 0 && oldText.charAt(start - 1) == '\r';
+        if (oldText.startsWith("\n", end) && (oldText.startsWith("\r", end - 1)
+                || (text.isEmpty() ? returnBefore : text.endsWith("\r")))) {
+            end++;
+            text += "\n";
+        }
+        if (returnBefore && (oldText.startsWith("\n", start) || text.startsWith("\n"))) {
+            start--;
+            text = "\r" + text;
+        }
+        return new Edit(start, end - start, text);
+    }
 }

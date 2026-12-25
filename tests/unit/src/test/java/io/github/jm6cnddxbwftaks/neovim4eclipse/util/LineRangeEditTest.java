@@ -27,7 +27,8 @@ class LineRangeEditTest {
 
     private static String apply(String doc, boolean finalNewline, int first, int last, List<String> newLines,
             String delim) {
-        Edit edit = LineRangeEdit.compute(new StringLineSource(doc), first, last, newLines, delim, finalNewline);
+        Edit edit = LineRangeEdit.compute(new StringLineSource(doc), first, last, newLines, delim, finalNewline,
+                newLines == null || newLines.stream().noneMatch(line -> line.indexOf('\r') >= 0)); // as sync/OwnLineBreaks
         if (edit == null) {
             return doc;
         }
@@ -46,6 +47,32 @@ class LineRangeEditTest {
         assertEquals("a\r\nX\r\nc\r\n", apply("a\r\nb\r\nc\r\n", 1, 2, List.of("X"), "\r\n"));
     }
 
+    /** In a file with both kinds of line break each line keeps its own; a new line gets the file's first. */
+    @Test
+    void eachLineKeepsItsOwnLineBreak() {
+        String mixed = "a\r\nb\nc\r\nd\n";
+        assertEquals(mixed, apply(mixed, 0, 4, List.of("a", "b", "c", "d"), "\r\n"));
+        assertEquals("a\r\nB\nC\r\nd\n", apply(mixed, 1, 3, List.of("B", "C"), "\r\n"), ":2,3s");
+        assertEquals("a\r\nb c\r\nd\n", apply(mixed, 1, 3, List.of("b c"), "\r\n"), "2GJ");
+        assertEquals("b\nc\r\nd\n", apply(mixed, 0, 4, List.of("b", "c", "d"), "\r\n"), "the whole text after dd");
+        assertEquals("b\nc\r\nd\nnew\r\n", apply(mixed, 0, 4, List.of("b", "c", "d", "new"), "\r\n"),
+                "as many lines as before, but each is another one: a macro's ggddGonew");
+        assertEquals("a\r\nx\r\nb\n\tc\r\nd\n", apply(mixed, 0, 4, List.of("a", "x", "b", "\tc", "d"), "\r\n"),
+                "changes in two places");
+        assertEquals("a\r\nb\nx\r\nc\r\nd\n", apply(mixed, 0, 4, List.of("a", "b", "x", "c", "d"), "\r\n"), "a new line");
+    }
+
+    /** One half of a CRLF is never added or taken away by itself: a document counts wrong after that. */
+    @Test
+    void aLineBreakIsNeverCutInTwo() {
+        assertEquals(new Edit(1, 2, "\nz\n"), TextDiff.aroundLineBreaks("a\r\nb\n", new Edit(1, 1, "\nz")));
+        assertEquals(new Edit(1, 1, "\r\n"), TextDiff.aroundLineBreaks("a\nb", new Edit(1, 0, "\r")));
+        assertEquals(new Edit(1, 2, "\n"), TextDiff.aroundLineBreaks("a\r\nb", new Edit(1, 1, "")));
+        assertEquals(new Edit(1, 2, "\r"), TextDiff.aroundLineBreaks("a\r\nb", new Edit(2, 1, "")));
+        assertEquals(new Edit(1, 3, "\r\n"), TextDiff.aroundLineBreaks("a\rx\nb", new Edit(2, 1, "")));
+        assertEquals(new Edit(1, 1, "x"), TextDiff.aroundLineBreaks("a\nb", new Edit(1, 1, "x")));
+    }
+
     /**
      * Neovim's one line "\ra" keeps its carriage return in the document, which then counts one
      * line more than Neovim: the caller translates line numbers until Neovim splits it too (sync/SplitLines).
@@ -59,8 +86,8 @@ class LineRangeEditTest {
 
     @Test
     void identicalContentIsANoOp() {
-        assertNull(LineRangeEdit.compute(new StringLineSource("a\nb\n"), 0, 1, List.of("a"), "\n", true));
-        assertNull(LineRangeEdit.compute(new StringLineSource("a\nb\n"), 0, 2, List.of("a", "b"), "\n", true));
+        assertNull(LineRangeEdit.compute(new StringLineSource("a\nb\n"), 0, 1, List.of("a"), "\n", true, true));
+        assertNull(LineRangeEdit.compute(new StringLineSource("a\nb\n"), 0, 2, List.of("a", "b"), "\n", true, true));
     }
 
     @Test
@@ -227,14 +254,14 @@ class LineRangeEditTest {
     @Test
     void aChangedWordIsReplacedAloneNotItsWholeLine() {
         String doc = "a\n  int count = 1;\nb\n";
-        Edit edit = LineRangeEdit.compute(new StringLineSource(doc), 1, 2, List.of("  int  = 1;"), "\n", true);
+        Edit edit = LineRangeEdit.compute(new StringLineSource(doc), 1, 2, List.of("  int  = 1;"), "\n", true, true);
         assertEquals(new Edit(8, 5, ""), edit);
     }
 
     /** Deleting a line still removes the line and its line break, and nothing else. */
     @Test
     void aDeletedLineIsStillOneEdit() {
-        Edit edit = LineRangeEdit.compute(new StringLineSource("a\nb\nc\n"), 1, 2, List.of(), "\n", true);
+        Edit edit = LineRangeEdit.compute(new StringLineSource("a\nb\nc\n"), 1, 2, List.of(), "\n", true, true);
         assertEquals(new Edit(2, 2, ""), edit);
     }
 }

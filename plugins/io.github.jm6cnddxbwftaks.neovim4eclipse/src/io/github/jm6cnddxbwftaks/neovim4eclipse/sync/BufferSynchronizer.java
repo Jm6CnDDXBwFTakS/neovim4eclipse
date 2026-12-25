@@ -1023,7 +1023,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 if (editKeepsCopies) {
                     edit = edit.length() == 0 && edit.text().isEmpty() ? null : edit;
                 } else if (!hasLines(first, last, change.newLines())) {
-                    edit = rangeEdit(first, last, change.newLines(), delimiter, newline);
+                    edit = rangeEdit(document, new BufferChange(first, last, change.newLines()), newline);
                 }
                 splitLines.replaced(change.firstLine(), change.lastLine(), change.newLines(), delimiter);
                 eclipseSpan = last - first;
@@ -1064,7 +1064,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             // A line of Neovim's holds a line break of Eclipse's: Neovim's "\ra" (Ctrl-V Ctrl-M, or
             // :s with nr2char(13)) is one line there and two here (SplitLines). Neovim splits its
             // line the same way (BufferPort.splitLineBreaks), so both count the same lines again;
-            // the document keeps the "\r", so a save writes Neovim's bytes.
+            // the document keeps the "\r" as that line's break until Neovim's next whole text, which
+            // gives it the file's own (OwnLineBreaks).
             //
             // Neovim is not marked behind: its text is right, only its line numbers differ, and
             // SplitLines translates them, so its full syncs still apply. The split runs on the input
@@ -1092,32 +1093,6 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         Edit inLine = linkedCopies.neovimChanged(first, lines.get(0));
         return inLine == null ? null
                 : new Edit(document.getLineOffset(first) + inLine.offset(), inLine.length(), inLine.text());
-    }
-
-    /**
-     * The edit for Neovim's lines replacing the document's lines {@code first .. last - 1} (the
-     * document's numbers). As {@link LineRangeEdit}, except for one line holding a carriage return:
-     * that one replaces the line with its line break, not its text only.
-     *
-     * <p>Why: a line of Neovim's that ends in {@code \r}, before the document's {@code \n}, is one
-     * line here ending in {@code \r\n} ({@link SplitLines#breaksIn}). Example: Ctrl-V Ctrl-M at the
-     * end of "beta1", then "2". The document reads "beta1\r\n"; Neovim sends "beta1\r2". Replacing
-     * the line's text "beta1" kept the "\r\n" after it: "beta1\r2\r\n", one carriage return too many.
-     * Replacing "beta1\r\n" with "beta1\r2\n" gives Neovim's text. UI thread.
-     */
-    private Edit rangeEdit(int first, int last, List<String> lines, String delimiter, boolean finalNewline) {
-        if (lines.size() == 1 && last == first + 1 && lines.get(0).indexOf('\r') >= 0
-                && last < document.getNumberOfLines()) {
-            try {
-                int start = document.getLineOffset(first);
-                int end = document.getLineOffset(last);
-                Edit inSpan = TextDiff.minimalEdit(document.get(start, end - start), lines.get(0) + delimiter);
-                return inSpan == null ? null : new Edit(start + inSpan.offset(), inSpan.length(), inSpan.text());
-            } catch (BadLocationException e) {
-                // the general rule below
-            }
-        }
-        return LineRangeEdit.compute(new DocumentLineSource(document), first, last, lines, delimiter, finalNewline);
     }
 
     /**
@@ -1218,21 +1193,32 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
     /**
      * The edit that makes {@code document} read {@code newLines} (Neovim's whole buffer), or
-     * {@code null} when it already does. Also used by {@link UnattachedDocumentSync}.
+     * {@code null} when it already does. Also used by {@link UnattachedDocumentSync}. Lines that read
+     * the same keep their own line breaks, in a file with both kinds ({@link LineRangeEdit}).
      *
      * @param finalNewline whether the text ends with a final newline after the last line, as
      *                     remembered for the document ({@link FinalNewlines})
      */
     static Edit fullBufferEdit(IDocument document, List<String> newLines, boolean finalNewline) {
         String current = document.get();
-        String text = LineTextUtil.linesToDocumentText(newLines, lineDelimiter(document), finalNewline);
-        return TextDiff.minimalEdit(current, text); // null when nothing changed: no spurious dirty flag
+        List<String> lines = LineTextUtil.nonEmptyLines(newLines);
+        if (!OwnLineBreaks.kept(document, lines) || (finalNewline && !LineTextUtil.endsWithLineBreak(current))) {
+            // One delimiter for all; or not a change of lines only: the final newline is missing too.
+            return TextDiff.documentEdit(current,
+                    LineTextUtil.linesToDocumentText(lines, lineDelimiter(document), finalNewline));
+        }
+        // null when nothing changed: no spurious dirty flag. With the count: the document may take "\r\n" as
+        // two line breaks (SplitLines.correct).
+        boolean same = document.getNumberOfLines() == lines.size() + (finalNewline ? 1 : 0)
+                && LineTextUtil.reads(current, lines, finalNewline);
+        return same ? null : LineRangeEdit.compute(new DocumentLineSource(document), 0, -1, lines, lineDelimiter(document), finalNewline, true);
     }
 
     /** The edit that applies Neovim's line-range change to {@code document}; see {@link #fullBufferEdit}. */
     static Edit rangeEdit(IDocument document, BufferChange change, boolean finalNewline) {
         return LineRangeEdit.compute(new DocumentLineSource(document), change.firstLine(), change.lastLine(),
-                change.newLines(), lineDelimiter(document), finalNewline);
+                change.newLines(), lineDelimiter(document), finalNewline,
+                OwnLineBreaks.kept(document, change.newLines()));
     }
 
     /** See {@link CaretKeeper#beforeChange}; a failure costs the caret's place, never Neovim's change. */

@@ -76,6 +76,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
 - A macro that saves or closes (`ddZZ`, `dd:wq`, `dd:q`) no longer loses the change it made before. Eclipse
   saved the text from before the macro, and closed the editor without asking.
+- In a file with both kinds of line endings (CRLF and LF), an edit no longer lands on the wrong line, and
+  lines you did not change keep their line ending (until you put a `^M` into the text). `i`, `Esc` and then `4Gdd` could delete line 3 in Eclipse
+  and line 4 in Neovim.
 
 ## [0.4.2] - 2026-12-23
 

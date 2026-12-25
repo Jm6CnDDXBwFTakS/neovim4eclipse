@@ -100,6 +100,28 @@ public final class LineTextUtil {
     }
 
     /**
+     * Whether {@code text} is {@code lines}, whatever line breaks stand between them. The quick answer
+     * after most keys, whose line events came before the whole text: no line is looked up.
+     */
+    public static boolean reads(String text, List<String> lines, boolean finalLineBreak) {
+        int at = 0;
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (!text.startsWith(line, at)) {
+                return false;
+            }
+            at += line.length();
+            if (i < lines.size() - 1 || finalLineBreak) {
+                if (at >= text.length() || (text.charAt(at) != '\n' && text.charAt(at) != '\r')) {
+                    return false;
+                }
+                at += text.startsWith("\r\n", at) ? 2 : 1;
+            }
+        }
+        return at == text.length();
+    }
+
+    /**
      * Splits document text into lines, accepting {@code \n}, {@code \r\n} and {@code \r}.
      * A final line break does not create an extra empty line; empty text yields one empty line.
      */
