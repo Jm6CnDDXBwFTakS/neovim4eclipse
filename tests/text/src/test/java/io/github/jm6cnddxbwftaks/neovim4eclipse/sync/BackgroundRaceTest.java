@@ -73,6 +73,8 @@ class BackgroundRaceTest {
         /** A write that was not answered in time: a busy Neovim carries it out later. */
         private Runnable lateWrite;
         private boolean calm;
+        /** Neovim refused the last push. */
+        private boolean refused;
         private int lines;
         final Set<String> neovimNames = new HashSet<>();
         private final Set<String> takenOut = new HashSet<>();
@@ -102,7 +104,9 @@ class BackgroundRaceTest {
             }
             calm = true;
             writeLate();
-            eclipseEdits(); // after five pushes without an answer none follows by itself
+            if (refused) {
+                eclipseEdits(); // none follows by itself a push that Neovim refused
+            }
             while (!ui.isEmpty() || !input.isEmpty()) {
                 (ui.isEmpty() ? input : ui).poll().run();
             }
@@ -238,11 +242,12 @@ class BackgroundRaceTest {
                 neovim = new ArrayList<>(lines);
                 written.run();
             };
-            if (!calm && random.nextInt(10) == 0) {
+            refused = !calm && random.nextInt(10) == 0;
+            if (refused) {
                 throw new IllegalStateException("refused"); // a buffer a plug-in has locked, say
             }
             writeLate(); // in the order they were sent
-            if (!calm && random.nextInt(6) == 0) {
+            if (!calm && random.nextInt(4) == 0) {
                 lateWrite = write;
                 throw new TimeoutException();
             }

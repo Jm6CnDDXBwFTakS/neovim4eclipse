@@ -272,7 +272,12 @@ document's line 4 by then. Three things are special here:
   text before the push (`UnattachedDocumentSync.Write`), and finds its lines by the record of that text.
 - A change without a place (it reaches into lines Eclipse edited) is dropped, and so is every later one until
   Neovim has Eclipse's text from the push that follows: a dropped change leaves Neovim's line numbers
-  unknown. The same goes when a push that got no answer in time arrives late, over newer changes.
+  unknown. That push is queued only while the document has no editor in front, since the attach and the
+  detach push anyway, and one from here would run amid an insert (`pushSoon`).
+- A push that got no answer in five seconds may still arrive, later, and over what Neovim changed since.
+  Each keeps a record of its own (`lateWrites`), so Neovim's line numbers count again from the late answer
+  on. Example: a plug-in works for six seconds on each push and then changes line 1 itself. Its change goes
+  in. Dropped, it would be pushed out of Neovim, and the plug-in would start again, without end.
 - The editor hands its own record over as it lets go (`BufferSynchronizer.close`), and a document that
   takes a renamed file's place gets the old document's (`moveTo`). A push made in a closed editor's place
   (`pushNow`) does not trust that record: at `Esc` Neovim has got the typed lines already, as keys.

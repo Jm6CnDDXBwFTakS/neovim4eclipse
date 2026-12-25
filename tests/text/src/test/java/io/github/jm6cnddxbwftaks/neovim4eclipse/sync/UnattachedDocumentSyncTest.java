@@ -756,8 +756,8 @@ class UnattachedDocumentSyncTest {
 
     /**
      * A push that brings a new line is not answered in time: a busy Neovim has not got it, and counts its lines
-     * without it. It gets the push late, over what it changed since: from then on its lines have no place in
-     * the document until the next push.
+     * without it. It gets the push late, over what it changed since: from then on its lines are those of that
+     * push, and what it changed before is an edit it lacks.
      */
     @Test
     void aPushThatIsNotAnsweredInTimeCountsFromItsLateAnswer() throws Exception {
@@ -771,7 +771,7 @@ class UnattachedDocumentSyncTest {
             neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("GAMMA"))); // of beta, gamma
             assertEquals("new\nbeta\nGAMMA\n", document.get());
             neovim.lateAnswers.forEach(Runnable::run);
-            neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of())); // of alpha, new, beta, gamma
+            neovim.neovimChanged(buffer, new BufferChange(3, 4, List.of("delta"))); // "gamma", which is "GAMMA" by now
             assertEquals("new\nbeta\nGAMMA\n", document.get());
 
             neovim.runQueued();
@@ -780,6 +780,138 @@ class UnattachedDocumentSyncTest {
             assertEquals("new\nBETA\nGAMMA\n", document.get());
             log.assertLogged(Level.WARNING, "Could not push");
         }
+    }
+
+    /**
+     * A plug-in is told of each push, works for longer than a push waits, and then changes the text itself. Its
+     * change comes after the late answer, and goes in. Dropped, it would be pushed out of Neovim again, which
+     * sets the plug-in to work again, without end.
+     */
+    @Test
+    void aChangeAfterALateAnswerFindsItsLine() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            sync.start();
+            document.replace(0, 0, "top\n");
+            neovim.unanswered = 1;
+            neovim.runQueued(); // and the push that follows the one without an answer
+            neovim.pushed.clear();
+            document.replace(0, 0, "import\n"); // Neovim gets that with the next push
+            neovim.lateAnswers.forEach(Runnable::run);
+            neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("beta!"))); // of top, alpha, beta, gamma
+            assertEquals("import\ntop\nalpha\nbeta!\ngamma\n", document.get());
+
+            neovim.runQueued();
+            assertEquals(List.of("import", "top", "alpha", "beta!", "gamma"), neovim.pushed.get(neovim.pushed.size() - 1));
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /**
+     * Neovim puts a carriage return into "beta" before it carries the late push out, which takes it out again.
+     * The document has two lines there and Neovim one: "gamma" is Neovim's line 3, and the document's line 4.
+     */
+    @Test
+    void aLineSplitBeforeALateAnswerIsAnEditNeovimLacks() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            sync.start();
+            document.replace(0, 0, "top\n");
+            neovim.unanswered = 1;
+            neovim.queued.remove(0).run();
+            neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("be\rta"))); // of alpha, beta, gamma
+            neovim.lateAnswers.forEach(Runnable::run);
+
+            neovim.neovimChanged(buffer, new BufferChange(3, 4, List.of("GAMMA"))); // of top, alpha, beta, gamma
+            assertEquals("top\nalpha\nbe\rta\nGAMMA\n", document.get());
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /** The file is renamed between the push and its late answer: a change after that is dropped, and Neovim gets the text. */
+    @Test
+    void aLateAnswerFromBeforeARenameDoesNotCount() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            sync.start();
+            document.replace(0, 0, "top\n");
+            neovim.unanswered = 1;
+            neovim.queued.remove(0).run();
+            Document renamed = new Document(document.get());
+            UnattachedDocumentSync moved = sync.moveTo(renamed);
+            neovim.lateAnswers.forEach(Runnable::run);
+
+            neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("BETA"))); // of top, alpha, beta, gamma
+            assertEquals("top\nalpha\nbeta\ngamma\n", renamed.get());
+            neovim.runQueued();
+            assertEquals(List.of("top", "alpha", "beta", "gamma"), neovim.pushed.get(neovim.pushed.size() - 1));
+            moved.close();
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /** After five pushes without an answer none follows by itself. The late answer brings the change they lacked. */
+    @Test
+    void aLateAnswerAfterTheLastPushBringsWhatItLacked() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            sync.start();
+            document.replace(0, 0, "top\n");
+            neovim.unanswered = 5;
+            while (!neovim.queued.isEmpty()) {
+                neovim.runQueued();
+            }
+            neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("BETA"))); // of alpha, beta, gamma
+            neovim.runQueued();
+            assertEquals("top\nalpha\nBETA\ngamma\n", document.get());
+            neovim.pushed.clear();
+
+            neovim.lateAnswers.forEach(Runnable::run); // each takes "BETA" out of Neovim
+            neovim.runQueued();
+
+            assertEquals(List.of("top", "alpha", "BETA", "gamma"), neovim.pushed.get(neovim.pushed.size() - 1));
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /**
+     * A push that is not answered in time, then an editor that comes and goes, whose own push failed: which of
+     * the two Neovim carried out last is not known here, so its lines have no place.
+     */
+    @Test
+    void aLateAnswerFromBeforeAnEditorDoesNotCount() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            sync.start();
+            document.replace(0, 0, "top\n");
+            neovim.unanswered = 1;
+            neovim.queued.remove(0).run();
+            sync.attach();
+            document.replace(0, 0, "import\n");
+            sync.detach(NeovimText.BEHIND);
+            neovim.lateAnswers.forEach(Runnable::run);
+
+            neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("BETA"))); // of import, top, alpha: the editor's
+            assertEquals("import\ntop\nalpha\nbeta\ngamma\n", document.get());
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /**
+     * Eclipse and Neovim change one line, and the user is back in the editor before the plug-in hears of
+     * Neovim's change. It is dropped, and no push is queued for it: behind the {@code i} typed since, it would
+     * bring Neovim half of the text that Neovim gets at Esc. The attach and the detach push.
+     */
+    @Test
+    void aChangeDroppedOnceAttachedQueuesNoPush() throws Exception {
+        sync.start();
+        document.replace(6, 4, "BETA");
+        sync.attach();
+        neovim.runQueued(); // the push from before the attach
+        document.replace(6, 4, "Beta");
+        neovim.pushed.clear();
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("beta!")));
+        assertEquals("alpha\nBeta\ngamma\n", document.get());
+        assertEquals(List.of(), neovim.queued);
+
+        sync.detach(NeovimText.NOT_FOLLOWED);
+        neovim.runQueued();
+        assertEquals(List.of(List.of("alpha", "Beta", "gamma")), neovim.pushed);
     }
 
     /**

@@ -70,7 +70,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.UnpushedEdits;
  *
  * <p>From a push's reading of the document to Neovim's answer there are two texts that a change can be of:
  * the one before the push and the one it brings. One that comes before the answer is of the first
- * ({@link Write}).
+ * ({@link Write}). A busy Neovim may answer after the push gave up waiting: until then its text is still the
+ * first, and from then on the one that push brought ({@link #lateWrites}).
  *
  * <p>A push sends the text as it was when the push read it, so it writes over a change Neovim makes
  * between that and its arrival: the document gets the change, and Neovim lost it. Example: a refactoring
@@ -165,6 +166,14 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     private UnpushedEdits unpushed = new UnpushedEdits();
     /** The push on its way, or {@code null}. UI thread only. */
     private Write onItsWay;
+    /**
+     * The pushes Neovim did not answer in time, in the order they were sent: a busy Neovim carries them out
+     * later. Example: a plug-in is told of each push, works for six seconds and then changes line 1 itself.
+     * The push waits for five. Without this record Neovim's line numbers were unknown after the late answer,
+     * so the plug-in's change was dropped and the text pushed again, which set the plug-in to work again.
+     * UI thread only.
+     */
+    private final List<Write> lateWrites = new ArrayList<>();
     /** A push came to run during {@link #hold}, and read nothing: {@link #resume} makes up for it. UI thread only. */
     private boolean pushSkipped;
 
@@ -175,7 +184,12 @@ public final class UnattachedDocumentSync implements AutoCloseable {
      */
     private static final class Write {
         /** Where the lines of that earlier text are in the document: {@link #unpushed} again if the push fails. */
-        private final UnpushedEdits before;
+        private UnpushedEdits before;
+        /**
+         * Once the push gave up waiting: where the lines of the text it brings are, for when Neovim has it
+         * after all. {@code null} until then: {@link #unpushed} is that.
+         */
+        private UnpushedEdits after;
         /** {@link UnattachedDocumentSync#written} was told of the answer: it is told twice. */
         private boolean answered;
 
@@ -299,10 +313,12 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             pushedEdits = eclipseEdits;
             unpushed = new UnpushedEdits();
             onItsWay = null;
+            lateWrites.clear();
         } else if (neovim == NeovimText.BEHIND) {
             eclipseEdits++; // also if none was made: a push that failed left Neovim without the text
             unpushed = edits;
             onItsWay = null;
+            lateWrites.clear(); // the editor's own push may come after them: a late answer makes the lines unknown
         }
         session.setEditorMirrors(buffer, false); // after the counts: Neovim's changes come here from now on
         pushSoon();
@@ -434,14 +450,16 @@ public final class UnattachedDocumentSync implements AutoCloseable {
      */
     private void applied(int first, int last, int neovimLast, int linesBefore) {
         int linesNow = document.getNumberOfLines();
+        // A write on its way, or a late one, takes the change out of Neovim again (pushAgain gives it back):
+        // from then on it is an edit of the document that Neovim lacks, as Eclipse's own.
+        int after = last < 0 ? linesBefore : last;
         if (onItsWay == null) {
             unpushed.neovimEdited(neovimLast, linesBefore, linesNow);
-            return;
+        } else {
+            onItsWay.before.neovimEdited(neovimLast, linesBefore, linesNow);
+            unpushed.edited(first, after, linesBefore, linesNow);
         }
-        onItsWay.before.neovimEdited(neovimLast, linesBefore, linesNow);
-        // The write takes the change out of Neovim again (pushAgain gives it back): from then on it is an
-        // edit of the document that Neovim lacks, as Eclipse's own.
-        unpushed.edited(first, last < 0 ? linesBefore : last, linesBefore, linesNow);
+        lateWrites.forEach(write -> write.after.edited(first, after, linesBefore, linesNow));
     }
 
     /**
@@ -468,6 +486,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         if (onItsWay != null) {
             onItsWay.before.edited(edit.first(), edit.after(), edit.linesBefore(), linesNow);
         }
+        lateWrites.forEach(write -> write.after.edited(edit.first(), edit.after(), edit.linesBefore(), linesNow));
     }
 
     /**
@@ -489,17 +508,20 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         }
         record(eclipseEdit);
         eclipseEdits++; // while attached too: an editor just come back to does not follow Neovim yet
-        if (!attached) {
-            pushSoon();
-        }
+        pushSoon();
     }
 
     /**
      * Queues one push on the input thread, unless one is queued already: it reads the document when
      * it runs, so it includes this change too (a refactoring makes many in a row).
+     *
+     * <p>Not while the document is attached: the push of the attach brings the text, or the one that
+     * {@link #detach} queues. One from here would run behind the keys typed since. Example: the user comes
+     * back to the editor and types {@code iNEW}, as a change of Neovim's is dropped. Neovim would get "NE" amid
+     * the insert, whose text it is to get at {@code Esc}. UI thread.
      */
     private void pushSoon() {
-        if (closed || !pushPending.compareAndSet(false, true)) {
+        if (closed || attached || !pushPending.compareAndSet(false, true)) {
             return;
         }
         session.runAsync("push " + describe() + " to its buffer", () -> {
@@ -536,6 +558,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             return;
         }
         boolean done = false;
+        boolean maybeLater = false;
         try {
             Runnable written = () -> {
                 if (ui.isAvailable()) {
@@ -557,12 +580,14 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             unansweredPushes = 0;
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Could not push " + describe() + " to Neovim", e);
-            if (e instanceof TimeoutException && ++unansweredPushes < UNANSWERED_PUSHES) {
+            maybeLater = e instanceof TimeoutException;
+            if (maybeLater && ++unansweredPushes < UNANSWERED_PUSHES) {
                 pushAgain(); // Neovim is busy, and gets this one later: maybe over a change of its own
             }
         } finally {
             if (!done) {
-                onUi(() -> notWritten(snapshot.write()));
+                boolean later = maybeLater;
+                onUi(() -> notWritten(snapshot.write(), later));
             }
         }
     }
@@ -581,30 +606,44 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             return;
         }
         write.answered = true;
+        splitLines.clear(); // a line split meanwhile: the write brought Eclipse's lines
         if (onItsWay == write) {
             onItsWay = null;
-            splitLines.clear(); // a line split meanwhile: the write brought Eclipse's lines
+            lateWrites.clear(); // sent before this one: Neovim carried them out, or never will
+            return;
+        }
+        // A busy Neovim carried it out after the push gave up waiting (notWritten). It has the text of back
+        // then now, without what it changed since.
+        int at = lateWrites.indexOf(write);
+        if (at < 0) {
+            neovimTextUnknown(); // an editor pushed since, or the file was renamed: not known what came last
+        } else if (onItsWay != null) {
+            onItsWay.before = write.after;
         } else {
-            // A busy Neovim carries it out after the push gave up waiting (notWritten). It has the text of
-            // back then now, without what it changed since: its lines count again after another push. That one
-            // is queued already (pushAgain), or comes with the editor (attached), unless Neovim has kept
-            // silent too often.
-            neovimTextUnknown();
+            unpushed = write.after;
+        }
+        lateWrites.subList(0, at + 1).clear(); // those before it were sent before it
+        if (!(onItsWay != null ? onItsWay.before : unpushed).isEmpty()) {
+            pushAgain(); // Neovim lacks something, and after too many pushes without an answer none is queued
         }
     }
 
     /**
-     * The push {@code write} failed: Neovim has the text from before it. Also when it did not answer in time:
-     * should it carry the write out later, {@link #written} hears of that, before any change made after it.
-     * UI thread.
+     * The push {@code write} failed: Neovim has the text from before it. Also when it did not answer in time
+     * ({@code maybeLater}): should it carry the write out later, {@link #written} hears of that, before any
+     * change made after it. UI thread.
      */
-    private void notWritten(Write write) {
+    private void notWritten(Write write, boolean maybeLater) {
         if (held != null) {
-            held.add(() -> notWritten(write));
+            held.add(() -> notWritten(write, maybeLater));
         } else if (movedTo != null) {
-            movedTo.notWritten(write);
+            movedTo.notWritten(write, maybeLater);
         } else if (onItsWay == write) {
             onItsWay = null;
+            if (maybeLater) {
+                write.after = unpushed;
+                lateWrites.add(write);
+            }
             unpushed = write.before;
         }
     }
@@ -613,8 +652,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
      * Queues another push, behind the keys queued by now, since a change of Neovim's may have come between
      * the last one's reading of the document and its arrival. Also after a push that a busy Neovim did not
      * answer in time, which arrives all the same, later. Neovim writes nothing if the two agree. Not once
-     * the document is attached: the attach has pushed it, the change included, and this one would run
-     * behind the keys typed since, with text of an insert that Neovim gets at its end.
+     * the document is attached, as {@link #pushSoon} says.
      */
     private void pushAgain() {
         if (!pushAgainPending.compareAndSet(false, true)) {
