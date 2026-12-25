@@ -487,6 +487,24 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     }
 
     /**
+     * {@inheritDoc}
+     *
+     * <p>As after a push that failed: the next change of Neovim's, or the next move of its cursor, asks for a
+     * push (none is made if Neovim has no buffer for the document yet: {@link #isAnotherAttached}). Example: a
+     * line was put on top of the file in the background, and Neovim, too busy to answer, never
+     * got it. A change of its line 2 would replace another line here.
+     */
+    @Override
+    public void pushNotMade() {
+        neovimBehind = true;
+        onUi(() -> {
+            unpushed.neovimUnknown();
+            return null;
+        });
+        startRemoteListening();
+    }
+
+    /**
      * Makes the Neovim buffer equal to the Eclipse document, changing only the lines that differ.
      * Blocking RPC: not for the UI thread.
      *
@@ -572,6 +590,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     private void pushWhole(String checkWhen, int upToLines, BooleanSupplier when) {
         if (closed) {
             pushAsClosed();
+            return;
+        }
+        if (isAnotherAttached()) {
             return;
         }
         boolean checkRepair = checkWhen != null;
@@ -673,6 +694,19 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         }
     }
 
+    /**
+     * Whether a push would write into another document's buffer ({@link BufferPort#isOtherDocumentAttached}):
+     * none is made then. What it was to bring stays recorded for the next attach: this editor's, still queued,
+     * or if that failed, the one as the user comes back to the editor. Input thread.
+     */
+    private boolean isAnotherAttached() {
+        if (buffer == null || !session.isOtherDocumentAttached(buffer)) {
+            return false;
+        }
+        LOG.fine("Another buffer is attached: the document is not pushed");
+        return true;
+    }
+
     /** The last push failed ({@link #pushFailed}). Input thread. */
     private boolean failedBefore;
     /** A push of the whole document succeeded: Neovim's lines are the document's, but for what is recorded. */
@@ -713,6 +747,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     public void pushChangedLinesToNeovim() {
         if (closed) {
             pushAsClosed();
+            return;
+        }
+        if (isAnotherAttached()) {
             return;
         }
         RegionPush push = null;

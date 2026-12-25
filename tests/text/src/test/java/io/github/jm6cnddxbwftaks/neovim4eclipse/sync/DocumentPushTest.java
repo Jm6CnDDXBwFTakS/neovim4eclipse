@@ -107,6 +107,11 @@ class DocumentPushTest {
         }
 
         @Override
+        public void pushNotMade() {
+            calls.add("not pushed");
+        }
+
+        @Override
         public void ignoreNeovimCursor() {
             calls.add("ignore cursor reports");
         }
@@ -298,7 +303,7 @@ class DocumentPushTest {
             fake.runQueued();
 
             // No push: it would overwrite the buffer Neovim is in, another file's.
-            assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "start listening",
+            assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "not pushed",
                     "follow cursor reports"), fake.calls);
             log.assertLogged(Level.SEVERE, "Could not switch Neovim to the document's buffer");
         }
@@ -363,7 +368,7 @@ class DocumentPushTest {
             fake.failing = "queue";
             push.start(4, INDENT, 2, 3, false);
 
-            assertEquals(List.of("ignore cursor reports", "queue", "start listening",
+            assertEquals(List.of("ignore cursor reports", "queue", "not pushed",
                     "follow cursor reports"), fake.calls);
             log.assertLogged(Level.WARNING, "Document push could not be scheduled");
         }

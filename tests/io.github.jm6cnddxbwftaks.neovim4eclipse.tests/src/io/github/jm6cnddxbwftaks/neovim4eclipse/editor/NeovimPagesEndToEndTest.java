@@ -350,7 +350,7 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
         UiTestSupport.requireKeyboardFocus(help.canvasForTests(), TIMEOUT_MS);
         // The question is no error dialog, so the run's error-dialog watch leaves it alone.
         boolean[] pressed = { false };
-        Runnable stopLooking = pressInTheNextDialog(widget.getShell(), "&Restart", pressed);
+        Runnable stopLooking = UiTestSupport.pressInDialogs(widget.getShell(), "&Restart", pressed);
         try {
             runCommand("io.github.jm6cnddxbwftaks.neovim4eclipse.commands.restart");
         } finally {
@@ -395,7 +395,7 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
         UiTestSupport.requireKeyboardFocus(help.canvasForTests(), TIMEOUT_MS);
         boolean[] pressed = { false };
         // The workbench window's shell, from the help editor: the code editor's widget is disposed.
-        Runnable stopLooking = pressInTheNextDialog(help.getSite().getShell(), "&Restart", pressed);
+        Runnable stopLooking = UiTestSupport.pressInDialogs(help.getSite().getShell(), "&Restart", pressed);
         try {
             key(help.canvasForTests(), 'z', 'Z', SWT.SHIFT); // keyCode lowercase, as SWT reports a letter
             key(help.canvasForTests(), 'r', 'R', SWT.SHIFT);
@@ -407,59 +407,6 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
             settle();
             return pages().isEmpty() && !session.isAlive();
         }, () -> "; pages open: " + pages().size() + ", old Neovim alive: " + session.isAlive());
-    }
-
-    /**
-     * Presses the button labeled {@code label} in the next modal dialog that opens over
-     * {@code owner}, from inside that dialog's own event loop (a timer keeps running there), and
-     * sets {@code pressed}. Gives up after the test's wait ({@code TestWait}), closing any such
-     * dialog so that the command that opened it returns; the returned runnable stops the looking.
-     */
-    private static Runnable pressInTheNextDialog(Shell owner, String label, boolean[] pressed) {
-        org.eclipse.swt.widgets.Display display = owner.getDisplay();
-        long deadline = System.currentTimeMillis() + TIMEOUT_MS;
-        boolean[] stopped = { false };
-        Runnable look = new Runnable() {
-            @Override
-            public void run() {
-                if (stopped[0]) {
-                    return;
-                }
-                for (Shell shell : display.getShells()) {
-                    if (shell != owner && shell.isVisible() && UiTestSupport.isModal(shell)) {
-                        org.eclipse.swt.widgets.Button button = buttonLabeled(shell, label);
-                        if (button != null) {
-                            pressed[0] = true;
-                            button.notifyListeners(SWT.Selection, new Event());
-                            return;
-                        }
-                        if (System.currentTimeMillis() > deadline) {
-                            shell.close();
-                        }
-                    }
-                }
-                if (System.currentTimeMillis() <= deadline) {
-                    display.timerExec(50, this);
-                }
-            }
-        };
-        display.timerExec(50, look);
-        return () -> stopped[0] = true;
-    }
-
-    private static org.eclipse.swt.widgets.Button buttonLabeled(org.eclipse.swt.widgets.Composite parent, String label) {
-        for (Control child : parent.getChildren()) {
-            if (child instanceof org.eclipse.swt.widgets.Button b && label.equals(b.getText())) {
-                return b;
-            }
-            if (child instanceof org.eclipse.swt.widgets.Composite c) {
-                org.eclipse.swt.widgets.Button found = buttonLabeled(c, label);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
     }
 
     /** {@code :q} typed in the messages editor gives the keyboard back to the code's editor. */

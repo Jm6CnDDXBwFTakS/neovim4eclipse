@@ -75,6 +75,14 @@ class BufferSynchronizerTest {
             return before;
         }
 
+        /** The attached buffer is another document's. */
+        boolean otherAttached;
+
+        @Override
+        public boolean isOtherDocumentAttached(DocumentBuffer buffer) {
+            return otherAttached;
+        }
+
         /** Each partial push, as "first|unchangedAtEnd|lines". */
         final List<String> regions = new ArrayList<>();
         /** Whether a partial push is accepted (false: as a buffer not loaded yet). */

@@ -201,7 +201,9 @@ extends, `'mouse'`, `'mousetime'` and `<2-LeftMouse>` mappings apply, and a clic
 `EditorAttachManager` keeps a `DocumentBuffer` per open `IDocument` (two editors on one file share
 it) in a `core/EditorBuffers` (the bookkeeping, unit-tested without Eclipse) and passes it to the controller, whose attach push (`sync/DocumentPush`) calls
 `NeovimSession.showBuffer` first. If that fails, the document is not pushed (it would overwrite the
-buffer Neovim is in, another file's), but the editor listens for Neovim's changes again. Buffers are
+buffer Neovim is in, another file's), but the editor listens for Neovim's changes again. No later push of
+the editor's goes to another file's buffer either (`BufferPort.isOtherDocumentAttached`): if Neovim did not even
+make a buffer for the document, it gets the text when the user leaves the editor and comes back. Buffers are
 listed, named after the file path, without a swap file or filetype detection, and `buftype=acwrite`:
 Neovim never writes them itself; a write (`:w`, `:update`, `:bufdo update`, `vim.cmd.write()`) runs their
 `BufWriteCmd` hook (`core/lua/document_buffer.lua`: a module the session sends once, whose
@@ -273,7 +275,9 @@ document's line 4 by then. Three things are special here:
 - A change without a place (it reaches into lines Eclipse edited) is dropped, and so is every later one until
   Neovim has Eclipse's text from the push that follows: a dropped change leaves Neovim's line numbers
   unknown. That push is queued only while the document has no editor in front, since the attach and the
-  detach push anyway, and one from here would run amid an insert (`pushSoon`).
+  detach push anyway, and one from here would run amid an insert (`pushSoon`). An attach that Neovim does
+  not answer in time pushes nothing. The editor's synchronizer then takes Neovim's lines as unknown until a
+  push of its own (`BufferSynchronizer.pushNotMade`).
 - A push that got no answer in five seconds may still arrive, later, and over what Neovim changed since.
   Each keeps a record of its own (`lateWrites`), so Neovim's line numbers count again from the late answer
   on. Example: a plug-in works for six seconds on each push and then changes line 1 itself. Its change goes

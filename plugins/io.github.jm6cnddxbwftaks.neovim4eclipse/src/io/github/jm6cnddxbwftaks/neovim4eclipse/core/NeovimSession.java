@@ -1721,6 +1721,12 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         return before;
     }
 
+    @Override
+    public boolean isOtherDocumentAttached(DocumentBuffer buffer) {
+        DocumentBuffer attached = buffers.attachedDocument();
+        return attached != null && attached != buffer;
+    }
+
     /** {@link #setBufferLines(List, Runnable)} for a caller that need not know when it is written. */
     public List<String> setBufferLines(List<String> lines) throws Exception {
         return setBufferLines(lines, () -> { });

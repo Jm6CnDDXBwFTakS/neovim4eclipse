@@ -516,9 +516,11 @@ public final class UnattachedDocumentSync implements AutoCloseable {
      * it runs, so it includes this change too (a refactoring makes many in a row).
      *
      * <p>Not while the document is attached: the push of the attach brings the text, or the one that
-     * {@link #detach} queues. One from here would run behind the keys typed since. Example: the user comes
-     * back to the editor and types {@code iNEW}, as a change of Neovim's is dropped. Neovim would get "NE" amid
-     * the insert, whose text it is to get at {@code Esc}. UI thread.
+     * {@link #detach} queues. (If Neovim does not answer the attach, the editor's {@link BufferSynchronizer}
+     * knows that Neovim may lack the text: {@link BufferSynchronizer#pushNotMade}.) One from here would run
+     * behind the keys typed since. Example: the user comes back to the editor and types {@code iNEW}, as a
+     * change of Neovim's is dropped. Neovim would get "NE" amid the insert, whose text it is to get at
+     * {@code Esc}. UI thread.
      */
     private void pushSoon() {
         if (closed || attached || !pushPending.compareAndSet(false, true)) {
@@ -631,7 +633,8 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     /**
      * The push {@code write} failed: Neovim has the text from before it. Also when it did not answer in time
      * ({@code maybeLater}): should it carry the write out later, {@link #written} hears of that, before any
-     * change made after it. UI thread.
+     * change made after it. Or it has told already, in the moment between the push giving up and this: the
+     * push was made, then, but nothing follows it if it was the last ({@link #UNANSWERED_PUSHES}). UI thread.
      */
     private void notWritten(Write write, boolean maybeLater) {
         if (held != null) {
@@ -645,6 +648,8 @@ public final class UnattachedDocumentSync implements AutoCloseable {
                 lateWrites.add(write);
             }
             unpushed = write.before;
+        } else if (write.answered && !unpushed.isEmpty()) {
+            pushAgain(); // Neovim lacks something, as in written()
         }
     }
 

@@ -76,6 +76,7 @@ class NeovimBufferIntegrationTest {
             s.input("d");
             s.input("d");
             s.showBuffer(b);
+            assertTrue(s.isOtherDocumentAttached(a) && !s.isOtherDocumentAttached(b), "pushes go to b's buffer");
             s.setBufferLines(List.of("b1"));
             s.showBuffer(a);
             assertEquals(List.of("a2"), s.getBufferLines());

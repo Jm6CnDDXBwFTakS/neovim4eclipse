@@ -172,6 +172,14 @@ public final class DocumentPush {
         void startRemoteListening();
 
         /**
+         * This push could not be made, so what Neovim has of the document is not known: follow Neovim, but
+         * take no change of its as one of the document's lines until a push of the mirror's own.
+         */
+        default void pushNotMade() {
+            startRemoteListening();
+        }
+
+        /**
          * The document's modification stamp now, or {@code DocumentBuffer.NO_STAMP} if it has none
          * (then the push is never skipped). Called on the input thread, where the push runs; read on
          * the UI thread, as the push reads the document's lines.
@@ -216,7 +224,7 @@ public final class DocumentPush {
             });
         } catch (RuntimeException e) {
             LOG.log(Level.WARNING, "Document push could not be scheduled", e);
-            mirror.startRemoteListening();
+            mirror.pushNotMade();
             if (!takeNeovimCursor) {
                 caret.followNeovimCursor();
             }
@@ -233,7 +241,7 @@ public final class DocumentPush {
             nvim.showDocumentBuffer();
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "Could not switch Neovim to the document's buffer; the document was not pushed", e);
-            mirror.startRemoteListening();
+            mirror.pushNotMade();
             return;
         }
         try {

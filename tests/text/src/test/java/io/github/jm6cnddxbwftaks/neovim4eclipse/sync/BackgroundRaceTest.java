@@ -70,8 +70,8 @@ class BackgroundRaceTest {
         private final Deque<Runnable> ui = new ArrayDeque<>();
         private final Deque<Runnable> input = new ArrayDeque<>();
         private Consumer<BufferChange> listener;
-        /** A write that was not answered in time: a busy Neovim carries it out later. */
-        private Runnable lateWrite;
+        /** The writes that were not answered in time, in order: a busy Neovim carries them out later. */
+        private final Deque<Runnable> lateWrites = new ArrayDeque<>();
         private boolean calm;
         /** Neovim refused the last push. */
         private boolean refused;
@@ -103,7 +103,7 @@ class BackgroundRaceTest {
                 }
             }
             calm = true;
-            writeLate();
+            writeAllLate();
             if (refused) {
                 eclipseEdits(); // none follows by itself a push that Neovim refused
             }
@@ -178,14 +178,15 @@ class BackgroundRaceTest {
 
         /**
          * The user comes back to the editor and leaves again before its attach has run, which waits behind the
-         * push: it never follows Neovim.
+         * push: it never follows Neovim. Or the attach is not answered in time, and what Neovim has is not known.
          */
         private void comeBackAndLeave() {
             sync.attach();
             for (int i = random.nextInt(4); i > 0; i--) {
                 step();
             }
-            sync.detach(UnattachedDocumentSync.NeovimText.NOT_FOLLOWED);
+            sync.detach(random.nextBoolean() ? UnattachedDocumentSync.NeovimText.NOT_FOLLOWED
+                    : UnattachedDocumentSync.NeovimText.BEHIND);
         }
 
         /**
@@ -223,10 +224,14 @@ class BackgroundRaceTest {
         }
 
         private void writeLate() {
-            Runnable write = lateWrite;
-            lateWrite = null;
-            if (write != null) {
-                write.run();
+            if (!lateWrites.isEmpty()) {
+                lateWrites.poll().run();
+            }
+        }
+
+        private void writeAllLate() {
+            while (!lateWrites.isEmpty()) {
+                writeLate();
             }
         }
 
@@ -246,11 +251,14 @@ class BackgroundRaceTest {
             if (refused) {
                 throw new IllegalStateException("refused"); // a buffer a plug-in has locked, say
             }
-            writeLate(); // in the order they were sent
             if (!calm && random.nextInt(4) == 0) {
-                lateWrite = write;
+                lateWrites.add(write);
+                if (random.nextInt(4) == 0) {
+                    writeAllLate(); // just as the push gives up
+                }
                 throw new TimeoutException();
             }
+            writeAllLate(); // in the order they were sent
             write.run();
             for (int i = random.nextInt(4); i > 0 && !calm; i--) {
                 step(); // after it, before the input thread goes on

@@ -34,6 +34,18 @@ public interface BufferPort {
     List<String> setBufferLines(List<String> lines, Runnable written) throws Exception;
 
     /**
+     * Whether the attached buffer, which {@link #setBufferLines} and {@link #setBufferRegion} write to, is
+     * the one of a document other than {@code buffer}'s. Example: Neovim did not answer in time as an editor
+     * came to the front, and has no buffer for its document yet: the attached one is still the last
+     * editor's, and a push would put this document's text there. Not the home buffer, which is no
+     * document's: it serves an editor whose own buffer was wiped in Neovim and which the user kept. On the
+     * input thread, where that changes, so the answer holds until the push is made.
+     */
+    default boolean isOtherDocumentAttached(DocumentBuffer buffer) {
+        return false;
+    }
+
+    /**
      * Makes part of the attached buffer equal to {@code lines}: its lines from {@code first} up to,
      * not including, its last {@code unchangedAtEnd} lines, which stay as they are. Only the lines
      * that differ inside that part are written. For a push of just the lines typed in insert mode

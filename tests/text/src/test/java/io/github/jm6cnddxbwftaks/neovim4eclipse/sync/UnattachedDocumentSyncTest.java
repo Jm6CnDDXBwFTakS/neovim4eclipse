@@ -50,6 +50,8 @@ class UnattachedDocumentSyncTest {
         int unanswered;
         /** The answers to those, for a test that lets them come. */
         final List<Runnable> lateAnswers = new ArrayList<>();
+        /** The answer to one of those comes at once, just as the push has given up. */
+        boolean answersAsThePushGivesUp;
 
         @Override
         public boolean isHoldingDocumentWork() {
@@ -71,7 +73,11 @@ class UnattachedDocumentSyncTest {
             pushed.add(List.copyOf(lines));
             if (unanswered > 0) {
                 unanswered--;
-                lateAnswers.add(written);
+                if (answersAsThePushGivesUp) {
+                    written.run();
+                } else {
+                    lateAnswers.add(written);
+                }
                 throw new TimeoutException();
             }
             written.run();
@@ -823,6 +829,68 @@ class UnattachedDocumentSyncTest {
             neovim.neovimChanged(buffer, new BufferChange(3, 4, List.of("GAMMA"))); // of top, alpha, beta, gamma
             assertEquals("top\nalpha\nbe\rta\nGAMMA\n", document.get());
             log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /**
+     * The answer comes as the fifth push has just given up, and is told of before the push says so. None
+     * follows that push by itself, though it took "BETA" out of Neovim.
+     */
+    @Test
+    void anAnswerAsTheLastPushGivesUpBringsWhatItLacked() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            sync.start();
+            document.replace(0, 0, "top\n");
+            neovim.unanswered = 4;
+            for (int i = 0; i < 4; i++) {
+                neovim.runQueued();
+            }
+            neovim.unanswered = 1;
+            neovim.duringPush = () ->
+                    neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("BETA"))); // of alpha, beta, gamma
+            neovim.answersAsThePushGivesUp = true;
+            neovim.runQueued();
+            neovim.pushed.clear();
+            neovim.runQueued();
+
+            assertEquals("top\nalpha\nBETA\ngamma\n", document.get());
+            assertEquals(List.of(List.of("top", "alpha", "BETA", "gamma")), neovim.pushed);
+            log.assertLogged(Level.WARNING, "Could not push");
+        }
+    }
+
+    /**
+     * A line put on top of the background file is not answered for in time, nor is the attach as the user comes
+     * back. The user leaves again. Neovim still has the old text, whose line 2 is "gamma".
+     */
+    @Test
+    void anAttachThatFailedLeavesNeovimsLinesUnknown() throws Exception {
+        BufferSynchronizerTest.FakeBufferPort editorPort = new BufferSynchronizerTest.FakeBufferPort();
+        BufferSynchronizer editor = attachedEditor(editorPort);
+        document.replace(0, 0, "top\n");
+        editor.pushNotMade();
+        editor.close();
+
+        neovim.neovimChanged(buffer, new BufferChange(2, 3, List.of("GAMMA"))); // of alpha, beta, gamma, delta
+        assertEquals("top\nalpha\nbeta\ngamma\ndelta\n", document.get());
+        neovim.runQueued();
+        assertEquals(List.of("top", "alpha", "beta", "gamma", "delta"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /** Neovim has no buffer for the editor's document yet, and the last editor's is attached: nothing goes there. */
+    @Test
+    void noPushGoesToAnotherDocumentsBuffer() throws Exception {
+        BufferSynchronizerTest.FakeBufferPort editorPort = new BufferSynchronizerTest.FakeBufferPort();
+        try (BufferSynchronizer editor = new BufferSynchronizer(document, buffer, editorPort, UiExecutor.IMMEDIATE)) {
+            editorPort.otherAttached = true;
+            document.replace(0, 0, "top\n");
+            editor.pushDocumentToNeovim();
+            editor.pushChangedLinesToNeovim();
+            assertEquals(List.of(), editorPort.pushed);
+
+            editorPort.otherAttached = false;
+            editor.pushChangedLinesToNeovim();
+            assertEquals(List.of(List.of("top", "alpha", "beta", "gamma")), editorPort.pushed);
         }
     }
 

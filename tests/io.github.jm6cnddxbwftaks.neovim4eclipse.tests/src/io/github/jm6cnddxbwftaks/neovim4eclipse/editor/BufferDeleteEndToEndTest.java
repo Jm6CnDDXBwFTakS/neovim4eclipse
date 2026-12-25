@@ -93,6 +93,32 @@ class BufferDeleteEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A plug-in wipes the buffer of the editor in front, which has unsaved changes, and the user presses
+     * Cancel when Eclipse asks about them. The editor stays, on Neovim's home buffer, and its keys still work.
+     */
+    @TextMayDiffer("the document's own buffer is gone in Neovim, and the home buffer stands in for it")
+    @Test
+    void anEditorKeptAfterItsBufferWasWipedStillWorks() throws Exception {
+        typeSlowly("x");
+        expectText("lpha\nbeta\ngamma\n");
+        boolean[] pressed = { false };
+        Runnable stopLooking = UiTestSupport.pressInDialogs(widget.getShell(), "Cancel", pressed);
+        try {
+            SessionProbe.lua(session, "vim.schedule(function() vim.cmd('bwipeout! ' .. vim.fn.bufnr('test.txt')) end) return 0");
+            waitUntil("the question about unsaved changes answered", TIMEOUT_MS, () -> pressed[0]);
+            settle(); // asked twice: for Neovim's BufDelete and its BufWipeout
+        } finally {
+            stopLooking.run();
+        }
+        document.replace(0, 0, "top\n"); // a change of Eclipse's, whose push fills the home buffer
+        settle();
+        takeRepairs(); // that push found the buffer empty, as the wipe left it
+        typeSlowly("ggdd");
+        expectText("lpha\nbeta\ngamma\n");
+        assertFalse(widget.isDisposed(), "Cancel keeps the editor");
+    }
+
+    /**
      * A plug-in wipes a document's buffer ({@code :bwipeout}, with autocommands, so the safety net's
      * notice is sent) just as its editor is activated, its show queued already: the editor closes,
      * as it does for the same wipe a moment later. The show finds the buffer gone and makes it anew

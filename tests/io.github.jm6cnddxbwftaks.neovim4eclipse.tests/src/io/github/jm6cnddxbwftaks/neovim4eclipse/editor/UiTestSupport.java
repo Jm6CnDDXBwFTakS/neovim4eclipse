@@ -11,6 +11,7 @@ import org.eclipse.jface.dialogs.ErrorDialog;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
@@ -517,5 +518,55 @@ final class UiTestSupport {
         event.keyCode = SWT.ESC;
         event.doit = true;
         widget.notifyListeners(SWT.KeyDown, event);
+    }
+
+    /**
+     * Presses the button labeled {@code label} in each modal dialog that opens over {@code owner} (the
+     * same question may come twice), from inside that dialog's own event loop (a timer keeps running
+     * there), and sets {@code pressed}. After the test's wait ({@code TestWait}) it closes any such dialog
+     * without that button, so that the command that opened it returns. The returned runnable stops the
+     * looking: call it in a {@code finally}.
+     */
+    static Runnable pressInDialogs(Shell owner, String label, boolean[] pressed) {
+        Display display = owner.getDisplay();
+        long deadline = System.currentTimeMillis() + EndToEndTestBase.TIMEOUT_MS;
+        boolean[] stopped = { false };
+        Runnable look = new Runnable() {
+            @Override
+            public void run() {
+                if (stopped[0]) {
+                    return;
+                }
+                for (Shell shell : display.getShells()) {
+                    if (shell != owner && shell.isVisible() && isModal(shell)) {
+                        Button button = buttonLabeled(shell, label);
+                        if (button != null) {
+                            pressed[0] = true;
+                            button.notifyListeners(SWT.Selection, new Event());
+                        } else if (System.currentTimeMillis() > deadline) {
+                            shell.close();
+                        }
+                    }
+                }
+                display.timerExec(50, this);
+            }
+        };
+        display.timerExec(50, look);
+        return () -> stopped[0] = true;
+    }
+
+    private static Button buttonLabeled(Composite parent, String label) {
+        for (Control child : parent.getChildren()) {
+            if (child instanceof Button b && label.equals(b.getText())) {
+                return b;
+            }
+            if (child instanceof Composite c) {
+                Button found = buttonLabeled(c, label);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 }
