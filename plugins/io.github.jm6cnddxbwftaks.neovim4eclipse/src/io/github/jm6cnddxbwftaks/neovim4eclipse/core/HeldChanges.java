@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -44,11 +45,16 @@ final class HeldChanges {
     /** How many more lines there are now than when the playback began. */
     private int added;
 
+    /** The events themselves, in order, for {@link HeldPlaybacks#release}. */
+    private final List<BufferChange> events = new ArrayList<>();
+
     /**
      * An event was held back: lines {@code firstLine .. lastLine - 1}, as they are counted now, became
-     * {@code count} lines. {@code lastLine} -1 is a whole text, which names no lines.
+     * {@code newLines}. {@code lastLine} -1 is a whole text, which names no lines.
      */
-    void add(int firstLine, int lastLine, int count) {
+    void add(int firstLine, int lastLine, List<String> newLines) {
+        events.add(new BufferChange(firstLine, lastLine, newLines));
+        int count = newLines.size();
         if (lastLine < 0) {
             wholeText = true;
             return;
@@ -57,6 +63,11 @@ final class HeldChanges {
         end = first < 0 ? lastLine : Math.max(end, lastLine - added);
         first = first < 0 ? firstLine : Math.min(first, firstLine);
         added += count - (lastLine - firstLine);
+    }
+
+    /** What was held back, event by event, in Neovim's order. */
+    List<BufferChange> events() {
+        return List.copyOf(events);
     }
 
     /**

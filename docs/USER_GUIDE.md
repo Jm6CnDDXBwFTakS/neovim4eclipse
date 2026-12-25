@@ -1231,8 +1231,9 @@ the plugin makes sure everything you do is seen by Neovim as keys:
   IME composition are therefore unavailable *while recording*.
 - **`:` commands and `/` searches** from the command line are typed into Neovim (`:<cmd><CR>`), so they are
   recorded and `@:` works, `:w`, `:q` and the other commands Eclipse carries out too. The editor gets the
-  macro's changes only when it ends, so a `:w` inside a macro saves the text from before the macro.
-- **Playback** is applied to the editor as one change when the macro finishes, which is much faster than
+  macro's changes before such a command: `dd:w` in a macro saves the file without the line, and `dd:q` asks
+  about the change.
+- **Playback** is otherwise applied to the editor as one change when the macro finishes, which is much faster than
   replaying each step and avoids half-finished states. Keys you type meanwhile wait for the macro, for up
   to 60 seconds; the changes of one that runs longer still come when it ends.
   If Eclipse changes the file meanwhile (a format, *Undo* in the Edit menu), both changes stay, unless

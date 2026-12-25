@@ -329,7 +329,9 @@ public final class UnattachedDocumentSync implements AutoCloseable {
      * push follows, since the one {@link #detach} queued may have read the document before this. Any thread.
      */
     void takeOver(BufferChange change) {
-        boolean macro = change.asLines() != null;
+        // A macro's whole text; its lines, given out before it ended (BufferChange.ofMacro), go in beside
+        // Eclipse's edits as any other line change does.
+        boolean macro = change.lastLine() < 0 && change.asLines() != null;
         boolean outOfStep = macro && neovimLacksAChange(); // here and as it is applied: see onNeovimChange
         Runnable work = () -> {
             apply(change, outOfStep || (macro && neovimLacksAChange()));

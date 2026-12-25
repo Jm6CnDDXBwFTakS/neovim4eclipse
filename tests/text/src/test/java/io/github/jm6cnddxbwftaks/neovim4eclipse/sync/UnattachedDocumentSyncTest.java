@@ -510,13 +510,15 @@ class UnattachedDocumentSyncTest {
     /**
      * {@code dd}, and at once a switch to another editor: the change waits for the UI thread, or is just
      * being delivered, as the editor's synchronizer closes. The document gets it, and Neovim keeps it. Also
-     * beside a line Eclipse put on top that Neovim lacks: "beta" goes, not "alpha". Not below a line Neovim
+     * beside a line Eclipse put on top that Neovim lacks: "beta" goes, not "alpha" (a macro's line, given
+     * out before the macro ended, too). Not below a line Neovim
      * has whole and Eclipse shows as two: it would take out the second half.
      */
     @Test
     void aChangeOnItsWayAsTheEditorClosesReachesTheDocument() throws Exception {
         sync.start();
-        for (String when : new String[] { "waiting", "delivered", "beside Eclipse's", "below a split line" }) {
+        for (String when : new String[] { "waiting", "delivered", "beside Eclipse's", "beside Eclipse's, a macro's",
+                "below a split line" }) {
             boolean edited = when.startsWith("beside");
             document.set("alpha\nbeta\ngamma\n");
             neovim.runQueued();
@@ -528,7 +530,8 @@ class UnattachedDocumentSyncTest {
             editor.startRemoteListening();
             editor.handOverTo(sync);
             Consumer<BufferChange> delivery = editorPort.listeners.get(0);
-            BufferChange dd = new BufferChange(1, 2, List.of());
+            BufferChange line = new BufferChange(1, 2, List.of());
+            BufferChange dd = when.endsWith("a macro's") ? new BufferChange(1, 2, List.of(), null, line) : line;
             if (edited) {
                 document.replace(0, 0, "top\n");
             }

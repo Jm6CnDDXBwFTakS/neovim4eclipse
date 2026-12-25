@@ -85,7 +85,7 @@ class KeyInputTest {
 
         /** The attached buffer changed: as the session does, a macro's change is held. */
         void lineEvent(int firstLine, int lastLine, String... newLines) {
-            if (!playbacks.hold(BUFNR, firstLine, lastLine, newLines.length)) {
+            if (!playbacks.hold(BUFNR, firstLine, lastLine, List.of(newLines))) {
                 state.dispatchBufferChange(firstLine, lastLine, List.of(newLines));
             }
         }

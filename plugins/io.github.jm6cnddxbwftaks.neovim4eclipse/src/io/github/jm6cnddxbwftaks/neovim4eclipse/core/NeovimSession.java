@@ -3071,6 +3071,18 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         });
     }
 
+    /**
+     * Gives the documents what playing macros have changed so far, before Eclipse saves, closes or
+     * otherwise works on one for Neovim. Example: {@code ddZZ} in register {@code a}: {@code @a} saved the
+     * text from before the {@code dd} and closed an editor that did not know of it. Reader thread, so
+     * in Neovim's order: the changes are queued for the UI thread before what follows them. The attached
+     * editor gets them as a macro's ({@link BufferChange#ofMacro}).
+     */
+    private void deliverHeldChanges() {
+        playbacks.release().forEach((bufnr, changes) -> changes.forEach(change -> ChangeRoute.deliver(
+                () -> goesToAttachedEditor(bufnr), () -> state.dispatchPlayback(change.ofMacro()), () -> mirrorUnattached(bufnr, change))));
+    }
+
     /** Routes {@link NotificationBridge} events into this session. */
     private final class EventSink implements NotificationBridge.Sink {
         @Override
@@ -3095,7 +3107,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             if (document != null) {
                 document.markOutOfSync(); // the next attach pushes again (DocumentBuffer.syncedStamp)
             }
-            if (playbacks.hold(bufnr, firstLine, lastLine, newLines.size())) {
+            if (playbacks.hold(bufnr, firstLine, lastLine, newLines)) {
                 return; // a macro's: comes with deliverPlayback
             }
             ChangeRoute.deliver(() -> goesToAttachedEditor(bufnr) || isTypedText(bufnr),
@@ -3202,6 +3214,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         public void onBufferClosed(int bufnr, int winid) {
             if (!closed) {
                 LOG.fine(() -> "Neovim closed buffer " + bufnr + " by itself");
+                deliverHeldChanges();
                 // Here on the reader thread, not queued: the number is resolved to its document
                 // before a queued show can make the buffer anew under another one (onClosed).
                 buffers.onClosed(bufnr, winid);
@@ -3225,6 +3238,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
         @Override
         public DocumentWrite.Result onWrite(int bufnr, DocumentWrite.Request request) {
+            deliverHeldChanges();
             DocumentBuffer document = buffers.documentOf(bufnr);
             DocumentWrite.Handler handler = writeHandler;
             if (document == null || handler == null) {
@@ -3289,12 +3303,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         @Override
         public void onIdeAction(IdeAction action) {
             LOG.fine(() -> "IDE action " + action);
+            deliverHeldChanges();
             events.ideAction(action);
         }
 
         @Override
         public void onHostCommand(HostCommand command) {
             LOG.fine(() -> "host command " + command);
+            deliverHeldChanges();
             events.hostCommand(command);
         }
 

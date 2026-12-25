@@ -19,8 +19,8 @@ class HeldChangesTest {
     @Test
     void theRangeCoversEveryChange() {
         HeldChanges held = new HeldChanges();
-        held.add(4, 5, 0); // dd on "e"
-        held.add(2, 3, 1); // A! on "c"
+        held.add(4, 5, List.of()); // dd on "e"
+        held.add(2, 3, List.of("c!")); // A! on "c"
         assertEquals(new BufferChange(2, 5, List.of("c!", "d")),
                 held.change(List.of("a", "b", "c!", "d", "f", "g", "h", "i", "j")));
     }
@@ -42,7 +42,7 @@ class HeldChangesTest {
                 }
                 now.subList(first, last).clear();
                 now.addAll(first, lines);
-                held.add(first, last, lines.size());
+                held.add(first, last, lines);
             }
             BufferChange all = held.change(now);
             before.subList(all.firstLine(), all.lastLine()).clear();
@@ -60,9 +60,9 @@ class HeldChangesTest {
     @Test
     void whatTheRangeDoesNotCoverMayBeAnywhere() {
         HeldChanges held = new HeldChanges();
-        held.add(0, 1, 1);
+        held.add(0, 1, List.of("a"));
         assertEquals(BufferChange.ANYWHERE, held.change(List.of()));
-        held.add(0, -1, 1);
+        held.add(0, -1, List.of("a"));
         assertEquals(BufferChange.ANYWHERE, held.change(List.of("a")));
     }
 }

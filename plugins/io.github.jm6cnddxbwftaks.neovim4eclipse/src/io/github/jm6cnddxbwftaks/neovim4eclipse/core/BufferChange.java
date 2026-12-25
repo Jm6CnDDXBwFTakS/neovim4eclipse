@@ -56,6 +56,16 @@ public record BufferChange(int firstLine, int lastLine, List<String> newLines, R
                 : "BufferChange[lines " + firstLine + "-" + lastLine + " replaced by " + lines + "]";
     }
 
+    /**
+     * This change as a macro's, given to the document before the macro ends ({@code HeldPlaybacks.release}):
+     * with {@link #asLines}, it goes in beside an edit Eclipse made meanwhile, where another key's change
+     * would be dropped for Eclipse's.
+     */
+    BufferChange ofMacro() {
+        return new BufferChange(firstLine, lastLine, newLines, afterApply,
+                lastLine < 0 ? ANYWHERE : new BufferChange(firstLine, lastLine, newLines));
+    }
+
     /** Whether this replaces no line with none: nothing to apply ({@link #marker}). */
     public boolean changesNothing() {
         return lastLine == firstLine && newLines.isEmpty();

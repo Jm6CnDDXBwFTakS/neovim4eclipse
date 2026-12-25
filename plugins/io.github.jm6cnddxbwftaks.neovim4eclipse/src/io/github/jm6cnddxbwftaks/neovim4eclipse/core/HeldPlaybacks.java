@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * The macros playing now, and the line events held back for each: from the key that starts a playback
  * until Neovim answers with the buffer's lines, the document gets none of the buffer's changes; the
- * answer brings them all at once.
+ * answer brings them all at once. Except when the macro hands Eclipse a command ({@link #release}).
  *
  * <p><b>Why until the answer</b>, not until the macro seems to be over. Neovim's messages come in the
  * order things happened, so the answer is the one place that tells what the lines hold: every event
@@ -23,6 +23,9 @@ import java.util.Map;
  *   'timeoutlen' passes, a plug-in's timer changes Neovim's line 2 (0-based), "delta"
  *   applied at once     alpha, beta, DELTA, delta      "gamma" is gone
  * </pre>
+ *
+ * <p>One event alone, that is. All that are held may go to the document at any moment, in order
+ * ({@link #release}), and do before Eclipse saves or closes it for the macro: {@code dd:w}, {@code ddZZ}.
  *
  * <p>So the lines are asked for as soon as the playback has begun ({@link KeyInput}); Neovim answers
  * once it is idle, however long the macro runs or waits.
@@ -53,12 +56,12 @@ final class HeldPlaybacks {
      *
      * @return whether it is held, so that the document does not get it now
      */
-    synchronized boolean hold(int bufnr, int firstLine, int lastLine, int count) {
+    synchronized boolean hold(int bufnr, int firstLine, int lastLine, List<String> newLines) {
         HeldChanges held = playing.get(bufnr);
         if (held == null) {
             return false;
         }
-        held.add(firstLine, lastLine, count);
+        held.add(firstLine, lastLine, newLines);
         return true;
     }
 
@@ -70,6 +73,27 @@ final class HeldPlaybacks {
     synchronized BufferChange end(int bufnr, List<String> lines) {
         HeldChanges held = playing.remove(bufnr);
         return new BufferChange(0, -1, lines, null, held == null ? null : held.change(lines));
+    }
+
+    /**
+     * Takes out all that is held so far, by buffer, in Neovim's order; the playbacks go on, holding what
+     * comes next. For a request of Neovim's that Eclipse carries out on its document: a macro's
+     * {@code dd:w} saves the document without the line, {@code dd:q} closes an editor that knows it is
+     * changed.
+     *
+     * <p>Safe at any moment, since it is all of it: the document then has every change before this
+     * place, and the next event is counted in lines it has. The answer's whole text finds the document
+     * so far, and names only the lines changed since ({@link BufferChange#asLines}).
+     */
+    synchronized Map<Integer, List<BufferChange>> release() {
+        Map<Integer, List<BufferChange>> released = new HashMap<>();
+        playing.replaceAll((bufnr, held) -> {
+            if (!held.events().isEmpty()) {
+                released.put(bufnr, held.events());
+            }
+            return new HeldChanges();
+        });
+        return released;
     }
 
     /** There will be no answer (the buffer is gone, the connection closed): nothing is held any more. */

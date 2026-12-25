@@ -1449,6 +1449,20 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A macro that changes the text and then saves and closes: the file on disk has the change. The
+     * editor used to get a macro's changes only once it was over, so {@code ZZ} saved the text from
+     * before it and closed an editor that counted as unchanged.
+     */
+    @Test
+    void aMacroThatSavesAndClosesSavesItsChange() throws Exception {
+        SessionProbe.lua(session, "vim.fn.setreg('q', 'ddZZ') return true");
+        type(widget, "gg@q");
+        waitUntil("the editor to close", TIMEOUT_MS, () -> page().findEditor(editor.getEditorInput()) == null);
+        assertEquals("beta\ngamma\n", fileText("test.txt"));
+        editor = null; // closed already
+    }
+
+    /**
      * A macro that ends with a mapping's first key, so that Neovim waits for the next one until
      * {@code 'timeoutlen'} ends the wait: the editor has the macro's change then, with the caret in its
      * place, without a key. An Eclipse edit made while it waits stays, and so does the macro's change.

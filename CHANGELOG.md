@@ -74,6 +74,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   Neovim did not have yet. If both change the same lines, Eclipse's stay.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
+- A macro that saves or closes (`ddZZ`, `dd:wq`, `dd:q`) no longer loses the change it made before. Eclipse
+  saved the text from before the macro, and closed the editor without asking.
 
 ## [0.4.2] - 2026-12-23
 

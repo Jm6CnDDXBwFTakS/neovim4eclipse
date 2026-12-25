@@ -849,6 +849,33 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
+     * {@code dd:w} and {@code dd:q} in a macro: the editor has the deleted line's change before it is asked
+     * to save or to close, and each later change once.
+     */
+    @Test
+    void aMacroThatSavesAndClosesGivesTheEditorItsChangesFirst() throws Exception {
+        try (NeovimSession s = start()) {
+            List<String> order = new CopyOnWriteArrayList<>();
+            DocumentBuffer document = new DocumentBuffer("/ws/p/a.txt");
+            s.showBuffer(document);
+            s.setBufferLines(List.of("a", "b", "c", "d"));
+            s.addBufferChangeListener(change -> order.add(change.lastLine() < 0
+                    ? "end " + change.newLines() + " " + change.asLines() : change + " " + change.newLines()));
+            s.setWriteHandler((buffer, request) -> {
+                order.add("write");
+                return DocumentWrite.Result.saved("");
+            });
+            s.addHostCommandListener(command -> order.add("command " + command.kind()));
+            s.lua("vim.fn.setreg('a', 'dd:w\\rA!\\27:q\\rx')");
+            keys(s, "@", "a");
+            NeovimBarrier.pass(s);
+            assertEquals(List.of(new BufferChange(0, 1, List.of()) + " []", "write",
+                    new BufferChange(0, 1, List.of("b!")) + " [b!]", "command QUIT",
+                    "end [b, c, d] " + new BufferChange(0, 1, List.of("b"))), order);
+        }
+    }
+
+    /**
      * The user switches editors while a macro waits: its editor lets go of the document at once, and
      * the switch itself waits for the wait's end. What the macro changed goes to its own document, not to
      * the editor that is attached next.

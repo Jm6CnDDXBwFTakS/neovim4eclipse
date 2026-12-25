@@ -1598,9 +1598,14 @@ keys* and to keep the editor in step with playback.
   that Eclipse edited the document while the macro played: the whole text lacks that edit, the range goes in
   beside it.
 
+  *A command for Eclipse gets the changes first* (`HeldPlaybacks.release`): `ddZZ` in a macro saves and closes
+  before the macro is over, so before a write, a host command or an IDE action the session gives the document
+  the events held so far, one by one and all of them, and goes on holding what comes next. Both are queued for
+  the UI thread from the reader thread, in Neovim's order.
+
   *Only that answer ends the hold*: a line event handled before it is in the lines, one after it is not, and
-  either is counted in lines that include all the changes before it. Released earlier, an event lands on the
-  wrong line of a document that lacks the macro's changes. So it makes no difference how a macro ends:
+  either is counted in lines that include all the changes before it. Released without the ones before it, an
+  event lands on the wrong line of a document that lacks the macro's changes. So it makes no difference how a macro ends:
   - It stops to wait for a key (`ddf`): the key lets Neovim answer.
   - It ends in a mapping's first key (`dd<Space>`): `'timeoutlen'` ends the wait, and the editor has the
     change without a key.
