@@ -33,7 +33,7 @@ Neovim's (an editor tab is no tab page).
 ```
 
 **When the session ends.** A session lives as long as both Neovim's process and its channel to
-Eclipse (`NeovimConnection.isAlive`): the next editor after either ends starts a new Neovim. The two
+Eclipse (`NeovimConnection.isAlive`): an attach after either ends starts a new Neovim. The two
 can end apart. Neovim exits (`:qa!` past the `:` line, a crash, a kill): the channel ends with it.
 Or the channel closes and Neovim runs on: `:detach` and `:connect`, run past the `:` line (a `<Cmd>`
 mapping, `vim.cmd`), close the UI's channel and keep the server for a terminal to attach to later.
@@ -44,8 +44,11 @@ after a `:restart` past the `:` line (`NeovimConnection.onRanOn`, the session's 
 `Activator.restartAfter`): the editor in front would otherwise stay on the ended Neovim, its keys
 typed into the file as Eclipse's. The same holds when the reader itself fails while Neovim runs
 (output that is not MessagePack, such as a plug-in's `io.write` to stdout): the channel has ended,
-and Neovim is replaced. A Neovim that exited (a crash) is not started again at once; the next
-editor's attach does, so one that keeps crashing is not restarted in a loop. The other way round,
+and Neovim is replaced. A Neovim that exited (a crash, a kill) is replaced the same way. The new one
+says in a line that it is new, except after a `:restart` (`NeovimLeftNotice.sayReplaced`): the editors
+look as before, but the undo history is gone. One that keeps crashing is not restarted in a loop: a new one is started only after a Neovim that
+took a key or a click (`NeovimSession.tookInput`); after any other, none starts until *Restart
+Neovim*, and a dialog says why (`editor/NeovimLeftNotice`). The other way round,
 a `silent detach!` in the user's `init.lua` would keep Neovim running once Eclipse's channel
 closes, after Eclipse was killed say: once the configuration has run, the plug-in sets the channel back to `detach = false`
 (`nvim_chan_set`), so that Neovim exits with it. A Neovim that exits by itself closes its channel
@@ -1006,8 +1009,7 @@ Each code editor draws its Neovim window's status line in a row under its text
   leaves its editor's token without an id: the row draws nothing, and its margin stays (only the
   rows below decide it, next item). Detach Neovim, a form page and a failed
   attach take the editor's row away (`StatusRows.release`), as Neovim leaves that editor. When
-  the plug-in stops Neovim its window ids mean nothing any more: the rows go (after a crash, at the
-  next attach), and each editor gets one again at its next attach. A restart keeps the attached
+  the plug-in stops Neovim, or a crash ends it, its window ids mean nothing any more: the rows go, and each editor gets one again at its next attach. A restart keeps the attached
   editor's row and its last line until the new Neovim sends one, and the others go; the row takes
   the new Neovim's rows below, which it reported while it started, so with the same config
   nothing moves (`RestartNeovimEndToEndTest`, at every leftover height). Eclipse's Toggle Split Editor gives one editor two

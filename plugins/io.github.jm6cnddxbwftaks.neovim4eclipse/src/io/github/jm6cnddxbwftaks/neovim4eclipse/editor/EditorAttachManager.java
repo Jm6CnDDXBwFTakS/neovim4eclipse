@@ -585,9 +585,12 @@ public final class EditorAttachManager {
         }
 
         // Already attached to this editor, on the document it shows. Not when Eclipse has given the
-        // editor a new input since (a rename): the controller still drives the old document.
+        // editor a new input since (a rename): the controller still drives the old document. Nor when
+        // its Neovim has ended (a crash): then a new one is started below, as for any other editor.
+        // Without that check Neovim > Attach Neovim did nothing for the editor in front.
         if (activeController != null && activeController.getEditor().equals(textEditor)
-                && !activeController.isClosed() && documentOf(textEditor) == attachedDocument) {
+                && !activeController.isClosed() && documentOf(textEditor) == attachedDocument
+                && followedSession != null && followedSession.isAlive()) {
             return activeController;
         }
 

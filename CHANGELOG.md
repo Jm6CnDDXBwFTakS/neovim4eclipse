@@ -14,6 +14,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Changed
 
+- When Neovim ends by itself (a crash), a new one starts for the editors at once, and a line says so.
+  The editor in front stayed without Neovim: `dd` was typed into the file as two letters, no message
+  came, and *Neovim → Attach Neovim* did nothing. If Neovim ended before you typed or clicked anything,
+  none is started, and a dialog says so, so that a Neovim that always crashes is not started again and
+  again.
 - For contributors: the tests no longer use the computer's clipboard, so a run on macOS or Windows
   leaves what you copied alone. The few tests about the real one run in CI, on Linux, and with
   `LikeCi --clipboard` (CONTRIBUTING.md, "The clipboard in tests").

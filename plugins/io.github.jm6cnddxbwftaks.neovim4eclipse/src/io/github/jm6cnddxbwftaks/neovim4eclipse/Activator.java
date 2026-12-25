@@ -250,7 +250,8 @@ public class Activator extends AbstractUIPlugin {
                     SystemClipboard.INSTANCE, getBundle().getVersion().toString());
             session.setStatusItems(getStatusItems());
             NeovimSession started = session;
-            // A :restart past the : line ended that Neovim (core/lua/setup.lua): a new one for the editors.
+            // That Neovim ended by itself (a crash), or a :restart past the : line ended it
+            // (core/lua/setup.lua): a new one for the editors.
             session.setRestartHandler(() -> SwtUiExecutor.INSTANCE.asyncExec(() -> restartAfter(started)));
             // :messages, :checkhealth and :help open a page editor (docs/ARCHITECTURE.md, decision 10).
             session.addViewContentListener(NeovimPageOpener::show);
@@ -309,8 +310,8 @@ public class Activator extends AbstractUIPlugin {
     }
 
     /**
-     * Starts a new Neovim after {@code ended} quit for a {@code :restart}, or was ended after a
-     * {@code :detach} or {@code :connect}, run past the {@code :} line
+     * Starts a new Neovim after {@code ended} ended by itself (a crash, a kill), quit for a
+     * {@code :restart}, or was ended after a {@code :detach} or {@code :connect}, run past the {@code :} line
      * ({@code NeovimSession.setRestartHandler}), as {@link #restartNeovim()} does but without
      * asking: that Neovim is gone already. Nothing happens when another session has taken its place
      * meanwhile (a second restart, or an editor's attach that found the old one dead).
@@ -322,8 +323,12 @@ public class Activator extends AbstractUIPlugin {
      * every two seconds or so, for as long as it runs. Instead the editors are detached, keeping
      * their text, no Neovim is started until <i>Restart Neovim</i> ({@link #held}), and a dialog
      * says why ({@link NeovimLeftNotice}). Whatever the user typed counts, a mapping's key too: a
-     * {@code :restart} typed or mapped is restarted as before.
-     * UI thread.
+     * {@code :restart} typed or mapped is restarted as before. So a Neovim that crashes at every
+     * start is not started again and again, while one that crashes in use is replaced.
+     *
+     * <p>The new Neovim says in one line that it is new ({@link NeovimLeftNotice#sayReplaced}): the
+     * editors look the same, but {@code u} has nothing to undo. Not after a {@code :restart}, which
+     * asked for it. UI thread.
      */
     private void restartAfter(NeovimSession ended) {
         synchronized (this) { // only to read the field: resetSession takes the manager's lock first
@@ -342,6 +347,9 @@ public class Activator extends AbstractUIPlugin {
             return;
         }
         resetSession();
+        if (!ended.endedForRestart()) {
+            NeovimLeftNotice.sayReplaced();
+        }
     }
 
     /**

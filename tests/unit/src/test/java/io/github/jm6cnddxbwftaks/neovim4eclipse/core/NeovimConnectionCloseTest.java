@@ -153,12 +153,13 @@ class NeovimConnectionCloseTest {
     }
 
     /**
-     * A process that ended (a crash, a kill) is not restarted from here: {@code onRanOn}'s handler
-     * stays silent, and the next attach starts a new Neovim, so that one that keeps crashing is
-     * not started again and again.
+     * A process that ended (a crash, a kill) runs {@code onRanOn}'s handler too, once: the editor in
+     * front would otherwise stay on it. Whether a new Neovim follows is {@code Activator.restartAfter}'s
+     * decision, which starts none after one that took no input, so that one that keeps crashing
+     * is not started again and again.
      */
     @Test
-    void aProcessThatEndedDoesNotRunTheHandler() throws Exception {
+    void aProcessThatEndedRunsTheHandlerOnce() throws Exception {
         AtomicInteger runs = new AtomicInteger();
         try (ExpectedLog channelLog = ExpectedLog.of(RpcChannel.class)) { // "Neovim exited unexpectedly"
             Set<Thread> before = readers();
@@ -167,7 +168,7 @@ class NeovimConnectionCloseTest {
             connection.onRanOn(runs::incrementAndGet);
             process.destroyForcibly(); // as a crash: the output ends because the process did
             endOfReader(before);
-            assertEquals(0, runs.get(), "the handler did not run");
+            assertEquals(1, runs.get(), "the handler ran once");
         }
     }
 

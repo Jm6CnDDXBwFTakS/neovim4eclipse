@@ -291,10 +291,12 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /** Fills the quickfix lists of {@code :Eproblems} and {@code :Etasks}; see {@link #setQuickfixHandler}. */
     private volatile QuickfixPort.Handler quickfixHandler;
     /**
-     * Starts a new Neovim after a {@code :restart}, {@code :detach} or {@code :connect} past the
-     * {@code :} line; see {@link #setRestartHandler}.
+     * Starts a new Neovim after one that ended by itself, or for a {@code :restart}, {@code :detach}
+     * or {@code :connect} past the {@code :} line; see {@link #setRestartHandler}.
      */
     private volatile Runnable restartHandler = () -> { };
+    /** Neovim ended for a {@code :restart}; see {@link #endedForRestart}. */
+    private volatile boolean endedForRestart;
 
     /** Mode, buffer change, cursor, selection and IDE action listeners. */
     private final SessionEvents events = new SessionEvents();
@@ -1899,10 +1901,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * thread, while Neovim is still ending; not while the session is closing. It may be called a
      * second time for one session (the {@code :restart}'s notice, then the end of a Neovim whose
      * exit outlasted the wait below): the handler must do nothing for a session already replaced
-     * ({@code Activator.restartAfter} checks). The same after a
-     * {@code :detach} or {@code :connect} past the {@code :} line, once the Neovim that ran on is
-     * ended ({@code NeovimConnection.onRanOn}): the editor in front would otherwise stay on an
-     * ended Neovim, its keys typed into the file as Eclipse's, until another editor is attached.
+     * ({@code Activator.restartAfter} checks). The same after a Neovim that ended by itself (a crash,
+     * a kill), and after a {@code :detach} or {@code :connect} past the {@code :} line, once the
+     * Neovim that ran on is ended ({@code NeovimConnection.onRanOn}): the editor in front would
+     * otherwise stay on an ended Neovim, its keys typed into the file as Eclipse's, until another
+     * editor is attached.
      */
     public void setRestartHandler(Runnable handler) {
         this.restartHandler = handler;
@@ -1918,9 +1921,17 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         return keyInput.tookInput();
     }
 
-    /** A {@code :detach} or {@code :connect} past the {@code :} line: the Neovim that ran on is ended. */
+    /**
+     * Whether Neovim ended because a {@code :restart} was run. {@code Activator.restartAfter} says
+     * nothing about the new Neovim then, since the user asked for one. Any thread.
+     */
+    public boolean endedForRestart() {
+        return endedForRestart;
+    }
+
+    /** Neovim exited by itself, or ran on after a {@code :detach} or {@code :connect} and is ended now. */
     private void ranOn() {
-        restartFor("Neovim closed its connection to Eclipse");
+        restartFor("Neovim ended, or closed its connection to Eclipse");
     }
 
     /** Runs {@link #setRestartHandler}'s handler, logging {@code why}, unless the session is closing. */
@@ -3380,6 +3391,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
         @Override
         public void onRestarted() {
+            endedForRestart = true; // before the handler, which reads it
             restartFor("Neovim ended for a :restart");
         }
 

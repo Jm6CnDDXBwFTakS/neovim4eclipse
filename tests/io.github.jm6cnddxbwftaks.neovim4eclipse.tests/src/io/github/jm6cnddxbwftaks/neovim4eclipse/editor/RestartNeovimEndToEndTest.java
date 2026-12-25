@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.type;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,6 +29,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 
 /**
  * <em>Neovim → Restart Neovim...</em> ({@link RestartNeovimHandler}): the question comes first, and
@@ -139,6 +141,62 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
         assertTrue(again != null && again.isAlive(), "Restart Neovim starts one again");
         attachedTo(editor, "test.txt in the Neovim Restart Neovim started");
         page().closeEditor(other, false);
+    }
+
+    /** Ends {@code target}'s process as a crash or the Task Manager does, and waits until the session has noticed. */
+    private static void kill(NeovimSession target) {
+        // By the paths rule: the system names a process by its program's real path, and -Dnvim.path may
+        // go through a link.
+        Path program = Path.of(target.program());
+        ProcessHandle.current().descendants()
+                .filter(p -> p.info().command().filter(c -> FilePaths.same(Path.of(c), program)).isPresent())
+                .forEach(ProcessHandle::destroyForcibly);
+        waitUntil("the session to end", TIMEOUT_MS, () -> !target.isAlive());
+    }
+
+    /**
+     * A Neovim that ends by itself (a crash, a kill) after the user worked in it is replaced: the
+     * editor in front would otherwise stay on the ended session, and {@code dd} would be typed into
+     * the file as two letters.
+     */
+    @Test
+    void aNeovimThatCrashedIsReplacedForTheEditorInFront() {
+        type(widget, 'j');
+        settle();
+
+        kill(session);
+
+        waitUntil("a new Neovim", TIMEOUT_MS, () -> Activator.getDefault().currentSession() != null);
+        NeovimSession fresh = Activator.getDefault().currentSession();
+        assertNotSame(session, fresh);
+        attachedTo(editor, "test.txt in the new Neovim");
+        waitUntil("the line that says so", TIMEOUT_MS,
+                () -> eval(fresh, "execute('messages')").contains(NeovimLeftNotice.REPLACED));
+        UiTestSupport.settle(fresh, TIMEOUT_MS);
+        type(widget, "dd");
+        waitUntil("dd to delete the caret's line", TIMEOUT_MS, () -> "alpha\ngamma\n".equals(document.get()),
+                () -> "; the text is " + document.get());
+    }
+
+    /**
+     * One that crashes before it took any key or click is not replaced, so that one that always
+     * crashes is not started in a loop; the dialog says so, as after a {@code :detach} of the config.
+     */
+    @Test
+    void aNeovimThatCrashedBeforeAnyInputIsNotStartedAgain() {
+        Activator.getDefault().restartNeovim();
+        NeovimSession fresh = Activator.getDefault().currentSession();
+        attachedTo(editor, "test.txt in a new Neovim");
+        assertFalse(fresh.tookInput());
+        List<String> dialogs = closeModalDialogsWhile(widget);
+
+        kill(fresh);
+
+        waitUntil("the dialog that says why", TIMEOUT_MS, () -> dialogs.contains(NeovimLeftNotice.TITLE));
+        UiTestSupport.runUntilIdle(TIMEOUT_MS);
+        assertTrue(Activator.getDefault().currentSession() == null, "no new Neovim");
+        Activator.getDefault().restartNeovim();
+        attachedTo(editor, "test.txt in the Neovim Restart Neovim started");
     }
 
     /**

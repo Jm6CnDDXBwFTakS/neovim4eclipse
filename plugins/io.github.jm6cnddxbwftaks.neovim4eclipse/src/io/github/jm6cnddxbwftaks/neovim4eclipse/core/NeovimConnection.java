@@ -160,8 +160,10 @@ final class NeovimConnection implements AutoCloseable {
      * (keys dropped, new editors attached to it). So the process is ended too, and the session
      * ends with it ({@link #isAlive}), and {@link #onRanOn}'s handler starts a new Neovim for the
      * editors. One check where every route to a closed channel ends, whichever command, mapping or
-     * plug-in closed it. A Neovim that exited (a crash) is not replaced here: the next editor's
-     * attach starts one, so that a Neovim that keeps crashing is not started again and again.
+     * plug-in closed it. A Neovim that exited (a crash, a kill) is replaced the same way: the editor in
+     * front would otherwise keep its dead session, and {@code dd} would be typed into the file. One
+     * that keeps crashing is not started again and again: {@code Activator.restartAfter} starts
+     * a new one only after a Neovim that took a key or a click of the user's.
      *
      * <p>Not at once: a Neovim that exits by itself ({@code :qa!} past the {@code :} line,
      * {@code :restart}) closes its channels before its last steps (removing its swap files), so
@@ -171,7 +173,8 @@ final class NeovimConnection implements AutoCloseable {
     private void endAfterChannel() {
         try {
             if (process.waitFor(QUIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
-                return; // Neovim exited
+                ranOnHandler.run(); // Neovim exited
+                return;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); // ended below, without the wait
@@ -183,10 +186,11 @@ final class NeovimConnection implements AutoCloseable {
     }
 
     /**
-     * Sets what runs once a Neovim that closed Eclipse's channel and ran on ({@code :detach},
-     * {@code :connect} past the {@code :} line, or a reader that failed on output that is not
-     * MessagePack) has been ended: the session's restart. On the channel's reader thread; never
-     * for a channel Eclipse closed, nor for a Neovim that exited.
+     * Sets what runs once a Neovim has ended that Eclipse did not end: one that exited (a crash, a
+     * kill, {@code :qa!} past the {@code :} line), or that closed Eclipse's channel and ran on
+     * ({@code :detach}, {@code :connect} past the {@code :} line, or a reader that failed on output that
+     * is not MessagePack) and was ended here. It is the session's restart. On the channel's reader
+     * thread; never for a channel Eclipse closed.
      */
     void onRanOn(Runnable handler) {
         this.ranOnHandler = handler;

@@ -7,8 +7,7 @@ overview: how to install, the first five minutes, the [Settings](../README.md#se
 ## Starting Neovim
 
 Neovim starts with the first text editor that opens, whether you open it or Eclipse reopens it at
-launch, and again with the next one after *Neovim → Restart Neovim...* or after Neovim quit or
-stopped. Eclipse waits for it, with the busy cursor: usually well under a second, plus your
+launch, and again after *Neovim → Restart Neovim...* or a crash. Eclipse waits for it, with the busy cursor: usually well under a second, plus your
 `init.lua`. What you type meanwhile is kept, and reaches Neovim in order once it is ready, so `dd`
 typed while it starts deletes a line. Keys typed before that, while Eclipse is still opening the
 editor, are Eclipse's own, as in an editor without Neovim.
@@ -630,7 +629,7 @@ File and tab commands are carried out by Eclipse, everything else by Neovim.
 | `:ene[w]` | open a new untitled editor (*File → New → Untitled Text File*), working in this editor's folder (its `:lcd` too), so `:w notes.txt` saves it there. Unlike Vim's `:enew`, which empties the window, this editor stays open (so `:enew!` is the same). `Ctrl-^` goes back |
 | `:te[rminal] [cmd]` | open Eclipse's *Terminal* view with a shell in the file's folder, instead of a Neovim terminal (which Eclipse cannot show). A command after it (`:terminal make`) is not run, and a message says so: type it in the shell. In an Eclipse without the Terminal nothing opens, and a message says how to get it. A terminal started another way (a `<Cmd>` mapping, a plug-in) still starts in Neovim, out of sight, with a message naming it; one in a plug-in's floating window (fzf-lua's list) is drawn over the editor instead |
 | `:restart`, `ZR` | *Neovim → Restart Neovim...*, which asks first: it stops Neovim and starts a new one for every editor, keeping their text and unsaved changes. Neovim's own `:restart` would leave the editors without a Neovim. What follows it (`:restart +cmd`, the `!`) is not run, and a count before `ZR` (`3ZR`, `9ZR`) is ignored: Neovim's own count skips restoring the session or the check for changes, and *Restart Neovim* keeps every editor's text and asks first in any case. A `:restart` run from a mapping's `<Cmd>` or a plug-in's `vim.cmd` cannot be stopped: Neovim quits, and the plug-in starts a new Neovim for the editors at once, without asking (unless that Neovim had taken no key or click yet, as for `:detach` below) |
-| `:det[ach]`, `:conn[ect]` | refused, with a message: both would close Neovim's connection to Eclipse and leave the editors without a Neovim. Run anyway (from a mapping's `<Cmd>`, or a plug-in's `vim.cmd`), the plug-in ends the Neovim left running in the background and starts a new one for the editors at once, without asking, as after a `:restart` run that way. Not when that Neovim had not yet taken a key or a click: code that runs without a key told it to leave (an `init.lua` autocommand that detaches at `FileType`), and the next would leave too. A dialog says so, and the editors work without Neovim until *Neovim → Restart Neovim...* starts one again. To reach another Neovim, use a terminal |
+| `:det[ach]`, `:conn[ect]` | refused, with a message: both would close Neovim's connection to Eclipse and leave the editors without a Neovim. Run anyway (from a mapping's `<Cmd>`, or a plug-in's `vim.cmd`), the plug-in ends the Neovim left running in the background and starts a new one for the editors at once, without asking, as after a `:restart` run that way. Not when that Neovim had not yet taken a key or a click: code that runs without a key told it to leave (an `init.lua` autocommand that detaches at `FileType`), and the next would leave too. A dialog says so, and the editors work without Neovim until *Neovim → Restart Neovim...* starts one again. To reach another Neovim, use a terminal. A Neovim that crashes, or that the system ends, is replaced by the same rule, and a line says so: the editors keep their text and unsaved changes, while Neovim's undo history and `:let` variables are gone |
 | `:tabn[ext] [N]`, `:tabp[revious] [N]`, `:tabN[ext] [N]` | next / previous editor tab, or tab N / N tabs back |
 | `:tabfir[st]`, `:tabr[ewind]`, `:tabl[ast]` | first / last editor tab |
 | `:sp[lit]`, `:vs[plit]`, `:new`, `:vne[w]`, `:sv[iew]`, `:sf[ind]`, `:sb[uffer]`, `:on[ly]`, `:res[ize]`, `:winc[md]` | Vim's windows as editors: see [Splits](#splits-split-vsplit-ctrl-w) |
@@ -1088,9 +1087,8 @@ window is an Eclipse editor, and it is a window of your own Neovim, the one behi
 - **Closing it:** `q` or `:q` (`q` unless you mapped it for that buffer), or its tab's close
   button. The keyboard goes back to the part Eclipse brings to the front, usually the editor you
   typed the command in, so you type on without a click. The next command opens it again.
-  **Restart Neovim** closes every page editor, as their windows belong to the Neovim that ended; so
-  does Neovim closing a page's window by itself. After a Neovim crash, a page editor stays until the
-  next command of its kind, which replaces it with one on the new Neovim. Page editors are not
+  **Restart Neovim** closes every page editor, as their windows belong to the Neovim that ended, and
+  a crash of Neovim does too; so does Neovim closing a page's window by itself. Page editors are not
   brought back when Eclipse starts again.
 - **In the background**, behind another editor, it keeps what it showed: Neovim draws a window only
   while it is in front, and it is drawn anew when you come back to it.
