@@ -403,6 +403,32 @@ class CommandBoxEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code :wqa} closes nothing when an editor could not be saved, also when the editor does not say
+     * so: Eclipse's Save All answers yes unless the user cancelled.
+     */
+    @Test
+    void writeQuitAllKeepsEveryEditorWhenOneSaveFailedWithoutAWord() throws Exception {
+        IEditorPart failing = IDE.openEditor(page(), createFile("failsave.mpage", "one\ntwo\n"), true);
+        ITextEditor source = EditorAttachManager.textEditorOf(failing);
+        waitForAttach(source, "the source page");
+        try {
+            type(widgetOf(source), "dd");
+            expectText(source, "two\n");
+            page().activate(editor);
+            waitForAttach(editor, "test.txt");
+
+            runCommandLine(widget, "wqa");
+
+            expectShown("E162: No write since last change for \"failsave.mpage\"");
+            settle();
+            assertEquals(2, page().getEditorReferences().length, "both editors stay open");
+            assertTrue(failing.isDirty(), "with the change");
+        } finally {
+            page().closeEditor(failing, false);
+        }
+    }
+
+    /**
      * {@code :e!} reverts the editor to the saved file; the revert must reach Neovim, or
      * {@code G dd} would delete a line of the text from before.
      */

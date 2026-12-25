@@ -98,6 +98,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `:cfdo %s/old/new/` followed by `:wa` (or `:wqa`, `:xa`) writes the files that have no editor open.
   Their changes were lost without a message. An editor opened on such a file before that shows the
   change, unsaved.
+- `:wqa` keeps everything open, with E162, when an editor's save failed without a message, as the
+  plug-in manifest editor's can. That editor closed, and its changes were lost.
 
 ## [0.4.2] - 2026-12-23
 

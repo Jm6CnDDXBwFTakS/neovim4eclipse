@@ -18,7 +18,8 @@ import org.eclipse.ui.part.MultiPageEditorPart;
  * inside it ({@code EditorAttachManager.textEditorOf}); tab commands must use the tab.
  *
  * <p>A file whose name starts with {@code overview} opens on the Overview page, as the plug-in
- * manifest editor opens {@code plugin.xml} on the form page it showed last.
+ * manifest editor opens {@code plugin.xml} on the form page it showed last. One whose name starts
+ * with {@code failsave} never saves, and shows nothing.
  */
 public class TestMultiPageEditor extends MultiPageEditorPart {
 
@@ -48,6 +49,9 @@ public class TestMultiPageEditor extends MultiPageEditorPart {
 
     @Override
     public void doSave(IProgressMonitor monitor) {
+        if (getEditorInput().getName().startsWith("failsave")) {
+            return; // as the plug-in manifest editor, whose failed save only the Error Log shows
+        }
         source.doSave(monitor);
     }
 

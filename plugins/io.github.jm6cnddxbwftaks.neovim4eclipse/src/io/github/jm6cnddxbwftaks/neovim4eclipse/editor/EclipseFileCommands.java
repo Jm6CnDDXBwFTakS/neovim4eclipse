@@ -181,6 +181,11 @@ public final class EclipseFileCommands {
      * @param throughLink {@code :wa!}: a new file that is a symbolic link to a missing file is
      *                    written through it, as {@code :w!} writes one ({@link DanglingLinks});
      *                    {@code :wa} leaves that editor unsaved and shows the refusal
+     * <p>What counts as saved is read from the editors afterward, never taken from Eclipse's answer:
+     * {@code saveAllEditors} answers no only when the user cancelled, and yes when an editor's save
+     * failed and only the Error Log says so (the plug-in manifest editor). {@code :wqa} closes
+     * everything without asking on a yes, so such an editor's changes were lost.
+     *
      * @return {@code true} if nothing is left unsaved (an editor can refuse, e.g. on a write error)
      */
     static boolean saveAll(boolean throughLink) {
@@ -196,7 +201,16 @@ public final class EclipseFileCommands {
                 }
             }
             if (failed.isEmpty()) {
-                return workbench.saveAllEditors(false); // false: no "Save resources?" confirmation
+                boolean saved = workbench.saveAllEditors(false); // false: no "Save resources?" confirmation
+                List<IEditorPart> left = dirtyEditors(workbench);
+                if (saved && !left.isEmpty()) { // not saved and no word of it: said here, as Vim's E162
+                    IWorkbenchWindow window = workbench.getActiveWorkbenchWindow();
+                    IWorkbenchPage page = window == null ? null : window.getActivePage();
+                    HostCommands.showError(page == null ? null : EditorAttachManager.textEditorOf(page.getActiveEditor()),
+                            "E162: No write since last change for \"" + left.get(0).getTitle()
+                                    + "\": Eclipse could not save it (see the Error Log)");
+                }
+                return saved && left.isEmpty();
             }
             for (IEditorPart part : dirty) {
                 if (!failed.contains(part) && part.isDirty()) {
