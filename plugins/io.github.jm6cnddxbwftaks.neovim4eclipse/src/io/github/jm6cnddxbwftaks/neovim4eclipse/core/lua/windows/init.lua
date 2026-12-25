@@ -95,6 +95,10 @@ local S = {
   -- The float that had the keyboard as Neovim's start ended, before any editor was
   -- shown (M.close_start_floats): the first editor takes it along (settle_start_float).
   pending_start_float = nil,
+  -- How many windows Eclipse is opening right now (M.open): the net then waits (net.lua).
+  opening = 0,
+  -- Whether the net was to look at new windows meanwhile: it does once Eclipse's are open.
+  net_waits = false,
   -- Whether Eclipse has shown an editor yet (M.show).
   editor_shown = false,
 }
@@ -305,6 +309,26 @@ function M.set_folder(win, folder)
   return paths.same(folder_of(win), folder)
 end
 
+--- The window of an nvim_open_tabpage() that answered an error though the tab page is there, on
+--- buf: a plug-in's TabNew or BufWinEnter handler raised one, or Ctrl-C interrupted it. Vim's own
+--- :tabedit goes on after such an error too. Read from Neovim's state, not from the error. tabs:
+--- the tab pages there were before the call.
+local function opened_despite_error(tabs, buf)
+  for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+    if not vim.list_contains(tabs, tab) then
+      local win = vim.api.nvim_tabpage_get_win(tab)
+      if not own[win] and vim.api.nvim_win_get_buf(win) == buf then
+        return win
+      end
+    end
+  end
+end
+
+--- Shows a handler's error, as Neovim does for an autocommand's, without failing Eclipse's call.
+local function show_handler_error(err)
+  vim.api.nvim_echo({ { tostring(err), 'ErrorMsg' } }, true, {})
+end
+
 function M.open(buf, folder)
   if not vim.api.nvim_buf_is_valid(buf) then
     return -2 -- wiped in Neovim (:noautocmd bwipeout): Eclipse makes the buffer anew
@@ -313,8 +337,33 @@ function M.open(buf, folder)
   -- user's BufWinEnter autocommands run, and Eclipse sees no switch. Without the file
   -- info putting the buffer in a window would give ('shortmess' F): Neovim shows it at
   -- its next redraw, for an editor the user opened in Eclipse.
-  local win = vim.api.nvim_tabpage_get_win(without_file_info(vim.api.nvim_open_tabpage, buf, false, {}))
-  own[win] = true
+  --
+  -- S.opening tells the net (net.lua) to wait meanwhile: a plug-in's TabNew or WinNew handler
+  -- that waits (vim.wait) lets scheduled work run, the net's look at new windows included,
+  -- before this window is marked as Eclipse's. A count, not a flag: Eclipse can open the next
+  -- editor's window while a handler still waits in this call.
+  local tabs = vim.api.nvim_list_tabpages()
+  S.opening = S.opening + 1
+  local ok, tab = pcall(without_file_info, vim.api.nvim_open_tabpage, buf, false, {})
+  S.opening = S.opening - 1
+  local win
+  if ok then
+    win = vim.api.nvim_tabpage_get_win(tab)
+  else
+    win = opened_despite_error(tabs, buf)
+  end
+  if win then
+    own[win] = true
+  end
+  if S.net_waits and S.opening == 0 then
+    S.net_waits = false
+    vim.schedule(S.check_new_windows)
+  end
+  if not win then
+    error(tab, 0) -- nothing opened, or another's window, which the net closes
+  elseif not ok then
+    show_handler_error(tab)
+  end
   vim.api.nvim_win_call(win, function()
     -- A new window copies the jump history of the current one (E7): another editor's
     -- jumps. Ctrl-O in a fresh editor then has nowhere to go, as in a fresh Vim window.
@@ -424,7 +473,12 @@ function M.show(win, buf)
   local current = vim.api.nvim_get_current_win()
   set_buf(win, buf)
   if win ~= current then
-    vim.api.nvim_set_current_win(win) -- BufEnter, with the buffer Eclipse expects
+    local ok, err = pcall(vim.api.nvim_set_current_win, win) -- BufEnter, with the buffer Eclipse expects
+    if not ok and vim.api.nvim_get_current_win() ~= win then
+      error(err, 0)
+    elseif not ok then
+      show_handler_error(err) -- a handler's (WinEnter, BufEnter), or Ctrl-C in one: win is entered
+    end
   end
   S.editor_shown = true
   -- After entering win: a float moved while current would take Neovim back to its tab page.

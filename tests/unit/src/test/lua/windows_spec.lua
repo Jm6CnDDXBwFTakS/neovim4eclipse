@@ -79,19 +79,21 @@ local function screen_for(rows)
 end
 
 -- Why ViewportSize.MIN_TEXT_ROWS is 2: a closed or minimized editor measures 0 rows, and on a
--- screen with one text row the next editor's window could not be opened (E36), so its document
--- was not shown in Neovim. If Neovim ever opens it on one row, the floor could go back to 1.
-t.test('a window opens on the smallest screen the plug-in sends (two text rows), not on one', function()
+-- screen with one text row Neovim answers E36 as the next editor's window opens. The window is
+-- there all the same (opened_despite_error takes it), but the user would see the error at each
+-- file opened. If Neovim ever opens it on one row without, the floor could go back to 1.
+t.test('a window opens without an error on the smallest screen the plug-in sends (two text rows), not on one', function()
   start()
   screen_for(2)
   local win = open(buffer(3))
   t.eq(2, #vim.api.nvim_list_tabpages(), 'opened')
   t.ok(vim.api.nvim_win_is_valid(win))
+  t.ok(not vim.fn.execute('messages'):find('E36', 1, true), 'no error')
 
   screen_for(1)
-  local ok, err = pcall(open, buffer(3))
-  t.eq(false, ok, 'one text row leaves no room')
-  t.ok(tostring(err):find('E36', 1, true), 'E36: Not enough room, not ' .. tostring(err))
+  local buf = buffer(3)
+  t.eq(buf, vim.api.nvim_win_get_buf(open(buf)))
+  t.ok(vim.fn.execute('messages'):find('E36', 1, true), 'E36: Not enough room is shown')
 end)
 
 t.test("a new window's jump history starts empty instead of copying the current window's", function()
@@ -826,6 +828,105 @@ local function earlier_checks_done()
   vim.schedule(function() settled = true end)
   t.wait_for('the earlier checks', function() return settled end)
 end
+
+-- A plug-in that waits in its handler lets scheduled work run (vim.wait), the net's check among it,
+-- while nvim_open_tabpage has not returned and nothing says yet whose window the new one is.
+for _, event in ipairs({ 'TabNew', 'WinNew' }) do
+  t.test("the window Eclipse is opening stays while a plug-in's " .. event .. ' handler waits', function()
+    commands()
+    earlier_checks_done()
+    vim.v.errmsg = ''
+    local ran = false
+    vim.api.nvim_create_autocmd(event, {
+      once = true,
+      callback = function()
+        vim.schedule(function() ran = true end) -- after the net's check, scheduled by its own WinNew
+        t.wait_for('the scheduled work', function() return ran end)
+      end,
+    })
+    local buf = buffer(3)
+    local win = open(buf)
+    t.ok(ran, 'the handler waited')
+    t.ok(vim.api.nvim_win_is_valid(win), 'still open')
+    t.eq(buf, vim.api.nvim_win_get_buf(win))
+    earlier_checks_done()
+    t.eq('', vim.v.errmsg)
+  end)
+end
+
+t.test("a split a plug-in opens as Eclipse opens a window is closed once that is over", function()
+  commands()
+  earlier_checks_done()
+  local stray
+  vim.api.nvim_create_autocmd('TabNew', {
+    once = true,
+    callback = function()
+      stray = vim.api.nvim_open_win(0, false, { split = 'below' })
+      local ran = false
+      vim.schedule(function() ran = true end)
+      t.wait_for('the scheduled work', function() return ran end)
+    end,
+  })
+  local win = open(buffer(3))
+  t.wait_for('the stray window to close', function() return not vim.api.nvim_win_is_valid(stray) end)
+  t.ok(vim.api.nvim_win_is_valid(win), "Eclipse's stays")
+end)
+
+for _, event in ipairs({ 'TabNew', 'WinNew', 'BufWinEnter' }) do
+  t.test("the window opens despite an error in a plug-in's " .. event .. ' handler', function()
+    commands()
+    vim.api.nvim_create_autocmd(event, { once = true, callback = function() error('mine') end })
+    local buf = buffer(3)
+    local win = open(buf)
+    t.eq(buf, vim.api.nvim_win_get_buf(win))
+    earlier_checks_done()
+    t.ok(vim.api.nvim_win_is_valid(win), 'and stays')
+    t.ok(vim.fn.execute('messages'):find('mine', 1, true), 'the error is shown')
+  end)
+end
+
+t.test("an editor's window is entered despite an error in a plug-in's BufEnter handler", function()
+  commands()
+  local buf = buffer(3)
+  local win = open(buf)
+  vim.api.nvim_create_autocmd('BufEnter', { once = true, callback = function() error('mine') end })
+  t.eq(win, show(win, buf))
+  t.eq(win, vim.api.nvim_get_current_win())
+  t.ok(vim.fn.execute('messages'):find('mine', 1, true), 'the error is shown')
+end)
+
+t.test('the net does not ask over and over while a window is opened', function()
+  commands()
+  earlier_checks_done()
+  local shared = package.loaded['neovim4eclipse.windows.shared']
+  local schedule, scheduled = vim.schedule, 0
+  shared.opening = 1 -- as in a handler that waits
+  vim.cmd('noautocmd split') -- a window the net has not seen
+  vim.schedule = function(fn)
+    scheduled = scheduled + 1
+    schedule(fn)
+  end
+  local ok, err = pcall(vim.api.nvim_exec_autocmds, 'SafeState', {})
+  vim.schedule = schedule
+  shared.opening = 0
+  t.ok(ok, tostring(err))
+  t.eq(0, scheduled)
+  open(buffer(3)) -- the end of an opening asks once more
+  t.wait_for('the stray window to close', function() return windows_in_tab() == 1 end)
+end)
+
+t.test('a window Eclipse cannot open leaves the net at work', function()
+  commands()
+  earlier_checks_done()
+  local buf = buffer(3)
+  vim.api.nvim_create_autocmd('TabNew', {
+    once = true,
+    callback = function() vim.cmd('tabclose!') end, -- a plug-in that wants no tabs
+  })
+  pcall(open, buf)
+  vim.cmd.split()
+  t.wait_for('the stray window to close', function() return windows_in_tab() == 1 end)
+end)
 
 t.test('a split made with :noautocmd is closed too, as Neovim is about to wait for a key', function()
   local win = commands()

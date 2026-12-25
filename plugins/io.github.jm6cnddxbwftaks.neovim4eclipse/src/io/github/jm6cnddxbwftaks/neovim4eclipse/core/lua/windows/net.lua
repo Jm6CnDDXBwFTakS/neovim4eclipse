@@ -285,6 +285,10 @@ vim.api.nvim_create_autocmd('WinEnter', {
 --- The net itself: looks at each window it has not seen yet. Scheduled, so that the command
 --- that opened the window is over.
 local function check_new_windows()
+  if S.opening > 0 then
+    S.net_waits = true -- Eclipse's own window may be there, not marked yet: M.open calls again
+    return
+  end
   local why, list
   local quickfix = package.loaded['neovim4eclipse.quickfix']
   for _, win in ipairs(vim.api.nvim_list_wins()) do
@@ -315,6 +319,7 @@ local function check_new_windows()
     quickfix.window(list)
   end
 end
+S.check_new_windows = check_new_windows
 vim.api.nvim_create_autocmd('WinNew', {
   group = group,
   callback = function()
@@ -327,6 +332,10 @@ vim.api.nvim_create_autocmd('WinNew', {
 vim.api.nvim_create_autocmd('SafeState', {
   group = group,
   callback = function()
+    if S.opening > 0 then
+      S.net_waits = true -- not scheduled: it would come back here at once, over and over
+      return
+    end
     for _, win in ipairs(vim.api.nvim_list_wins()) do
       if not seen[win] then
         vim.schedule(check_new_windows)

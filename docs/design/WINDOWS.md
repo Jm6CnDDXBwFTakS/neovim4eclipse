@@ -44,7 +44,9 @@ The Neovim side:
   the plug-in did not open that is neither floating nor special, and also the quickfix, location
   list and preview windows: Eclipse cannot show them, and in the editor's tab they took its rows,
   so `H` and `L` no longer matched the editor. A window `:noautocmd` opened, with no `WinNew`, is
-  found the same way as Neovim is about to wait for a key (`SafeState`). One on a file is opened as an Eclipse editor first
+  found the same way as Neovim is about to wait for a key (`SafeState`). The net waits while Eclipse
+  opens a window itself (`S.opening`): a plug-in's `TabNew` handler with a `vim.wait()` lets it run
+  before that window is marked as Eclipse's. One on a file is opened as an Eclipse editor first
   ([SPLITS.md](SPLITS.md), "Refused"), so that a picker's `Ctrl-V` works. A floating window that opens with the focus (a
   picker's prompt) is left alone by the net: drawn with Neovim's cursor while the
   editor's caret is hidden, and leaving the editor moves Neovim out of it, the float staying unless
@@ -388,7 +390,8 @@ holds for pages as for text editors. `open_page` (`LuaScripts.OPEN_PAGE_WINDOW`)
   travel and its jump history, an editor without a window taking the travelling one, the untitled
   folder rule, the safety net, a wipe closing the windows, a restart, a page's window taking the
   focus and keeping its buffer); `EnterDecisionTest` (every `BufEnter` case, pages' too).
-- UI tests: `TwoEditorsEndToEndTest.eachEditorOnOneFileHasItsOwnNeovimWindow`,
+- UI tests: `SlowPluginEndToEndTest` (a plug-in busy, or waiting, as an editor's window opens),
+  `TwoEditorsEndToEndTest.eachEditorOnOneFileHasItsOwnNeovimWindow`,
   `EditorEndToEndTest.ctrlOAcrossFilesGoesBackThroughTheWholeJumpHistory`,
   `ViewportEndToEndTest.anEditorSwitchKeepsEachEditorsView`,
   `RestartNeovimEndToEndTest.afterARestartEachEditorGetsANewWindow`.
