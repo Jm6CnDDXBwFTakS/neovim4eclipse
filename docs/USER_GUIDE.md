@@ -707,7 +707,8 @@ copy appears in the Project Explorer at once. Text with a character the file's e
 not written at all (E513 names it). As in Vim, an existing file needs `!` (`:w! other.txt`), and a file another Neovim
 buffer has is refused (E139). That holds for the real file behind one of Eclipse's own links too (*New → File →
 Advanced → Link to file in the file system*, or a linked folder). A link, Eclipse's or a symbolic one, to a
-file that does not exist is written through only with `!`, and the message names the place. A copy is the text as it is: Eclipse's save actions (format on save) are
+file that does not exist is written through only with `!`, and the message names the place. (Vim's
+`'writeany'` does not lift the `!` for Eclipse's links: Neovim cannot see the file there.) A copy is the text as it is: Eclipse's save actions (format on save) are
 for an editor's own save. A copy over a file that an Eclipse editor has open with unsaved changes is
 refused, even with `!`; an open editor without changes shows the new text. Some lines go to another
 file the same way (`:5,10w part.txt`), and `>>` adds them to the end of one (`:w >> log.txt`,

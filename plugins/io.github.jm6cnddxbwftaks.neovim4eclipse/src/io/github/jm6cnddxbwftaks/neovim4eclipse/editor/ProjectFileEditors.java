@@ -197,6 +197,10 @@ final class ProjectFileEditors {
             return null; // Eclipse would list a project's link to one, and its editor try to read all of it
         }
         IFile found = existing(path); // links resolved by the one lookup, NewFiles.workspaceFileAt
+        if (found != null && found.getLocation() != null && EditPath.mayNeverEnd(found.getLocation().toPath())) {
+            LOG.fine(() -> "An Eclipse link to a file with no sure end, not opened for Neovim: " + name);
+            return null; // the same by a line in .project (WritePlace), which the path as named does not show
+        }
         if (found == null) {
             LOG.fine(() -> "Not a file of an open project: " + name);
         }

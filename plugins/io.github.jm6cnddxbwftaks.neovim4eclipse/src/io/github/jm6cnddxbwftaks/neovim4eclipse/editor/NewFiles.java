@@ -39,7 +39,6 @@ import org.eclipse.ui.ide.FileStoreEditorInput;
 import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.IDocumentProvider;
-import org.eclipse.ui.texteditor.IDocumentProviderExtension3;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentWrite;
@@ -106,8 +105,7 @@ final class NewFiles {
 
         /** The missing file at {@code place}, which a write creates through it if it is a dangling link. */
         static Missing at(WritePlace place) {
-            Path target = place.missingTarget();
-            return new Missing(place, target != null ? target : place.onDisk());
+            return new Missing(place, place.created());
         }
 
         /** The workspace file, or {@code null} for a file outside the workspace. */
@@ -217,10 +215,11 @@ final class NewFiles {
             return null;
         }
         if (input instanceof DanglingLinkInput linked) {
-            // Missing while the link dangles (Files.exists follows it); after the first write an
-            // ordinary file outside the workspace (inside, the editor has switched to the workspace file).
-            Path link = linked.link();
-            return Files.exists(link) ? null : Missing.at(WritePlace.of(link));
+            // Missing while the link's target is; after the first write an ordinary file at that place
+            // (inside the workspace, the editor has switched to the workspace file). Asked where Eclipse
+            // writes: a real file can hide under the name of an Eclipse link.
+            WritePlace place = WritePlace.of(linked.link());
+            return place.exists() ? null : Missing.at(place);
         }
         IFile file = input.getAdapter(IFile.class);
         if (file != null) {
@@ -254,7 +253,8 @@ final class NewFiles {
      * ({@link DanglingLinkInput}): decided from the file system ({@link DanglingLinks}), never from
      * the workspace, which on Windows lists such a link as an existing file. So does one of Eclipse's
      * own links to a missing file ({@link WritePlace}), which the workspace lists as existing on every
-     * system.
+     * system, and a new file in a linked folder: under its name in the project it would be written
+     * into a real folder made there, hidden behind the link.
      *
      * @param name the name as typed after {@code :e}, for the message
      */
@@ -273,14 +273,15 @@ final class NewFiles {
         try {
             String editorId = editorIdFor(path.getFileName().toString());
             WritePlace place = WritePlace.of(path);
-            Path target = place.missingTarget();
+            Path target = place.created();
+            boolean throughALink = !target.equals(path);
             // A link to a Windows device name: the save below would go to the device.
-            String refused = target == null ? null : EditPath.whyNotOpened(target, name);
+            String refused = throughALink ? EditPath.whyNotOpened(target, name) : null;
             if (refused != null) {
                 HostCommands.showError(EditorAttachManager.textEditorOf(page.getActiveEditor()), refused);
                 return null;
             }
-            IEditorInput input = target != null ? new DanglingLinkInput(path, target)
+            IEditorInput input = throughALink ? new DanglingLinkInput(path, target)
                     : new FileStoreEditorInput(EFS.getLocalFileSystem().getStore(path.toUri()));
             IEditorPart opened = page.openEditor(input, editorId, true, matchFlags);
             ITextEditor text = EditorAttachManager.textEditorOf(opened);
@@ -486,7 +487,7 @@ final class NewFiles {
         }
         try {
             // Through a link to a missing file the folder is the target's, on disk; else the file's own.
-            IFile inFolder = missing.throughALink() ? null : missing.workspaceFile();
+            IFile inFolder = missing.throughALink() ? null : missing.place().inFolder();
             if (!parentExists(missing.onDisk(), inFolder)) {
                 if (!createFolders) {
                     return DocumentWrite.Result.failed(NO_FOLDER);
@@ -494,7 +495,7 @@ final class NewFiles {
                 createParent(missing.onDisk(), inFolder);
             }
             WorkspaceRefresh.onUi(inFolder);
-            if (!throughLink && missing.place().exists() && !isAsRead(editor, missing.place())) {
+            if (!throughLink && missing.place().exists()) {
                 return DocumentWrite.Result.failed(FILE_EXISTS); // made while this waited, by a build say
             }
             IDocumentProvider provider = editor.getDocumentProvider();
@@ -524,18 +525,6 @@ final class NewFiles {
             LOG.log(Level.WARNING, "Could not create " + missing.path(), e);
             return DocumentWrite.Result.failed("E212: Can't open file for writing: " + e.getMessage());
         }
-    }
-
-    /**
-     * Whether the file at {@code place} is the one {@code editor} wrote, unchanged since. Only a file
-     * behind one of Eclipse's links can be: the editor's path does not exist then, so each {@code :w}
-     * finds the file missing, also when the file at the link's target is the editor's own. Example:
-     * {@code :w!} in one of two editors on the new {@code out.txt} (a split) creates the target; both
-     * stay on the location, and the next {@code :w} is a save of the editor's own file, no E13.
-     */
-    private static boolean isAsRead(ITextEditor editor, WritePlace place) {
-        return place.isElsewhere() && editor.getDocumentProvider() instanceof IDocumentProviderExtension3 disk
-                && disk.isSynchronized(editor.getEditorInput());
     }
 
     /**

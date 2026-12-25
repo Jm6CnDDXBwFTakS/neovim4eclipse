@@ -180,6 +180,8 @@ location, a new file never meets it, so no workaround is needed
    file, and `:w out.txt` over it is refused without `!` (E13), which Neovim cannot do. A linked file whose
    target is missing goes by item 7: the editor opens on the target, the `[New]` message names it, and only
    `!` writes there. A new file in a linked *folder* needs no `!`, as in a folder that is a symbolic link.
+   Its editor too opens on the real place: under its name in the project the write would make a real
+   folder there, which Eclipse hides behind the link.
    A file named by its real place is no link: the user named the place that is written.
 
 ## 4. Writing (`:w`, `:wq`, `:x`, `ZZ`, `:wa`)

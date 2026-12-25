@@ -888,6 +888,51 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * Neovim knows a linked file by its real name, so it cannot tell that {@code out.txt} is open in
+     * another buffer (E139): the plug-in does. So also by a second link to the same file, or over
+     * unsaved changes.
+     */
+    @Test
+    void aFileOpenBehindAnEclipseLinkIsNotWrittenOver(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path outside = Files.writeString(dir.resolve("x.txt"), "precious\n");
+        link("out.txt", outside);
+        link("second.txt", outside);
+        try {
+            ITextEditor open = openExisting(project.getFile("out.txt"));
+            waitForAttach(open, "out.txt");
+            backToTheTestFile();
+            for (String name : List.of("out.txt", "second.txt")) {
+                for (String command : List.of("w! ", "2,3w! ", "w! >> ", "sav! ")) {
+                    expectError(widget, command + name, "E139");
+                }
+            }
+            assertEquals("precious\n", Files.readString(outside));
+        } finally {
+            page().closeAllEditors(false);
+            leave(dir);
+        }
+    }
+
+    /** A linked file is written in the folder its link names: missing, it takes {@code ++p}, as any folder does. */
+    @Test
+    void theFolderOfAnEclipseLinksTargetIsMadeOnlyWhenAsked(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path deep = dir.resolve("sub/x.txt");
+        link("out.txt", deep);
+        try {
+            for (String command : List.of("w! out.txt", "sav! out.txt")) {
+                expectRefused(widget, command, NewFiles.NO_FOLDER);
+                assertFalse(Files.exists(deep.getParent()), command);
+            }
+            runCommandLine(widget, "w! ++p out.txt");
+            waitUntil("the file", TIMEOUT_MS, () -> "alpha\nbeta\ngamma\n".equals(textOf(deep)), () -> ": " + errmsg());
+        } finally {
+            leave(dir);
+        }
+    }
+
     private void link(String name, Path target) throws Exception {
         project.getFile(name).createLink(IPath.fromOSString(target.toString()), IResource.ALLOW_MISSING_LOCAL, null);
     }
@@ -897,6 +942,13 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         SessionProbe.lua(session, "vim.v.errmsg = ''");
         runCommandLine(target, command);
         waitUntil("the refusal of :" + command, TIMEOUT_MS, () -> error.equals(errmsg()), () -> ": " + errmsg());
+    }
+
+    /** Runs {@code command}, which must fail with an error that names {@code code} ({@code E139}). */
+    private void expectError(StyledText target, String command, String code) {
+        SessionProbe.lua(session, "vim.v.errmsg = ''");
+        runCommandLine(target, command);
+        waitUntil(code + " for :" + command, TIMEOUT_MS, () -> errmsg().contains(code), () -> ": " + errmsg());
     }
 
     /** The file's text now, or "" while it cannot be read. */

@@ -8,6 +8,8 @@ import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -18,6 +20,7 @@ import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jface.text.IDocument;
@@ -187,17 +190,17 @@ final class OtherFileWrites {
             return DocumentWrite.Result.failed("Eclipse cannot save " + editor.getTitle() + " as another file here; use File > Save As");
         }
         IFile workspaceFile = place.workspaceFile();
-        if (openBufferOf(target, workspaceFile) != null) {
-            return DocumentWrite.Result.failed("E139: File is loaded in another buffer (an Eclipse editor has \"" + name + "\" open)");
+        if (openBufferOf(place) != null) {
+            return DocumentWrite.Result.failed(loadedElsewhere(name));
         }
         boolean created;
         IEditorInput input;
         try {
-            if (!NewFiles.parentExists(target, workspaceFile)) {
+            if (!NewFiles.parentExists(place.onDisk(), place.inFolder())) {
                 if (!createFolders) {
                     return DocumentWrite.Result.failed(NewFiles.NO_FOLDER);
                 }
-                NewFiles.createParent(target, workspaceFile);
+                NewFiles.createParent(place.onDisk(), place.inFolder());
             }
             created = !place.exists();
             WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
@@ -263,7 +266,12 @@ final class OtherFileWrites {
             return DocumentWrite.Result.failed(refusal);
         }
         IFile workspaceFile = place.workspaceFile();
-        ITextFileBuffer open = openBufferOf(target, workspaceFile);
+        ITextFileBuffer open = openBufferOf(place);
+        if (open != null && place.isElsewhere()) {
+            // Neovim gives this error itself, but for a file it knows by the name written: not for one
+            // behind an Eclipse link, whose buffer has the file's real name.
+            return DocumentWrite.Result.failed(loadedElsewhere(name));
+        }
         if (open != null && open.isDirty()) {
             return DocumentWrite.Result.failed("\"" + name + "\" has unsaved changes in an Eclipse editor; save or close it first");
         }
@@ -278,11 +286,11 @@ final class OtherFileWrites {
             if (created && !mayCreate) {
                 return DocumentWrite.Result.failed("E212: Can't open file for writing: no such file or directory");
             }
-            if (!NewFiles.parentExists(target, workspaceFile)) {
+            if (!NewFiles.parentExists(place.onDisk(), place.inFolder())) {
                 if (!createFolders) {
                     return DocumentWrite.Result.failed(NewFiles.NO_FOLDER);
                 }
-                NewFiles.createParent(target, workspaceFile);
+                NewFiles.createParent(place.onDisk(), place.inFolder());
             }
             WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
             if (created && !throughLink && place.exists()) {
@@ -341,23 +349,39 @@ final class OtherFileWrites {
     }
 
     /**
-     * The file buffer of an Eclipse editor open on {@code target}, or {@code null}. Looked up as a
-     * workspace file, by location (how a new file's editor is opened, {@link NewFiles}) and as a file
-     * outside the workspace.
+     * The file buffer of an Eclipse editor open on the file at {@code place}, or {@code null}. Looked up
+     * as a workspace file, by location (how a new file's editor is opened, {@link NewFiles}) and as a
+     * file outside the workspace, under the name given and at the place Eclipse writes: the editor may
+     * have come by the real path, or by another link to the same file.
      */
-    private static ITextFileBuffer openBufferOf(Path target, IFile workspaceFile) {
+    private static ITextFileBuffer openBufferOf(WritePlace place) {
         ITextFileBufferManager manager = FileBuffers.getTextFileBufferManager();
-        ITextFileBuffer buffer = null;
-        if (workspaceFile != null) {
-            buffer = manager.getTextFileBuffer(workspaceFile.getFullPath(), LocationKind.IFILE);
+        List<IFile> files = new ArrayList<>();
+        if (place.workspaceFile() != null) {
+            files.add(place.workspaceFile());
         }
-        if (buffer == null) {
-            buffer = manager.getTextFileBuffer(IPath.fromOSString(target.toString()), LocationKind.LOCATION);
+        files.addAll(List.of(ResourcesPlugin.getWorkspace().getRoot().findFilesForLocationURI(place.onDisk().toUri())));
+        for (IFile file : files) {
+            ITextFileBuffer buffer = manager.getTextFileBuffer(file.getFullPath(), LocationKind.IFILE);
+            if (buffer != null) {
+                return buffer;
+            }
         }
-        if (buffer == null) {
-            buffer = manager.getFileStoreTextFileBuffer(EFS.getLocalFileSystem().getStore(target.toUri()));
+        for (Path path : List.of(place.named(), place.onDisk())) {
+            ITextFileBuffer buffer = manager.getTextFileBuffer(IPath.fromOSString(path.toString()), LocationKind.LOCATION);
+            if (buffer == null) {
+                buffer = manager.getFileStoreTextFileBuffer(EFS.getLocalFileSystem().getStore(path.toUri()));
+            }
+            if (buffer != null) {
+                return buffer;
+            }
         }
-        return buffer;
+        return null;
+    }
+
+    /** Vim's refusal of a write over a file another buffer has, with {@code !} too. */
+    private static String loadedElsewhere(String name) {
+        return "E139: File is loaded in another buffer (an Eclipse editor has \"" + name + "\" open)";
     }
 
     private static IDocument documentOf(ITextEditor editor) {

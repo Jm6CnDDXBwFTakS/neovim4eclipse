@@ -32,6 +32,8 @@ import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
+
 /**
  * {@code :e newfile} opens an empty editor, and {@code :w} creates the file (docs/design/NEW_FILE.md).
  *
@@ -810,7 +812,7 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         Path dir = temp.toRealPath();
         Path gone = dir.resolve("gone.txt");
         try {
-            project.getFile("out.txt").createLink(IPath.fromOSString(gone.toString()), IResource.ALLOW_MISSING_LOCAL, null);
+            link("out.txt", gone);
             List<String> dialogs = closeModalDialogsWhile(widget);
             runCommandLine(widget, "e out.txt");
             ITextEditor opened = activeEditorNamed("out.txt");
@@ -837,25 +839,132 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         }
     }
 
-    /** The link's target made by another program after {@code :e}: {@code :w} may not overwrite it (E13). */
+    /**
+     * The file made by another program after {@code :e}, behind a linked file and in a linked folder:
+     * {@code :w} asks first (Eclipse's Update Conflict), as for any file changed meanwhile, and the
+     * question closed is a No. The other program's text stays, and so does the editor's.
+     */
     @Test
-    void aFileMadeMeanwhileBehindAnEclipseLinkNeedsBang(@TempDir Path temp) throws Exception {
+    void aFileMadeMeanwhileBehindAnEclipseLinkIsNotWrittenOverUnasked(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        try {
+            link("out.txt", dir.resolve("gone.txt"));
+            project.getFolder("ext").createLink(IPath.fromOSString(dir.toString()), IResource.NONE, null);
+            List<String> dialogs = closeModalDialogsWhile(widget);
+            for (String name : List.of("out.txt", "new.txt")) {
+                page().activate(editor);
+                waitForAttach(editor, "test.txt");
+                Path real = dir.resolve(name.equals("out.txt") ? "gone.txt" : name);
+                runCommandLine(widget, name.equals("out.txt") ? "e out.txt" : "e ext/new.txt");
+                ITextEditor opened = activeEditorNamed(name);
+                insert(widgetOf(opened), "x");
+                Files.writeString(real, "theirs\n");
+
+                dialogs.clear();
+                runCommandLine(widgetOf(opened), "w");
+                waitUntil("Eclipse's question", TIMEOUT_MS, () -> !dialogs.isEmpty());
+                settle();
+                assertEquals("theirs\n", Files.readString(real), name);
+                expectText(opened, "x");
+                assertTrue(opened.isDirty(), name);
+
+                runCommandLine(widgetOf(opened), "w!");
+                waitUntil("the write", TIMEOUT_MS, () -> !opened.isDirty());
+                assertEquals("x", Files.readString(real), name);
+            }
+        } finally {
+            closeAll();
+            leave(dir);
+        }
+    }
+
+    /**
+     * {@code :e} of a new file in a linked folder: {@code :w} makes it in the folder the link names,
+     * without {@code !}, and never in a real folder of that name in the project, which Eclipse would not
+     * show. Opened again after it was deleted, it is empty (the old file buffer is released).
+     */
+    @Test
+    void aNewFileInALinkedFolderIsMadeWhereTheLinkPoints(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path real = dir.resolve("new.txt");
+        try {
+            project.getFolder("ext").createLink(IPath.fromOSString(dir.toString()), IResource.NONE, null);
+            List<String> dialogs = closeModalDialogsWhile(widget);
+            runCommandLine(widget, "e ext/new.txt");
+            ITextEditor opened = activeEditorNamed("new.txt");
+            expectMessage(opened, "\"ext/new.txt\" [New]");
+            insert(widgetOf(opened), "x");
+            runCommandLine(widgetOf(opened), "w");
+            waitUntil("the file", TIMEOUT_MS, () -> Files.exists(real) && !opened.isDirty(), () -> ": " + errmsg());
+            assertEquals("x", Files.readString(real));
+            assertEquals(project.getFile("ext/new.txt"), opened.getEditorInput().getAdapter(IFile.class));
+            assertFalse(Files.exists(project.getLocation().toPath().resolve("ext")), "no folder made in the project");
+
+            page().closeEditor(opened, false);
+            project.getFile("ext/new.txt").delete(true, null);
+            page().activate(editor);
+            waitForAttach(editor, "test.txt");
+            runCommandLine(widget, "e ext/new.txt");
+            expectText(activeEditorNamed("new.txt"), "");
+            assertEquals(List.of(), dialogs);
+        } finally {
+            closeAll();
+            leave(dir);
+        }
+    }
+
+    /**
+     * A real file can hide under the name of an Eclipse link (a cloned repository can bring both). The
+     * editor shows the link's file, so its writes are judged there: refused without {@code !} while the
+     * target is missing, and the hidden file stays as it is.
+     */
+    @Test
+    void aFileHiddenUnderAnEclipseLinkIsNotAsked(@TempDir Path temp) throws Exception {
         Path dir = temp.toRealPath();
         Path gone = dir.resolve("gone.txt");
+        Path hidden = project.getLocation().toPath().resolve("out.txt");
         try {
-            project.getFile("out.txt").createLink(IPath.fromOSString(gone.toString()), IResource.ALLOW_MISSING_LOCAL, null);
+            link("out.txt", gone);
+            Files.writeString(hidden, "hidden\n");
             List<String> dialogs = closeModalDialogsWhile(widget);
             runCommandLine(widget, "e out.txt");
             ITextEditor opened = activeEditorNamed("out.txt");
             insert(widgetOf(opened), "x");
-            Files.writeString(gone, "theirs\n");
-
             runCommandLine(widgetOf(opened), "w");
-            expectFinalError(opened, NewFiles.FILE_EXISTS);
-            assertEquals("theirs\n", Files.readString(gone));
-
+            expectFinalError(opened, DanglingLinks.refusal("out.txt", gone.toString()));
             runCommandLine(widgetOf(opened), "w!");
-            waitUntil("the write", TIMEOUT_MS, () -> !opened.isDirty());
+            waitUntil("the link's target", TIMEOUT_MS, () -> Files.exists(gone) && !opened.isDirty());
+            assertEquals("x", Files.readString(gone));
+            assertEquals("hidden\n", Files.readString(hidden));
+            assertEquals(List.of(), dialogs);
+        } finally {
+            closeAll();
+            Files.deleteIfExists(hidden);
+            leave(dir);
+        }
+    }
+
+    /** {@code :wa} and {@code :wq} keep the rule of {@code :w} at an Eclipse link to a missing file; {@code :wq!} writes. */
+    @Test
+    void writeAllAndWriteQuitThroughAnEclipseLinkNeedBang(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path gone = dir.resolve("gone.txt");
+        try {
+            link("out.txt", gone);
+            List<String> dialogs = closeModalDialogsWhile(widget);
+            runCommandLine(widget, "e out.txt");
+            ITextEditor opened = activeEditorNamed("out.txt");
+            insert(widgetOf(opened), "x");
+            for (String command : List.of("wa", "wq")) {
+                runCommandLine(widgetOf(opened), command);
+                expectShown(DanglingLinks.refusal("out.txt", gone.toString()));
+                settle();
+                assertFalse(Files.exists(gone), command);
+                assertTrue(opened.isDirty() && page().isPartVisible(opened), command + " keeps the editor");
+            }
+            runCommandLine(widgetOf(opened), "wq!");
+            waitUntil("the editor to close", TIMEOUT_MS, () -> page().findEditor(opened.getEditorInput()) == null
+                    && Files.exists(gone));
             assertEquals("x", Files.readString(gone));
             assertEquals(List.of(), dialogs);
         } finally {
@@ -865,15 +974,36 @@ class NewFileEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * Two editors on such a file (a split) stay on its location after the first write, where the disk
-     * has no file: the second {@code :w} finds the target there, and it is their own, so no E13.
+     * An Eclipse link to a device is no file to open, as a symbolic link to one is not: a read of
+     * {@code /dev/zero} never ends. Skipped where there is no such device (Windows).
+     */
+    @Test
+    void anEclipseLinkToADeviceIsNotOpened() throws Exception {
+        Path device = Path.of("/dev/null");
+        assumeTrue(Files.exists(device), "no " + device + " here");
+        link("out.txt", device);
+        for (String command : List.of("e out.txt", "split out.txt")) {
+            SessionProbe.lua(session, "vim.v.errmsg = ''");
+            runCommandLine(widget, command);
+            waitUntil("the refusal of :" + command, TIMEOUT_MS, () -> errmsg().contains("is not a file"), () -> ": " + errmsg());
+            assertEquals(editor, page().getActiveEditor(), command);
+        }
+    }
+
+    private void link(String name, Path target) throws Exception {
+        project.getFile(name).createLink(IPath.fromOSString(target.toString()), IResource.ALLOW_MISSING_LOCAL, null);
+    }
+
+    /**
+     * Two editors on such a file (a split) stay on the link's target after the first write: the second
+     * {@code :w} saves it as any file of theirs, with no {@code !}.
      */
     @Test
     void aSplitOnAnEclipseLinksNewFileSavesItAgain(@TempDir Path temp) throws Exception {
         Path dir = temp.toRealPath();
         Path gone = dir.resolve("gone.txt");
         try {
-            project.getFile("out.txt").createLink(IPath.fromOSString(gone.toString()), IResource.ALLOW_MISSING_LOCAL, null);
+            link("out.txt", gone);
             List<String> dialogs = closeModalDialogsWhile(widget);
             runCommandLine(widget, "e out.txt");
             ITextEditor opened = activeEditorNamed("out.txt");

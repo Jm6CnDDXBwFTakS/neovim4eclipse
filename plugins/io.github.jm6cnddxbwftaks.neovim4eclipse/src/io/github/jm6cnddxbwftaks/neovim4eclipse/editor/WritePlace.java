@@ -10,6 +10,7 @@ import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.IPath;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 
 /**
@@ -93,16 +94,37 @@ record WritePlace(IFile workspaceFile, Path named, Path onDisk, boolean linkedFi
     }
 
     /**
-     * The missing file a write creates when this file is a link to one, symbolic (a chain of them
-     * followed, {@link DanglingLinks#finalTarget}) or Eclipse's own; {@code null} when it is no such
-     * link. A new file's editor is opened on it ({@link DanglingLinkInput}).
+     * The path of the file itself, once every link is followed that a write to a missing file goes
+     * through: {@link #onDisk}, or for a dangling symbolic link there its target (a chain of them
+     * followed, {@link DanglingLinks#finalTarget}). A new file's editor is opened on it.
      */
-    Path missingTarget() {
+    Path created() {
         Path dangling = DanglingLinks.finalTarget(onDisk);
-        if (dangling != null) {
-            return dangling;
+        return dangling != null ? dangling : onDisk;
+    }
+
+    /**
+     * The workspace file whose folder the written file is in, or {@code null}: not that of a linked
+     * file, which is in the folder its link names. Example: {@code out.txt} above is written in
+     * {@code /home/you/notes}, not in the project. For {@link NewFiles#parentExists}.
+     */
+    IFile inFolder() {
+        return linkedFile ? null : workspaceFile;
+    }
+
+    /**
+     * Why {@code :e} and {@code :split} do not open {@code file} ({@link EditPath#whyNotOpened}: a folder,
+     * a device, a pipe, whose read may never end), or {@code null}. Asked of the path as named first,
+     * since a Windows device name must not reach the file lookups, then of the place an Eclipse link
+     * leads to: a cloned project's {@code .project} can link {@code notes.txt} to {@code /dev/zero}.
+     */
+    static String whyNotOpened(Path file, String shown) {
+        String refused = EditPath.whyNotOpened(file, shown);
+        if (refused != null) {
+            return refused;
         }
-        return linkedFile && !exists() ? onDisk : null;
+        WritePlace place = of(file);
+        return place.isElsewhere() ? EditPath.whyNotOpened(place.onDisk(), shown) : null;
     }
 
     /**

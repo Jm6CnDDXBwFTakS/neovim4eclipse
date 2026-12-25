@@ -111,6 +111,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   commands act on the lines Eclipse marks. They took other lines. A block selection ends.
 - `:e out.txt` of a file the project links to (*Link to file in the file system*) opens the linked file.
   It came up as `[New]`, and with a missing target the editor showed only "File not found".
+- `:e` of a new file in a linked folder, then `:w`, makes the file in the folder the link names. It was
+  written into a hidden folder inside the project, and the editor then showed an empty file.
+- `:w! out.txt` over a linked file that is open in another editor is refused (E139), also by a second
+  link to the same file. `:e` of a link to a device or a pipe says that it is not a file.
 
 ### Security
 

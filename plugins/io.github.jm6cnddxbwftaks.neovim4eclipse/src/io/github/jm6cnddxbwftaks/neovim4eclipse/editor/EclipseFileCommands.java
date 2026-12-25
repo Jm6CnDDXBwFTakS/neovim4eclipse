@@ -378,7 +378,7 @@ public final class EclipseFileCommands {
         }
         String shown = EditPath.shown(file, home, folder);
         // First: Java calls a Windows device missing, which would open it as a new file.
-        String refused = EditPath.whyNotOpened(file, shown);
+        String refused = WritePlace.whyNotOpened(file, shown);
         if (refused != null) {
             HostCommands.showError(editor, refused);
             return;

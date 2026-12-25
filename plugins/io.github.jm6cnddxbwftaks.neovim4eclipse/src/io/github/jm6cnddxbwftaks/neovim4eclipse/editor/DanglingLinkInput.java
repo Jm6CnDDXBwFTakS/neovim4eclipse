@@ -25,7 +25,9 @@ import org.eclipse.ui.ide.FileStoreEditorInput;
  * every system, so this works the same everywhere, and its write creates the target, as a write
  * through the link would (only with {@code !}: {@code NewFiles.write} checks the link, not the
  * target). Eclipse's own links have the same trouble on every system: the workspace lists a linked file
- * as existing whether its target is there or not.
+ * as existing whether its target is there or not. A new file in a <i>linked folder</i> has this input
+ * too: its path in the project ({@code /ws/proj/ext/new.txt}) is no place on the disk, and a write there
+ * would make a real folder {@code ext} that Eclipse never shows.
  *
  * <p>The plug-in knows the file by the link ({@link #link}): the Neovim buffer's name
  * ({@code EditorAttachManager.fileOf}), the workspace file the first write switches to
@@ -41,7 +43,7 @@ final class DanglingLinkInput extends FileStoreEditorInput {
 
     /**
      * @param link   the dangling link, as opened ({@code /ws/proj/notes.local})
-     * @param target its missing target, {@link WritePlace#missingTarget}
+     * @param target its missing target, {@link WritePlace#created}
      */
     DanglingLinkInput(Path link, Path target) {
         super(EFS.getLocalFileSystem().getStore(target.toUri()));
