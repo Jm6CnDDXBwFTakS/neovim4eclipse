@@ -17,15 +17,14 @@ import org.eclipse.core.filebuffers.ITextFileBuffer;
 import org.eclipse.core.filebuffers.ITextFileBufferManager;
 import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.filesystem.EFS;
-import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
-import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
+import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.content.IContentDescription;
 import org.eclipse.core.runtime.content.IContentType;
 import org.eclipse.core.runtime.content.IContentTypeManager;
@@ -457,12 +456,15 @@ final class NewFiles {
                     DanglingLinks.refusal(editor.getEditorInput().getName(), missing.path()));
         }
         try {
-            if (!parentExists(missing)) {
+            // Through a dangling link the folder is the target's, on disk; else the file's own.
+            IFile inFolder = missing.throughALink() ? null : missing.workspaceFile();
+            if (!parentExists(missing.onDisk(), inFolder)) {
                 if (!createFolders) {
                     return DocumentWrite.Result.failed(NO_FOLDER);
                 }
-                createParent(missing);
+                createParent(missing.onDisk(), inFolder);
             }
+            WorkspaceRefresh.onUi(inFolder);
             IDocumentProvider provider = editor.getDocumentProvider();
             IEditorInput input = editor.getEditorInput();
             IDocument document = provider.getDocument(input);
@@ -571,33 +573,40 @@ final class NewFiles {
     }
 
     /**
-     * Whether the folder the write creates the file in exists: the workspace file's, or on disk for
-     * a file outside the workspace and for a dangling link's target (Vim's {@code :w!} through such
-     * a link fails with E212 when the target's folder is missing, too).
+     * Whether the folder a write to {@code target} creates the file in exists. Asked of the disk,
+     * never of the workspace, which has not seen a folder made by another program ({@code :!mkdir
+     * docs}) and still lists one that is gone. For a dangling link's target too: Vim's {@code :w!}
+     * through such a link fails with E212 when the target's folder is missing.
+     *
+     * @param workspaceFile {@code target}'s workspace file, or {@code null} outside the workspace
      */
-    private static boolean parentExists(Missing missing) {
-        if (missing.workspaceFile() != null && !missing.throughALink()) {
-            return missing.workspaceFile().getParent().exists();
-        }
-        Path parent = missing.onDisk().getParent();
+    static boolean parentExists(Path target, IFile workspaceFile) {
+        Path parent = parentOf(target, workspaceFile);
         return parent != null && Files.isDirectory(parent);
     }
 
-    private static void createParent(Missing missing) throws Exception {
-        if (missing.workspaceFile() != null && !missing.throughALink()) {
-            createWorkspaceFolder(missing.workspaceFile().getParent());
-        } else {
-            Files.createDirectories(missing.onDisk().getParent());
+    /**
+     * Creates the folder of {@code target} and its missing parents on disk, for {@code ++p}. The
+     * caller tells the workspace ({@link WorkspaceRefresh}).
+     */
+    static void createParent(Path target, IFile workspaceFile) throws Exception {
+        Path parent = parentOf(target, workspaceFile);
+        if (parent == null) {
+            throw new CoreException(Status.error("no folder on disk for " + target)); // a virtual folder
         }
+        Files.createDirectories(parent);
     }
 
-    /** Creates {@code container} and its missing parents, top first. A project is never created. */
-    static void createWorkspaceFolder(IContainer container) throws CoreException {
-        if (container.exists() || !(container instanceof IFolder folder)) {
-            return;
+    /**
+     * The folder on disk Eclipse writes {@code target} in: the workspace folder's own location, which
+     * for a linked folder is its target, not the path as written; {@code null} for a virtual folder.
+     */
+    private static Path parentOf(Path target, IFile workspaceFile) {
+        if (workspaceFile == null) {
+            return target.toAbsolutePath().getParent();
         }
-        createWorkspaceFolder(folder.getParent());
-        folder.create(true, true, null);
+        IPath location = workspaceFile.getParent().getLocation();
+        return location == null ? null : location.toPath();
     }
 
     /**

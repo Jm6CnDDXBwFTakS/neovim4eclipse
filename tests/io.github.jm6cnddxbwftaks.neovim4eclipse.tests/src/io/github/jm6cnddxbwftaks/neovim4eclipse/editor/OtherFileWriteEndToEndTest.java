@@ -373,6 +373,19 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         assertFalse(project.getFolder("other").exists());
     }
 
+    /** A folder made outside Eclipse ({@code :!mkdir docs}) is there for {@code :w} and {@code :file}. */
+    @Test
+    void aFolderMadeOutsideEclipseIsThereForAWriteAndARename() throws Exception {
+        Path root = project.getLocation().toPath();
+        Files.createDirectories(root.resolve("d1/sub"));
+        Files.createDirectories(root.resolve("d2"));
+        runCommandLine(widget, "w d1/sub/copy.txt");
+        waitUntil("the copy", TIMEOUT_MS, () -> project.getFile("d1/sub/copy.txt").exists(), () -> ": " + errmsg());
+        runCommandLine(widget, "file d2/moved.txt");
+        waitUntil("the move", TIMEOUT_MS, () -> project.getFile("d2/moved.txt")
+                .equals(editor.getEditorInput().getAdapter(IFile.class)), () -> ": " + errmsg());
+    }
+
     @Test
     void someLinesGoToAnotherFile() {
         change();

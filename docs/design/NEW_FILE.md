@@ -189,9 +189,10 @@ its file exists (`IFile.exists()`, or the location on disk; a dangling link is m
 
 1. **Folder check, first:** if the parent folder is missing, then without `++p` show the E212
    message and stop. This comes before the save, because saving through the provider creates
-   missing workspace folders on its own (section 2). With `++p`, create the folders
-   (`IFolder.create`, parents first, in the workspace; `Files.createDirectories` outside).
-2. **A changed editor is saved through the document provider.** This is what
+   missing workspace folders on its own (section 2). With `++p`, create the folders on disk
+   (`Files.createDirectories`). Then the workspace is told of a folder it does not know, made here or by
+   another program (`:!mkdir docs`): `WorkspaceRefresh`.
+2. **The editor's text is saved through the document provider** (`EclipseFileCommands.writeText`). This is what
    `AbstractTextEditor.performSave` does, without its "deleted file means Save As" step:
    `provider.aboutToChange(input)`, `provider.saveDocument(monitor, input, document, true)`,
    `provider.changed(input)`. It creates the file, writes the text and leaves the editor clean,

@@ -410,6 +410,10 @@ public final class EclipseFileCommands {
     static IEditorPart open(IWorkbenchPage page, Path file, int matchFlags) {
         try {
             IFile candidate = NewFiles.workspaceFileAt(file);
+            // One made outside Eclipse (git pull, :!touch) is not in the workspace yet. Opened by its
+            // location it would have no project, and once Eclipse has refreshed, a second editor on
+            // the workspace file would have a text of its own.
+            WorkspaceRefresh.onUi(candidate);
             if (candidate != null && candidate.isAccessible()) {
                 // By the file's content type as its project has it, not by its name alone (NewFiles.internalOr).
                 String editorId = NewFiles.internalOr(IDE.getEditorDescriptor(candidate, true, false), candidate);
@@ -419,6 +423,8 @@ public final class EclipseFileCommands {
                     NewFiles.editorIdFor(file.getFileName().toString()), true, matchFlags);
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Could not open " + file, e);
+            HostCommands.showError(EditorAttachManager.textEditorOf(page.getActiveEditor()),
+                    "Could not open \"" + file.getFileName() + "\": " + e.getMessage());
             return null;
         }
     }

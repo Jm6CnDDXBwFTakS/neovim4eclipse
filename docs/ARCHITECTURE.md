@@ -399,7 +399,9 @@ from that read. The search makes no swap files (`QuickFixCmdPre` turns the globa
 `'swapfile'` off until `QuickFixCmdPost`): where one could not be made (E303), Neovim stopped at a
 prompt for every file searched. `eclipse_buf_enter` carries such a
 buffer's file as its fourth value, for Eclipse to open; a background job finds and refreshes the
-workspace file (a refresh waits while a build runs), then the editor opens on the UI thread. The
+workspace file (a refresh waits while a build runs), then the editor opens on the UI thread. `:e` and
+the other commands that name a file refresh it the same way, but wait for it, in the event loop
+(`WorkspaceRefresh.onUi`), since the command ends when the file is open. The
 folders are walked and sent by one job, so the walks never run on the thread of a change and never
 overtake each other. Every document's buffer, in a project or not, has a `BufUnload` and a `BufReadCmd` of its own
 (`core/lua/document_buffer.lua`): a script's `:edit!` gets its text and marks back at once instead of

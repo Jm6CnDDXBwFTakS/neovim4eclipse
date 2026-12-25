@@ -79,6 +79,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - In a file with both kinds of line endings (CRLF and LF), an edit no longer lands on the wrong line, and
   lines you did not change keep their line ending (until you put a `^M` into the text). `i`, `Esc` and then `4Gdd` could delete line 3 in Eclipse
   and line 4 in Neovim.
+- `:e`, `:split` and `:tabedit` of a file made outside Eclipse (`git pull`, `:!touch src/New.java`) open
+  the project's file, as `gf` does. It opened as a file without a project, and a second editor on it
+  could lose its text and fail to save. A write or `:file` into a folder made outside Eclipse (`:!mkdir
+  docs`) works at once too, no longer E212.
 
 ## [0.4.2] - 2026-12-23
 

@@ -28,6 +28,7 @@ import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.text.IDocument;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IEditorReference;
 import org.eclipse.ui.IEditorRegistry;
@@ -337,6 +338,32 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code :e}, {@code :split} and {@code :tabedit} of a file made outside Eclipse, in a folder made
+     * outside too, open the project's file, as {@code gf} does. Opened by its location, the file had
+     * no project, and after the next refresh a second editor on it had a text of its own, whose save
+     * failed once the first was closed.
+     */
+    @Test
+    void aFileMadeOutsideEclipseOpensAsTheProjectsFileByName() throws Exception {
+        Path dir = Path.of(project.getLocation().toOSString(), "pulled");
+        Files.createDirectories(dir);
+        ITextEditor from = open(createFile("a.txt", "a\n"));
+        try {
+            for (String command : new String[] { "e", "split", "tabedit" }) {
+                Files.writeString(dir.resolve(command + ".txt"), "outside\n", StandardCharsets.UTF_8);
+                page().activate(from);
+                waitForAttach(from, "a.txt");
+                runCommandLine(widgetOf(from), command + " pulled/" + command + ".txt");
+                ITextEditor opened = waitForFollowInto(command + ".txt");
+                expectText(opened, "outside\n");
+                assertEquals(project.getFile("pulled/" + command + ".txt"), opened.getEditorInput().getAdapter(IFile.class));
+            }
+        } finally {
+            closeAllBut(null);
+        }
+    }
+
+    /**
      * The same while another job holds the workspace, as a build does for as long as it runs: the
      * file's refresh waits for it, in the background, and the UI goes on meanwhile. The editor opens
      * when the job is done. (Refreshed on the UI thread, the {@code settle()} below would wait for the
@@ -363,6 +390,40 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
             release.countDown();
             ITextEditor opened = waitForFollowInto("f.txt");
             expectText(opened, "from the build\n");
+        } finally {
+            release.countDown();
+            build.join();
+            closeAllBut(null);
+        }
+    }
+
+    /**
+     * {@code :e} of such a file waits for the job, since the command ends with the file open, but the
+     * UI goes on meanwhile: a timer on the UI thread ends the job here. (With the refresh on the UI
+     * thread, the timer would not run, and the job would end by its own time limit, after it.)
+     */
+    @Test
+    void editOfAFileMadeOutsideEclipseDuringABuildWaitsWithoutHoldingUpTheUi() throws Exception {
+        Path dir = Path.of(project.getLocation().toOSString(), "built");
+        Files.createDirectories(dir);
+        Files.writeString(dir.resolve("h.txt"), "from the build\n", StandardCharsets.UTF_8);
+        open(createFile("a.txt", "a\n"));
+        CountDownLatch holding = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Job build = holdTheWorkspace(holding, release);
+        boolean[] uiWentOn = new boolean[1];
+        try {
+            build.schedule();
+            holding.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            Display.getCurrent().timerExec(300, () -> {
+                uiWentOn[0] = build.getState() == Job.RUNNING;
+                release.countDown();
+            });
+            session.inputAsync(":e built/h.txt<CR>");
+            ITextEditor opened = waitForFollowInto("h.txt");
+            expectText(opened, "from the build\n");
+            assertEquals(project.getFile("built/h.txt"), opened.getEditorInput().getAdapter(IFile.class));
+            assertTrue(uiWentOn[0], "the UI went on while the workspace was held");
         } finally {
             release.countDown();
             build.join();

@@ -6,15 +6,11 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.core.filesystem.EFS;
-import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
-import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.ui.IEditorDescriptor;
 import org.eclipse.ui.IEditorPart;
@@ -224,24 +220,12 @@ final class ProjectFileEditors {
             return null;
         }
         if (!file.exists()) {
-            refresh(file);
+            try {
+                WorkspaceRefresh.now(file);
+            } catch (CoreException e) {
+                LOG.log(Level.FINE, "Could not refresh " + file.getFullPath(), e);
+            }
         }
         return file.isAccessible() ? file : null;
-    }
-
-    /** Refreshes {@code file} and the folders above it that Eclipse does not know yet, top down. */
-    private static void refresh(IFile file) {
-        Deque<IResource> missing = new ArrayDeque<>();
-        missing.push(file);
-        for (IContainer folder = file.getParent(); folder != null && !folder.exists(); folder = folder.getParent()) {
-            missing.push(folder);
-        }
-        try {
-            for (IResource resource : missing) {
-                resource.refreshLocal(IResource.DEPTH_ZERO, null);
-            }
-        } catch (CoreException e) {
-            LOG.log(Level.FINE, "Could not refresh " + file.getFullPath(), e);
-        }
     }
 }

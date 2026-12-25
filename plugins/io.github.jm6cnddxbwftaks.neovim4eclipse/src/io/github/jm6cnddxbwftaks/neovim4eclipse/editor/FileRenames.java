@@ -84,8 +84,7 @@ final class FileRenames {
         IFile targetFile = NewFiles.workspaceFileAt(target);
         IPath targetProject = targetFile == null ? null : targetFile.getProject().getLocation();
         boolean dirty = EditorAttachManager.getInstance().workbenchPartOf(editor).isDirty();
-        boolean folderExists = targetFile != null ? targetFile.getParent().exists()
-                : target.getParent() != null && Files.isDirectory(target.getParent());
+        boolean folderExists = NewFiles.parentExists(target, targetFile);
         // Anything under the new name counts, a link too, even one pointing nowhere (not followed).
         boolean exists = Files.exists(target, LinkOption.NOFOLLOW_LINKS) || targetFile != null && targetFile.exists();
         FileRename decision = FileRename.decide(new FileRename.Facts(
@@ -104,7 +103,15 @@ final class FileRenames {
             }
             case REFUSE -> HostCommands.showError(editor, decision.message());
             case RENAME -> run(editor, renaming(file, decision.name()), EditPath.shown(target, home, folder), "renamed");
-            case MOVE -> run(editor, moving(file, targetFile, decision.name()), EditPath.shown(target, home, folder), "moved");
+            case MOVE -> {
+                try {
+                    WorkspaceRefresh.onUi(targetFile); // the folder may have been made outside Eclipse
+                } catch (CoreException e) {
+                    HostCommands.showError(editor, "file: " + e.getMessage());
+                    return;
+                }
+                run(editor, moving(file, targetFile, decision.name()), EditPath.shown(target, home, folder), "moved");
+            }
         }
     }
 

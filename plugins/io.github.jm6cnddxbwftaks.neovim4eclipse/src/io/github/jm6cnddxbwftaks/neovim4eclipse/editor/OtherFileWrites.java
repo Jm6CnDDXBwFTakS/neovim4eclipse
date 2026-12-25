@@ -189,12 +189,13 @@ final class OtherFileWrites {
         boolean created;
         IEditorInput input;
         try {
-            if (!folderExists(target, workspaceFile)) {
+            if (!NewFiles.parentExists(target, workspaceFile)) {
                 if (!createFolders) {
                     return DocumentWrite.Result.failed(NewFiles.NO_FOLDER);
                 }
-                createFolder(target, workspaceFile);
+                NewFiles.createParent(target, workspaceFile);
             }
+            WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
             created = !Files.exists(target);
             input = workspaceFile != null ? new FileEditorInput(workspaceFile)
                     : new FileStoreEditorInput(EFS.getLocalFileSystem().getStore(target.toUri()));
@@ -267,12 +268,13 @@ final class OtherFileWrites {
             if (created && !mayCreate) {
                 return DocumentWrite.Result.failed("E212: Can't open file for writing: no such file or directory");
             }
-            if (!folderExists(target, workspaceFile)) {
+            if (!NewFiles.parentExists(target, workspaceFile)) {
                 if (!createFolders) {
                     return DocumentWrite.Result.failed(NewFiles.NO_FOLDER);
                 }
-                createFolder(target, workspaceFile);
+                NewFiles.createParent(target, workspaceFile);
             }
+            WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
             byte[] bytes = encoded.bytes();
             if (workspaceFile != null) {
                 writeWorkspaceFile(workspaceFile, bytes, charset, append);
@@ -291,22 +293,6 @@ final class OtherFileWrites {
         } catch (Exception e) {
             LOG.log(Level.FINE, "Writing " + target + " for Neovim failed", e);
             return DocumentWrite.Result.failed("E212: Can't open file for writing: " + e.getMessage());
-        }
-    }
-
-    private static boolean folderExists(Path target, IFile workspaceFile) {
-        if (workspaceFile != null) {
-            return workspaceFile.getParent().exists();
-        }
-        Path parent = target.toAbsolutePath().getParent();
-        return parent == null || Files.isDirectory(parent);
-    }
-
-    private static void createFolder(Path target, IFile workspaceFile) throws Exception {
-        if (workspaceFile != null) {
-            NewFiles.createWorkspaceFolder(workspaceFile.getParent());
-        } else {
-            Files.createDirectories(target.toAbsolutePath().getParent());
         }
     }
 
