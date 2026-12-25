@@ -1252,7 +1252,7 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /**
      * Whether a left click goes to Neovim's mouse ({@link NeovimMouse}): in Neovim mode, except in
-     * insert and replace mode, where Eclipse types and so places the caret itself. On a {@code :} line it first
+     * insert and replace mode, where Eclipse places the caret itself. On a {@code :} line it first
      * abandons the line ({@link #abandonLine}). In a plug-in's float (a picker's prompt, in an
      * insert or not) the click is Neovim's too: Neovim moves out of the float first, and the click
      * lands in the editor's window, as in Normal mode.

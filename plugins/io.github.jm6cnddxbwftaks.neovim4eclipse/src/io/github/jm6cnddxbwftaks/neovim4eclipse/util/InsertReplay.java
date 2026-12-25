@@ -154,7 +154,7 @@ public final class InsertReplay {
      *   <li>the change is Neovim's own, being applied to the document ({@code applyingNeovimChange}):
      *       Neovim already has it;</li>
      *   <li>any mode but insert ({@code "i"}, {@code "ic"}, {@code "ix"}). Replace mode
-     *       ({@code "R"}) too: Eclipse inserts where Vim would overwrite, so the replay would differ;</li>
+     *       ({@code "R"}) too: Neovim types it, so it has the text;</li>
      *   <li>a Neovim-driven insert (after a block selection, while recording): Neovim already sees
      *       every key, a replay would type the text twice.</li>
      * </ul>

@@ -966,6 +966,37 @@ class KeyInputTest {
     }
 
     /**
+     * Replace mode is Neovim's from its report on, so also when no key began it (a plug-in's
+     * {@code nvim_feedkeys("R")}), and a key typed before that report was handled gives nothing back.
+     */
+    @Test
+    void replaceModeIsNeovimsToItsEnd() throws Exception {
+        report("R", false);
+
+        assertTrue(keys.isNeovimDrivenInsert(), "every key goes to Neovim, which writes over the text");
+        keys.driveFromNeovim();
+        nvim.mode = new Mode("R", false);
+        nvim.calls.clear();
+        queue("x");
+        assertFalse(nvim.calls.contains("bufferLines"), "no hand-back to Eclipse: " + nvim.calls);
+        assertTrue(keys.isNeovimDrivenInsert());
+        report("n", false);
+        assertFalse(keys.isNeovimDrivenInsert(), "over with the insert");
+    }
+
+    /** The Insert key in an insert Neovim drives for the moment: replace mode is not handed back to Eclipse. */
+    @Test
+    void aPendingHandBackDoesNotGoOffInReplaceMode() throws Exception {
+        ctrlRWaitingForARegister();
+        nvim.after.put("a", new Mode("R", false));
+
+        queue("a");
+
+        assertFalse(nvim.calls.contains("bufferLines"), "no hand-back: " + nvim.calls);
+        assertTrue(keys.isNeovimDrivenInsert());
+    }
+
+    /**
      * A hand-back pending from an insert in the text, and Neovim carried into a float meanwhile:
      * Eclipse must not start typing, as its keys would go to the document, not the float.
      */

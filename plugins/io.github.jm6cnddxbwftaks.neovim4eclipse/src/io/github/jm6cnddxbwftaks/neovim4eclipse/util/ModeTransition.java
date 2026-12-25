@@ -21,7 +21,8 @@ public enum ModeTransition {
     ENTER_INSERT,
     /**
      * Insert mode began and Neovim must type it, so every key goes to Neovim: after a blockwise
-     * selection (at Esc Vim repeats the text on every line of the block), while recording a macro
+     * selection (at Esc Vim repeats the text on every line of the block), in replace mode
+     * ({@code R}: Eclipse would insert the letters), while recording a macro
      * (the macro must contain every typed key), or in a plug-in's focused floating window (a
      * picker's prompt: its buffer is no document, so Eclipse has nothing to type it into). Sync
      * first, as for {@link #ENTER_INSERT}.
@@ -51,7 +52,8 @@ public enum ModeTransition {
         boolean wasTyping = VimModes.isTyping(modeBefore);
         boolean nowTyping = VimModes.isTyping(modeAfter);
         if (!wasTyping && nowTyping) {
-            return VimModes.isBlockVisual(modeBefore) || recording || inFocusedFloat ? ENTER_NEOVIM_INSERT : ENTER_INSERT;
+            return VimModes.isBlockVisual(modeBefore) || VimModes.isReplace(modeAfter) || recording || inFocusedFloat
+                    ? ENTER_NEOVIM_INSERT : ENTER_INSERT;
         }
         if (wasTyping && !nowTyping && neovimDrivenInsert) {
             return LEAVE_NEOVIM_INSERT;

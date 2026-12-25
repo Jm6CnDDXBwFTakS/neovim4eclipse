@@ -145,6 +145,22 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code R} writes over the text, also when typed slowly (Eclipse used to insert the letters
+     * once it had taken the insert over); Backspace brings the old letter back, {@code .} repeats.
+     */
+    @Test
+    void replaceModeWritesOverTheText() {
+        typeSlowly("ggRxyz");
+        type(widget, '\b');
+        settle();
+        expectText("xypha\nbeta\ngamma\n");
+        escape(widget);
+        waitUntil("normal mode", TIMEOUT_MS, () -> !session.isTypingMode());
+        typeSlowly("j0.");
+        expectText("xypha\nxyta\ngamma\n");
+    }
+
+    /**
      * A key typed as soon as insert mode is reported, before the editor has received Neovim's
      * buffer sync for it. Eclipse used to type it, and the sync then overwrote it.
      */

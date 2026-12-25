@@ -810,7 +810,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         return state.lastCursor();
     }
 
-    /** Insert/replace: printable keys are handled by Eclipse, not forwarded to Neovim. */
+    /** Insert/replace: printable keys are text, typed by Eclipse or by Neovim ({@link #isNeovimDrivenInsert}). */
     public boolean isTypingMode() {
         return state.isTypingMode();
     }

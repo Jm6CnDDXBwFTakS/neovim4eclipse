@@ -34,10 +34,20 @@ public final class VimModes {
         return c == 'v' || c == 'V' || c == CTRL_V;
     }
 
-    /** Insert or replace: the modes where Eclipse, not Neovim, handles typed characters. */
+    /** Insert or replace: the modes where a key is text. Eclipse types it in insert mode, Neovim in replace mode ({@link #isReplace}). */
     public static boolean isTyping(String mode) {
         char c = first(mode);
         return c == 'i' || c == 'R';
+    }
+
+    /**
+     * Replace mode ({@code R}, {@code gR}), with its completion modes. Neovim types all of it:
+     * a letter goes over the one under the cursor, and Backspace brings the old letter back, which
+     * only Neovim remembers. Not {@code r}, whose one letter Neovim waits for: it reports
+     * {@code R} then too, but no mode change.
+     */
+    public static boolean isReplace(String mode) {
+        return first(mode) == 'R';
     }
 
     /**

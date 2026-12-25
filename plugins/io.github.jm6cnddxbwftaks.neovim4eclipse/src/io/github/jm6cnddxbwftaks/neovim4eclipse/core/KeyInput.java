@@ -397,7 +397,9 @@ final class KeyInput {
 
     /**
      * Neovim reported {@code mode}, made in a plug-in's focused floating window or not
-     * ({@link #inFocusedFloat}): an insert that begins in one is Neovim's to its end. Only where it
+     * ({@link #inFocusedFloat}): an insert that begins in one is Neovim's to its end, and so is
+     * replace mode ({@code R}, {@code gR}), wherever it begins: Neovim writes each letter over the
+     * one there, and its Backspace brings the old letter back. Only where it
      * begins: an insert Eclipse already types stays Eclipse's when the current window changes during
      * it, since handing it over there would need Eclipse's typed text sent first. Called with each
      * report, before the mode is dispatched ({@link #onModeChanged}). Reader thread.
@@ -406,7 +408,7 @@ final class KeyInput {
         inFocusedFloat = focusedFloat;
         boolean began = !VimModes.isTyping(reportedMode) && VimModes.isTyping(mode);
         reportedMode = mode;
-        if (began && focusedFloat) {
+        if (began && (focusedFloat || VimModes.isReplace(mode))) {
             neovimDrivenInsert = true;
             neovimOwnsInsert = true;
             handBackPending = false;
@@ -694,11 +696,12 @@ final class KeyInput {
      * alone can tell, so it must reach Neovim. The key that ends it brings plain insert mode back,
      * and with it the hand-back. Example: {@code al}, {@code Ctrl-N} ({@code alpha}, mode
      * {@code ic}), {@code Ctrl-N} ({@code alphabet}), {@code (}: Neovim inserts the bracket, its
-     * mode is {@code i}, Eclipse types the next key.
+     * mode is {@code i}, Eclipse types the next key. Nor in replace mode (the Insert key, typed while
+     * Neovim drives), which only Neovim types.
      */
     private boolean mayHandBack() {
         return handBackPending && neovimDrivenInsert && !neovimOwnsInsert && !inFocusedFloat && state.isTypingMode()
-                && !VimModes.isCompleting(state.mode()) && completionsQueued.get() == 0
+                && !VimModes.isCompleting(state.mode()) && !VimModes.isReplace(state.mode()) && completionsQueued.get() == 0
                 && status.recordingRegister().isEmpty();
     }
 

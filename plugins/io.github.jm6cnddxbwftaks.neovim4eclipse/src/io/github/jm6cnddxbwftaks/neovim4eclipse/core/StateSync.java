@@ -188,7 +188,7 @@ final class StateSync {
         return mode;
     }
 
-    /** Insert/replace: printable keys are handled by Eclipse, not forwarded to Neovim. */
+    /** Insert/replace: printable keys are text. Who types it is {@link KeyInput}'s (Eclipse, but not in replace mode, say). */
     boolean isTypingMode() {
         return VimModes.isTyping(mode);
     }
@@ -218,7 +218,7 @@ final class StateSync {
     /**
      * Records the mode; a start or end of a typing mode begins a new {@link #typingGeneration}.
      * Example: {@code "n"} to {@code "i"} does, {@code "i"} to {@code "R"} (the Insert key) does not,
-     * so a replace that follows an insert keeps Eclipse typing.
+     * since the insert goes on: a replace that follows an insert Eclipse types keeps Eclipse typing.
      */
     private synchronized void setMode(String newMode) {
         if (VimModes.isTyping(newMode) != VimModes.isTyping(mode)) {

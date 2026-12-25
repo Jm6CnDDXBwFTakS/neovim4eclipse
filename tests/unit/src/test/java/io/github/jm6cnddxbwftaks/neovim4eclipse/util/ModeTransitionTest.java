@@ -26,7 +26,6 @@ class ModeTransitionTest {
     @Test
     void enteringInsertFromNormalOrVisualIsTypedByEclipse() {
         assertEquals(ENTER_INSERT, after("n", "i", "o"));
-        assertEquals(ENTER_INSERT, after("n", "R", "R"));
         assertEquals(ENTER_INSERT, after("v", "i", "c"));
         assertEquals(ENTER_INSERT, after("no", "i", "w")); // cw: the motion ends operator-pending
     }
@@ -35,6 +34,15 @@ class ModeTransitionTest {
     void enteringInsertFromABlockSelectionIsTypedByNeovim() {
         assertEquals(ENTER_NEOVIM_INSERT, after(BLOCK, "i", "I"));
         assertEquals(ENTER_NEOVIM_INSERT, after(BLOCK, "i", "A"));
+    }
+
+    /** {@code R}, {@code gR}: Neovim writes over the old letters, and Backspace brings them back. */
+    @Test
+    void replaceModeIsTypedByNeovim() {
+        assertEquals(ENTER_NEOVIM_INSERT, after("n", "R", "R"));
+        assertEquals(ENTER_NEOVIM_INSERT, after("n", "Rv", "R")); // gR
+        assertEquals(ENTER_NEOVIM_INSERT, after("niI", "R", "R")); // i, Ctrl-O, R
+        assertEquals(LEAVE_NEOVIM_INSERT, ModeTransition.after("R", "n", true, false, false, "<Esc>"));
     }
 
     @Test

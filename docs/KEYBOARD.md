@@ -10,7 +10,7 @@ bindings, contexts, the order in which Eclipse looks at a key) see
 | Situation | Keys go to |
 |-----------|------------|
 | Normal, visual and operator-pending mode | Neovim, except the `Ctrl` keys left to Eclipse (below) |
-| Insert and replace mode | Eclipse, which types the text; `Esc` hands control back to Neovim. The `Ctrl` letters ticked for insert mode (`Ctrl+W`, `Ctrl+U`, ...) go to Neovim after the typed text (below) |
+| Insert mode (in replace mode, `R`, Neovim gets every key) | Eclipse, which types the text; `Esc` hands control back to Neovim. The `Ctrl` letters ticked for insert mode (`Ctrl+W`, `Ctrl+U`, ...) go to Neovim after the typed text (below) |
 | Insert mode started from blockwise visual (`Ctrl+V` then `I`, `A`, `c`), or while recording a macro | Neovim, so it sees every key; the `Ctrl` letters ticked for insert mode too, also ones Eclipse binds (the Java editor's `Ctrl+O`) |
 | The rest of an insert after a completion key (`Ctrl-N`, `Ctrl-P`, `Ctrl-X ...`) that an Insert-mode mapping takes (a completion plug-in's, as nvim-cmp's or blink.cmp's) | Neovim, to `Esc`, so the plug-in's menu follows the typing and its match lands before the next letter; the `Ctrl` letters ticked for insert mode too, as while recording (docs/USER_GUIDE.md, "Completion") |
 | Keys typed within milliseconds of entering insert mode, or of a `Ctrl` key Neovim handles there, before Eclipse has Neovim's text | Neovim, so nothing is lost; then Eclipse types again |

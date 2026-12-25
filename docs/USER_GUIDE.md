@@ -1283,8 +1283,9 @@ and split the undo: `3ihi`, `<Left>`, `x`, `Esc` in a terminal gives `hxi` once.
 This applies when the insert was a plain insertion at one spot. It is **not** recorded (the text stays
 correct, but `.` repeats only the command without the text, and a count copies none of it) when you
 delete text before the insertion point, edit in two places in one insert, or paste more than 1000
-characters. Replace mode (`R`) is also not repeated by Neovim in this mode. Your insert-mode mappings and abbreviations
-are kept: the re-typing applies none of them (a `jk` mapped to `Esc` cannot end it half way), and they
+characters. In Replace mode (`R`, `gR`) Neovim gets every key itself, since it writes over the old letters and
+`Backspace` brings them back: a count and `.` work as in a terminal, and Eclipse's content assist and automatic
+brackets take no part. Your insert-mode mappings and abbreviations are kept: the re-typing applies none of them (a `jk` mapped to `Esc` cannot end it half way), and they
 work wherever Neovim reads the keys itself, as in a block-visual `I` or for the `Ctrl` keys ticked for
 insert mode. While Eclipse types, they do not apply: Eclipse inserts what you type.
 

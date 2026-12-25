@@ -122,7 +122,7 @@ Every feature is described in [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 | Eclipse is responsible for | Neovim is responsible for |
 |----------------------------|---------------------------|
 | Displaying text, caret, visual selection, status line | Motions, text objects, operators, macros, marks, registers, counts, undo |
-| Typing in **insert/replace** mode (so content assist and IME keep working) | Everything in normal / visual / operator-pending mode, the mouse included (see [Mouse](docs/USER_GUIDE.md#mouse)) |
+| Typing in **insert** mode (so content assist and IME keep working) | Typing in replace mode (`R`), everything in normal / visual / operator-pending mode, the mouse included (see [Mouse](docs/USER_GUIDE.md#mouse)) |
 | File and tab commands: `:w` `:wa` `:q` `:qa` `:wq` `:x` `:xa` `ZZ` `ZQ`, `:bd`, `:restart` `ZR`, `:e file`, `:e!`, `:enew`, `:tabn` `:tabp`, `gt` `gT` | All other `:` commands, e.g. `:%s/a/b/g` |
 | Vim's windows as editors: `:split`, `:vsplit` and `Ctrl-W s` put an editor beside this one, in an editor stack of its own; `Ctrl-W h/j/k/l` move between them, `Ctrl-W +` sizes them, `:only` gathers them again (see [Splits](docs/USER_GUIDE.md#splits-split-vsplit-ctrl-w)) | Where a split goes (`'splitbelow'`, `'splitright'`), which file it shows, the counts |
 | `gd` and `Ctrl-]` (Open Declaration), `K` (hover information), and Neovim's language keys `grn` (Rename), `gra` (Quick Fix), `grr` (References), `gri` (Open Implementation), `grt` (Open Declared Type), `gO` (Quick Outline), through the editor's own commands (see [docs/KEYBOARD.md](docs/KEYBOARD.md)) | Counts and the `g` prefix of those keys |

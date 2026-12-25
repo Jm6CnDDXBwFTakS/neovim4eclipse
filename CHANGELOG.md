@@ -100,6 +100,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   change, unsaved.
 - `:wqa` keeps everything open, with E162, when an editor's save failed without a message, as the
   plug-in manifest editor's can. That editor closed, and its changes were lost.
+- `R` and `gR` write over the text however slowly you type. After a short pause the letters were
+  inserted. `Backspace`, a count and `.` work as in Vim. Neovim types there, so content assist and
+  automatic brackets do not.
 
 ## [0.4.2] - 2026-12-23
 

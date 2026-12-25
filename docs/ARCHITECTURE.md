@@ -93,8 +93,8 @@ dropped (`NotificationBridge.onBufLines`): it is `'inccommand'`'s preview of `:s
 screen and not the buffer, and Neovim sends nothing when the preview ends, so applied it would stay
 in Eclipse's document after Esc.
 
-In **insert/replace mode Eclipse inserts the characters itself** (no flicker, content assist and IME
-keep working). On `Esc` the document is pushed to Neovim (`BufferSynchronizer.pushDocumentToNeovim`)
+In **insert mode Eclipse inserts the characters itself** (no flicker, content assist and IME
+keep working); in replace mode (`R`) Neovim does. On `Esc` the document is pushed to Neovim (`BufferSynchronizer.pushDocumentToNeovim`)
 and *then* `<Esc>` is sent. A push replaces only the lines that differ (`LuaScripts.SET_LINES_MARKED`), so it adds no
 undo step when nothing changed and keeps the marks of untouched lines. A few keys (`p P x X s ~ . u <C-r>`) and every `:` command are followed by
 a full re-sync instead of trusting line events alone (`NvimKeys.isBufferMutating`).
@@ -1660,7 +1660,8 @@ the same handshake hands typing back to Eclipse (`KeyInput.handBackToEclipse`); 
 the editor applies the sync if a key was queued meanwhile, and the next key tries again. `KeyRouter.route`
 asks for the mode once per key: the report of an insert arrives on another thread, and a key that was a
 Normal-mode key at one check and Eclipse's to type at the next would skip this rule. An insert from
-blockwise visual, while recording, or begun in a plug-in's focused floating window (a picker's
+blockwise visual, in replace mode (`R`, `gR`: a letter goes over the one there, and Backspace brings that
+back, which only Neovim remembers), while recording, or begun in a plug-in's focused floating window (a picker's
 prompt, whose buffer is no document) stays Neovim's to Esc, or until leaving the editor moves
 Neovim out of the float. No insert runs with Neovim 0.13's multiple cursors (`:help multicursor`,
 not supported): `setup.lua` clears them in `InsertEnter`, the one place every insert passes,
