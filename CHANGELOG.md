@@ -115,6 +115,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   written into a hidden folder inside the project, and the editor then showed an empty file.
 - `:w! out.txt` over a linked file that is open in another editor is refused (E139), also by a second
   link to the same file. `:e` of a link to a device or a pipe says that it is not a file.
+- `:w ++p` of a file in a linked folder no longer leaves empty folders in the project.
 
 ### Security
 

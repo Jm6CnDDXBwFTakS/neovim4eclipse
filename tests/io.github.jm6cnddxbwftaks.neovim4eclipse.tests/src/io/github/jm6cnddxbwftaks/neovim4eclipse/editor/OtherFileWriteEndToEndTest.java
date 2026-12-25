@@ -971,6 +971,72 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * Neovim's {@code ++p} makes the folders of the name it was given, so for a linked folder {@code ext}
+     * a real {@code ext/sub} in the project, which Eclipse hides: they go again, after a refused write
+     * too. Not one that holds something.
+     */
+    @Test
+    void plusPlusPLeavesNoFoldersUnderALinkedFoldersName(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Files.writeString(dir.resolve("there.txt"), "precious\n");
+        project.getFolder("ext").createLink(IPath.fromOSString(dir.toString()), IResource.NONE, null);
+        Path hidden = project.getLocation().toPath().resolve("ext");
+        try {
+            runCommandLine(widget, "w ++p ext/a/b/new.txt");
+            waitUntil("the file", TIMEOUT_MS, () -> "alpha\nbeta\ngamma\n".equals(textOf(dir.resolve("a/b/new.txt"))),
+                    () -> ": " + errmsg());
+            settle();
+            assertFalse(Files.exists(hidden), "after the copy");
+            expectRefused(widget, "w ++p ext/there.txt", NewFiles.FILE_EXISTS);
+            assertFalse(Files.exists(hidden), "after a refused one");
+
+            Path kept = Files.writeString(Files.createDirectories(hidden.resolve("a")).resolve("mine.txt"), "mine\n");
+            runCommandLine(widget, "w ++p ext/a/c/new.txt");
+            waitUntil("the second file", TIMEOUT_MS, () -> Files.exists(dir.resolve("a/c/new.txt")), () -> ": " + errmsg());
+            settle();
+            assertFalse(Files.exists(hidden.resolve("a/c")), "the empty one");
+            assertEquals("mine\n", textOf(kept));
+        } finally {
+            leave(dir);
+        }
+    }
+
+    /**
+     * The same where the project's folder has a symbolic link of the linked folder's name, or above it:
+     * the link and the empty folder behind it stay. Skipped where symbolic links cannot be made.
+     */
+    @Test
+    void aSymbolicLinkUnderALinkedFoldersNameIsNotRemoved(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path linked = Files.createDirectory(dir.resolve("linked"));
+        Path other = Files.createDirectory(dir.resolve("other"));
+        Path hidden = project.getLocation().toPath().resolve("ext");
+        try {
+            Files.createSymbolicLink(hidden, other);
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "cannot make a symbolic link here: " + e);
+        }
+        try {
+            Files.createDirectory(other.resolve("a"));
+            project.getFolder("ext").createLink(IPath.fromOSString(linked.toString()), IResource.NONE, null);
+            WritePlace.removeHiddenFolders(project.getFile("ext/a/new.txt"));
+            assertTrue(Files.isSymbolicLink(hidden) && Files.isDirectory(other.resolve("a")));
+
+            project.getFolder("ext").delete(IResource.NONE, null);
+            project.refreshLocal(IResource.DEPTH_INFINITE, null);
+            Files.delete(other.resolve("a")); // the workspace takes no link over a folder it knows
+            project.getFolder("ext").refreshLocal(IResource.DEPTH_INFINITE, null);
+            project.getFolder("ext/a").createLink(IPath.fromOSString(linked.toString()), IResource.NONE, null);
+            Files.createDirectory(other.resolve("a"));
+            WritePlace.removeHiddenFolders(project.getFile("ext/a/new.txt"));
+            assertTrue(Files.isDirectory(other.resolve("a")), "outside the project");
+        } finally {
+            Files.deleteIfExists(hidden);
+            leave(dir);
+        }
+    }
+
     private void link(String name, Path target) throws Exception {
         project.getFile(name).createLink(IPath.fromOSString(target.toString()), IResource.ALLOW_MISSING_LOCAL, null);
     }

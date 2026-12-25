@@ -182,9 +182,10 @@ location, a new file never meets it, so no workaround is needed
    `!` writes there. A new file in a linked *folder* needs no `!`, as in a folder that is a symbolic link.
    Its editor too opens on the real place: under its name in the project the write would make a real
    folder there, which Eclipse hides behind the link.
-   One trace is left: Neovim's own `++p` makes the folder of the buffer's *name* before the plug-in is
-   asked, so `:w ++p` of `ext/sub/a.txt` can leave an empty `ext` in the project's folder. The file is
-   in the right place.
+   Neovim's own `++p` makes the folder of the *name* before the plug-in is asked, so for `:w ++p` of
+   `ext/sub/a.txt` a real `ext/sub` in the project's folder, which Eclipse hides behind the link. Once Eclipse
+   has written or refused the file, those folders go again (`WritePlace.removeHiddenFolders`): only under a
+   linked folder's name, only empty ones, and only where no symbolic link or junction is part of the way.
    A file named by its real place is no link: the user named the place that is written.
 
 ## 4. Writing (`:w`, `:wq`, `:x`, `ZZ`, `:wa`)

@@ -1079,6 +1079,30 @@ public final class EditorAttachManager {
      * another file goes to {@link OtherFileWrites} instead. UI thread.
      */
     private DocumentWrite.Result saveOnUi(DocumentBuffer buffer, DocumentWrite.Request request) {
+        if (!request.createFolders()) {
+            return write(buffer, request);
+        }
+        // Looked up before the write, which may give the buffer another name (NewFiles.write).
+        IFile named = workspaceFileNamed(request.kind() == DocumentWrite.Kind.OWN ? buffer.name() : request.target());
+        try {
+            return write(buffer, request);
+        } finally {
+            // Also after a refused write: Neovim's ++p has made the folders before it asked.
+            WritePlace.removeHiddenFolders(named);
+        }
+    }
+
+    /** The workspace file of a name Neovim gave, or {@code null}; also for one the file system cannot hold. */
+    private static IFile workspaceFileNamed(String name) {
+        try {
+            return NewFiles.workspaceFileAt(Path.of(name));
+        } catch (InvalidPathException e) {
+            return null;
+        }
+    }
+
+    /** {@link #saveOnUi} without the folders {@code ++p} leaves behind. */
+    private DocumentWrite.Result write(DocumentBuffer buffer, DocumentWrite.Request request) {
         Optional<EditorBuffers.Showing<IDocument, IEditorPart>> showing;
         synchronized (this) {
             NeovimSession session = followedSession;

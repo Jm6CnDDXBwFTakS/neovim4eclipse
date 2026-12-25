@@ -3,9 +3,14 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
+import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.IPath;
@@ -47,6 +52,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
  * @param linkedFile    whether the file itself is one of Eclipse's links, to another place than {@code named}
  */
 record WritePlace(IFile workspaceFile, Path named, Path onDisk, boolean linkedFile) {
+
+    private static final Logger LOG = Logger.getLogger(WritePlace.class.getName());
 
     /** Where a write to {@code named} goes. Example: {@code /ws/proj/out.txt} above gives {@code x.txt}'s path. */
     static WritePlace of(Path named) {
@@ -125,6 +132,41 @@ record WritePlace(IFile workspaceFile, Path named, Path onDisk, boolean linkedFi
         }
         WritePlace place = of(file);
         return place.isElsewhere() ? EditPath.whyNotOpened(place.onDisk(), shown) : null;
+    }
+
+    /**
+     * Removes the empty folders that Neovim's {@code ++p} made in the project for {@code file}, a file in
+     * a linked folder. Neovim makes the folders of the path as named before it asks Eclipse to write:
+     * for {@code :w ++p ext/sub/a.txt}, with {@code ext} linked to {@code /home/you/notes}, that is a
+     * real {@code /ws/proj/ext/sub}, which Eclipse hides behind the link and never writes to.
+     *
+     * <p>Nothing is lost: only folders under a linked folder's name go, and only empty ones
+     * ({@link Files#delete} fails on any other). And only one that really is at that place in the project
+     * ({@link Path#toRealPath}): where a symbolic link or a Windows junction is part of the way, the
+     * folder behind it, or the link itself, would be deleted, perhaps outside the project.
+     *
+     * @param file the workspace file written, or {@code null} for one outside the workspace
+     */
+    static void removeHiddenFolders(IFile file) {
+        IPath location = file == null ? null : file.getProject().getLocation();
+        if (location == null) {
+            return;
+        }
+        try {
+            Path project = location.toPath().toRealPath();
+            // The deepest folder first, up to the linked one.
+            for (IContainer folder = file.getParent(); folder.isLinked(IResource.CHECK_ANCESTORS); folder = folder.getParent()) {
+                Path hidden = project.resolve(folder.getProjectRelativePath().toOSString());
+                if (Files.exists(hidden, LinkOption.NOFOLLOW_LINKS)) {
+                    if (!hidden.toRealPath().equals(hidden)) {
+                        return;
+                    }
+                    Files.delete(hidden);
+                }
+            }
+        } catch (IOException e) {
+            LOG.log(Level.FINE, "Folders left in the project, hidden by a linked folder above " + file, e); // not empty, say
+        }
     }
 
     /**
