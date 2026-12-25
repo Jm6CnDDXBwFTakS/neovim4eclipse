@@ -259,7 +259,7 @@ final class NewFiles {
      * system, and a new file in a linked folder: under its name in the project it would be written
      * into a real folder made there, hidden behind the link.
      *
-     * @param name the name as typed after {@code :e}, for the message
+     * @param name the name for the message ({@link EditPath#shown})
      */
     static void open(IWorkbenchPage page, Path path, String name) {
         open(page, path, name, IWorkbenchPage.MATCH_INPUT);

@@ -30,8 +30,9 @@ The experiments (section 2) used Neovim 0.12.4 on Windows 11, and the plug-in's 
   meaning the current file's folder only. That search came from a time when Neovim's working folder
   was wherever Eclipse had started; with `:lcd` it made `:e name` and `:w name` mean different files.
 - **`:e name` of a file that does not exist** opens an empty editor for it. The status line shows
-  `"name" [New]`, as Vim does, with the name as typed (`"sub/new.txt" [New]`). A path that is a
-  folder gives `"name" is a directory`.
+  `"name" [New]`, as Vim does, with the name as Neovim shows one in its messages (`EditPath.shown`), whatever was typed:
+  relative to the window's folder inside it (`"sub/new.txt" [New]`; `sub\new.txt` on Windows), else
+  with `~` for the home directory, else in full. A path that is a folder gives `"name" is a directory`.
 - **`../` is not limited to the project.** Eclipse opens files anywhere, as outside files without
   project features.
 - **Nothing is on disk until a write.** Closing the editor without writing (`:q!`, `ZQ`, the tab's
