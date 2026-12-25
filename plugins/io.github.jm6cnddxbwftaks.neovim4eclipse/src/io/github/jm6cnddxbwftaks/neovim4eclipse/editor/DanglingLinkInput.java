@@ -9,6 +9,8 @@ import org.eclipse.core.filesystem.EFS;
 import org.eclipse.ui.IPersistableElement;
 import org.eclipse.ui.ide.FileStoreEditorInput;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
+
 /**
  * The input of a new file's editor whose file is a dangling symbolic link ({@link DanglingLinks}), or
  * one of Eclipse's own links to a file that does not exist ({@link WritePlace}):
@@ -42,17 +44,39 @@ final class DanglingLinkInput extends FileStoreEditorInput {
     private final Path link;
 
     /**
+     * The target as it was when the editor opened, its links followed then ({@link FilePaths#canonical}).
+     * Kept as text: followed again later, it would lead where a link put at the target since leads.
+     */
+    private final String opened;
+
+    /**
      * @param link   the dangling link, as opened ({@code /ws/proj/notes.local})
      * @param target its missing target, {@link WritePlace#created}
      */
     DanglingLinkInput(Path link, Path target) {
         super(EFS.getLocalFileSystem().getStore(target.toUri()));
         this.link = link;
+        this.opened = canonical(target);
     }
 
     /** The link the editor was opened on. */
     Path link() {
         return link;
+    }
+
+    /**
+     * Whether the link still leads to the file this editor writes. Not once the link was deleted or
+     * leads elsewhere, as after a {@code git pull} that changed {@code .project}: the name is another
+     * file then, and a save of this input would write the old target.
+     *
+     * @param place where a write to {@link #link} goes now
+     */
+    boolean isOn(WritePlace place) {
+        return !place.isOffThisDisk() && opened.equals(canonical(place.created()));
+    }
+
+    private static String canonical(Path path) {
+        return FilePaths.canonical(path.toString(), FilePaths.Platform.current());
     }
 
     /** The link's name, the one the user typed: {@code notes.local}, not {@code gone.txt}. */

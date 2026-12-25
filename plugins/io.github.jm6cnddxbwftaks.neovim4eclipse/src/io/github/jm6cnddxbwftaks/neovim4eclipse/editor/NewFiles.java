@@ -207,7 +207,9 @@ final class NewFiles {
     /**
      * The editor's file when it does not exist: a workspace file, or a local file opened from
      * outside the workspace. {@code null} when it exists, or when the editor has no file (an untitled
-     * document, which keeps Eclipse's Save As).
+     * document, which keeps Eclipse's Save As). A file that exists where the editor's name leads now, but
+     * is not the one the editor was opened on (its link was changed), counts as missing too: {@link #write}
+     * decides about it.
      */
     static Missing missingFileOf(ITextEditor editor) {
         IEditorInput input = editor.getEditorInput();
@@ -219,7 +221,8 @@ final class NewFiles {
             // (inside the workspace, the editor has switched to the workspace file). Asked where Eclipse
             // writes: a real file can hide under the name of an Eclipse link.
             WritePlace place = WritePlace.of(linked.link());
-            return place.exists() ? null : Missing.at(place);
+            // A file there is the editor's own only while the link leads to the editor's target.
+            return place.exists() && linked.isOn(place) ? null : Missing.at(place);
         }
         IFile file = input.getAdapter(IFile.class);
         if (file != null) {
@@ -481,6 +484,9 @@ final class NewFiles {
             // missing folder, E212): Eclipse closes an unchanged editor when it finds its file gone.
             EclipseFileCommands.markChanged(text);
         }
+        if (leadsElsewhere(editor.getEditorInput(), missing.place())) {
+            return writeWhereTheNameLeadsNow(editor, part, missing.place(), createFolders, throughLink);
+        }
         String refusal = throughLink ? null : missing.place().refusal(editor.getEditorInput().getName());
         if (refusal != null) {
             return DocumentWrite.Result.failed(refusal);
@@ -525,6 +531,56 @@ final class NewFiles {
             LOG.log(Level.WARNING, "Could not create " + missing.path(), e);
             return DocumentWrite.Result.failed("E212: Can't open file for writing: " + e.getMessage());
         }
+    }
+
+    /**
+     * Whether a new file's name leads to another file than the one its editor would write: the link it was
+     * opened on was deleted or changed since, or its name became one of Eclipse's links, as by a
+     * {@code git pull} that changed {@code .project}.
+     *
+     * @param place where the name leads now
+     */
+    private static boolean leadsElsewhere(IEditorInput input, WritePlace place) {
+        return input instanceof DanglingLinkInput linked ? !linked.isOn(place)
+                : input instanceof FileStoreEditorInput && place.isElsewhere();
+    }
+
+    /**
+     * The first write of such an editor ({@link #leadsElsewhere}). Vim knows a buffer by its name and
+     * writes where the name leads at the time of the {@code :w}. The editor's own save would write the
+     * place it was opened on, which the name no longer means, and then report on, or load, another file.
+     *
+     * <p>Two answers, told apart by one check, whether the name is a link now:
+     * <ul>
+     *   <li>No: it is a plain file's name, which the user typed and sees. The editor is saved as that
+     *       file and moves there ({@link OtherFileWrites#saveAs}); a file that is there needs
+     *       {@code !}. Example: {@code :e out.txt}, a link to {@code /home/you/notes/x.txt}; a pull
+     *       takes the link away and brings a real {@code out.txt}. {@code :w} is refused (E13),
+     *       {@code :w!} writes the project's {@code out.txt}, and {@code x.txt} is never made.</li>
+     *   <li>Yes: refused, with {@code !} too. The user saw where the old link led (the {@code [New]}
+     *       message) and gave the {@code !} for that place, not for the one a pull put there. The
+     *       message names the new one.</li>
+     * </ul>
+     * Also refused is an editor that cannot move: a page of a multi-page editor, or one of two editors
+     * on the document.
+     */
+    private static DocumentWrite.Result writeWhereTheNameLeadsNow(ITextEditor editor, IEditorPart part,
+            WritePlace place, boolean createFolders, boolean throughLink) {
+        String name = editor.getEditorInput().getName();
+        boolean aLink = place.isElsewhere() || Files.isSymbolicLink(place.named());
+        if (aLink || part != editor || EditorAttachManager.getInstance().isShownInAnotherEditor(editor)) {
+            return DocumentWrite.Result.failed("E212: Can't open file for writing: \"" + name + "\" leads to "
+                    + place.shownPlace() + " since it was opened; write it under another name (:w name)");
+        }
+        if (!throughLink && place.exists()) {
+            return DocumentWrite.Result.failed(FILE_EXISTS);
+        }
+        DocumentWrite.Result result = OtherFileWrites.saveAs(editor, place.named(), createFolders, throughLink);
+        if (!result.ok()) {
+            return result;
+        }
+        HostCommands.showMessage(editor, result.message(), false);
+        return DocumentWrite.Result.saved("");
     }
 
     /**

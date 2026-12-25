@@ -87,7 +87,31 @@ record WritePlace(IFile workspaceFile, Path named, Path onDisk, boolean linkedFi
 
     /** Whether the write goes to another place than the one named. */
     boolean isElsewhere() {
-        return !onDisk.equals(named);
+        return !onDisk.equals(named) || isOffThisDisk();
+    }
+
+    /**
+     * Whether the file is behind an Eclipse link that leads to no place on this computer's disk: to a
+     * server, or by a path variable this Eclipse does not have ({@code TEAM_NOTES/x.txt},
+     * <i>Preferences › Linked Resources</i>), as a shared {@code .project} may.
+     */
+    boolean isOffThisDisk() {
+        return workspaceFile != null && workspaceFile.isLinked(IResource.CHECK_ANCESTORS)
+                && workspaceFile.getLocation() == null;
+    }
+
+    /**
+     * Whether that link leads nowhere, for a path variable that is not defined. Eclipse writes such a
+     * file without an error, and the text is gone.
+     */
+    boolean leadsNowhere() {
+        return isOffThisDisk() && (workspaceFile.getLocationURI() == null || !workspaceFile.getLocationURI().isAbsolute());
+    }
+
+    /** The place for a message: a path, or for a link off this disk what the link says. */
+    String shownPlace() {
+        return isOffThisDisk() ? String.valueOf(workspaceFile.getRawLocationURI())
+                : FilePaths.resolved(created()).toString();
     }
 
     /**
@@ -96,8 +120,7 @@ record WritePlace(IFile workspaceFile, Path named, Path onDisk, boolean linkedFi
      * {@code !}, whether its target is there or not.
      */
     boolean exists() {
-        return Files.exists(onDisk)
-                || workspaceFile != null && workspaceFile.isLinked() && workspaceFile.getLocation() == null;
+        return Files.exists(onDisk) || workspaceFile != null && workspaceFile.isLinked() && isOffThisDisk();
     }
 
     /**

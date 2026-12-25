@@ -38,6 +38,8 @@
 --   file it writes (`:help cpo-F`, which Neovim does not apply to an `acwrite` buffer). Renamed so,
 --   the buffer is `[Not edited]` until its next write, which works as usual. Eclipse alone decides
 --   copy or save as (`editor/OtherFileWrites.copyOrSaveAs`); the hook only follows the answer.
+--   One more is no copy: the editor's own file under a name Neovim cannot tell is its (an Eclipse
+--   link, OtherFileWrites.isOwnByAnotherName). Eclipse saves it, and 'modified' follows its dirty flag.
 --   Should the rename fail (a loaded buffer has the name), the buffer keeps its name and file, so a
 --   later `:w` is the editor's own save.
 -- - The buffer's new name after `:saveas new.txt`, which renames the buffer and then writes it:

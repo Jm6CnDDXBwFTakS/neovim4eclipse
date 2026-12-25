@@ -33,6 +33,7 @@ import org.eclipse.ui.texteditor.IDocumentProvider;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentWrite;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TextEncoding;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TextLines;
@@ -181,7 +182,7 @@ final class OtherFileWrites {
     static DocumentWrite.Result saveAs(ITextEditor editor, Path target, boolean createFolders, boolean throughLink) {
         String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
         WritePlace place = WritePlace.of(target);
-        String refusal = throughLink ? null : refusal(place, name, false);
+        String refusal = whyNotWritten(place, name, false, throughLink);
         if (refusal != null) {
             return DocumentWrite.Result.failed(refusal);
         }
@@ -262,11 +263,13 @@ final class OtherFileWrites {
             boolean mayCreate, boolean createFolders, boolean throughLink) {
         String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
         WritePlace place = WritePlace.of(target);
-        String refusal = throughLink ? null : refusal(place, name, append);
+        String refusal = whyNotWritten(place, name, append, throughLink);
         if (refusal != null) {
             return DocumentWrite.Result.failed(refusal);
         }
-        IFile workspaceFile = place.workspaceFile();
+        // A device or a pipe named by its own path goes straight to disk, although a project links to it:
+        // the workspace would first read the old text for its Local History, and that read may never end.
+        IFile workspaceFile = EditPath.whyNotOpened(place.onDisk(), name) == null ? place.workspaceFile() : null;
         ITextFileBuffer open = openBufferOf(place);
         if (open != null && place.isElsewhere()) {
             // Neovim gives this error itself, but for a file it knows by the name written: not for one
@@ -319,6 +322,26 @@ final class OtherFileWrites {
     }
 
     /**
+     * Why a write to {@code place} is refused before anything is asked of the file, or {@code null}. With
+     * {@code !} too, a name in a project that leads to a device or a pipe
+     * ({@link EditPath#whyNotOpened}): Eclipse reads the old text before it writes, on the UI thread, and a
+     * read of a pipe or of {@code /dev/zero} never ends. A cloned project can bring such a link along. A
+     * place outside the projects is the user's own words: {@code :w! /dev/null} is written as in Vim.
+     * Nor is a link that leads nowhere ({@link WritePlace#leadsNowhere}).
+     */
+    private static String whyNotWritten(WritePlace place, String shown, boolean append, boolean bang) {
+        IFile file = place.workspaceFile();
+        // Not elsewhere, yet behind an Eclipse link: named by its real place, so outside the project.
+        boolean byANameInAProject = place.isElsewhere() || file != null && !file.isLinked(IResource.CHECK_ANCESTORS);
+        if (place.leadsNowhere()) {
+            return "E212: Can't open file for writing: \"" + shown + "\" is a link to " + place.shownPlace()
+                    + ", which Eclipse cannot resolve";
+        }
+        String notAFile = byANameInAProject ? EditPath.whyNotOpened(place.onDisk(), shown) : null;
+        return notAFile != null ? notAFile : bang ? null : refusal(place, shown, append);
+    }
+
+    /**
      * Why a write without {@code !} to {@code place} is refused, or {@code null}: it is a link to a
      * missing file, or the file is there and Neovim could not see it (E13), since Neovim looks at the
      * path as named. What Neovim could see it has decided itself, by {@code 'writeany'} too. An append
@@ -356,11 +379,39 @@ final class OtherFileWrites {
      * path, by another Eclipse link to the file, or by a symbolic link to it or to a folder above it.
      */
     private static ITextFileBuffer openBufferOf(WritePlace place) {
+        return openBuffersOf(place).findFirst().orElse(null);
+    }
+
+    /** All of them: two Eclipse links to one file, open in two editors, have a buffer each. */
+    private static Stream<ITextFileBuffer> openBuffersOf(WritePlace place) {
         ITextFileBufferManager manager = FileBuffers.getTextFileBufferManager();
         // The first are those of workspace files and paths, the second those of files outside the workspace.
         return Stream.of(manager.getFileBuffers(), manager.getFileStoreFileBuffers()).flatMap(Arrays::stream)
                 .filter(ITextFileBuffer.class::isInstance).map(ITextFileBuffer.class::cast)
-                .filter(buffer -> isAt(buffer, place)).findFirst().orElse(null);
+                .filter(buffer -> isAt(buffer, place));
+    }
+
+    /**
+     * Whether {@code target} is {@code editor}'s own file under another name, which Neovim takes for
+     * another file's. Neovim knows the buffer by one name, and an Eclipse link is not on the disk. Two
+     * examples with {@code out.txt}, a link to {@code /home/you/notes/x.txt}: the buffer of an existing
+     * file has the real name, so {@code :w out.txt} is such a write; that of a new one has the link's, so
+     * {@code :w /home/you/notes/x.txt} is.
+     *
+     * <p>Two things must hold. The editor's document is the one Eclipse has open on the file at
+     * {@code target} (another editor's document on the same file is not its own). And the editor's own
+     * name still leads there: a save writes where that name leads, so after a link was changed
+     * ({@link NewFiles#write}) it would write a file that {@code target} does not name.
+     */
+    static boolean isOwnByAnotherName(ITextEditor editor, Path target) {
+        IDocument document = documentOf(editor);
+        Path own = EditorAttachManager.fileOf(editor.getEditorInput());
+        if (document == null || own == null) {
+            return false;
+        }
+        WritePlace place = WritePlace.of(target);
+        return openBuffersOf(place).anyMatch(buffer -> buffer.getDocument() == document)
+                && FilePaths.same(WritePlace.of(own).created(), place.created());
     }
 
     private static boolean isAt(ITextFileBuffer buffer, WritePlace place) {

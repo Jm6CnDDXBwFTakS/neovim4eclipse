@@ -1126,6 +1126,15 @@ public final class EditorAttachManager {
                 // file it cannot open, not "Eclipse could not save" the editor's own file.
                 return DocumentWrite.Result.failed("E212: Can't open file for writing: " + request.target());
             }
+            if (OtherFileWrites.isOwnByAnotherName(text, target)) {
+                return switch (request.kind()) {
+                    case COPY -> saveOwnFile(part, text, request);
+                    // As Neovim's hook answers for the file's own name (core/lua/document_buffer.lua).
+                    case LINES, APPEND -> DocumentWrite.Result.failed("Eclipse saves this file only whole; use :w");
+                    default -> DocumentWrite.Result.failed("\"" + target.getFileName()
+                            + "\" is this editor's own file; use :w");
+                };
+            }
             // request.force() is the !: it also lets a write through a symbolic link to a missing
             // file, which Neovim's own E13 check takes for a missing file (DanglingLinks).
             return switch (request.kind()) {
@@ -1140,7 +1149,15 @@ public final class EditorAttachManager {
                 default -> OtherFileWrites.copyOrSaveAs(text, part, target, request.createFolders(), request.force());
             };
         }
-        boolean createFolders = request.createFolders();
+        return saveOwnFile(part, text, request);
+    }
+
+    /**
+     * Saves the editor's own file for {@link #saveOnUi}.
+     *
+     * @param text {@code part}'s text editor, or {@code null}
+     */
+    private static DocumentWrite.Result saveOwnFile(IEditorPart part, ITextEditor text, DocumentWrite.Request request) {
         if (text == null) {
             return EclipseFileCommands.savePart(part) ? DocumentWrite.Result.saved("")
                     : DocumentWrite.Result.failed("Eclipse could not save " + part.getTitle() + " (see the Error Log)");
@@ -1152,7 +1169,7 @@ public final class EditorAttachManager {
             // A new file: its error goes back to Neovim, which reports it (NewFiles.write), so the
             // refusal of a dangling link (:w! may write through it, :w may not; DanglingLinks) or
             // E212 for a missing folder is what Neovim shows last.
-            return NewFiles.write(text, part, missing, createFolders, true, request.force());
+            return NewFiles.write(text, part, missing, request.createFolders(), true, request.force());
         }
         if (!EclipseFileCommands.saveOwn(part, text, request.force())) {
             // No "see the Error Log": usually Eclipse has already said why in a dialog (a read-only

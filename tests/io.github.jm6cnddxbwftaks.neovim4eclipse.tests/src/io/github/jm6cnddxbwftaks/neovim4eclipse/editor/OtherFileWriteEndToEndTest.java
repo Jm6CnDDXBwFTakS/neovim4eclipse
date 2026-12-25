@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -969,6 +970,177 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         } finally {
             leave(dir);
         }
+    }
+
+    /**
+     * The editor's own file named by the Eclipse link to it, or by a linked folder: Neovim has the file's
+     * real name and takes this one for another file's, but it is a save, never a copy over itself (E13,
+     * E139). Eclipse saves the file whole, so some lines or an append are refused, as by its own name.
+     */
+    @Test
+    void theEditorsOwnFileIsSavedByTheNameOfItsLinkToo(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path outside = Files.writeString(dir.resolve("x.txt"), "one\ntwo\n");
+        link("out.txt", outside);
+        project.getFolder("ext").createLink(IPath.fromOSString(dir.toString()), IResource.NONE, null);
+        try {
+            ITextEditor open = openExisting(project.getFile("out.txt"));
+            String expected = "one\ntwo\n";
+            for (String command : List.of("w out.txt", "w! out.txt", "up out.txt", "w ext/x.txt")) {
+                documentOf(open).replace(0, 0, "Z");
+                expected = "Z" + expected;
+                String text = expected;
+                settle();
+                runCommandLine(widgetOf(open), command);
+                waitUntil("the save by :" + command, TIMEOUT_MS, () -> text.equals(textOf(outside)) && !open.isDirty(),
+                        () -> ": " + errmsg());
+            }
+
+            documentOf(open).replace(0, 0, "Z");
+            settle();
+            for (String command : List.of("1,1w! out.txt", "w >> out.txt")) {
+                expectRefused(widgetOf(open), command, "Eclipse saves this file only whole; use :w");
+            }
+            expectRefused(widgetOf(open), "sav! out.txt", "\"out.txt\" is this editor's own file; use :w");
+            assertEquals(expected, textOf(outside), "nothing written by the refused ones");
+
+            runCommandLine(widgetOf(open), "wq out.txt");
+            waitUntil("the editor to close", TIMEOUT_MS, () -> page().findEditor(open.getEditorInput()) == null,
+                    () -> ": " + errmsg());
+            assertEquals("Z" + expected, textOf(outside));
+        } finally {
+            page().closeAllEditors(false);
+            leave(dir);
+        }
+    }
+
+    /**
+     * Each of two editors on the file by two links has a document of its own, and each saves its own. The
+     * other one's text is then older than the file: Eclipse asks about it when it is next saved.
+     */
+    @Test
+    void eachOfTwoLinksToOneFileSavesItsOwnEditor(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path outside = Files.writeString(dir.resolve("x.txt"), "one\n");
+        link("out.txt", outside);
+        link("second.txt", outside);
+        try {
+            for (String name : List.of("out.txt", "second.txt")) {
+                openExisting(project.getFile(name));
+            }
+            for (String name : List.of("out.txt", "second.txt")) {
+                ITextEditor open = openExisting(project.getFile(name));
+                documentOf(open).set(name + "\n");
+                settle();
+                runCommandLine(widgetOf(open), "w! " + name);
+                waitUntil("the save of " + name, TIMEOUT_MS, () -> (name + "\n").equals(textOf(outside)) && !open.isDirty(),
+                        () -> ": " + errmsg());
+            }
+        } finally {
+            page().closeAllEditors(false);
+            leave(dir);
+        }
+    }
+
+    /**
+     * A new file's buffer has the link's name until the first write, so there it is the real name that
+     * Neovim takes for another file's. In two editors on it, which stay as they are, some lines there
+     * would leave only those in the file.
+     */
+    @Test
+    void aNewFileIsSavedByItsRealNameToo(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path real = dir.resolve("new.txt");
+        project.getFolder("ext").createLink(IPath.fromOSString(dir.toString()), IResource.NONE, null);
+        try {
+            runCommandLine(widget, "e ext/new.txt");
+            waitUntil("new.txt to open", TIMEOUT_MS, () -> "new.txt".equals(page().getActiveEditor().getTitle()));
+            ITextEditor first = (ITextEditor) page().getActiveEditor();
+            waitForAttach(first, "new.txt");
+            runCommandLine(widgetOf(first), "split");
+            waitUntil("the split", TIMEOUT_MS, () -> page().getActiveEditor() != first
+                    && "new.txt".equals(page().getActiveEditor().getTitle()));
+            ITextEditor second = (ITextEditor) page().getActiveEditor();
+            waitForAttach(second, "new.txt");
+            documentOf(second).set("one\ntwo\n");
+            settle();
+            runCommandLine(widgetOf(second), "w " + real);
+            waitUntil("the save", TIMEOUT_MS, () -> "one\ntwo\n".equals(textOf(real)) && !second.isDirty(),
+                    () -> ": " + errmsg());
+            for (String command : List.of("1,1w! ", "w >> ")) {
+                expectRefused(widgetOf(second), command + real, "Eclipse saves this file only whole; use :w");
+            }
+            assertEquals("one\ntwo\n", textOf(real));
+        } finally {
+            page().closeAllEditors(false);
+            leave(dir);
+        }
+    }
+
+    /**
+     * The {@code !} of {@code :w! second.txt} is for that name. After the editor's own link changed, a save
+     * would write where that one leads, so the write is refused as one over a file open elsewhere.
+     */
+    @Test
+    void aWriteByASecondLinkNeverGoesWhereTheEditorsOwnNameLeadsNow(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path gone = dir.resolve("gone.txt");
+        Path precious = Files.writeString(dir.resolve("precious.txt"), "precious\n");
+        link("out.txt", gone);
+        link("second.txt", gone);
+        try {
+            runCommandLine(widget, "e out.txt");
+            waitUntil("out.txt to open", TIMEOUT_MS, () -> "out.txt".equals(page().getActiveEditor().getTitle()));
+            ITextEditor open = (ITextEditor) page().getActiveEditor();
+            waitForAttach(open, "out.txt");
+            documentOf(open).set("mine\n");
+            settle();
+            project.getFile("out.txt").createLink(IPath.fromOSString(precious.toString()), IResource.REPLACE, null);
+            expectError(widgetOf(open), "w! second.txt", "E139");
+            assertEquals("precious\n", textOf(precious));
+            assertTrue(open.isDirty());
+        } finally {
+            page().closeAllEditors(false);
+            leave(dir);
+        }
+    }
+
+    /**
+     * A link in a project to a device is not written, with {@code !} too: Eclipse would read it first. Named
+     * by its own path it is, as in Vim. Skipped where there is no such device (Windows).
+     */
+    @Test
+    void aLinkToADeviceIsNotWritten() throws Exception {
+        Path device = Path.of("/dev/null");
+        assumeTrue(Files.exists(device), "no " + device + " here");
+        link("out.txt", device);
+        for (String command : List.of("w! out.txt", "w! >> out.txt", "sav! out.txt")) {
+            expectRefused(widget, command, "\"out.txt\" is not a file");
+        }
+        SessionProbe.lua(session, "vim.v.errmsg = ''");
+        runCommandLine(widget, "w! " + device);
+        expectMessage("\"null\"");
+        assertEquals("", errmsg());
+    }
+
+    /**
+     * A link by a path variable this Eclipse does not have, as a shared {@code .project} may bring: Eclipse
+     * writes it without an error, to nowhere, so an untitled editor saved there would lose its text.
+     */
+    @Test
+    void aLinkThatLeadsNowhereIsNotWritten() throws Exception {
+        project.getFile("out.txt").createLink(URI.create("NO_SUCH_VARIABLE/x.txt"), IResource.ALLOW_MISSING_LOCAL, null);
+        String refusal = "E212: Can't open file for writing: \"out.txt\" is a link to NO_SUCH_VARIABLE/x.txt,"
+                + " which Eclipse cannot resolve";
+        for (String command : List.of("w out.txt", "w! out.txt", "sav! out.txt")) {
+            expectRefused(widget, command, refusal);
+        }
+        ITextEditor untitled = openUntitledFile();
+        documentOf(untitled).set("mine\n");
+        settle();
+        expectRefused(widgetOf(untitled), "w! out.txt", refusal);
+        assertEquals("mine\n", documentOf(untitled).get());
+        assertTrue(untitled.isDirty());
     }
 
     /**

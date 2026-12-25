@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -27,6 +28,7 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.Test;
@@ -941,6 +943,215 @@ class NewFileEndToEndTest extends EndToEndTestBase {
             closeAll();
             Files.deleteIfExists(hidden);
             leave(dir);
+        }
+    }
+
+    /**
+     * The link deleted between {@code :e} and the first {@code :w}, as by a {@code git pull}: the name is
+     * a plain file of the project's now, and {@code :w} makes that one, as Vim writes a buffer by its
+     * name. The link's old target is not made: that would take a {@code !}, and no name leads there.
+     */
+    @Test
+    void aWriteAfterTheLinkIsGoneMakesTheFileOfThatName(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path gone = dir.resolve("gone.txt");
+        Path symbolic = project.getLocation().toPath().resolve("sym.txt");
+        try {
+            link("out.txt", gone);
+            link("all.txt", gone);
+            project.getFolder("ext").createLink(IPath.fromOSString(dir.toString()), IResource.NONE, null);
+            List<String> dialogs = closeModalDialogsWhile(widget);
+
+            ITextEditor file = newFileWithAnX("out.txt", "out.txt");
+            project.getFile("out.txt").delete(IResource.NONE, null);
+            runCommandLine(widgetOf(file), "w");
+            expectWrittenInTheProject(file, "out.txt");
+            insert(widgetOf(file), "y");
+            runCommandLine(widgetOf(file), "w");
+            waitUntil("the second save", TIMEOUT_MS, () -> !file.isDirty(), () -> ": " + errmsg());
+            assertEquals(2, fileText("out.txt").length());
+
+            ITextEditor all = newFileWithAnX("all.txt", "all.txt");
+            project.getFile("all.txt").delete(IResource.NONE, null);
+            runCommandLine(widgetOf(all), "wa");
+            expectWrittenInTheProject(all, "all.txt");
+
+            ITextEditor inFolder = newFileWithAnX("ext/new.txt", "new.txt");
+            project.getFolder("ext").delete(IResource.NONE, null);
+            runCommandLine(widgetOf(inFolder), "w");
+            expectFinalError(inFolder, NewFiles.NO_FOLDER);
+            runCommandLine(widgetOf(inFolder), "w ++p");
+            expectWrittenInTheProject(inFolder, "ext/new.txt");
+            assertFalse(Files.exists(dir.resolve("new.txt")));
+
+            if (canLink(symbolic, gone)) {
+                ITextEditor sym = newFileWithAnX("sym.txt", "sym.txt");
+                Files.delete(symbolic);
+                runCommandLine(widgetOf(sym), "w");
+                expectWrittenInTheProject(sym, "sym.txt");
+            }
+            assertFalse(Files.exists(gone), "nothing written at the links' old target");
+            assertEquals(List.of(), dialogs);
+        } finally {
+            closeAll();
+            leave(dir);
+        }
+    }
+
+    /**
+     * As above with a real file at the name now: it is not the editor's, so it needs {@code !} (E13). Eclipse's own save asked for a name in a Save As dialog.
+     */
+    @Test
+    void aFileWhereTheLinkWasIsOverwrittenOnlyWithBang(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path pulled = project.getLocation().toPath().resolve("out.txt");
+        try {
+            link("out.txt", dir.resolve("gone.txt"));
+            List<String> dialogs = closeModalDialogsWhile(widget);
+
+            ITextEditor real = newFileWithAnX("out.txt", "out.txt");
+            project.getFile("out.txt").delete(IResource.NONE, null);
+            Files.writeString(pulled, "pulled\n");
+            runCommandLine(widgetOf(real), "w");
+            expectFinalError(real, NewFiles.FILE_EXISTS);
+            assertEquals("pulled\n", Files.readString(pulled));
+            assertTrue(real.isDirty());
+            runCommandLine(widgetOf(real), "w!");
+            expectWrittenInTheProject(real, "out.txt");
+            assertEquals(List.of(), dialogs);
+        } finally {
+            closeAll();
+            leave(dir);
+        }
+    }
+
+    /**
+     * The name leads to another place by the first {@code :w}: the link was changed, or a plain new file's
+     * name became a link. The user saw the old place, and gave the {@code !} for it, so nothing is written,
+     * at the old place, the new one or in the project, and the message names the new one.
+     */
+    @Test
+    void aWriteIsRefusedWhenTheNameLeadsToAnotherPlace(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path there = Files.writeString(dir.resolve("there.txt"), "precious\n");
+        Path missing = dir.resolve("missing.txt");
+        Path symbolic = project.getLocation().toPath().resolve("sym.txt");
+        try {
+            List<String> dialogs = closeModalDialogsWhile(widget);
+            for (Path target : List.of(there, missing)) {
+                link("out.txt", dir.resolve("gone.txt"));
+                ITextEditor linked = newFileWithAnX("out.txt", "out.txt");
+                ITextEditor plain = newFileWithAnX("plain.txt", "plain.txt");
+                for (String name : List.of("out.txt", "plain.txt")) {
+                    project.getFile(name).createLink(IPath.fromOSString(target.toString()),
+                            IResource.REPLACE | IResource.ALLOW_MISSING_LOCAL, null);
+                }
+                expectLeadsElsewhere(linked, "out.txt", target);
+                expectLeadsElsewhere(plain, "plain.txt", target);
+                assertFalse(Files.exists(project.getLocation().toPath().resolve("plain.txt")), "no hidden file");
+                page().closeEditor(linked, false);
+                page().closeEditor(plain, false);
+                for (String name : List.of("out.txt", "plain.txt")) {
+                    project.getFile(name).delete(IResource.NONE, null);
+                }
+            }
+            link("out.txt", dir.resolve("gone.txt"));
+            ITextEditor linked = newFileWithAnX("out.txt", "out.txt");
+            ITextEditor plain = newFileWithAnX("plain.txt", "plain.txt");
+            for (String name : List.of("out.txt", "plain.txt")) {
+                project.getFile(name).createLink(URI.create("NO_SUCH_VARIABLE/x.txt"),
+                        IResource.REPLACE | IResource.ALLOW_MISSING_LOCAL, null);
+            }
+            expectLeadsElsewhere(linked, "out.txt", "NO_SUCH_VARIABLE/x.txt");
+            expectLeadsElsewhere(plain, "plain.txt", "NO_SUCH_VARIABLE/x.txt");
+            page().closeEditor(linked, false);
+            page().closeEditor(plain, false);
+            project.getFile("out.txt").delete(IResource.NONE, null);
+
+            // The link is the same one, but its target has become a link itself.
+            Path between = dir.resolve("between.txt");
+            link("out.txt", between);
+            ITextEditor chained = newFileWithAnX("out.txt", "out.txt");
+            if (canLink(between, there)) {
+                expectLeadsElsewhere(chained, "out.txt", there);
+            }
+            if (canLink(symbolic, dir.resolve("gone.txt"))) {
+                ITextEditor sym = newFileWithAnX("sym.txt", "sym.txt");
+                Files.delete(symbolic);
+                Files.createSymbolicLink(symbolic, there);
+                expectLeadsElsewhere(sym, "sym.txt", there);
+            }
+            assertEquals("precious\n", Files.readString(there));
+            assertFalse(Files.exists(missing) || Files.exists(dir.resolve("gone.txt")));
+            assertEquals(List.of(), dialogs);
+        } finally {
+            closeAll();
+            Files.deleteIfExists(symbolic);
+            leave(dir);
+        }
+    }
+
+    private void expectLeadsElsewhere(ITextEditor opened, String name, Object target) {
+        page().activate(opened);
+        waitForAttach(opened, name);
+        for (String command : List.of("w", "w!")) {
+            SessionProbe.lua(session, "vim.v.errmsg = ''");
+            runCommandLine(widgetOf(opened), command);
+            expectFinalError(opened, "E212: Can't open file for writing: \"" + name + "\" leads to " + target
+                    + " since it was opened; write it under another name (:w name)");
+            assertTrue(opened.isDirty(), command);
+        }
+    }
+
+    /**
+     * Two editors on the document cannot move to another file one by one, so the write is refused, with
+     * the place the name leads to now, and both keep the text.
+     */
+    @Test
+    void aWriteAfterTheLinkIsGoneIsRefusedInOneOfTwoEditors(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path gone = dir.resolve("gone.txt");
+        try {
+            link("out.txt", gone);
+            ITextEditor first = newFileWithAnX("out.txt", "out.txt");
+            NewFiles.open(page(), project.getLocation().toPath().resolve("out.txt"), "out.txt", IWorkbenchPage.MATCH_NONE);
+            ITextEditor second = activeEditorNamed("out.txt");
+            assertTrue(second != first, "a second editor");
+            project.getFile("out.txt").delete(IResource.NONE, null);
+            runCommandLine(widgetOf(second), "w!");
+            expectFinalError(second, "E212: Can't open file for writing: \"out.txt\" leads to "
+                    + project.getLocation().toPath().toRealPath().resolve("out.txt") + " since it was opened; write it under another name (:w name)");
+            assertFalse(Files.exists(gone) || project.getFile("out.txt").exists());
+            assertTrue(first.isDirty() && second.isDirty());
+        } finally {
+            closeAll();
+            leave(dir);
+        }
+    }
+
+    /** {@code :e name} from the test file, and an {@code x} typed into the new file's editor. */
+    private ITextEditor newFileWithAnX(String name, String title) {
+        page().activate(editor);
+        waitForAttach(editor, "test.txt");
+        runCommandLine(widget, "e " + name);
+        ITextEditor opened = activeEditorNamed(title);
+        insert(widgetOf(opened), "x");
+        return opened;
+    }
+
+    private void expectWrittenInTheProject(ITextEditor written, String name) {
+        IFile file = project.getFile(name);
+        waitUntil(name + " written", TIMEOUT_MS, () -> file.exists() && !written.isDirty(), () -> ": " + errmsg());
+        assertEquals("x", fileText(name));
+        assertEquals(file, written.getEditorInput().getAdapter(IFile.class), "the editor shows it");
+    }
+
+    private static boolean canLink(Path link, Path target) {
+        try {
+            Files.createSymbolicLink(link, target);
+            return true;
+        } catch (IOException | UnsupportedOperationException e) {
+            return false; // Windows without the right to
         }
     }
 

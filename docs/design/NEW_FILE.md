@@ -186,7 +186,29 @@ location, a new file never meets it, so no workaround is needed
    `ext/sub/a.txt` a real `ext/sub` in the project's folder, which Eclipse hides behind the link. Once Eclipse
    has written or refused the file, those folders go again (`WritePlace.removeHiddenFolders`): only under a
    linked folder's name, only empty ones, and only where no symbolic link or junction is part of the way.
-   A file named by its real place is no link: the user named the place that is written.
+   A file named by its real place is no link: the user named the place that is written. The other way
+   round, `:w out.txt` in the editor of `out.txt` itself is a save: Neovim has the buffer under the real
+   name, `x.txt`, and takes `out.txt` for another file, but Eclipse finds the editor's own file there
+   (`OtherFileWrites.isOwnByAnotherName`). `:sav out.txt` there is refused, since there is nothing to move.
+   A link to a device or a pipe is not written, with `!` too: Eclipse reads a file before it writes it, and
+   that read may never end. Nor is a link by a path variable this Eclipse does not have: Eclipse would write
+   it without an error, to nowhere.
+9. **A name that leads elsewhere at the first write** than when the editor was opened: the link of item 7
+   or 8 was deleted or changed, or the name became an Eclipse link (a `git pull` that changes `.project`,
+   `:!rm notes.local`). The editor's input still names the old place, but Vim writes a buffer where its
+   *name* leads at the time of the `:w`. So the two are compared before the write
+   (`NewFiles.leadsElsewhere`; a link's target as it was at the start, since a link can have been put there too), and `NewFiles.writeWhereTheNameLeadsNow` decides by one check, whether the
+   name is a link now:
+   - No link: the name is a plain file's, and the editor is saved as that file and moves there
+     (`OtherFileWrites.saveAs`), by the usual rules: a file that is there needs `!`, a missing folder `++p`.
+   - A link: refused, with `!` too, and the message names the new place. The user saw the old one and gave
+     the `!` for it. One of two editors on the document, which cannot move, is refused in the same way.
+
+   Without this the save wrote the old target without the `!` it takes, or opened Eclipse's Save As dialog
+   when a file was at the name; and a name that had become a link lost the text from view: it went into
+   a file hidden behind the link, and the editor then loaded the link's.
+   A plain new file's name that became a *symbolic* link is written as in Vim: `:w` asks or refuses, `:w!`
+   follows the link.
 
 ## 4. Writing (`:w`, `:wq`, `:x`, `ZZ`, `:wa`)
 

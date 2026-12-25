@@ -114,7 +114,17 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `:e` of a new file in a linked folder, then `:w`, makes the file in the folder the link names. It was
   written into a hidden folder inside the project, and the editor then showed an empty file.
 - `:w! out.txt` over a linked file that is open in another editor is refused (E139), also by a second
-  link to the same file. `:e` of a link to a device or a pipe says that it is not a file.
+  link to the same file. `:e` of a link to a device or a pipe says that it is not a file,
+  and so does a write there, with `!` too: Eclipse could hang. A write to a link whose path variable is not
+  defined is refused as well: it said "written", and the text was nowhere.
+- `:w out.txt` in the editor of `out.txt` itself saves it when `out.txt` is one of Eclipse's links. It was
+  refused as if another file were there (E13, or E139 with `!`). So do `:up`, `:wq` and `:x`.
+- When a link to a missing file is deleted after `:e` and before the first `:w` (by a `git pull`, say),
+  `:w` writes the plain file of that name, with `!` if one is there. If the name leads to another place by
+  then, `:w` is refused and names that place. It wrote the link's old target and reported E212, or opened
+  Eclipse's Save As dialog.
+- When the name of a new file becomes one of Eclipse's links before the first `:w`, the write is refused.
+  The text went into a hidden file in the project, and the editor showed the link's file instead.
 - `:w ++p` of a file in a linked folder no longer leaves empty folders in the project.
 
 ### Security

@@ -32,7 +32,8 @@ public final class DocumentWrite {
         /**
          * The whole document to another file; the editor stays as it is ({@code :w other.txt}).
          * Eclipse makes it a {@link #SAVE_AS} for an editor without a file (an untitled one), as Vim
-         * names a buffer without a file after the file it writes ({@code :help cpo-F}).
+         * names a buffer without a file after the file it writes ({@code :help cpo-F}), and an
+         * {@link #OWN} when the name leads to the editor's own file, as one of Eclipse's links does.
          */
         COPY,
         /** Some lines to another file ({@code :5,10w part.txt}), which they replace. */
