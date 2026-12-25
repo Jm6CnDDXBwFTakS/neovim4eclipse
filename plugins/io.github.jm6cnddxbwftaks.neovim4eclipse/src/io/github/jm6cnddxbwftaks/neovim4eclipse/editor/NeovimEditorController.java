@@ -256,7 +256,7 @@ public final class NeovimEditorController implements AutoCloseable {
         this.synchronizer.setCaretKeeper((edit, eclipseAhead) ->
                 caretSync.beforeNeovimChange(edit, eclipseAhead, session::getLastCursor));
         this.documentPush = new DocumentPush(new SessionPushTarget(session, buffer, window, windowFolder(editor)),
-                synchronizer, caretSync);
+                synchronizer, caretSync, this::showAgain);
         // Eclipse types (not Neovim): Neovim's lines are behind until Esc, so its cursor reports are
         // echoes; and while Esc is handled they are of a cursor about to move (KeyInput.leavingInsert).
         this.caretSync.findNeovimLinesWith(synchronizer::documentLineOf);
@@ -476,6 +476,11 @@ public final class NeovimEditorController implements AutoCloseable {
         int tabWidth = styledText.isDisposed() ? 0 : styledText.getTabs();
         documentPush.start(tabWidth, indentationOf(tabWidth), line1, col0, takeNeovimCursor);
         sendFolds();
+    }
+
+    /** The show a plug-in's handler held up can be done now ({@link DocumentPush.Again}). Any thread. */
+    private void showAgain(boolean takeNeovimCursor) {
+        EditorAttachManager.getInstance().showAgain(this, session, takeNeovimCursor);
     }
 
     /**

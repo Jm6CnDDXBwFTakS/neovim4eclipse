@@ -673,6 +673,47 @@ public final class EditorAttachManager {
     }
 
     /**
+     * A show that a plug-in's handler held up is over ({@link DocumentPush.Again}), and Neovim is in the
+     * window it was in before that show: {@code nvim_open_tabpage} goes back there as it returns. So
+     * Neovim is brought to what the user is in now, whatever that is:
+     * <ul>
+     *   <li>still {@code held}'s editor: it is attached anew, as if the user had left it and come back.
+     *       Not only its text is missing: the wrap, the folds, the searches and the problems were
+     *       queued behind the show, and skipped a buffer without its text. Neovim mode stays off if
+     *       the user turned it off meanwhile, to type;</li>
+     *   <li>a page (help, messages) opened from it: Neovim goes back into the page, and the editor is
+     *       detached, so that it is attached anew when the user comes back to it;</li>
+     *   <li>another editor: that one is attached already, and Neovim goes back into its window.</li>
+     * </ul>
+     * Any thread.
+     */
+    void showAgain(NeovimEditorController held, NeovimSession session, boolean takeNeovimCursor) {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
+            synchronized (this) {
+                IEditorPart part = activeController == held && !held.isClosed() ? attachedPart : null;
+                boolean inPage = session.pageHasFocus();
+                boolean modeOff = part != null && !held.isNeovimModeActive(); // read before the detach
+                if (part != null) {
+                    stopDiagnostics(attachedBuffer); // they send only what changed since
+                    detachQuietly();
+                }
+                if (part != null && !inPage) {
+                    try {
+                        NeovimEditorController again = attach(part, false, takeNeovimCursor);
+                        if (modeOff) {
+                            again.setNeovimModeActive(false);
+                        }
+                    } catch (Exception e) {
+                        LOG.log(levelFor(e), "Could not attach again to " + part.getTitle(), e);
+                    }
+                } else {
+                    session.returnToAttachedBufferAsync();
+                }
+            }
+        });
+    }
+
+    /**
      * The {@link UnattachedDocumentSync} of {@code buffer}, started for {@code document} if it has
      * none yet. Guarded by {@code this}.
      */

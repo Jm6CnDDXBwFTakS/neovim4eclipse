@@ -10,12 +10,14 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Level;
 
 import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPos;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.LateAnswerException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
 
 /**
@@ -33,6 +35,8 @@ class DocumentPushTest {
         final List<Runnable> queued = new ArrayList<>();
         /** The name of a step that throws. */
         String failing = "";
+        /** The step that shows the document waits for this call, held up by a plug-in's handler. */
+        CompletableFuture<Object> late;
         /** Whether the buffer was kept from a closed editor, with a last position to go to. */
         boolean reopened;
         /** The caret after each change of Neovim's that came meanwhile; none left: no change. */
@@ -57,6 +61,9 @@ class DocumentPushTest {
         @Override
         public void showDocumentBuffer() throws Exception {
             step("showBuffer");
+            if (late != null) {
+                throw new LateAnswerException(late);
+            }
         }
 
         /** Neovim's text of a file it changed before any editor showed it. */
@@ -148,7 +155,32 @@ class DocumentPushTest {
     }
 
     private final Fake fake = new Fake();
-    private final DocumentPush push = new DocumentPush(fake, fake, fake);
+    private final DocumentPush push = push(fake);
+
+    /** A push that, held up by a plug-in, would be started again: recorded, not done. */
+    private static DocumentPush push(Fake fake) {
+        return new DocumentPush(fake, fake, fake, take -> fake.calls.add("again, take the cursor: " + take));
+    }
+
+    /**
+     * A plug-in's handler waits while the document is shown: nothing is pushed into the buffer Neovim is
+     * in, another file's, and once the handler is over the whole push is started again.
+     */
+    @Test
+    void aShowHeldUpByAPluginIsDoneAgainOnceThatIsOver() {
+        try (ExpectedLog log = ExpectedLog.of(DocumentPush.class)) {
+            fake.late = new CompletableFuture<>();
+            push.start(4, INDENT, 2, 3, false);
+            fake.runQueued();
+            assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "not pushed",
+                    "follow cursor reports"), fake.calls);
+            log.assertLogged(Level.WARNING, "A Neovim plug-in waits while the document is shown");
+
+            fake.calls.clear();
+            fake.late.complete(1001L);
+            assertEquals(List.of("again, take the cursor: false"), fake.calls);
+        }
+    }
 
     /** Neovim's own change of a file no editor showed goes into the document before the push. */
     @Test
@@ -169,7 +201,7 @@ class DocumentPushTest {
                 return true;
             }
         };
-        new DocumentPush(fake, fake, fake).start(4, null, 1, 0, false);
+        push(fake).start(4, null, 1, 0, false);
         fake.calls.clear();
         fake.runQueued();
         assertEquals(List.of("follow"), fake.calls.stream().filter(c -> !c.equals("queue")).map(c -> c.startsWith("follow") ? "follow" : c).toList());
@@ -276,7 +308,7 @@ class DocumentPushTest {
                 return stamp == 42;
             }
         };
-        new DocumentPush(unchanged, unchanged, unchanged).start(4, INDENT, 2, 3, false);
+        push(unchanged).start(4, INDENT, 2, 3, false);
         unchanged.runQueued();
 
         assertEquals(List.of("ignore cursor reports", "queue", "showBuffer", "indent 4", "fit screen",
@@ -301,7 +333,7 @@ class DocumentPushTest {
                 return at == 42;
             }
         };
-        new DocumentPush(changing, changing, changing).start(4, INDENT, 2, 3, false);
+        push(changing).start(4, INDENT, 2, 3, false);
         stamp[0] = 43; // Eclipse changed the document meanwhile
         changing.runQueued();
 

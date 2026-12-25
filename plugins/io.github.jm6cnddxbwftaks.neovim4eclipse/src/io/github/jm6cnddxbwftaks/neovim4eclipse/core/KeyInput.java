@@ -66,7 +66,7 @@ final class KeyInput {
     /** {@code CTRL-X CTRL-Z} as raw characters: stops a completion without changing the text. */
     private static final String END_COMPLETION = "\u0018\u001a";
     /** Neovim's name of the key that ends an insert as Vim's {@code Ctrl-C} (case ignored: {@code <C-C>} too). */
-    private static final String CTRL_C = "<C-c>";
+    private static final String CTRL_C = NeovimSession.CTRL_C;
     /**
      * How often {@link #awaitTextTaken} waits, {@link Rpc#TIMEOUT_SEC} each: 25 seconds for a handler that
      * waits or blocks (up to twice that for one that does both in turn: Neovim's answer and its notice have

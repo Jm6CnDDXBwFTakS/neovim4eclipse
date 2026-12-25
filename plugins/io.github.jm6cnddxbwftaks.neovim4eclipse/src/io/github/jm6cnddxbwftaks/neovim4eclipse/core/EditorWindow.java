@@ -27,6 +27,10 @@ public final class EditorWindow {
     volatile EditorWindows owner;
     /** Neovim's window id ({@code nvim_get_current_win()}, 1000 and up), or {@link #UNKNOWN}. */
     volatile int winid = UNKNOWN;
+    /** How often in a row this editor's show was given up ({@code DocumentBuffers.show}). Input thread only. */
+    int lateShows;
+    /** The call the last of them waited for, or {@code null}. Input thread only. */
+    java.util.concurrent.CompletableFuture<?> lateCall;
 
     /** Neovim's window id, or {@link #UNKNOWN} while the window is not open. */
     public int winid() {

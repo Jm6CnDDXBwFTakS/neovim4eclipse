@@ -6,8 +6,10 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.core.Rpc.await;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
@@ -82,6 +84,30 @@ final class DocumentBuffers {
     private volatile Handle home;
     /** The editor windows (Java side); the home window is not one of them. */
     private final EditorWindows windows = new EditorWindows();
+    /**
+     * The windows Neovim is still opening, each with the call that does, after a show gave up on it
+     * ({@link LateAnswerException}): the editor's next show takes that window rather than open a
+     * second one, and {@link #closeWindow} closes it should the editor go first. Input thread only.
+     */
+    private final Map<EditorWindow, CompletableFuture<Object>> opening = new HashMap<>();
+    /**
+     * The same for the buffers Neovim is still making, a plug-in's {@code BufNew} or {@code BufAdd}
+     * handler waiting. Guarded by itself: a call that ends is looked up on the RPC reader's thread
+     * ({@link #dropCreation}).
+     */
+    private final List<Making> creating = new ArrayList<>();
+    /**
+     * How often in a row an editor's show may be given up and still be done again: once for each step
+     * a plug-in's handler can hold up (making the buffer, setting it up, opening the window, entering
+     * it). A handler that waits and then fails every time would otherwise have it tried for ever.
+     */
+    static final int MOST_LATE_SHOWS = 4;
+    /** Whether the last show was given up or failed: Neovim may be in another file. Input thread only. */
+    private boolean lastShowFailed;
+    /** When the step of a show that is waited for now began ({@code nanoTime}), or 0. Any thread. */
+    private volatile long stepBegan;
+    /** How long a show waits before it asks whether Neovim is busy ({@link Rpc#awaitWhileBusy}). */
+    private volatile long busyCheckMs = TimeUnit.SECONDS.toMillis(Rpc.TIMEOUT_SEC);
     /**
      * The home window's id; {@link EditorWindow#UNKNOWN} after the user closed it. Neovim opens a
      * new one by itself, at once ({@link LuaScripts#WINDOWS}' {@code M.home_closed}), and the next
@@ -159,6 +185,13 @@ final class DocumentBuffers {
         this.attached = home;
         this.attachedBufnr = bufnr(home);
         this.enteredBufnr = attachedBufnr;
+    }
+
+    /** For tests, which need not wait five seconds for a plug-in that waits; returns the value before. */
+    long checkBusyAfter(long ms) {
+        long before = busyCheckMs;
+        busyCheckMs = ms;
+        return before;
     }
 
     static int bufnr(Handle buffer) {
@@ -394,12 +427,59 @@ final class DocumentBuffers {
      * was closed in Neovim: the safety net). A buffer wiped in Neovim without the safety net's
      * notice (a plug-in's {@code :noautocmd bwipeout}) is made anew too, for the document's push to fill.
      *
+     * <p>Waits as long as Neovim is busy ({@link #awaitShown}), since the keys behind it are meant for
+     * this window.
+     *
      * @param window the editor's window, or {@code null} for the home window
      * @param folder the folder for {@code :lcd} when the window is opened ({@link LuaScripts#OPEN_WINDOW}),
      *               normally the editor's project; {@code null} or "" for a document with no folder
      *               of its own (an untitled one): see {@link #folderOfNewWindow}
+     * @throws LateAnswerException when a handler of a plug-in's, run by the show, waits in Neovim's own
+     *                             loop: show again once its call is over. After
+     *                             {@link #MOST_LATE_SHOWS} in a row an {@link IllegalStateException}
      */
     void show(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
+        lastShowFailed = true; // until it is done
+        try {
+            showOrMakeAnew(buffer, window, folder);
+        } catch (LateAnswerException e) {
+            if (window != null && !e.isFor(window.lateCall)) { // the same call: a second visit during one wait
+                window.lateShows++;
+                window.lateCall = e.call();
+            }
+            if (window != null && window.lateShows > MOST_LATE_SHOWS) {
+                window.lateShows = 0; // the user's next visit to the editor tries again
+                throw new IllegalStateException("A Neovim plug-in held up the show of " + buffer.name + " "
+                        + MOST_LATE_SHOWS + " times; not tried again until the editor is activated", e);
+            }
+            throw e;
+        }
+        lastShowFailed = false;
+        if (window != null) {
+            window.lateShows = 0;
+            window.lateCall = null;
+        }
+    }
+
+    /**
+     * Whether Neovim is where the last show was to take it. {@code false} once it was given up or
+     * failed: keys Neovim holds for the file shown would be typed into the one before. Input thread.
+     */
+    boolean isWhereShown() {
+        return !lastShowFailed;
+    }
+
+    /**
+     * Whether a step of a show has waited so long that Neovim is taken to be busy ({@link #awaitShown}):
+     * a {@code <C-c>} then interrupts what it does, where one queued behind the show would never come.
+     * Any thread.
+     */
+    boolean isShowHeldUp() {
+        long began = stepBegan;
+        return began != 0 && System.nanoTime() - began > TimeUnit.MILLISECONDS.toNanos(busyCheckMs);
+    }
+
+    private void showOrMakeAnew(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
         focusedPage = EditorWindow.UNKNOWN; // an editor shown takes the focus from any page
         if (showOnce(buffer, window, folder) != BUFFER_GONE) {
             return;
@@ -428,7 +508,7 @@ final class DocumentBuffers {
     private int showOnce(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
         Handle target = owns(buffer) ? created.get(buffer.bufnr) : null;
         if (target == null) {
-            Created made = create(buffer.name);
+            Created made = create(buffer);
             target = made.handle();
             buffer.reopened = made.reused();
             buffer.changedText = made.changed();
@@ -481,8 +561,17 @@ final class DocumentBuffers {
         if (windows.owns(window)) {
             return window.winid;
         }
-        Object answer = await(api.execLua(LuaScripts.OPEN_WINDOW,
-                List.of(String.valueOf(bufnr(buffer)), folderOfNewWindow(folder, before))));
+        CompletableFuture<Object> kept = opening.remove(window);
+        CompletableFuture<Object> call = kept != null && !kept.isCompletedExceptionally() ? kept
+                : api.execLua(LuaScripts.OPEN_WINDOW,
+                        List.of(String.valueOf(bufnr(buffer)), folderOfNewWindow(folder, before)));
+        Object answer;
+        try {
+            answer = awaitShown(call);
+        } catch (LateAnswerException e) {
+            opening.put(window, call); // the next show takes it
+            throw e;
+        }
         if (!(answer instanceof Number id)) {
             throw new IllegalStateException("Unexpected answer opening a window: " + answer);
         }
@@ -492,6 +581,20 @@ final class DocumentBuffers {
         windows.add(window, id.intValue());
         LOG.fine(() -> "Opened window " + id + " on buffer " + bufnr(buffer));
         return id.intValue();
+    }
+
+    /**
+     * Waits for a step of a show: as long as Neovim is busy ({@link Rpc#awaitWhileBusy}), not only for
+     * {@link Rpc#TIMEOUT_SEC}. Were the show given up, the keys typed in the new editor would go to the
+     * window Neovim is in, the previous editor's, and change that file out of sight.
+     */
+    private <T> T awaitShown(CompletableFuture<T> step) throws Exception {
+        stepBegan = System.nanoTime() | 1; // never 0, "no step"
+        try {
+            return Rpc.awaitWhileBusy(step, api::getMode, busyCheckMs);
+        } finally {
+            stepBegan = 0;
+        }
     }
 
     /**
@@ -539,6 +642,11 @@ final class DocumentBuffers {
      * @throws IllegalArgumentException for a script that is not in {@link LuaScripts#FLOAT_EXITS}
      */
     Object leavingFloat(String script, List<?> args) throws Exception {
+        return await(sendLeavingFloat(script, args));
+    }
+
+    /** {@link #leavingFloat} without the wait for the script's own answer, for a caller that waits its own way. */
+    private CompletableFuture<Object> sendLeavingFloat(String script, List<?> args) {
         String route = LuaScripts.FLOAT_EXITS.get(script);
         if (route == null) {
             throw new IllegalArgumentException("Not a script that leaves a float: " + script.lines().findFirst().orElse(""));
@@ -556,7 +664,7 @@ final class DocumentBuffers {
         } catch (Exception e) {
             LOG.log(Level.FINE, "Could not end a float's insert first; leaving the float all the same", e);
         }
-        return await(api.execLua(script, args));
+        return api.execLua(script, args);
     }
 
     /**
@@ -591,8 +699,8 @@ final class DocumentBuffers {
      */
     private int showWindow(int win, int bufnr) throws Exception {
         boolean toHome = win == EditorWindow.UNKNOWN || win == homeWin;
-        Object answer = leavingFloat(LuaScripts.SHOW_WINDOW,
-                List.of(String.valueOf(toHome ? -1 : win), String.valueOf(bufnr)));
+        Object answer = awaitShown(sendLeavingFloat(LuaScripts.SHOW_WINDOW,
+                List.of(String.valueOf(toHome ? -1 : win), String.valueOf(bufnr))));
         if (answer instanceof Number n && n.intValue() == BUFFER_GONE) {
             return BUFFER_GONE;
         }
@@ -611,8 +719,12 @@ final class DocumentBuffers {
      * window's), and attached ({@link #adoptHome}). Example: a plug-in ran {@code :bwipeout 2}, then
      * the active editor closes: the home window shows the new home buffer 9, and keys typed before
      * the next editor's show go to 9, not to another document's buffer.
+     *
+     * <p>A window Neovim is still opening ({@link #opening}) is closed when that is over, without a
+     * wait: it was never entered, so there is no float to leave and nothing to attach instead.
      */
     void closeWindow(EditorWindow window) throws Exception {
+        dropOpening(window);
         if (!windows.owns(window)) {
             return;
         }
@@ -641,6 +753,89 @@ final class DocumentBuffers {
         adoptHome(closed.homeBuf());
     }
 
+    /** Closes the window Neovim is still opening for {@code window}, if any, once it is open. Does not wait. */
+    private void dropOpening(EditorWindow window) {
+        CompletableFuture<Object> late = opening.remove(window);
+        if (late != null) {
+            late.thenAccept(answer -> {
+                if (answer instanceof Number id && id.intValue() > 0) {
+                    api.execLua(LuaScripts.CLOSE_WINDOW, List.of(String.valueOf(id), String.valueOf(attachedBufnr)));
+                }
+            });
+        }
+    }
+
+    /**
+     * A buffer Neovim is still making, under {@code name} ("" for none), after the show of
+     * {@code document} gave up on it. {@code dropped}: that document needs it no more.
+     */
+    private static final class Making {
+        final DocumentBuffer document;
+        final String name;
+        final CompletableFuture<Object> call;
+        boolean dropped;
+
+        Making(DocumentBuffer document, String name, CompletableFuture<Object> call) {
+            this.document = document;
+            this.name = name;
+            this.call = call;
+        }
+    }
+
+    /**
+     * The call that makes {@code document}'s buffer: the one a show given up left behind, else a new
+     * one. Made twice, the file's buffer would be an unnamed one, since the first has the name. So a
+     * file closed and opened again while the first call goes on takes that over ({@code dropped}),
+     * though it is another document by then. Names are compared as Neovim is asked for them, letter
+     * by letter ({@code bufexists()}): both come from the same rule ({@code DocumentBuffer.name}).
+     */
+    private CompletableFuture<Object> creationOf(DocumentBuffer document) {
+        String name = document.name;
+        synchronized (creating) {
+            for (Making making : creating) {
+                boolean mine = making.document == document && making.name.equals(name);
+                if (mine || making.dropped && !name.isEmpty() && making.name.equals(name)) {
+                    creating.remove(making); // from here on no dropCreation closes it
+                    if (making.call.isCompletedExceptionally()) {
+                        break; // made nothing
+                    }
+                    return making.call;
+                }
+            }
+        }
+        // Unnamed: the plain API call. Named: the file's buffer, as :e names one, kept from an earlier
+        // editor (same number, marks) or new; left unnamed if another document's buffer has the name.
+        return name.isEmpty() ? api.createBuf(true, true).<Object>thenApply(handle -> handle)
+                : api.execLua(LuaScripts.CREATE_DOCUMENT_BUFFER, List.of(name));
+    }
+
+    /**
+     * {@code buffer}'s editor closed, or its document was renamed, while Neovim is still making the
+     * buffer: it is closed once it is made, unless an editor on the same file has taken it by then
+     * ({@link #creationOf}). Left as it is, it would keep the file's name, and the file's next editor
+     * would get an unnamed buffer. Does not wait.
+     */
+    private void dropCreation(DocumentBuffer buffer) {
+        List<Making> dropped;
+        synchronized (creating) {
+            dropped = creating.stream().filter(making -> making.document == buffer && !making.dropped).toList();
+            dropped.forEach(making -> making.dropped = true);
+        }
+        dropped.forEach(making -> making.call.thenAccept(answer -> {
+            synchronized (creating) {
+                if (!creating.remove(making)) {
+                    return; // taken
+                }
+            }
+            Created made = createdFrom(answer, making.name);
+            if (made.named()) {
+                api.execLua(LuaScripts.CLOSE_DOCUMENT_BUFFER, List.of(String.valueOf(bufnr(made.handle()))));
+            } else {
+                api.bufDelete(made.handle(), true, false);
+            }
+        }));
+    }
+
     /**
      * The Neovim half of a window travelling on {@code Ctrl-O} across files (docs/design/WINDOWS.md,
      * E2): {@code mover}'s window jumped into the buffer {@code other}'s editor shows. {@code other}'s
@@ -663,6 +858,7 @@ final class DocumentBuffers {
         }
         int moverWin = mover.winid;
         if (!windows.owns(other)) {
+            dropOpening(other); // it gets mover's window instead
             windows.transfer(mover, other);
             if (attachedWin == moverWin) {
                 // The attached editor has no window now: should the attach of other's editor fail,
@@ -716,17 +912,27 @@ final class DocumentBuffers {
     private record Created(Handle handle, boolean reused, boolean named, List<String> changed, boolean stale) {
     }
 
-    private Created create(String name) throws Exception {
+    private Created create(DocumentBuffer document) throws Exception {
+        String name = document.name;
         // Listed, so :ls and :b see it. Scratch: no swap file, and no filetype detection runs. Its
         // buftype=nofile is then changed to acwrite, so that a write asks Eclipse to save
         // (LuaScripts.DOCUMENT_BUFFER): Neovim never writes the file itself.
-        Created made = name.isEmpty() ? new Created(await(api.createBuf(true, true)), false, false, null, false) : createNamed(name);
+        CompletableFuture<Object> call = creationOf(document);
+        Created made;
+        try {
+            made = createdFrom(awaitShown(call), name);
+        } catch (LateAnswerException e) {
+            synchronized (creating) {
+                creating.add(new Making(document, name, call)); // the next show takes it
+            }
+            throw e;
+        }
         Handle buffer = made.handle();
         try {
-            await(api.execLua(LuaScripts.DOCUMENT_BUFFER, List.of(String.valueOf(bufnr(buffer)))));
+            awaitShown(api.execLua(LuaScripts.DOCUMENT_BUFFER, List.of(String.valueOf(bufnr(buffer)))));
             // nvim_buf_attach: Neovim now sends nvim_buf_lines_event for this buffer. No initial
             // full-buffer event (false): the document is pushed into the buffer instead.
-            await(api.bufAttach(buffer, false));
+            awaitShown(api.bufAttach(buffer, false));
         } catch (Exception e) {
             undoCreate(made, e);
             throw e;
@@ -766,12 +972,13 @@ final class DocumentBuffers {
     }
 
     /**
-     * The buffer for {@code name}, as {@code :e} names one ({@link LuaScripts#CREATE_DOCUMENT_BUFFER}):
-     * the file's buffer kept from an earlier editor (same number, marks), or a new one; left unnamed
-     * if another document's buffer has that name already.
+     * What {@link #create}'s first call made: {@code nvim_create_buf}'s handle, or
+     * {@link LuaScripts#CREATE_DOCUMENT_BUFFER}'s answer for {@code name}.
      */
-    private Created createNamed(String name) throws Exception {
-        Object result = await(api.execLua(LuaScripts.CREATE_DOCUMENT_BUFFER, List.of(name)));
+    private static Created createdFrom(Object result, String name) {
+        if (result instanceof Handle unnamed) {
+            return new Created(unnamed, false, false, null, false);
+        }
         if (!(result instanceof List<?> answer) || answer.size() < 3 || !(answer.get(0) instanceof Number bufnr)) {
             throw new IllegalStateException("Unexpected answer creating the buffer for " + name + ": " + result);
         }
@@ -806,6 +1013,7 @@ final class DocumentBuffers {
      * typed after the rename gets between the two.
      */
     void rename(DocumentBuffer buffer) throws Exception {
+        dropCreation(buffer); // still being made, under the old name
         Handle handle = owns(buffer) ? created.get(buffer.bufnr) : null;
         if (handle == null) {
             return;
@@ -832,6 +1040,7 @@ final class DocumentBuffers {
      * {@link #closeFailure}).
      */
     void close(DocumentBuffer buffer) throws Exception {
+        dropCreation(buffer);
         if (!owns(buffer)) {
             return;
         }

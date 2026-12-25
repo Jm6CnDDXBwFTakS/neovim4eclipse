@@ -47,6 +47,19 @@ public final class SessionProbe {
     }
 
     /**
+     * How long an editor's show waits before it asks whether Neovim is busy or a plug-in waits
+     * ({@code Rpc.awaitWhileBusy}); returns the value before, to put back.
+     */
+    public static long checkBusyAfter(NeovimSession session, long ms) {
+        return session.buffers().checkBusyAfter(ms);
+    }
+
+    /** Whether an editor's show waits for a busy Neovim ({@link DocumentBuffers#isShowHeldUp}). */
+    public static boolean showHeldUp(NeovimSession session) {
+        return session.buffers().isShowHeldUp();
+    }
+
+    /**
      * Done once the session's input thread has run what was queued before this call. For a test on
      * the UI thread, which must keep the display running meanwhile ({@code waitUntil(done::isDone)}):
      * a queued key can wait for the UI thread, so blocking here would hold both up.

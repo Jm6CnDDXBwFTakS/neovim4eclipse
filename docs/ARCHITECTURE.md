@@ -901,7 +901,26 @@ and runs in order once the wait ends. Example: `f`, a turn of the wheel, `x`: th
   macro's change is not, nor any after Neovim mode was off and on: they find their lines beside
   Eclipse's edit ("Neovim's changes around a push"). Other held work, such as a scroll, drops nothing.
 
-Two bounded exceptions, each waiting on purpose:
+**Showing a document's buffer** is the one wait on the input thread without a limit
+(`Rpc.awaitWhileBusy`, in `DocumentBuffers.show` and `returnToAttached`). The keys behind it are meant for the new window: given up
+after 5 s, they would change the file Neovim was still in. Two cases, told apart by asking
+`nvim_get_mode`, which Neovim answers unless it is busy:
+
+- **Neovim is busy** (a plug-in's `TabNew` handler works for six seconds): no answer at all. The show
+  waits on, and the keys with it. One key goes past them: a `<C-c>` (`Ctrl+C`, where it is Neovim's)
+  interrupts what Neovim does, such as a `git` run by a handler that never ends
+  (`NeovimSession.inputAsync`). The window is there all the same, as it is after a handler's error, so
+  the show goes on (`opened_despite_error` in `windows/init.lua`). *Restart Neovim* ends the wait in any case.
+- **A handler waits** (`vim.wait()`, `getchar()`): the mode is answered, the show is not. The handler may
+  need a key, so the show gives up (`LateAnswerException`). Once the call is over, Neovim is brought to
+  what the user is in then (`EditorAttachManager.showAgain`): the editor, attached anew, or the page or
+  other editor they went to meanwhile. At most four times in a row (`MOST_LATE_SHOWS`). The buffer or
+  window that call made is taken by the next show (`DocumentBuffers.creating`, `opening`), or closed if
+  the editor is gone. Keys typed ahead of the file (`:e b.txt<CR>ihello` in one go), which Neovim
+  holds, are dropped after a show given up (`answerCommandAsync`). Other keys typed during such a wait of more than 5 s still go to the handler or to the
+  previous file: the plug-in cannot tell `vim.wait()` from `getchar()`.
+
+Two bounded exceptions on the UI thread, each waiting on purpose:
 
 - **Starting the editing Neovim.** The first editor's attach, and the next one after Neovim quit
   or was restarted, starts Neovim on the UI thread (`Activator.getOrCreateSession`, from

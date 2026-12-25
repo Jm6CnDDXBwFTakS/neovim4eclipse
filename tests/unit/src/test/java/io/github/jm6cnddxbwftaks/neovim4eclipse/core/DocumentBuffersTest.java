@@ -79,6 +79,9 @@ class DocumentBuffersTest {
         if (answer instanceof Function<?, ?> byArgs) {
             answer = ((Function<List<Object>, ?>) byArgs).apply(args); // an answer that depends on the arguments
         }
+        if (answer instanceof CompletableFuture<?> later) {
+            return (CompletableFuture<Object>) later; // the test answers when it likes
+        }
         return answer instanceof Exception e ? CompletableFuture.failedFuture(e)
                 : CompletableFuture.completedFuture(answer);
     }), Handle.buffer(1), 1000);
@@ -389,6 +392,188 @@ class DocumentBuffersTest {
         buffers.show(new DocumentBuffer(name), window, "/ws");
         calls.clear();
         return window;
+    }
+
+    // ---- a plug-in's handler that waits while a window opens ----
+
+    /** Shows {@code document} in {@code window}, whose opening a plug-in's {@code TabNew} handler holds up. */
+    private CompletableFuture<Object> showHeldUp(DocumentBuffer document, EditorWindow window) {
+        CompletableFuture<Object> opening = new CompletableFuture<>();
+        answers.put("OPEN_WINDOW", opening);
+        answers.put("nvim_get_mode", Map.of("mode", "n", "blocking", false)); // Neovim is not busy
+        answers.put("CREATE_DOCUMENT_BUFFER", List.of(5L, true, false));
+        buffers.checkBusyAfter(1);
+        assertThrows(LateAnswerException.class, () -> buffers.show(document, window, "/ws"));
+        return opening;
+    }
+
+    /** The next show takes the window the late call opened: a second one would leave a tab page nobody owns. */
+    @Test
+    void theNextShowTakesTheWindowThatWasStillOpening() throws Exception {
+        DocumentBuffer a = new DocumentBuffer("/ws/a.txt");
+        EditorWindow window = new EditorWindow();
+        CompletableFuture<Object> opening = showHeldUp(a, window);
+        assertFalse(called("SHOW_WINDOW"), calls.toString());
+
+        opening.complete(1001L);
+        answers.put("SHOW_WINDOW", 1001L);
+        buffers.show(a, window, "/ws");
+
+        assertEquals(1, calls.stream().filter(call -> call.startsWith("OPEN_WINDOW ")).count(), calls.toString());
+        assertTrue(calls.contains("SHOW_WINDOW [1001, 5]"), calls.toString());
+        assertEquals(1001, buffers.attachedWin());
+        assertSame(a, buffers.attachedDocument());
+    }
+
+    /** The late call failed (the handler closed the tab page, say): the next show opens a window anew. */
+    @Test
+    void aLateOpeningThatFailedIsTriedAgain() throws Exception {
+        DocumentBuffer a = new DocumentBuffer("/ws/a.txt");
+        EditorWindow window = new EditorWindow();
+        CompletableFuture<Object> opening = showHeldUp(a, window);
+        opening.completeExceptionally(new IllegalStateException("Tabpage was closed immediately"));
+
+        answers.put("OPEN_WINDOW", 1002L);
+        answers.put("SHOW_WINDOW", 1002L);
+        buffers.show(a, window, "/ws");
+        assertEquals(1002, buffers.attachedWin());
+    }
+
+    /** Neovim answers nothing, the mode neither: the show waits, however often it has asked. */
+    @Test
+    void aBusyNeovimIsWaitedForByTheShow() throws Exception {
+        CompletableFuture<Object> opening = new CompletableFuture<>();
+        answers.put("OPEN_WINDOW", opening);
+        answers.put("SHOW_WINDOW", 1001L);
+        answers.put("CREATE_DOCUMENT_BUFFER", List.of(5L, true, false));
+        int[] asked = { 0 };
+        boolean[] heldUp = { false };
+        answers.put("nvim_get_mode", (Function<List<Object>, Object>) args -> {
+            if (++asked[0] == 3) {
+                heldUp[0] = buffers.isShowHeldUp(); // a <C-c> now goes past the queue
+                opening.complete(1001L);
+            }
+            return new CompletableFuture<>();
+        });
+        buffers.checkBusyAfter(1);
+        buffers.show(new DocumentBuffer("/ws/a.txt"), new EditorWindow(), "/ws");
+        assertEquals(1001, buffers.attachedWin());
+        assertTrue(heldUp[0]);
+        assertFalse(buffers.isShowHeldUp());
+        assertTrue(buffers.isWhereShown());
+    }
+
+    /** Keys Neovim holds for the file shown are not typed into the one before (answerCommandAsync). */
+    @Test
+    void afterAShowGivenUpNeovimIsNotWhereItWasToGo() throws Exception {
+        DocumentBuffer a = new DocumentBuffer("/ws/a.txt");
+        EditorWindow window = new EditorWindow();
+        CompletableFuture<Object> opening = showHeldUp(a, window);
+        assertFalse(buffers.isWhereShown());
+        opening.complete(1001L);
+        answers.put("SHOW_WINDOW", 1001L);
+        buffers.show(a, window, "/ws");
+        assertTrue(buffers.isWhereShown());
+    }
+
+    /** A handler that waits and then fails, every time: the tries end. */
+    @Test
+    void aShowHeldUpEveryTimeIsGivenUpForGood() {
+        DocumentBuffer a = new DocumentBuffer("/ws/a.txt");
+        EditorWindow window = new EditorWindow();
+        for (int i = 0; i < DocumentBuffers.MOST_LATE_SHOWS; i++) {
+            showHeldUp(a, window).completeExceptionally(new IllegalStateException("a handler's error"));
+        }
+        answers.put("OPEN_WINDOW", new CompletableFuture<>());
+        assertThrows(IllegalStateException.class, () -> buffers.show(a, window, "/ws"));
+        assertThrows(LateAnswerException.class, () -> buffers.show(a, window, "/ws"), "a later visit tries again");
+    }
+
+    /** Shows {@code document}, whose buffer's making a plug-in's {@code BufAdd} handler holds up. */
+    private CompletableFuture<Object> creationHeldUp(DocumentBuffer document, String call) {
+        CompletableFuture<Object> creating = new CompletableFuture<>();
+        answers.put(call, creating);
+        answers.put("nvim_get_mode", Map.of("mode", "n", "blocking", false));
+        buffers.checkBusyAfter(1);
+        assertThrows(LateAnswerException.class, () -> buffers.show(document));
+        return creating;
+    }
+
+    /** The next show takes the buffer the late call made: a second one would get no name. */
+    @Test
+    void theNextShowTakesTheBufferThatWasStillBeingMade() throws Exception {
+        for (String call : List.of("CREATE_DOCUMENT_BUFFER", "nvim_create_buf")) {
+            calls.clear();
+            DocumentBuffer a = new DocumentBuffer(call.startsWith("nvim") ? "" : "/ws/a.txt");
+            CompletableFuture<Object> creating = creationHeldUp(a, call);
+            creating.complete(call.startsWith("nvim") ? Handle.buffer(6) : List.of(5L, true, false));
+            buffers.show(a);
+            assertEquals(1, calls.stream().filter(c -> c.startsWith(call + " ")).count(), calls.toString());
+            assertEquals(call.startsWith("nvim") ? 6 : 5, a.bufnr);
+        }
+    }
+
+    /** No show comes for it, the editor closed or the document renamed: it does not keep the file's name. */
+    @Test
+    void aBufferStillBeingMadeIsClosedAfterItsEditor() throws Exception {
+        DocumentBuffer a = new DocumentBuffer("/ws/a.txt");
+        CompletableFuture<Object> creating = creationHeldUp(a, "CREATE_DOCUMENT_BUFFER");
+        buffers.close(a);
+        creating.complete(List.of(5L, true, false));
+        assertTrue(calls.contains("CLOSE_DOCUMENT_BUFFER [5]"), calls.toString());
+
+        creating = creationHeldUp(a, "CREATE_DOCUMENT_BUFFER");
+        a.rename("/ws/b.txt");
+        buffers.rename(a);
+        creating.complete(List.of(6L, false, false)); // the name was another document's
+        assertTrue(calls.stream().anyMatch(c -> c.startsWith("nvim_buf_delete [" + Handle.buffer(6))), calls.toString());
+    }
+
+    /**
+     * The file is closed and opened again while Neovim still makes its first buffer: the new editor
+     * takes that one, and nothing closes it under the editor when the call ends.
+     */
+    @Test
+    void aFileOpenedAgainTakesTheBufferStillBeingMade() throws Exception {
+        DocumentBuffer closed = new DocumentBuffer("/ws/a.txt");
+        CompletableFuture<Object> creating = creationHeldUp(closed, "CREATE_DOCUMENT_BUFFER");
+        buffers.close(closed);
+        DocumentBuffer opened = new DocumentBuffer("/ws/a.txt");
+        assertThrows(LateAnswerException.class, () -> buffers.show(opened));
+
+        creating.complete(List.of(5L, true, false));
+        buffers.show(opened);
+        assertEquals(5, opened.bufnr);
+        assertEquals(1, calls.stream().filter(c -> c.startsWith("CREATE_DOCUMENT_BUFFER ")).count(), calls.toString());
+        assertFalse(called("CLOSE_DOCUMENT_BUFFER"), calls.toString());
+    }
+
+    /** The user comes back to the editor again and again during one long wait: that is one show given up. */
+    @Test
+    void visitsDuringOneWaitCountOnce() throws Exception {
+        DocumentBuffer a = new DocumentBuffer("/ws/a.txt");
+        EditorWindow window = new EditorWindow();
+        CompletableFuture<Object> opening = showHeldUp(a, window);
+        for (int i = 0; i < 2 * DocumentBuffers.MOST_LATE_SHOWS; i++) {
+            assertThrows(LateAnswerException.class, () -> buffers.show(a, window, "/ws"));
+        }
+        opening.complete(1001L);
+        answers.put("SHOW_WINDOW", 1001L);
+        buffers.show(a, window, "/ws");
+        assertEquals(1001, buffers.attachedWin());
+    }
+
+    /** The editor is closed meanwhile: its window goes as soon as Neovim has opened it. */
+    @Test
+    void aWindowStillOpeningIsClosedAfterItsEditor() throws Exception {
+        EditorWindow window = new EditorWindow();
+        CompletableFuture<Object> opening = showHeldUp(new DocumentBuffer("/ws/a.txt"), window);
+
+        buffers.closeWindow(window);
+        assertFalse(called("CLOSE_WINDOW"), calls.toString());
+
+        opening.complete(1001L);
+        assertTrue(calls.contains("CLOSE_WINDOW [1001, 1]"), calls.toString());
     }
 
     /**

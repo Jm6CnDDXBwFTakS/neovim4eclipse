@@ -114,6 +114,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      */
     private static final long TYPED_TEXT_ASK_SEC = 1;
 
+    /** {@code Ctrl-C} in Neovim's notation. */
+    static final String CTRL_C = "<C-c>";
+
     // ---- connection ----
 
     /** The process and RPC stack. */
@@ -1685,11 +1688,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * editor it opened). Any thread.
      *
      * @param error the message the command fails with, which stops a mapping or a macro; "" for none
-     * @param goOn  whether Neovim is where the keys typed ahead belong; else it drops them
+     * @param goOn  whether Eclipse has the editor in front where the keys typed ahead belong; else
+     *              Neovim drops them. It drops them too when the show of that editor, queued before
+     *              this, was given up or failed: Neovim is still in the file before then, and
+     *              {@code :e b.txt<CR>ihello} would type into that one
      */
     public void answerCommandAsync(int id, String error, boolean goOn) {
-        submit("the answer to command " + id, Level.FINE,
-                () -> await(api.execLua(LuaScripts.COMMAND_DONE, List.of(String.valueOf(id), error, goOn ? "1" : "0"))));
+        submit("the answer to command " + id, Level.FINE, () -> await(api.execLua(LuaScripts.COMMAND_DONE,
+                List.of(String.valueOf(id), error, goOn && buffers.isWhereShown() ? "1" : "0"))));
     }
 
     /** Number of the buffer mirrored into the attached document. */
@@ -2512,8 +2518,19 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         keyInput.runBeforeNextKey(work);
     }
 
-    /** Queues one key (Neovim notation) for ordered processing. */
+    /**
+     * Queues one key (Neovim notation) for ordered processing. One goes past the queue: a
+     * {@code <C-c>} while Neovim is busy as an editor is shown. The queue waits for Neovim then
+     * ({@link DocumentBuffers#isShowHeldUp}), and the key would come too late for what it is meant
+     * for. Example: a plug-in's {@code TabNew} handler runs a {@code git} that never ends;
+     * {@code Ctrl-C} ends it, as in a terminal.
+     */
     public void inputAsync(String keys) {
+        if (CTRL_C.equals(keys) && buffers.isShowHeldUp()) {
+            LOG.fine("Neovim is busy showing an editor; <C-c> sent at once");
+            api.input(keys); // not waited for: this may be the UI thread
+            return;
+        }
         keyInput.keyQueued(); // before the submit, so a hand-back sees it (KeyInput#handBackToEclipse)
         // No key in the label: a failure logs it at WARNING, into Eclipse's Error Log, and the key
         // may be part of a password typed into inputsecret() (KeyInput#input logs it at FINE).
@@ -2535,7 +2552,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
                 LOG.fine("The command line stays: Neovim waits for the rest of a command");
                 return;
             }
-            keyInput.inputQueued("<C-c>");
+            keyInput.inputQueued(CTRL_C);
         });
     }
 

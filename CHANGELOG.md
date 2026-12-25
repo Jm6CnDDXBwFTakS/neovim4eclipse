@@ -126,6 +126,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - When the name of a new file becomes one of Eclipse's links before the first `:w`, the write is refused.
   The text went into a hidden file in the project, and the editor showed the link's file instead.
 - `:w ++p` of a file in a linked folder no longer leaves empty folders in the project.
+- Keys typed in an editor just opened wait for it when a Neovim plug-in works for more than five seconds
+  as it opens (on `TabNew`, `BufEnter` and the like). They changed the previous file, out of sight, until
+  you left the editor and came back. `Ctrl+C`, where you gave it to Neovim, interrupts the plug-in. If the
+  plug-in waits instead (for an answer, or for a key), the editor works once that is over; keys typed
+  during a wait of more than five seconds can still go to the previous file, except those typed right
+  after `:e name` in one go, which are dropped.
 - Opening a file no longer jumps back to the previous editor ("Tabpage was closed immediately") when a
   Neovim plug-in waits, even for a moment, as a window or tab page opens (`TabNew`, `WinNew`).
 - An error in a Neovim plug-in's handler for `TabNew`, `WinNew` or `BufWinEnter` no longer keeps an opened

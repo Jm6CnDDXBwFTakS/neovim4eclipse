@@ -9,6 +9,7 @@ import java.util.logging.Logger;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPos;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBuffer;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.LateAnswerException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
 
 /**
@@ -62,6 +63,12 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
  * bottom of the editor. Example: a restart of Neovim with the caret on line 150 of 300, lines 140
  * to 160 on screen; afterward the screen showed 129 to 150. The reports are taken again in every
  * case, failures included, or the caret would stop following Neovim.
+ *
+ * <p><b>A plug-in that waits.</b> A plug-in's event handler can wait in the middle of step 1
+ * ({@code vim.wait}, a question to the user), for something only a later key brings, so the push does
+ * not wait it out ({@link LateAnswerException}). Once the handler is over, the editor is shown again
+ * ({@link Again}), from the caret's place then. Without that, Neovim would stay in the previous
+ * editor's window, and the keys would go there, until the user left the editor and came back.
  *
  * <p>Whatever fails, Neovim's changes are applied afterward: an editor that did not listen would
  * silently not show what Neovim does, until it is attached again.
@@ -203,14 +210,26 @@ public final class DocumentPush {
         }
     }
 
+    /**
+     * Shows once more, whichever editor the user is in by then, since the call that is over may leave
+     * Neovim in the window from before it. Any thread; must not wait.
+     */
+    @FunctionalInterface
+    public interface Again {
+        /** @param takeNeovimCursor as the first push was started with ({@link DocumentPush#start}) */
+        void start(boolean takeNeovimCursor);
+    }
+
     private final Neovim nvim;
     private final Mirror mirror;
     private final Caret caret;
+    private final Again again;
 
-    public DocumentPush(Neovim nvim, Mirror mirror, Caret caret) {
+    public DocumentPush(Neovim nvim, Mirror mirror, Caret caret, Again again) {
         this.nvim = nvim;
         this.mirror = mirror;
         this.caret = caret;
+        this.again = again;
     }
 
     /**
@@ -253,6 +272,11 @@ public final class DocumentPush {
         }
         try {
             nvim.showDocumentBuffer();
+        } catch (LateAnswerException e) {
+            LOG.log(Level.WARNING, "A Neovim plug-in waits while the document is shown; it is shown again after that", e);
+            mirror.pushNotMade();
+            e.whenAnswered(() -> again.start(takeNeovimCursor));
+            return;
         } catch (Exception e) {
             LOG.log(Level.SEVERE, "Could not switch Neovim to the document's buffer; the document was not pushed", e);
             mirror.pushNotMade();
