@@ -101,6 +101,27 @@ t.test('a document buffer is named, loaded, empty and not marked "not edited"', 
   t.eq(nil, file_info(buf):find('[Not edited]', 1, true), file_info(buf))
 end)
 
+t.test("a document buffer is made despite an error in a plug-in's BufNew handler", function()
+  local ran = 0
+  vim.api.nvim_create_autocmd('BufNew', { callback = function()
+    ran = ran + 1
+    error('mine ' .. ran)
+  end })
+  local name = vim.fn.tempname() .. '-new.txt'
+  local buf, named, reused = unpack(t.run('CREATE_DOCUMENT_BUFFER', name))
+  t.eq({ true, false }, { named, reused })
+  t.same_file(name, vim.api.nvim_buf_get_name(buf))
+  t.eq({ true, true, 'nofile' }, { vim.api.nvim_buf_is_loaded(buf), vim.bo[buf].buflisted, vim.bo[buf].buftype })
+  t.ok(vim.fn.execute('messages'):find('mine 1', 1, true), 'the error is shown')
+
+  local buffers = #vim.api.nvim_list_bufs()
+  local untitled, has_name = unpack(t.run('CREATE_DOCUMENT_BUFFER', ''))
+  t.eq({ false, '' }, { has_name, vim.api.nvim_buf_get_name(untitled) })
+  t.eq({ true, 'nofile' }, { vim.bo[untitled].buflisted, vim.bo[untitled].buftype })
+  t.eq(buffers + 1, #vim.api.nvim_list_bufs(), 'one buffer, which is the answer')
+  t.eq(2, ran, 'the handler ran for each buffer once')
+end)
+
 t.test('creating a document buffer neither reads the file nor enters the buffer', function()
   local fired = {}
   vim.api.nvim_create_autocmd({ 'BufReadCmd', 'BufReadPre', 'BufReadPost', 'BufEnter', 'BufWinEnter', 'FileType' }, {

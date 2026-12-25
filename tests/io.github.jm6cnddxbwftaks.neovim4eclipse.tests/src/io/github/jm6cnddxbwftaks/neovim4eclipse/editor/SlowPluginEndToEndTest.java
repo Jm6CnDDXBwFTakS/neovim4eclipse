@@ -50,8 +50,12 @@ class SlowPluginEndToEndTest extends EndToEndTestBase {
 
     /** Opens other.txt with {@code handler} running once on {@code TabNew}, as its window opens. */
     private ITextEditor openOtherWith(String handler) throws Exception {
+        return openOtherWith("TabNew", handler);
+    }
+
+    private ITextEditor openOtherWith(String event, String handler) throws Exception {
         var file = createFile("other.txt", "one\ntwo\n");
-        SessionProbe.lua(session, "vim.api.nvim_create_autocmd('TabNew', { once = true, callback = function() "
+        SessionProbe.lua(session, "vim.api.nvim_create_autocmd('" + event + "', { once = true, callback = function() "
                 + handler + " end }) return 0");
         ITextEditor other = (ITextEditor) IDE.openEditor(page(), file, TEXT_EDITOR, true);
         activateWhileNeovimIsBusy(other); // it is active: waits until its keys go to Neovim
@@ -210,11 +214,28 @@ class SlowPluginEndToEndTest extends EndToEndTestBase {
     /** A handler that never ends: Ctrl-C ends it, though the keys before it wait behind the show. */
     @Test
     void ctrlCInterruptsAPluginThatNeverEnds() throws Exception {
-        ITextEditor other = openOtherWith("vim.cmd('while 1 | endwhile')");
+        expectCtrlCToInterrupt("TabNew");
+    }
+
+    /** The same while Neovim makes the file's buffer, before there is a window. */
+    @Test
+    void ctrlCInterruptsAPluginAsTheBufferIsMade() throws Exception {
+        expectCtrlCToInterrupt("BufNew");
+    }
+
+    /** The same while Neovim enters the window. */
+    @Test
+    void ctrlCInterruptsAPluginAsTheWindowIsEntered() throws Exception {
+        expectCtrlCToInterrupt("BufEnter");
+    }
+
+    private void expectCtrlCToInterrupt(String event) throws Exception {
+        ITextEditor other = openOtherWith(event, "vim.cmd('while 1 | endwhile')");
         waitUntil("the show to be held up", TIMEOUT_MS, () -> SessionProbe.showHeldUp(session));
         type(widgetOf(other), "x");
         session.inputAsync("<C-c>"); // as Ctrl+C sends it where the user gave it to Neovim
         expectText(other, "ne\ntwo\n");
+        expectText("alpha\nbeta\ngamma\n");
         expectNoTabPageLeft();
         page().closeEditor(other, false);
     }

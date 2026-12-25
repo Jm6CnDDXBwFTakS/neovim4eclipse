@@ -64,12 +64,13 @@ public record ViewportSize(int columns, int rows) {
 
     /**
      * The fewest text rows Neovim's window is given, whatever the editor's height: two. With one,
-     * Neovim cannot open another window: each editor's window is opened in a tabpage of its own
+     * Neovim shows an error for every editor opened: each editor's window is opened in a tabpage of its own
      * ({@code LuaScripts.WINDOWS}), and {@code nvim_open_tabpage} fails with {@code E36: Not enough
      * room} when the new window would get a single row beside its status line (checked on Neovim
      * 0.12.6; {@code windows_spec.lua}). Example: an editor being closed, or minimized, measures
      * 0 rows, which gave a screen of 2 rows (1 of text, 1 status line); the next editor opened
-     * found no room for its window, and its document was not shown in Neovim.
+     * found no room for its window. (The window is there all the same, a little too small, and the
+     * plug-in takes it; only the message is left.)
      */
     static final int MIN_TEXT_ROWS = 2;
 

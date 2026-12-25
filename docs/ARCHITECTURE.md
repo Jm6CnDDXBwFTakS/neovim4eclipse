@@ -909,8 +909,8 @@ after 5 s, they would change the file Neovim was still in. Two cases, told apart
 - **Neovim is busy** (a plug-in's `TabNew` handler works for six seconds): no answer at all. The show
   waits on, and the keys with it. One key goes past them: a `<C-c>` (`Ctrl+C`, where it is Neovim's)
   interrupts what Neovim does, such as a `git` run by a handler that never ends
-  (`NeovimSession.inputAsync`). The window is there all the same, as it is after a handler's error, so
-  the show goes on (`opened_despite_error` in `windows/init.lua`). *Restart Neovim* ends the wait in any case.
+  (`NeovimSession.inputAsync`). The buffer or window is there all the same, as it is after a handler's error,
+  so the show goes on (`CREATE_DOCUMENT_BUFFER`; `opened_despite_error` in `windows/init.lua`). *Restart Neovim* ends the wait in any case.
 - **A handler waits** (`vim.wait()`, `getchar()`): the mode is answered, the show is not. The handler may
   need a key, so the show gives up (`LateAnswerException`). Once the call is over, Neovim is brought to
   what the user is in then (`EditorAttachManager.showAgain`): the editor, attached anew, or the page or

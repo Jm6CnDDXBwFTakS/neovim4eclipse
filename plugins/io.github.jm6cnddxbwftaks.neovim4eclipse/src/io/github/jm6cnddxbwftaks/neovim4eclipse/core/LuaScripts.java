@@ -193,22 +193,55 @@ final class LuaScripts {
      *       has just read the file. The editor shows the file, a message says so, and {@code u} brings
      *       Neovim's text.</li>
      * </ul>
+     *
+     * <p>An empty name (an untitled editor): a new unnamed buffer.
+     *
+     * <p>A plug-in's {@code BufNew} handler that raises an error, or that {@code Ctrl-C} interrupts,
+     * makes {@code bufadd()} and {@code nvim_create_buf()} fail, though the buffer is there by then.
+     * It is taken, found in Neovim's state, and the error shown: failing here would leave Neovim in
+     * the previous file, with the keys typed for this one. The same for the editor's window:
+     * {@code opened_despite_error} in {@code core/lua/windows/init.lua}.
      */
     static final String CREATE_DOCUMENT_BUFFER = """
             local name = select(1, ...)
+            local function made(make, find)
+              local ok, buf = pcall(make)
+              if ok then return buf end
+              local err = buf
+              buf = find()
+              if not buf then error(err, 0) end
+              vim.api.nvim_echo({ { tostring(err), 'ErrorMsg' } }, true, {})
+              return buf
+            end
+            local function add_named()
+              return made(function() return vim.fn.bufadd(name) end, function()
+                return vim.fn.bufexists(name) == 1 and vim.fn.bufadd(name) -- there now: only its number
+              end)
+            end
+            local function add_unnamed()
+              local last = vim.fn.bufnr('$')
+              return made(function() return vim.api.nvim_create_buf(true, true) end, function()
+                for buf = last + 1, vim.fn.bufnr('$') do -- the first new one: made before any handler ran
+                  if vim.api.nvim_buf_is_valid(buf) then return buf end
+                end
+              end)
+            end
+            if name == '' then
+              return { add_unnamed(), false, false, false }
+            end
             local buf
             local reused = vim.fn.bufexists(name) == 1
             if reused then
               buf = vim.fn.bufadd(name) -- the existing one, by its exact name
               if vim.bo[buf].buftype == 'help' and #vim.fn.win_findbuf(buf) == 0 then
                 vim.api.nvim_buf_delete(buf, { force = true })
-                buf = vim.fn.bufadd(name)
+                buf = add_named()
                 reused = false
               elseif vim.bo[buf].buftype ~= '' then
-                return { vim.api.nvim_create_buf(true, true), false, false, false }
+                return { add_unnamed(), false, false, false }
               end
             else
-              buf = vim.fn.bufadd(name)
+              buf = add_named()
             end
             local changed = false
             local files = package.loaded['neovim4eclipse.project_files']

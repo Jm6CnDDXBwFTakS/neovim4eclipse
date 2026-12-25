@@ -22,6 +22,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.Handle;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.NeovimApi;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.NeovimConnectionClosedException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EnterDecision;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PageBuffer;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimModes;
 
@@ -783,18 +784,18 @@ final class DocumentBuffers {
     }
 
     /**
-     * The call that makes {@code document}'s buffer: the one a show given up left behind, else a new
-     * one. Made twice, the file's buffer would be an unnamed one, since the first has the name. So a
-     * file closed and opened again while the first call goes on takes that over ({@code dropped}),
-     * though it is another document by then. Names are compared as Neovim is asked for them, letter
-     * by letter ({@code bufexists()}): both come from the same rule ({@code DocumentBuffer.name}).
+     * The call that makes {@code document}'s buffer, under {@code name}: the one a show given up left
+     * behind, else a new one. Made twice, the file's buffer would be an unnamed one, since the first
+     * has the name. So a file closed and opened again while the first call goes on takes that over
+     * ({@code dropped}), though it is another document by then, and may be spelled another way
+     * ({@code A.TXT} on Windows), which {@code bufexists()} would find too.
      */
-    private CompletableFuture<Object> creationOf(DocumentBuffer document) {
-        String name = document.name;
+    private CompletableFuture<Object> creationOf(DocumentBuffer document, String name) {
         synchronized (creating) {
             for (Making making : creating) {
                 boolean mine = making.document == document && making.name.equals(name);
-                if (mine || making.dropped && !name.isEmpty() && making.name.equals(name)) {
+                if (mine || making.dropped && !name.isEmpty() && !making.name.isEmpty()
+                        && FilePaths.same(making.name, name, FilePaths.Platform.current())) {
                     creating.remove(making); // from here on no dropCreation closes it
                     if (making.call.isCompletedExceptionally()) {
                         break; // made nothing
@@ -803,17 +804,17 @@ final class DocumentBuffers {
                 }
             }
         }
-        // Unnamed: the plain API call. Named: the file's buffer, as :e names one, kept from an earlier
-        // editor (same number, marks) or new; left unnamed if another document's buffer has the name.
-        return name.isEmpty() ? api.createBuf(true, true).<Object>thenApply(handle -> handle)
-                : api.execLua(LuaScripts.CREATE_DOCUMENT_BUFFER, List.of(name));
+        // The file's buffer, as :e names one, kept from an earlier editor (same number, marks) or new;
+        // left unnamed if another document's buffer has the name, or without one (an untitled editor).
+        return api.execLua(LuaScripts.CREATE_DOCUMENT_BUFFER, List.of(name));
     }
 
     /**
      * {@code buffer}'s editor closed, or its document was renamed, while Neovim is still making the
      * buffer: it is closed once it is made, unless an editor on the same file has taken it by then
      * ({@link #creationOf}). Left as it is, it would keep the file's name, and the file's next editor
-     * would get an unnamed buffer. Does not wait.
+     * would get an unnamed buffer. Does not wait. The close is sent under the lock: a show that finds
+     * the entry gone then asks for its buffer after the close, not between the two.
      */
     private void dropCreation(DocumentBuffer buffer) {
         List<Making> dropped;
@@ -821,17 +822,17 @@ final class DocumentBuffers {
             dropped = creating.stream().filter(making -> making.document == buffer && !making.dropped).toList();
             dropped.forEach(making -> making.dropped = true);
         }
-        dropped.forEach(making -> making.call.thenAccept(answer -> {
+        dropped.forEach(making -> making.call.whenComplete((answer, failure) -> {
             synchronized (creating) {
-                if (!creating.remove(making)) {
-                    return; // taken
+                if (!creating.remove(making) || failure != null) {
+                    return; // taken, or nothing made
                 }
-            }
-            Created made = createdFrom(answer, making.name);
-            if (made.named()) {
-                api.execLua(LuaScripts.CLOSE_DOCUMENT_BUFFER, List.of(String.valueOf(bufnr(made.handle()))));
-            } else {
-                api.bufDelete(made.handle(), true, false);
+                Created made = createdFrom(answer, making.name);
+                if (made.named()) {
+                    api.execLua(LuaScripts.CLOSE_DOCUMENT_BUFFER, List.of(String.valueOf(bufnr(made.handle()))));
+                } else {
+                    api.bufDelete(made.handle(), true, false);
+                }
             }
         }));
     }
@@ -917,7 +918,7 @@ final class DocumentBuffers {
         // Listed, so :ls and :b see it. Scratch: no swap file, and no filetype detection runs. Its
         // buftype=nofile is then changed to acwrite, so that a write asks Eclipse to save
         // (LuaScripts.DOCUMENT_BUFFER): Neovim never writes the file itself.
-        CompletableFuture<Object> call = creationOf(document);
+        CompletableFuture<Object> call = creationOf(document, name);
         Created made;
         try {
             made = createdFrom(awaitShown(call), name);
@@ -971,19 +972,13 @@ final class DocumentBuffers {
         }
     }
 
-    /**
-     * What {@link #create}'s first call made: {@code nvim_create_buf}'s handle, or
-     * {@link LuaScripts#CREATE_DOCUMENT_BUFFER}'s answer for {@code name}.
-     */
+    /** What {@link #create}'s first call made: {@link LuaScripts#CREATE_DOCUMENT_BUFFER}'s answer for {@code name}. */
     private static Created createdFrom(Object result, String name) {
-        if (result instanceof Handle unnamed) {
-            return new Created(unnamed, false, false, null, false);
-        }
         if (!(result instanceof List<?> answer) || answer.size() < 3 || !(answer.get(0) instanceof Number bufnr)) {
             throw new IllegalStateException("Unexpected answer creating the buffer for " + name + ": " + result);
         }
         boolean named = Boolean.TRUE.equals(answer.get(1));
-        if (!named) {
+        if (!named && !name.isEmpty()) {
             LOG.fine(() -> "Buffer name already in use, left unnamed: " + name);
         }
         boolean reused = Boolean.TRUE.equals(answer.get(2));

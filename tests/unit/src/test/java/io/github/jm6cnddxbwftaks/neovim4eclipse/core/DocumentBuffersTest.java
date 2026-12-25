@@ -129,7 +129,7 @@ class DocumentBuffersTest {
     @Test
     void anUnnamedBufferWhoseAttachFailsIsWiped() {
         DocumentBuffer doc = new DocumentBuffer("");
-        answers.put("nvim_create_buf", Handle.buffer(6));
+        answers.put("CREATE_DOCUMENT_BUFFER", List.of(6L, false, false, false));
         answers.put("nvim_buf_attach", new IllegalStateException("timed out"));
 
         assertThrows(Exception.class, () -> buffers.show(doc));
@@ -502,14 +502,15 @@ class DocumentBuffersTest {
     /** The next show takes the buffer the late call made: a second one would get no name. */
     @Test
     void theNextShowTakesTheBufferThatWasStillBeingMade() throws Exception {
-        for (String call : List.of("CREATE_DOCUMENT_BUFFER", "nvim_create_buf")) {
+        for (String name : List.of("/ws/a.txt", "")) { // a file's, an untitled editor's
             calls.clear();
-            DocumentBuffer a = new DocumentBuffer(call.startsWith("nvim") ? "" : "/ws/a.txt");
-            CompletableFuture<Object> creating = creationHeldUp(a, call);
-            creating.complete(call.startsWith("nvim") ? Handle.buffer(6) : List.of(5L, true, false));
+            DocumentBuffer a = new DocumentBuffer(name);
+            CompletableFuture<Object> creating = creationHeldUp(a, "CREATE_DOCUMENT_BUFFER");
+            long bufnr = name.isEmpty() ? 6 : 5;
+            creating.complete(List.of(bufnr, !name.isEmpty(), false));
             buffers.show(a);
-            assertEquals(1, calls.stream().filter(c -> c.startsWith(call + " ")).count(), calls.toString());
-            assertEquals(call.startsWith("nvim") ? 6 : 5, a.bufnr);
+            assertEquals(1, calls.stream().filter(c -> c.startsWith("CREATE_DOCUMENT_BUFFER ")).count(), calls.toString());
+            assertEquals(bufnr, a.bufnr);
         }
     }
 
@@ -531,14 +532,15 @@ class DocumentBuffersTest {
 
     /**
      * The file is closed and opened again while Neovim still makes its first buffer: the new editor
-     * takes that one, and nothing closes it under the editor when the call ends.
+     * takes that one, however the path is spelled, and nothing closes it under the editor when the
+     * call ends.
      */
     @Test
     void aFileOpenedAgainTakesTheBufferStillBeingMade() throws Exception {
         DocumentBuffer closed = new DocumentBuffer("/ws/a.txt");
         CompletableFuture<Object> creating = creationHeldUp(closed, "CREATE_DOCUMENT_BUFFER");
         buffers.close(closed);
-        DocumentBuffer opened = new DocumentBuffer("/ws/a.txt");
+        DocumentBuffer opened = new DocumentBuffer("/ws/sub/../a.txt");
         assertThrows(LateAnswerException.class, () -> buffers.show(opened));
 
         creating.complete(List.of(5L, true, false));
