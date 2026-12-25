@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -11,7 +12,10 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 
+import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.widgets.Listener;
+import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.Test;
 
@@ -102,14 +106,23 @@ class BufferDeleteEndToEndTest extends EndToEndTestBase {
         typeSlowly("x");
         expectText("lpha\nbeta\ngamma\n");
         boolean[] pressed = { false };
+        int[] asked = { 0 };
+        Listener count = event -> {
+            if (event.widget instanceof Shell shell && UiTestSupport.isModal(shell)) {
+                asked[0]++;
+            }
+        };
+        widget.getDisplay().addFilter(SWT.Show, count);
         Runnable stopLooking = UiTestSupport.pressInDialogs(widget.getShell(), "Cancel", pressed);
         try {
             SessionProbe.lua(session, "vim.schedule(function() vim.cmd('bwipeout! ' .. vim.fn.bufnr('test.txt')) end) return 0");
             waitUntil("the question about unsaved changes answered", TIMEOUT_MS, () -> pressed[0]);
-            settle(); // asked twice: for Neovim's BufDelete and its BufWipeout
+            settle();
         } finally {
             stopLooking.run();
+            widget.getDisplay().removeFilter(SWT.Show, count);
         }
+        assertEquals(1, asked[0], "asked once, though Neovim tells twice (BufDelete, BufWipeout)");
         document.replace(0, 0, "top\n"); // a change of Eclipse's, whose push fills the home buffer
         settle();
         takeRepairs(); // that push found the buffer empty, as the wipe left it

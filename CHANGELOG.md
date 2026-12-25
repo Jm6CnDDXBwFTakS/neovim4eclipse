@@ -126,6 +126,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - When the name of a new file becomes one of Eclipse's links before the first `:w`, the write is refused.
   The text went into a hidden file in the project, and the editor showed the link's file instead.
 - `:w ++p` of a file in a linked folder no longer leaves empty folders in the project.
+- Eclipse asks once about unsaved changes when a Neovim plug-in wipes a file's buffer (`:bwipeout!`).
+  After *Cancel* the same question came again.
 
 ### Security
 

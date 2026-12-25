@@ -7,6 +7,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -119,6 +120,12 @@ public final class EditorAttachManager {
      * The token outlives a Restart Neovim: the new session opens a new window at the next attach.
      */
     private final Map<IEditorPart, EditorWindow> windows = new HashMap<>();
+
+    /**
+     * The editors {@link #closeOnce} is closing for Neovim. Seen from outside only while Eclipse's question about
+     * unsaved changes is open, whose own event loop runs Neovim's next notice. UI thread only.
+     */
+    private final Set<IEditorPart> closing = new HashSet<>();
     /** Guarded by {@code this}. The session whose buffer switches are followed. */
     private NeovimSession followedSession;
     /**
@@ -995,6 +1002,10 @@ public final class EditorAttachManager {
      * as Neovim's notice was read ({@code DocumentBuffers.onClosed}), not by that number: a show
      * queued before the notice may have made a wiped buffer anew under another number by the time
      * this runs on the UI thread (see {@link EditorBuffers#editorShowing(DocumentBuffer)}).
+     *
+     * <p>Neovim tells of a wipe twice ({@code BufDelete}, then {@code BufWipeout}). While Eclipse asks
+     * about the changes for the first, the second finds the editor still open, and would ask again
+     * after <i>Cancel</i>: an editor that is being closed already is left alone ({@link #closing}).
      */
     private void onNeovimClosedBuffer(DocumentBuffer buffer, EditorWindow quit) {
         NeovimSession session;
@@ -1012,8 +1023,24 @@ public final class EditorAttachManager {
                 showing = session != followedSession ? Optional.empty()
                         : documents.editorShowing(buffer, part -> quit != null && windows.get(part) == quit);
             }
-            showing.ifPresent(s -> s.editor().getSite().getPage().closeEditor(s.editor(), true));
+            showing.ifPresent(s -> closeOnce(s.editor(), true));
         });
+    }
+
+    /**
+     * Closes {@code part}, unless a close for Neovim is asking about its changes already. UI thread.
+     *
+     * @param save whether to ask about unsaved changes
+     */
+    private void closeOnce(IEditorPart part, boolean save) {
+        if (!closing.add(part)) {
+            return;
+        }
+        try {
+            part.getSite().getPage().closeEditor(part, save);
+        } finally {
+            closing.remove(part);
+        }
     }
 
     /** Closes the editor showing buffer {@code bufnr}, or shows {@code ref}'s error. UI thread. */
@@ -1027,8 +1054,7 @@ public final class EditorAttachManager {
             HostCommands.showError(from, BufferRefs.notFoundMessage(ref));
             return;
         }
-        IEditorPart part = showing.get().editor();
-        part.getSite().getPage().closeEditor(part, !force);
+        closeOnce(showing.get().editor(), !force);
     }
 
     /**
