@@ -537,6 +537,110 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * {@code :w} in an unchanged editor whose file another program moved away writes the editor's
+     * text again, as Vim does, outside the workspace and in a project whose workspace still lists the
+     * file ({@code :!mv % %.bak}, without a refresh). An empty file, or no file and "written", were
+     * the ways the text got lost.
+     */
+    @Test
+    void writeMakesAFileThatWasMovedAwayAgainWithItsText(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path outside = dir.resolve("outside.txt");
+        Files.writeString(outside, "one\ntwo\n");
+        IFile inside = createFile("inside.txt", "one\ntwo\n");
+        List<String> dialogs = closeModalDialogsWhile(widget);
+        try {
+            for (Path file : List.of(outside, inside.getLocation().toPath())) {
+                page().activate(editor);
+                waitForAttach(editor, "test.txt");
+                String name = file.getFileName().toString();
+                runCommandLine(widget, "e " + file);
+                ITextEditor opened = activeEditorNamed(name);
+                Files.move(file, file.resolveSibling(name + ".bak"));
+
+                runCommandLine(widgetOf(opened), "w");
+
+                expectMessage(opened, "\"" + name + "\" [New] 2L, 8B written");
+                assertEquals("one\ntwo\n", Files.readString(file), name + " on disk");
+                expectText(opened, "one\ntwo\n");
+                assertFalse(opened.isDirty(), name);
+            }
+            project.refreshLocal(IResource.DEPTH_INFINITE, null);
+            settle();
+            assertEquals("inside.txt", page().getActiveEditor().getTitle(), "the refresh finds the file, so the editor stays");
+            assertEquals(List.of(), dialogs);
+            closeAll();
+        } finally {
+            leave(dir);
+        }
+    }
+
+    /**
+     * The same for an editor with changes, whose file another program deleted: {@code :w} writes them.
+     * Eclipse's own save opens Save As there, and with it closed the changes were gone.
+     */
+    @Test
+    void writeMakesADeletedFileAgainFromAChangedEditor() throws Exception {
+        IFile file = createFile("gone.txt", "one\ntwo\n");
+        List<String> dialogs = closeModalDialogsWhile(widget);
+        runCommandLine(widget, "e gone.txt");
+        ITextEditor opened = activeEditorNamed("gone.txt");
+        type(widgetOf(opened), "dd");
+        expectText(opened, "two\n");
+        Files.delete(file.getLocation().toPath());
+
+        runCommandLine(widgetOf(opened), "w");
+
+        expectMessage(opened, "\"gone.txt\" [New] 1L, 4B written");
+        assertEquals("two\n", Files.readString(file.getLocation().toPath()));
+        assertFalse(opened.isDirty());
+        assertEquals(List.of(), dialogs);
+        closeAll();
+    }
+
+    /**
+     * {@code :w} without {@code !} asks first (Eclipse's Update Conflict), as Vim does; the test closes
+     * the question, which is a No: the other program's text stays on disk, and the editor's in the
+     * editor, unsaved.
+     */
+    @Test
+    void writeAsksBeforeItGoesOverAnotherProgramsChange() throws Exception {
+        IFile file = createFile("asked.txt", "one\ntwo\n");
+        List<String> dialogs = closeModalDialogsWhile(widget);
+        runCommandLine(widget, "e asked.txt");
+        ITextEditor opened = activeEditorNamed("asked.txt");
+        Files.writeString(file.getLocation().toPath(), "of another program\n");
+
+        runCommandLine(widgetOf(opened), "w");
+
+        waitUntil("Eclipse's question", TIMEOUT_MS, () -> !dialogs.isEmpty());
+        settle();
+        assertEquals(1, dialogs.size(), () -> "one question: " + dialogs);
+        assertEquals("of another program\n", Files.readString(file.getLocation().toPath()));
+        expectText(opened, "one\ntwo\n");
+        assertTrue(opened.isDirty(), "the editor's text is not on disk");
+        closeAll();
+    }
+
+    /** {@code :w!} in an unchanged editor whose file another program changed writes the editor's text. */
+    @Test
+    void writeWithBangGoesOverAnotherProgramsChange() throws Exception {
+        IFile file = createFile("both.txt", "one\ntwo\n");
+        List<String> dialogs = closeModalDialogsWhile(widget);
+        runCommandLine(widget, "e both.txt");
+        ITextEditor opened = activeEditorNamed("both.txt");
+        Files.writeString(file.getLocation().toPath(), "of another program\n");
+
+        runCommandLine(widgetOf(opened), "w!");
+
+        expectMessage(opened, "\"both.txt\" 2L, 8B written");
+        assertEquals("one\ntwo\n", Files.readString(file.getLocation().toPath()));
+        expectText(opened, "one\ntwo\n");
+        assertEquals(List.of(), dialogs);
+        closeAll();
+    }
+
     /** The written message counts bytes in the file's encoding: é is 1 byte in ISO-8859-1, 2 in UTF-8. */
     @Test
     void theWrittenMessageCountsBytesInTheFilesEncoding() throws Exception {

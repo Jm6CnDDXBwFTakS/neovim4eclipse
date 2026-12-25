@@ -59,7 +59,9 @@ The experiments (section 2) used Neovim 0.12.4 on Windows 11, and the plug-in's 
   location on a local file counts as a new file.
 - **A file that was deleted while its editor was open** is recreated by `:w`. That matches Vim, and
   falls out of the design: nothing is kept about which editors are new; the rule is "the editor's
-  file does not exist", not "the editor was opened as new".
+  file does not exist", not "the editor was opened as new". The file gets the editor's text, also
+  when nothing was changed in it (`:!mv % %.bak`, then `:w`), and before Eclipse has noticed that
+  the file is gone.
 
 ## 2. The experiments
 
@@ -184,8 +186,13 @@ included, and the editor then closes only when the write went through
 (`core/lua/host_commands.lua`, `write_quit`). `:wa` (`saveAll`) ends in the same `NewFiles.save`.
 
 **The rule, with no state kept:** before saving an editor, `NewFiles.missingFileOf` checks whether
-its file exists (`IFile.exists()`, or the location on disk; a dangling link is missing either way). If it does, Eclipse saves it as
-`Ctrl+S` would. If not, `NewFiles.save`:
+its file exists on disk. The disk is asked, never the workspace (`IFile.exists()`), which learns of a file
+that another program moved or deleted only at its next refresh: until then Eclipse's save of an unchanged editor
+wrote nothing, and `:w` said "written". A dangling link is missing too. If the file exists, Eclipse saves the
+editor as `Ctrl+S` would, with one exception (`EclipseFileCommands.saveOwn`): when another program changed the file
+since Eclipse read it, Eclipse's save of an unchanged editor again writes nothing, so the editor is marked as changed
+first. `:w` then brings Eclipse's question (*Update Conflict*), as for a changed editor and as Vim asks, and `:w!`
+writes without one. If the file is missing, `NewFiles.save`:
 
 1. **Folder check, first:** if the parent folder is missing, then without `++p` show the E212
    message and stop. This comes before the save, because saving through the provider creates
@@ -198,12 +205,11 @@ its file exists (`IFile.exists()`, or the location on disk; a dangling link is m
    `provider.changed(input)`. It creates the file, writes the text and leaves the editor clean,
    with no dialog. The workspace file is then refreshed, since an editor opened by location writes
    to disk without telling the workspace.
-3. **An untouched new editor:** the provider writes nothing for a clean document, so for `:w` and
-   `:wq` the plug-in creates the empty file itself (for a dangling link, `:w!`: at its target,
-   since the link's own name is taken; `NewFiles.Missing.onDisk`), refreshes the workspace file, then asks the
-   provider to synchronize the editor, in that order: the editor's synchronize compares with what
-   the workspace knows, so in the other order Eclipse later asks "File Changed". `:x` and `ZZ`
-   write only changed editors, as in Vim, so they create nothing.
+3. **An unchanged editor:** the provider writes nothing for a clean document, so for `:w` and `:wq` its file
+   buffer is marked as changed first (`ITextFileBuffer.setDirty`). One rule for both kinds of unchanged editor: a new
+   one gives an empty file, and one whose file was moved away gives the file its text back. (Creating an
+   empty file for every unchanged editor, and reading it, emptied the second kind.) `:x` and `ZZ` write only changed
+   editors, as in Vim, so they create nothing. "Written" is said only once the file is on disk.
 4. **The switch to the workspace file.** For a file inside a project, the first write switches the
    editor to the workspace file (`IReusableEditor.setInput`), as Eclipse's File › Open File does
    for a file in a project (`IDE.openEditorOnFileStore`). Why: every later save of an editor opened
@@ -245,7 +251,9 @@ instead, and `:wa` reports failure.
   case; a missing folder needs `++p`, inside and outside the workspace; an outside file is created
   by `:w`; the written message counts bytes in the file's encoding (`é` in an ISO-8859-1 project is
   `1B`, and one byte on disk); an unknown extension opens in the Text Editor; `:wq` and `ZZ` create
-  the file and close; `:x` on an untouched editor closes without creating one; `:wa` creates new
+  the file and close; `:x` on an untouched editor closes without creating one; a file moved away
+  under its editor gets the editor's text back with `:w`, changed or not; after another program's
+  change `:w` asks and `:w!` writes; `:wa` creates new
   files and saves the others; `./` is the project root and `%:h` the file's folder; a link to a
   missing file opens as a new file and needs `!` for `:w`, `:wa` and `:wq`, also while the
   workspace lists it as an existing file (as Windows does), and `:w!` then shows the text in the

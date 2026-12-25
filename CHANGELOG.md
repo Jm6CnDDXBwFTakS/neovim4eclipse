@@ -79,6 +79,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - In a file with both kinds of line endings (CRLF and LF), an edit no longer lands on the wrong line, and
   lines you did not change keep their line ending (until you put a `^M` into the text). `i`, `Esc` and then `4Gdd` could delete line 3 in Eclipse
   and line 4 in Neovim.
+- `:w` after the file was moved, renamed or deleted outside the editor (`:!mv % %.bak`) writes the
+  editor's text again. Outside a project it wrote an empty file and emptied the editor; in a project it
+  said "written", wrote nothing, and the editor closed.
+- `:w` after another program changed the file asks before it overwrites that change, and `:w!`
+  overwrites it. In an editor without changes of its own, both said "written" and wrote nothing.
 - `:e`, `:split` and `:tabedit` of a file made outside Eclipse (`git pull`, `:!touch src/New.java`) open
   the project's file, as `gf` does. It opened as a file without a project, and a second editor on it
   could lose its text and fail to save. A write or `:file` into a folder made outside Eclipse (`:!mkdir

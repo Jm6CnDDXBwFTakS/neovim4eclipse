@@ -22,7 +22,6 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
-import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.content.IContentDescription;
@@ -40,7 +39,6 @@ import org.eclipse.ui.ide.FileStoreEditorInput;
 import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.IDocumentProvider;
-import org.eclipse.ui.texteditor.IDocumentProviderExtension;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentWrite;
@@ -85,6 +83,9 @@ final class NewFiles {
 
     /** The Text Editor's ID, as in Open With › Text Editor. */
     static final String TEXT_EDITOR = "org.eclipse.ui.DefaultTextEditor";
+
+    /** Vim's refusal of a write without {@code !} over a file that is not the buffer's own. */
+    static final String FILE_EXISTS = "E13: File exists (add ! to override)";
 
     /** Vim's E212, with a hint at Neovim's {@code ++p} (which Vim does not have). */
     static final String NO_FOLDER = "E212: Can't open file for writing: no such file or directory (:w ++p creates it)";
@@ -212,11 +213,14 @@ final class NewFiles {
             if (file.getLocation() == null) {
                 return null;
             }
-            // Not by IFile.exists() alone for a dangling link: Windows lists one as an existing
-            // workspace file (see DanglingLinkInput), and its save would then write through the link
-            // without the ! the rule asks for.
+            // Asked of the disk, never of IFile.exists(): the workspace learns of a file moved or
+            // deleted by another program (:!rm %) only at its next refresh, and until then Eclipse's
+            // own save of an unchanged editor writes nothing. A dangling link is missing too
+            // (Files.exists follows it): Windows lists one as an existing workspace file (see
+            // DanglingLinkInput), and its save would write through the link without the ! the rule
+            // asks for.
             Path path = Path.of(file.getLocation().toOSString());
-            return file.exists() && !DanglingLinks.isDangling(path) ? null : Missing.at(file, path);
+            return Files.exists(path) ? null : Missing.at(file, path);
         }
         if (input instanceof FileStoreEditorInput store && store.getURI() != null
                 && "file".equals(store.getURI().getScheme())) {
@@ -404,11 +408,13 @@ final class NewFiles {
      *   <li>A missing folder fails with E212, unless {@code createFolders} ({@code :w ++p}) creates
      *       it. Checked first, because the provider's save would create missing workspace folders on
      *       its own.</li>
-     *   <li>A changed editor is saved through its document provider, which creates the file, writes
-     *       the text and leaves the editor clean, with no dialog.</li>
-     *   <li>An unchanged one: the provider would write nothing, so the empty file is created here,
-     *       for {@code :w} and {@code :wq} ({@code evenIfUnchanged}); {@code :x} and {@code ZZ}
-     *       create nothing, as in Vim.</li>
+     *   <li>The editor's text is saved through its document provider, which creates the file and
+     *       leaves the editor clean, with no dialog. An unchanged editor is written too, for
+     *       {@code :w} and {@code :wq} ({@code evenIfUnchanged}): it is marked as changed first,
+     *       since the provider writes nothing otherwise. The text is always the editor's, never an
+     *       empty file's: an unchanged editor may be a new one (empty) or one whose file was moved
+     *       away ({@code :!mv % %.bak}), and only its text tells. {@code :x} and {@code ZZ} write
+     *       only changes, as in Vim, so they create nothing.</li>
      * </ol>
      * Then Vim's message, such as {@code "new.txt" [New] 1L, 6B written}.
      *
@@ -451,6 +457,12 @@ final class NewFiles {
         if (!changed && !evenIfUnchanged) {
             return DocumentWrite.Result.saved("");
         }
+        IDocument text = documentOfEditor(editor);
+        if (text != null && text.getLength() > 0) {
+            // On no disk until this write succeeds. Marked now, for a write that is refused below (a
+            // missing folder, E212): Eclipse closes an unchanged editor when it finds its file gone.
+            EclipseFileCommands.markChanged(text);
+        }
         if (!throughLink && DanglingLinks.isDangling(missing.path())) {
             return DocumentWrite.Result.failed(
                     DanglingLinks.refusal(editor.getEditorInput().getName(), missing.path()));
@@ -465,29 +477,22 @@ final class NewFiles {
                 createParent(missing.onDisk(), inFolder);
             }
             WorkspaceRefresh.onUi(inFolder);
+            if (!throughLink && Files.exists(missing.path())) {
+                return DocumentWrite.Result.failed(FILE_EXISTS); // made while this waited, by a build say
+            }
             IDocumentProvider provider = editor.getDocumentProvider();
             IEditorInput input = editor.getEditorInput();
             IDocument document = provider.getDocument(input);
-            if (changed) {
-                provider.aboutToChange(input);
-                try {
-                    provider.saveDocument(new NullProgressMonitor(), input, document, true);
-                } finally {
-                    provider.changed(input);
-                }
-                refreshWorkspaceFile(missing);
-            } else {
-                createEmpty(missing);
-                // The workspace first, then the editor: the editor's synchronize compares with what
-                // the workspace knows, so in the other order Eclipse later asks "File Changed".
-                refreshWorkspaceFile(missing);
-                if (provider instanceof IDocumentProviderExtension extension) {
-                    extension.synchronize(input); // so Eclipse does not report the file as changed on disk
-                }
+            EclipseFileCommands.writeText(editor);
+            refreshWorkspaceFile(missing);
+            if (!Files.exists(missing.path())) {
+                // Whatever the provider did: "written" is said only of a file that is there.
+                return DocumentWrite.Result.failed("E212: Can't open file for writing: Eclipse did not create it");
             }
             String written = WrittenMessage.of(input.getName(), true, document.get(), charsetOf(editor, missing));
             boolean clean = !part.isDirty();
-            if (clean && missing.workspaceFile() != null && part == editor) {
+            // An editor on the workspace file already (its file was deleted meanwhile) stays as it is.
+            if (clean && missing.workspaceFile() != null && part == editor && input.getAdapter(IFile.class) == null) {
                 // The location the editor's file buffer was filed under: the target, for a link.
                 becomeWorkspaceFileEditor(editor, missing.workspaceFile(), missing.onDisk());
             }
@@ -607,16 +612,6 @@ final class NewFiles {
         }
         IPath location = workspaceFile.getParent().getLocation();
         return location == null ? null : location.toPath();
-    }
-
-    /**
-     * Creates the empty file on disk, inside a project too: the editor reads and writes the disk
-     * (it is opened by location), so creating it through the workspace would leave the editor's
-     * view of the file out of date and Eclipse would later ask "File Changed". The workspace learns
-     * of it from {@link #refreshWorkspaceFile}.
-     */
-    private static void createEmpty(Missing missing) throws Exception {
-        Files.createFile(missing.onDisk());
     }
 
     /**

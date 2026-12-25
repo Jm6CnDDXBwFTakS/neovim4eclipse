@@ -195,8 +195,11 @@ final class OtherFileWrites {
                 }
                 NewFiles.createParent(target, workspaceFile);
             }
-            WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
             created = !Files.exists(target);
+            WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
+            if (created && !throughLink && Files.exists(target)) {
+                return DocumentWrite.Result.failed(NewFiles.FILE_EXISTS); // made while this waited
+            }
             input = workspaceFile != null ? new FileEditorInput(workspaceFile)
                     : new FileStoreEditorInput(EFS.getLocalFileSystem().getStore(target.toUri()));
             provider.aboutToChange(input);
@@ -275,6 +278,9 @@ final class OtherFileWrites {
                 NewFiles.createParent(target, workspaceFile);
             }
             WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
+            if (created && !throughLink && Files.exists(target)) {
+                return DocumentWrite.Result.failed(NewFiles.FILE_EXISTS); // made while this waited
+            }
             byte[] bytes = encoded.bytes();
             if (workspaceFile != null) {
                 writeWorkspaceFile(workspaceFile, bytes, charset, append);

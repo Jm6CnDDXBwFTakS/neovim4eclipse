@@ -13,8 +13,11 @@ import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.eclipse.core.filebuffers.FileBuffers;
+import org.eclipse.core.filebuffers.ITextFileBuffer;
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.resources.IFile;
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jface.text.IDocument;
@@ -33,6 +36,8 @@ import org.eclipse.ui.editors.text.IEncodingSupport;
 import org.eclipse.ui.ide.FileStoreEditorInput;
 import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.part.FileEditorInput;
+import org.eclipse.ui.texteditor.IDocumentProvider;
+import org.eclipse.ui.texteditor.IDocumentProviderExtension3;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.eclipse.ui.wizards.IWizardDescriptor;
 
@@ -103,6 +108,63 @@ public final class EclipseFileCommands {
             return !part.isDirty();
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Eclipse save failed", e);
+            return false;
+        }
+    }
+
+    /**
+     * Writes {@code editor}'s text to its file through its document provider, without a question,
+     * also when the editor counts as unchanged: its file buffer is marked as changed first, or the
+     * provider writes nothing. What {@code AbstractTextEditor.performSave} does with "overwrite",
+     * after its checks. For a file that is missing ({@link NewFiles#write}) or that another program
+     * changed ({@code :w!}). Example: {@code :!rm %}, {@code :w} writes the text again. UI thread.
+     */
+    static void writeText(ITextEditor editor) throws CoreException {
+        IDocumentProvider provider = editor.getDocumentProvider();
+        IEditorInput input = editor.getEditorInput();
+        IDocument document = provider.getDocument(input);
+        markChanged(document);
+        provider.aboutToChange(input);
+        try {
+            provider.saveDocument(new NullProgressMonitor(), input, document, true);
+        } finally {
+            provider.changed(input);
+        }
+    }
+
+    /** Marks {@code document}'s file buffer as changed, so that a save writes it; {@code null} has none. */
+    static void markChanged(IDocument document) {
+        ITextFileBuffer buffer = document == null ? null
+                : FileBuffers.getTextFileBufferManager().getTextFileBuffer(document);
+        if (buffer != null) {
+            buffer.setDirty(true);
+        }
+    }
+
+    /**
+     * {@code :w} and {@code :w!} of an editor whose file exists: {@link #savePart}, except when
+     * another program changed the file since Eclipse read it. Eclipse's save of an editor without
+     * changes of its own then writes nothing and reports success, and {@code :w} said "written" of a
+     * text that is not in the file. Now {@code :w!} writes the editor's text, and {@code :w} lets
+     * Eclipse ask, as it asks for a changed editor and as Vim does ("The file has been changed since
+     * reading it"). UI thread.
+     *
+     * @return {@code true} if the editor is clean afterward
+     */
+    static boolean saveOwn(IEditorPart part, ITextEditor editor, boolean force) {
+        boolean asRead = !(editor.getDocumentProvider() instanceof IDocumentProviderExtension3 disk)
+                || disk.isSynchronized(editor.getEditorInput());
+        if (asRead || !force) {
+            if (!asRead) {
+                markChanged(documentOf(editor));
+            }
+            return savePart(part);
+        }
+        try {
+            writeText(editor);
+            return !part.isDirty();
+        } catch (CoreException e) {
+            LOG.log(Level.WARNING, "Could not write " + editor.getTitle(), e);
             return false;
         }
     }

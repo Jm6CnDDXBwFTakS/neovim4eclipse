@@ -689,6 +689,10 @@ a file itself; it asks Eclipse to save it (so save actions run as usual) and sho
 "modified" flag follows Eclipse's unsaved-changes marker, so `:update` saves exactly what Eclipse would,
 and `:ls` shows `+` for those files. `:w !cmd` pipes the text to a command, as in Neovim.
 
+If another program changed the file since Eclipse read it, `:w` brings Eclipse's question (*Update
+Conflict*), also when you changed nothing, and `:w!` writes the editor's text without asking. If the file
+was moved or deleted, `:w` creates it again with the editor's text.
+
 A write under another name, `:w other.txt`, writes a copy, as in Vim: the text goes to `other.txt` (in
 the file's own encoding, `++p` creating missing folders), and the editor stays on its own file with its
 unsaved changes, so a later `:w` still saves it. A relative name is relative to the folder

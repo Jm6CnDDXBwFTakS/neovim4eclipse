@@ -1127,7 +1127,7 @@ public final class EditorAttachManager {
             // E212 for a missing folder is what Neovim shows last.
             return NewFiles.write(text, part, missing, createFolders, true, request.force());
         }
-        if (!EclipseFileCommands.savePart(part)) {
+        if (!EclipseFileCommands.saveOwn(part, text, request.force())) {
             // No "see the Error Log": usually Eclipse has already said why in a dialog (a read-only
             // file whose "make writable?" was answered No), and the log has nothing more.
             return DocumentWrite.Result.failed("Eclipse could not save " + part.getTitle());
