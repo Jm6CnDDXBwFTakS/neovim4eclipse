@@ -393,7 +393,10 @@ request's error rather than as a message.
 being written, not the buffer's: `:w other.txt` runs the hook of buffer `A.txt` with `other.txt`. The
 plug-in's hook compares it with the editor's file (kept in `b:neovim4eclipse_file`) to tell a save from
 a copy (`editor/OtherFileWrites`). Neovim does its usual checks before any hook runs, so the hook never
-sees what Vim would refuse: an existing file without `!` (E13), a file another buffer has (E139).
+sees what Vim would refuse: an existing file without `!` (E13), a file another buffer has (E139). One
+file Neovim cannot see: an Eclipse *linked resource*, `out.txt` in the project that is
+`/home/you/notes/x.txt` on disk, by a line in `.project`. `IFile.getLocation()` gives the real place, and the
+plug-in makes the E13 check there itself (`editor/WritePlace`).
 Example: `:w other.txt` in a buffer with unsaved changes writes the copy and leaves `'modified'` set,
 as Vim does, because the buffer's own file is still unsaved. A write of some lines runs a different
 event, `FileWriteCmd` (`:5,10w part.txt`), and `>>` runs `FileAppendCmd`; Neovim sets the marks `'[`

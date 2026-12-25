@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: 2026 Jm6CnDDXBwFTakS
+// SPDX-License-Identifier: EPL-2.0
+
+package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.runtime.IPath;
+
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
+
+/**
+ * Where on disk Eclipse writes a file that a command names: at the path as named, unless the file is
+ * behind one of Eclipse's own links.
+ *
+ * <p><b>Eclipse's own links</b> ("linked resources": <i>New › File › Advanced › Link to file in the
+ * file system</i>). The {@code .project} file says that {@code out.txt} of the project is
+ * {@code /home/you/notes/x.txt}; Eclipse shows {@code out.txt} in the project and reads and writes
+ * {@code x.txt}. A whole folder can be linked the same way. Unlike a symbolic link, nothing of this is
+ * on the disk: {@code /ws/proj/out.txt} does not exist there.
+ *
+ * <p><b>Why it matters.</b> {@link Files#exists} of the named path, and Neovim's own E13 check, find no
+ * file, while Eclipse overwrites {@code x.txt}. So whether a file is there is asked at the place
+ * Eclipse writes ({@link #exists}), never at the name. A cloned repository brings its {@code .project}
+ * along, links included, so the user may not know that {@code out.txt} is one.
+ *
+ * <p><b>The rules</b>, the same as for symbolic links ({@link DanglingLinks}):
+ * <ul>
+ *   <li>A file that exists there is overwritten only with {@code !} (E13).</li>
+ *   <li>One that does not exist there, and is a link itself, is created only with {@code !}, and the
+ *       refusal names the place ({@link #refusal}).</li>
+ *   <li>A new file in a linked <i>folder</i> needs no {@code !}, as one in a folder that is a symbolic
+ *       link.</li>
+ *   <li>A file named by its real place ({@code :w /home/you/notes/x.txt}) is no link: the user named
+ *       the place that is written.</li>
+ * </ul>
+ *
+ * @param workspaceFile the workspace file, or {@code null} for a file outside the workspace
+ * @param named         the path as named
+ * @param onDisk        the path Eclipse writes: {@code named}, or the link's target. It may be a
+ *                      symbolic link itself. Of a file whose target is not on this computer's disk
+ *                      (a link to a server) it is {@code named}
+ * @param linkedFile    whether the file itself is one of Eclipse's links, to another place than {@code named}
+ */
+record WritePlace(IFile workspaceFile, Path named, Path onDisk, boolean linkedFile) {
+
+    /** Where a write to {@code named} goes. Example: {@code /ws/proj/out.txt} above gives {@code x.txt}'s path. */
+    static WritePlace of(Path named) {
+        return of(NewFiles.workspaceFileAt(named), named);
+    }
+
+    /** {@link #of(Path)} for a caller that has looked up the workspace file already ({@code null}: none). */
+    static WritePlace of(IFile workspaceFile, Path named) {
+        Path target = linkTargetOf(workspaceFile);
+        // The same place under two spellings (a link in the path, Windows' case) is no other place.
+        return target == null || FilePaths.same(target, named) ? new WritePlace(workspaceFile, named, named, false)
+                : new WritePlace(workspaceFile, named, target, workspaceFile.isLinked());
+    }
+
+    /**
+     * The place of an editor's workspace file. The editor shows it by its name in the project, so a
+     * linked file counts as a link here although {@code location} is its target already.
+     */
+    static WritePlace ofEditorOn(IFile workspaceFile, Path location) {
+        return new WritePlace(workspaceFile, location, location, workspaceFile.isLinked());
+    }
+
+    /** Where {@code file} is by an Eclipse link, its own or that of a folder above it; else {@code null}. */
+    private static Path linkTargetOf(IFile file) {
+        if (file == null || !file.isLinked(IResource.CHECK_ANCESTORS)) {
+            return null;
+        }
+        IPath location = file.getLocation();
+        return location == null ? null : location.toPath();
+    }
+
+    /** Whether the write goes to another place than the one named. */
+    boolean isElsewhere() {
+        return !onDisk.equals(named);
+    }
+
+    /**
+     * Whether there is a file now where the write goes, asked of the disk. Of a link to a server there
+     * is nothing on this disk to ask, and Eclipse counts every link as an existing file: it needs
+     * {@code !}, whether its target is there or not.
+     */
+    boolean exists() {
+        return Files.exists(onDisk)
+                || workspaceFile != null && workspaceFile.isLinked() && workspaceFile.getLocation() == null;
+    }
+
+    /**
+     * The missing file a write creates when this file is a link to one, symbolic (a chain of them
+     * followed, {@link DanglingLinks#finalTarget}) or Eclipse's own; {@code null} when it is no such
+     * link. A new file's editor is opened on it ({@link DanglingLinkInput}).
+     */
+    Path missingTarget() {
+        Path dangling = DanglingLinks.finalTarget(onDisk);
+        if (dangling != null) {
+            return dangling;
+        }
+        return linkedFile && !exists() ? onDisk : null;
+    }
+
+    /**
+     * Why a write without {@code !} is refused at a link whose target does not exist, symbolic or
+     * Eclipse's own; {@code null} when it is no such link. Example: {@code "out.txt" is a link to
+     * /home/you/notes/x.txt, which does not exist; add ! to write there}.
+     *
+     * @param shown the name as the user knows it ({@code out.txt})
+     */
+    String refusal(String shown) {
+        if (DanglingLinks.isDangling(onDisk)) {
+            return DanglingLinks.refusal(shown, onDisk);
+        }
+        return linkedFile && !exists() ? DanglingLinks.refusal(shown, onDisk.toString()) : null;
+    }
+
+    /** The note for the {@code [New]} message of a link whose target does not exist, or "". */
+    String newFileNote() {
+        if (DanglingLinks.isDangling(onDisk)) {
+            return DanglingLinks.newFileNote(onDisk);
+        }
+        return linkedFile && !exists() ? DanglingLinks.newFileNote(onDisk.toString()) : "";
+    }
+}

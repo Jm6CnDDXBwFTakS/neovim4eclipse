@@ -10,7 +10,8 @@ import org.eclipse.ui.IPersistableElement;
 import org.eclipse.ui.ide.FileStoreEditorInput;
 
 /**
- * The input of a new file's editor whose file is a dangling symbolic link ({@link DanglingLinks}):
+ * The input of a new file's editor whose file is a dangling symbolic link ({@link DanglingLinks}), or
+ * one of Eclipse's own links to a file that does not exist ({@link WritePlace}):
  * the editor reads and writes the link's missing target, and is named after the link. Example:
  * {@code :e notes.local}, with {@code notes.local} a link to {@code /tmp/gone.txt}, opens an empty
  * editor titled {@code notes.local} on {@code /tmp/gone.txt}.
@@ -23,7 +24,8 @@ import org.eclipse.ui.ide.FileStoreEditorInput;
  * and the editor on the link opened as a new file. The missing target reads as a missing file on
  * every system, so this works the same everywhere, and its write creates the target, as a write
  * through the link would (only with {@code !}: {@code NewFiles.write} checks the link, not the
- * target).
+ * target). Eclipse's own links have the same trouble on every system: the workspace lists a linked file
+ * as existing whether its target is there or not.
  *
  * <p>The plug-in knows the file by the link ({@link #link}): the Neovim buffer's name
  * ({@code EditorAttachManager.fileOf}), the workspace file the first write switches to
@@ -39,7 +41,7 @@ final class DanglingLinkInput extends FileStoreEditorInput {
 
     /**
      * @param link   the dangling link, as opened ({@code /ws/proj/notes.local})
-     * @param target its missing target, {@link DanglingLinks#finalTarget}
+     * @param target its missing target, {@link WritePlace#missingTarget}
      */
     DanglingLinkInput(Path link, Path target) {
         super(EFS.getLocalFileSystem().getStore(target.toUri()));

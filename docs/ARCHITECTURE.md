@@ -222,7 +222,8 @@ most 30 s) and answers `[error, message]` (`core/DocumentWrite`); the hook echoe
 The hook compares the written name with the editor's file (`b:neovim4eclipse_file`, not the buffer's
 name, which `:saveas` and `:file` change): another name is a copy (`:w other.txt`, request kind
 `"copy"` with the full path), which `editor/OtherFileWrites` writes in the editor's encoding, through
-the workspace inside a project, never over unsaved changes in another editor, and without touching
+the workspace inside a project, never over unsaved changes in another editor, never without `!` over a
+file behind one of Eclipse's own links, which Neovim cannot see (`editor/WritePlace`), and without touching
 the editor or `'modified'`. Some lines (`:5,10w part.txt`, `FileWriteCmd`) and appends (`:w >> log.txt`,
 `FileAppendCmd`) send the lines between the marks `'[` and `']` (kinds `"lines"`, `"append"`; the text
 cut by `util/TextLines`); both are refused for the editor's own file, saved only whole. `:saveas new.txt`

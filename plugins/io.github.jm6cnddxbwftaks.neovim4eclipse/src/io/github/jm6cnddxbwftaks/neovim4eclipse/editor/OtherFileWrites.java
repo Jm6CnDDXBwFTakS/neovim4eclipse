@@ -38,11 +38,13 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WrittenMessage;
  * Writes that Neovim asks for to a file other than the editor's own. {@code :w other.txt} is a copy, as in Vim: the document's text goes to {@code other.txt},
  * and the editor stays on its own file with its unsaved changes, so {@code :w} afterwards still
  * saves the editor. {@code :5,10w part.txt} writes those lines only ({@link #lines}), and
- * {@code :w >> log.txt} adds lines to the end of a file ({@link #append}); a symbolic link to a
- * file that does not exist is written through only with {@code !} ({@link DanglingLinks}). {@code :saveas new.txt}
+ * {@code :w >> log.txt} adds lines to the end of a file ({@link #append}); a link to a
+ * file that does not exist, symbolic or Eclipse's own, is written through only with {@code !}
+ * ({@link WritePlace}). {@code :saveas new.txt}
  * is Eclipse's Save As without its dialog: the editor moves to the new file ({@link #saveAs}). Neovim decides which
  * writes these are (the write hooks in {@code core/LuaScripts.DOCUMENT_BUFFER_MODULE}) and has
- * already refused an existing file without {@code !} (E13). The one choice made here: a copy of an
+ * already refused an existing file without {@code !} (E13), except one behind a link of Eclipse's own,
+ * which only Eclipse sees and refuses here ({@link WritePlace}). The one choice made here: a copy of an
  * untitled editor is a save as ({@link #copyOrSaveAs}), as Vim names a buffer without a file after
  * the file it writes; Neovim learns it from the answer.
  *
@@ -174,15 +176,17 @@ final class OtherFileWrites {
      */
     static DocumentWrite.Result saveAs(ITextEditor editor, Path target, boolean createFolders, boolean throughLink) {
         String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
-        if (!throughLink && DanglingLinks.isDangling(target)) {
-            return DocumentWrite.Result.failed(DanglingLinks.refusal(name, target));
+        WritePlace place = WritePlace.of(target);
+        String refusal = throughLink ? null : refusal(place, name, false);
+        if (refusal != null) {
+            return DocumentWrite.Result.failed(refusal);
         }
         IDocumentProvider provider = editor.getDocumentProvider();
         IDocument document = documentOf(editor);
         if (provider == null || document == null || !(editor instanceof IReusableEditor)) {
             return DocumentWrite.Result.failed("Eclipse cannot save " + editor.getTitle() + " as another file here; use File > Save As");
         }
-        IFile workspaceFile = NewFiles.workspaceFileAt(target);
+        IFile workspaceFile = place.workspaceFile();
         if (openBufferOf(target, workspaceFile) != null) {
             return DocumentWrite.Result.failed("E139: File is loaded in another buffer (an Eclipse editor has \"" + name + "\" open)");
         }
@@ -195,9 +199,9 @@ final class OtherFileWrites {
                 }
                 NewFiles.createParent(target, workspaceFile);
             }
-            created = !Files.exists(target);
+            created = !place.exists();
             WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
-            if (created && !throughLink && Files.exists(target)) {
+            if (created && !throughLink && place.exists()) {
                 return DocumentWrite.Result.failed(NewFiles.FILE_EXISTS); // made while this waited
             }
             input = workspaceFile != null ? new FileEditorInput(workspaceFile)
@@ -247,15 +251,18 @@ final class OtherFileWrites {
      * @param throughLink whether a symbolic link to a missing file may be written through, which
      *                    creates its target wherever it points ({@link DanglingLinks}): only with
      *                    {@code !}. Neovim's own E13 check before the write follows links, so it lets
-     *                    such a link pass as a missing file.
+     *                    such a link pass as a missing file. Also {@code !} for a file behind one of
+     *                    Eclipse's own links ({@link WritePlace}).
      */
     private static DocumentWrite.Result write(Path target, String text, int firstLine, Charset charset, boolean append,
             boolean mayCreate, boolean createFolders, boolean throughLink) {
         String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
-        if (!throughLink && DanglingLinks.isDangling(target)) {
-            return DocumentWrite.Result.failed(DanglingLinks.refusal(name, target));
+        WritePlace place = WritePlace.of(target);
+        String refusal = throughLink ? null : refusal(place, name, append);
+        if (refusal != null) {
+            return DocumentWrite.Result.failed(refusal);
         }
-        IFile workspaceFile = NewFiles.workspaceFileAt(target);
+        IFile workspaceFile = place.workspaceFile();
         ITextFileBuffer open = openBufferOf(target, workspaceFile);
         if (open != null && open.isDirty()) {
             return DocumentWrite.Result.failed("\"" + name + "\" has unsaved changes in an Eclipse editor; save or close it first");
@@ -267,7 +274,7 @@ final class OtherFileWrites {
             return DocumentWrite.Result.failed(encoded.error());
         }
         try {
-            boolean created = !Files.exists(target);
+            boolean created = !place.exists();
             if (created && !mayCreate) {
                 return DocumentWrite.Result.failed("E212: Can't open file for writing: no such file or directory");
             }
@@ -278,7 +285,7 @@ final class OtherFileWrites {
                 NewFiles.createParent(target, workspaceFile);
             }
             WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
-            if (created && !throughLink && Files.exists(target)) {
+            if (created && !throughLink && place.exists()) {
                 return DocumentWrite.Result.failed(NewFiles.FILE_EXISTS); // made while this waited
             }
             byte[] bytes = encoded.bytes();
@@ -300,6 +307,21 @@ final class OtherFileWrites {
             LOG.log(Level.FINE, "Writing " + target + " for Neovim failed", e);
             return DocumentWrite.Result.failed("E212: Can't open file for writing: " + e.getMessage());
         }
+    }
+
+    /**
+     * Why a write without {@code !} to {@code place} is refused, or {@code null}: it is a link to a
+     * missing file, or the file is there and Neovim could not see it (E13), since Neovim looks at the
+     * path as named. What Neovim could see it has decided itself, by {@code 'writeany'} too. An append
+     * keeps the lines of an existing file, and needs no {@code !} for it, as in Vim.
+     */
+    private static String refusal(WritePlace place, String shown, boolean append) {
+        String link = place.refusal(shown);
+        if (link != null) {
+            return link;
+        }
+        boolean seenByNeovim = !place.isElsewhere() && Files.exists(place.named());
+        return !append && place.exists() && !seenByNeovim ? NewFiles.FILE_EXISTS : null;
     }
 
     private static void writeWorkspaceFile(IFile file, byte[] bytes, Charset charset, boolean append) throws Exception {

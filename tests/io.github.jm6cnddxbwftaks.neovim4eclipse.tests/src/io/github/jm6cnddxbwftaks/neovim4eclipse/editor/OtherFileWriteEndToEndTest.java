@@ -26,6 +26,7 @@ import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IStorage;
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.IPath;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.custom.StyledText;
@@ -802,6 +803,108 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         } finally {
             Files.deleteIfExists(link);
             leave(dir);
+        }
+    }
+
+    /**
+     * A file the project links to by Eclipse's own link ({@code IFile.createLink}, kept in
+     * {@code .project}) is not on disk under its name in the project, so Neovim finds nothing there
+     * and gives no E13. Eclipse knows which file it would overwrite ({@link WritePlace}): every write
+     * of other text there needs {@code !}, and only an append does not.
+     */
+    @Test
+    void aFileBehindAnEclipseLinkIsOverwrittenOnlyWithBang(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path outside = Files.writeString(dir.resolve("x.txt"), "precious\n");
+        project.getFile("out.txt").createLink(IPath.fromOSString(outside.toString()), IResource.NONE, null);
+        try {
+            for (String command : List.of("w out.txt", "2,3w out.txt", "sav out.txt")) {
+                expectRefused(widget, command, NewFiles.FILE_EXISTS);
+                assertEquals("precious\n", Files.readString(outside), command);
+            }
+            ITextEditor untitled = openUntitledFile();
+            expectRefused(widgetOf(untitled), "w out.txt", NewFiles.FILE_EXISTS);
+            assertEquals("precious\n", Files.readString(outside), "an untitled editor's :w");
+            backToTheTestFile();
+
+            runCommandLine(widget, "2,2w >> out.txt");
+            waitUntil("the append", TIMEOUT_MS, () -> "precious\nbeta\n".equals(textOf(outside)), () -> ": " + errmsg());
+            runCommandLine(widget, "w! out.txt");
+            waitUntil("the copy", TIMEOUT_MS, () -> "alpha\nbeta\ngamma\n".equals(textOf(outside)), () -> ": " + errmsg());
+            assertFalse(Files.exists(project.getLocation().toPath().resolve("out.txt")), "no second file in the project");
+        } finally {
+            leave(dir);
+        }
+    }
+
+    /**
+     * The same in a linked folder: a file that is there needs {@code !}. A new one does not, as in a
+     * folder that is a symbolic link: the link is not the file.
+     */
+    @Test
+    void inALinkedFolderOnlyAnExistingFileNeedsBang(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path there = Files.writeString(dir.resolve("there.txt"), "precious\n");
+        project.getFolder("ext").createLink(IPath.fromOSString(dir.toString()), IResource.NONE, null);
+        try {
+            expectRefused(widget, "w ext/there.txt", NewFiles.FILE_EXISTS);
+            assertEquals("precious\n", Files.readString(there));
+            // Made outside Eclipse, which has not seen it: the disk is asked, not the workspace.
+            Path unseen = Files.writeString(dir.resolve("unseen.txt"), "precious\n");
+            expectRefused(widget, "w ext/unseen.txt", NewFiles.FILE_EXISTS);
+            assertEquals("precious\n", Files.readString(unseen));
+
+            runCommandLine(widget, "w ext/new.txt");
+            waitUntil("the new file", TIMEOUT_MS, () -> "alpha\nbeta\ngamma\n".equals(textOf(dir.resolve("new.txt"))),
+                    () -> ": " + errmsg());
+        } finally {
+            leave(dir);
+        }
+    }
+
+    /**
+     * An Eclipse link to a missing file: a write would create it wherever the project's link points,
+     * so it needs {@code !}, and the refusal names the place, as for a symbolic link. Named by its real
+     * place, the file is an ordinary new one.
+     */
+    @Test
+    void aFileIsMadeThroughAnEclipseLinkOnlyWithBang(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path gone = dir.resolve("gone.txt");
+        link("out.txt", gone);
+        link("named.txt", dir.resolve("named.txt"));
+        try {
+            for (String command : List.of("w out.txt", "sav out.txt", "w >> out.txt")) {
+                expectRefused(widget, command, DanglingLinks.refusal("out.txt", gone.toString()));
+                assertFalse(Files.exists(gone), command);
+            }
+            runCommandLine(widget, "w! out.txt");
+            waitUntil("the link's target", TIMEOUT_MS, () -> "alpha\nbeta\ngamma\n".equals(textOf(gone)), () -> ": " + errmsg());
+
+            runCommandLine(widget, "w " + dir.resolve("named.txt"));
+            waitUntil("the named file", TIMEOUT_MS, () -> Files.exists(dir.resolve("named.txt")), () -> ": " + errmsg());
+        } finally {
+            leave(dir);
+        }
+    }
+
+    private void link(String name, Path target) throws Exception {
+        project.getFile(name).createLink(IPath.fromOSString(target.toString()), IResource.ALLOW_MISSING_LOCAL, null);
+    }
+
+    /** Runs {@code command}, which must fail with exactly {@code error}, each time anew. */
+    private void expectRefused(StyledText target, String command, String error) {
+        SessionProbe.lua(session, "vim.v.errmsg = ''");
+        runCommandLine(target, command);
+        waitUntil("the refusal of :" + command, TIMEOUT_MS, () -> error.equals(errmsg()), () -> ": " + errmsg());
+    }
+
+    /** The file's text now, or "" while it cannot be read. */
+    private static String textOf(Path file) {
+        try {
+            return Files.readString(file, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
         }
     }
 }

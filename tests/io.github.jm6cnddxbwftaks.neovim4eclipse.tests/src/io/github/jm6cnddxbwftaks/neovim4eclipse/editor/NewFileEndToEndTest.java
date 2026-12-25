@@ -24,6 +24,7 @@ import org.eclipse.core.filebuffers.FileBuffers;
 import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
+import org.eclipse.core.runtime.IPath;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.ide.IDE;
@@ -796,5 +797,127 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         assertEquals("nested\n", fileText("wq-copy.txt"), "at the root, as :w puts it");
         assertFalse(project.getFile("src/wq-copy.txt").exists());
         closeAll();
+    }
+
+    /**
+     * An Eclipse link ({@code IFile.createLink}, kept in {@code .project}) to a file that does not
+     * exist, opened by {@code :e}: a new file, whose message names the place, and which {@code :w}
+     * creates there only with {@code !}, as through a symbolic link ({@link WritePlace}). After that it
+     * is the editor's own file, saved by a plain {@code :w}.
+     */
+    @Test
+    void aWriteThroughAnEclipseLinkToAMissingFileNeedsBang(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path gone = dir.resolve("gone.txt");
+        try {
+            project.getFile("out.txt").createLink(IPath.fromOSString(gone.toString()), IResource.ALLOW_MISSING_LOCAL, null);
+            List<String> dialogs = closeModalDialogsWhile(widget);
+            runCommandLine(widget, "e out.txt");
+            ITextEditor opened = activeEditorNamed("out.txt");
+            expectMessage(opened, "\"out.txt\" [New] " + DanglingLinks.newFileNote(gone.toString()));
+            insert(widgetOf(opened), "x");
+
+            runCommandLine(widgetOf(opened), "w");
+            expectFinalError(opened, DanglingLinks.refusal("out.txt", gone.toString()));
+            assertFalse(Files.exists(gone), "nothing written through the link");
+            assertTrue(opened.isDirty());
+
+            runCommandLine(widgetOf(opened), "w!");
+            waitUntil("the link's target written", TIMEOUT_MS, () -> Files.exists(gone) && !opened.isDirty());
+            assertEquals("x", Files.readString(gone, StandardCharsets.UTF_8));
+
+            insert(widgetOf(opened), "y");
+            runCommandLine(widgetOf(opened), "w");
+            waitUntil("the second save", TIMEOUT_MS, () -> !opened.isDirty());
+            assertEquals(2, Files.readString(gone, StandardCharsets.UTF_8).length());
+            assertEquals(List.of(), dialogs);
+        } finally {
+            closeAll();
+            leave(dir);
+        }
+    }
+
+    /** The link's target made by another program after {@code :e}: {@code :w} may not overwrite it (E13). */
+    @Test
+    void aFileMadeMeanwhileBehindAnEclipseLinkNeedsBang(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path gone = dir.resolve("gone.txt");
+        try {
+            project.getFile("out.txt").createLink(IPath.fromOSString(gone.toString()), IResource.ALLOW_MISSING_LOCAL, null);
+            List<String> dialogs = closeModalDialogsWhile(widget);
+            runCommandLine(widget, "e out.txt");
+            ITextEditor opened = activeEditorNamed("out.txt");
+            insert(widgetOf(opened), "x");
+            Files.writeString(gone, "theirs\n");
+
+            runCommandLine(widgetOf(opened), "w");
+            expectFinalError(opened, NewFiles.FILE_EXISTS);
+            assertEquals("theirs\n", Files.readString(gone));
+
+            runCommandLine(widgetOf(opened), "w!");
+            waitUntil("the write", TIMEOUT_MS, () -> !opened.isDirty());
+            assertEquals("x", Files.readString(gone));
+            assertEquals(List.of(), dialogs);
+        } finally {
+            closeAll();
+            leave(dir);
+        }
+    }
+
+    /**
+     * Two editors on such a file (a split) stay on its location after the first write, where the disk
+     * has no file: the second {@code :w} finds the target there, and it is their own, so no E13.
+     */
+    @Test
+    void aSplitOnAnEclipseLinksNewFileSavesItAgain(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path gone = dir.resolve("gone.txt");
+        try {
+            project.getFile("out.txt").createLink(IPath.fromOSString(gone.toString()), IResource.ALLOW_MISSING_LOCAL, null);
+            List<String> dialogs = closeModalDialogsWhile(widget);
+            runCommandLine(widget, "e out.txt");
+            ITextEditor opened = activeEditorNamed("out.txt");
+            runCommandLine(widgetOf(opened), "split");
+            waitUntil("the split", TIMEOUT_MS, () -> page().getActiveEditor() != opened
+                    && "out.txt".equals(page().getActiveEditor().getTitle()));
+            ITextEditor second = (ITextEditor) page().getActiveEditor();
+            waitForAttach(second, "out.txt");
+            insert(widgetOf(second), "x");
+            runCommandLine(widgetOf(second), "w!");
+            waitUntil("the first save", TIMEOUT_MS, () -> Files.exists(gone) && !second.isDirty());
+
+            insert(widgetOf(second), "y");
+            runCommandLine(widgetOf(second), "w");
+            waitUntil("the second save", TIMEOUT_MS, () -> !second.isDirty());
+            assertEquals(2, Files.readString(gone, StandardCharsets.UTF_8).length());
+            assertEquals(List.of(), dialogs);
+        } finally {
+            closeAll();
+            leave(dir);
+        }
+    }
+
+    /** {@code :e} and {@code :split} of a linked file that exists open it as the project's file, not as a new one. */
+    @Test
+    void anExistingFileBehindAnEclipseLinkIsNotNew(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path outside = Files.writeString(dir.resolve("x.txt"), "there\n");
+        IFile linked = project.getFile("out.txt");
+        try {
+            linked.createLink(IPath.fromOSString(outside.toString()), IResource.NONE, null);
+            List<String> dialogs = closeModalDialogsWhile(widget);
+            for (String command : List.of("e out.txt", "split out.txt")) {
+                page().activate(editor);
+                waitForAttach(editor, "test.txt");
+                runCommandLine(widget, command);
+                ITextEditor opened = activeEditorNamed("out.txt");
+                assertEquals(linked, opened.getEditorInput().getAdapter(IFile.class), command);
+                assertEquals("there\n", documentOf(opened).get(), command);
+            }
+            assertEquals(List.of(), dialogs);
+        } finally {
+            closeAll();
+            leave(dir);
+        }
     }
 }

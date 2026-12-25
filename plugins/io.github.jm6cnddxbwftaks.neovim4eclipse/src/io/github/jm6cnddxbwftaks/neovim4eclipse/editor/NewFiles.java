@@ -39,6 +39,7 @@ import org.eclipse.ui.ide.FileStoreEditorInput;
 import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.IDocumentProvider;
+import org.eclipse.ui.texteditor.IDocumentProviderExtension3;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentWrite;
@@ -93,26 +94,39 @@ final class NewFiles {
     /**
      * An editor's file that does not exist on disk.
      *
-     * @param workspaceFile the workspace file, or {@code null} for a file outside the workspace
-     * @param path          where it is on disk, as the user named it
-     * @param onDisk        the file a write creates: {@code path}, or for a dangling symbolic link
-     *                      its missing target ({@link DanglingLinks#finalTarget}). Example:
+     * @param place         its workspace file, the path as the user named it, and where Eclipse writes it
+     * @param onDisk        the file a write creates: where Eclipse writes, or for a dangling symbolic
+     *                      link there its missing target ({@link DanglingLinks#finalTarget}). Example:
      *                      {@code /ws/proj/notes.local} linked to {@code /tmp/gone.txt} has
      *                      {@code /tmp/gone.txt}, whose folder must exist and where the empty file of
      *                      an unchanged {@code :w!} is made (a new file cannot be made at the link
      *                      itself: its name is taken)
      */
-    record Missing(IFile workspaceFile, Path path, Path onDisk) {
+    record Missing(WritePlace place, Path onDisk) {
 
-        /** The missing file at {@code path}, which a write creates through it if it is a dangling link. */
-        static Missing at(IFile workspaceFile, Path path) {
-            Path target = DanglingLinks.finalTarget(path);
-            return new Missing(workspaceFile, path, target != null ? target : path);
+        /** The missing file at {@code place}, which a write creates through it if it is a dangling link. */
+        static Missing at(WritePlace place) {
+            Path target = place.missingTarget();
+            return new Missing(place, target != null ? target : place.onDisk());
         }
 
-        /** Whether {@code path} is a dangling link, so the write goes to another place. */
+        /** The workspace file, or {@code null} for a file outside the workspace. */
+        IFile workspaceFile() {
+            return place.workspaceFile();
+        }
+
+        /** The path as the user named it. */
+        Path path() {
+            return place.named();
+        }
+
+        /**
+         * Whether the file is itself a link to a missing one, symbolic or Eclipse's own, so that the
+         * write goes to another folder than its workspace file's. Not a new file in a linked folder:
+         * the workspace folder is that place.
+         */
         boolean throughALink() {
-            return !onDisk.equals(path);
+            return place.linkedFile() || !onDisk.equals(place.onDisk());
         }
     }
 
@@ -206,7 +220,7 @@ final class NewFiles {
             // Missing while the link dangles (Files.exists follows it); after the first write an
             // ordinary file outside the workspace (inside, the editor has switched to the workspace file).
             Path link = linked.link();
-            return Files.exists(link) ? null : Missing.at(workspaceFileAt(link), link);
+            return Files.exists(link) ? null : Missing.at(WritePlace.of(link));
         }
         IFile file = input.getAdapter(IFile.class);
         if (file != null) {
@@ -220,12 +234,12 @@ final class NewFiles {
             // DanglingLinkInput), and its save would write through the link without the ! the rule
             // asks for.
             Path path = Path.of(file.getLocation().toOSString());
-            return Files.exists(path) ? null : Missing.at(file, path);
+            return Files.exists(path) ? null : Missing.at(WritePlace.ofEditorOn(file, path));
         }
         if (input instanceof FileStoreEditorInput store && store.getURI() != null
                 && "file".equals(store.getURI().getScheme())) {
             Path path = Path.of(store.getURI());
-            return Files.exists(path) ? null : Missing.at(workspaceFileAt(path), path);
+            return Files.exists(path) ? null : Missing.at(WritePlace.of(path));
         }
         return null;
     }
@@ -238,7 +252,9 @@ final class NewFiles {
      *
      * <p>A dangling symbolic link opens on its missing target, under the link's name
      * ({@link DanglingLinkInput}): decided from the file system ({@link DanglingLinks}), never from
-     * the workspace, which on Windows lists such a link as an existing file.
+     * the workspace, which on Windows lists such a link as an existing file. So does one of Eclipse's
+     * own links to a missing file ({@link WritePlace}), which the workspace lists as existing on every
+     * system.
      *
      * @param name the name as typed after {@code :e}, for the message
      */
@@ -256,7 +272,8 @@ final class NewFiles {
     static IEditorPart open(IWorkbenchPage page, Path path, String name, int matchFlags) {
         try {
             String editorId = editorIdFor(path.getFileName().toString());
-            Path target = DanglingLinks.finalTarget(path);
+            WritePlace place = WritePlace.of(path);
+            Path target = place.missingTarget();
             // A link to a Windows device name: the save below would go to the device.
             String refused = target == null ? null : EditPath.whyNotOpened(target, name);
             if (refused != null) {
@@ -268,10 +285,10 @@ final class NewFiles {
             IEditorPart opened = page.openEditor(input, editorId, true, matchFlags);
             ITextEditor text = EditorAttachManager.textEditorOf(opened);
             if (text != null) {
-                useWorkspaceEncoding(text, workspaceFileAt(path));
-                // A dangling link opens as a new file, as in Vim, but says where :w! would write.
-                String message = "\"" + name + "\" [New]"
-                        + (target != null ? " " + DanglingLinks.newFileNote(path) : "");
+                useWorkspaceEncoding(text, place.workspaceFile());
+                // A link to a missing file opens as a new file, as in Vim, but says where :w! would write.
+                String note = place.newFileNote();
+                String message = "\"" + name + "\" [New]" + (note.isEmpty() ? "" : " " + note);
                 // After the plug-in attaches, which the editor's activation has queued.
                 Display.getCurrent().asyncExec(() -> HostCommands.showMessage(text, message, false));
             }
@@ -418,9 +435,9 @@ final class NewFiles {
      * </ol>
      * Then Vim's message, such as {@code "new.txt" [New] 1L, 6B written}.
      *
-     * <p>A "missing" file that is a symbolic link to a file that does not exist is written only with
-     * {@code throughLink} ({@code :w!}): the write would create the link's target, which may be
-     * anywhere ({@link DanglingLinks}).
+     * <p>A "missing" file that is a link to a file that does not exist, a symbolic link or one of
+     * Eclipse's own, is written only with {@code throughLink} ({@code :w!}): the write would create the
+     * link's target, which may be anywhere ({@link DanglingLinks}, {@link WritePlace}).
      *
      * <p>The errors are shown by Neovim (ui2, through {@code nvim_echo}), for the callers that are Eclipse's own
      * commands ({@code :wa}, {@code :wq}). A {@code :w} that Neovim asked for uses {@link #write}
@@ -463,12 +480,12 @@ final class NewFiles {
             // missing folder, E212): Eclipse closes an unchanged editor when it finds its file gone.
             EclipseFileCommands.markChanged(text);
         }
-        if (!throughLink && DanglingLinks.isDangling(missing.path())) {
-            return DocumentWrite.Result.failed(
-                    DanglingLinks.refusal(editor.getEditorInput().getName(), missing.path()));
+        String refusal = throughLink ? null : missing.place().refusal(editor.getEditorInput().getName());
+        if (refusal != null) {
+            return DocumentWrite.Result.failed(refusal);
         }
         try {
-            // Through a dangling link the folder is the target's, on disk; else the file's own.
+            // Through a link to a missing file the folder is the target's, on disk; else the file's own.
             IFile inFolder = missing.throughALink() ? null : missing.workspaceFile();
             if (!parentExists(missing.onDisk(), inFolder)) {
                 if (!createFolders) {
@@ -477,7 +494,7 @@ final class NewFiles {
                 createParent(missing.onDisk(), inFolder);
             }
             WorkspaceRefresh.onUi(inFolder);
-            if (!throughLink && Files.exists(missing.path())) {
+            if (!throughLink && missing.place().exists() && !isAsRead(editor, missing.place())) {
                 return DocumentWrite.Result.failed(FILE_EXISTS); // made while this waited, by a build say
             }
             IDocumentProvider provider = editor.getDocumentProvider();
@@ -485,7 +502,7 @@ final class NewFiles {
             IDocument document = provider.getDocument(input);
             EclipseFileCommands.writeText(editor);
             refreshWorkspaceFile(missing);
-            if (!Files.exists(missing.path())) {
+            if (!missing.place().exists()) {
                 // Whatever the provider did: "written" is said only of a file that is there.
                 return DocumentWrite.Result.failed("E212: Can't open file for writing: Eclipse did not create it");
             }
@@ -507,6 +524,18 @@ final class NewFiles {
             LOG.log(Level.WARNING, "Could not create " + missing.path(), e);
             return DocumentWrite.Result.failed("E212: Can't open file for writing: " + e.getMessage());
         }
+    }
+
+    /**
+     * Whether the file at {@code place} is the one {@code editor} wrote, unchanged since. Only a file
+     * behind one of Eclipse's links can be: the editor's path does not exist then, so each {@code :w}
+     * finds the file missing, also when the file at the link's target is the editor's own. Example:
+     * {@code :w!} in one of two editors on the new {@code out.txt} (a split) creates the target; both
+     * stay on the location, and the next {@code :w} is a save of the editor's own file, no E13.
+     */
+    private static boolean isAsRead(ITextEditor editor, WritePlace place) {
+        return place.isElsewhere() && editor.getDocumentProvider() instanceof IDocumentProviderExtension3 disk
+                && disk.isSynchronized(editor.getEditorInput());
     }
 
     /**

@@ -4,7 +4,6 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import java.lang.ref.WeakReference;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -378,8 +377,8 @@ final class EditorSplits {
                     origin.error(refused);
                     return null;
                 }
-                // A dangling link is missing too, as for :e (Files.exists follows links).
-                if (!Files.exists(file)) {
+                // A link to a missing file is missing too, as for :e.
+                if (!WritePlace.of(file).exists()) {
                     return NewFiles.open(page, file, shown, IWorkbenchPage.MATCH_NONE);
                 }
                 return EclipseFileCommands.open(page, file, IWorkbenchPage.MATCH_NONE);

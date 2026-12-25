@@ -20,8 +20,9 @@ import java.nio.file.Path;
  *
  * <p><b>The rule.</b> Writing through a dangling link needs {@code !} ({@code :w!}, {@code :wq!
  * other.txt}), as overwriting an existing file does; without it the write is refused with a message
- * that names the link's target ({@link #refusal}). Opening one is allowed, as in Vim: reading
- * writes nothing.
+ * that names the link's target ({@link #refusal(String, Path)}). Opening one is allowed, as in Vim:
+ * reading writes nothing. Eclipse's own links, which are not on the disk, follow the same rule
+ * ({@link WritePlace}).
  *
  * <p>Only {@code java.nio}, so {@code tests/text} tests it on real links in a temporary folder.
  */
@@ -85,7 +86,12 @@ final class DanglingLinks {
      * @param shown the name as the user knows it ({@code notes.local})
      */
     static String refusal(String shown, Path link) {
-        return "\"" + shown + "\" is a link to " + targetOf(link) + ", which does not exist; add ! to write there";
+        return refusal(shown, targetOf(link));
+    }
+
+    /** {@link #refusal(String, Path)} for a link whose target is known, as one of Eclipse's own ({@link WritePlace}). */
+    static String refusal(String shown, String target) {
+        return "\"" + shown + "\" is a link to " + target + ", which does not exist; add ! to write there";
     }
 
     /**
@@ -93,7 +99,12 @@ final class DanglingLinks {
      * where a {@code :w!} would write. Example: {@code (a link to /tmp/gone.txt)}.
      */
     static String newFileNote(Path link) {
-        return "(a link to " + targetOf(link) + ")";
+        return newFileNote(targetOf(link));
+    }
+
+    /** {@link #newFileNote(Path)} for a link whose target is known, as one of Eclipse's own ({@link WritePlace}). */
+    static String newFileNote(String target) {
+        return "(a link to " + target + ")";
     }
 
     /** The link's target as it is written in the link (relative to the link's folder if relative), or "?". */

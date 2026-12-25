@@ -109,6 +109,16 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   automatic brackets do not.
 - After an Eclipse command on a visual selection (*Move Lines*, *Shift Right*, *Undo*), `d` and the other
   commands act on the lines Eclipse marks. They took other lines. A block selection ends.
+- `:e out.txt` of a file the project links to (*Link to file in the file system*) opens the linked file.
+  It came up as `[New]`, and with a missing target the editor showed only "File not found".
+
+### Security
+
+- `:w out.txt` no longer overwrites a file outside the project without `!` when `out.txt` is one of
+  Eclipse's own links (*Link to file in the file system*, or a file in a linked folder). Neovim sees no
+  file at that name, so it gave no E13. If the link's target does not exist, the write needs `!` too, and
+  the message names the place, as for a symbolic link. A cloned project can bring such links along in its
+  `.project` file.
 
 ## [0.4.2] - 2026-12-23
 

@@ -5,7 +5,6 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -384,9 +383,9 @@ public final class EclipseFileCommands {
             HostCommands.showError(editor, refused);
             return;
         }
-        // A dangling symbolic link is missing too (Files.exists follows links): it opens as a new
-        // file, as in Vim, and its write needs ! (DanglingLinks, NewFiles.save).
-        if (!Files.exists(file)) {
+        // A link to a missing file is missing too: it opens as a new file, as in Vim, and its write needs
+        // ! (WritePlace, NewFiles.save). One of Eclipse's own links to an existing file is that file.
+        if (!WritePlace.of(file).exists()) {
             NewFiles.open(editor.getEditorSite().getPage(), file, shown);
             return;
         }

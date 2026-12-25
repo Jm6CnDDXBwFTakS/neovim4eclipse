@@ -173,6 +173,14 @@ location, a new file never meets it, so no workaround is needed
    `NewFileEndToEndTest.aLinkToAMissingFileThatTheWorkspaceListsStillOpensAsANewFile` makes the
    Windows state on Linux: the workspace file is created as a plain file and replaced by the link
    behind Eclipse's back.
+8. **Eclipse's own links** (*Link to file in the file system*, or a linked folder; kept in `.project`)
+   are not on the disk: `/ws/proj/out.txt` does not exist, while Eclipse reads and writes
+   `/home/you/notes/x.txt`. So whether a file is there is asked at the place Eclipse writes
+   (`editor/WritePlace`), never at the name: `:e out.txt` opens an existing `x.txt` as the project's
+   file, and `:w out.txt` over it is refused without `!` (E13), which Neovim cannot do. A linked file whose
+   target is missing goes by item 7: the editor opens on the target, the `[New]` message names it, and only
+   `!` writes there. A new file in a linked *folder* needs no `!`, as in a folder that is a symbolic link.
+   A file named by its real place is no link: the user named the place that is written.
 
 ## 4. Writing (`:w`, `:wq`, `:x`, `ZZ`, `:wa`)
 
@@ -255,7 +263,7 @@ instead, and `:wa` reports failure.
   under its editor gets the editor's text back with `:w`, changed or not; after another program's
   change `:w` asks and `:w!` writes; `:wa` creates new
   files and saves the others; `./` is the project root and `%:h` the file's folder; a link to a
-  missing file opens as a new file and needs `!` for `:w`, `:wa` and `:wq`, also while the
+  missing file, symbolic or Eclipse's own, opens as a new file and needs `!` for `:w`, `:wa` and `:wq`, also while the
   workspace lists it as an existing file (as Windows does), and `:w!` then shows the text in the
   workspace file. `DanglingLinksTest` (`tests/text`) checks the link rule and the target a write
   creates (relative, a chain of links, a loop) on real links.
