@@ -2382,6 +2382,33 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     /**
+     * See {@link CursorPort#followSelection}. Neovim's mode is read again by the script
+     * ({@link LuaScripts#FOLLOW_SELECTION}); the check here only saves a script outside visual mode.
+     */
+    @Override
+    public void followSelection(EclipseSelection selection) throws Exception {
+        CursorPos first = selection.first();
+        if (!VimModes.isVisual(state.mode())) {
+            setCursor(first.line1Based(), first.col0Based());
+            return;
+        }
+        boolean selected = selection.last() != null;
+        CursorPos last = selected ? selection.last() : first;
+        CursorPos after = selected ? selection.after() : first;
+        Object cursor = await(api.execLua(LuaScripts.FOLLOW_SELECTION, List.of(String.valueOf(attachedWindow().id()),
+                String.valueOf(first.line1Based()), String.valueOf(first.col0Based()),
+                String.valueOf(last.line1Based()), String.valueOf(last.col0Based()),
+                String.valueOf(after.line1Based()), String.valueOf(after.col0Based()),
+                selected, selection.caretAtStart())));
+        if (cursor instanceof List<?> at && at.size() == 2 && at.get(0) instanceof Number line
+                && at.get(1) instanceof Number col) {
+            state.rememberCursor(new CursorPos(line.intValue(), col.intValue()));
+        } else {
+            state.publishState(); // visual mode is over: the editor drops a block it shows
+        }
+    }
+
+    /**
      * The safety net of {@link #setCursor}: Neovim refused a cursor, and if that was because the
      * line is past its last one, the cursor goes to the end of the last line instead, and that is
      * returned; any other refusal is thrown on. Costs nothing on the usual path: only a refusal
@@ -2540,8 +2567,16 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * another: once {@code r} is finished, the cursor is where the user clicked.
      */
     public void setCursorAsync(int line1Based, int col0Based) {
+        placeCursorAsync(() -> setCursor(line1Based, col0Based));
+    }
+
+    @Override
+    public void followSelectionAsync(EclipseSelection selection) {
+        placeCursorAsync(() -> followSelection(selection));
+    }
+
+    private void placeCursorAsync(InputThread.Task work) {
         String what = "setCursor";
-        InputThread.Task work = () -> setCursor(line1Based, col0Based);
         submitPastHeld(what, Level.FINE, () -> {
             if (documentWorkWaiting) {
                 hold(new Held(what, Level.FINE, work, false));

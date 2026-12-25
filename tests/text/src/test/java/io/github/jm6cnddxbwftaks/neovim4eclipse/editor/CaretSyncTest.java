@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPos;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.EclipseSelection;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.DocumentPush;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
@@ -33,6 +34,11 @@ class CaretSyncTest {
     /** Records cursor moves as "async line:byteCol" or "now line:byteCol". */
     private static final class RecordingCursor implements CursorPort {
         final List<String> moves = new ArrayList<>();
+        /**
+         * Each selection to follow: its last character, the place after it, "up" with the caret at the
+         * start; "none" without one.
+         */
+        final List<String> selectedTo = new ArrayList<>();
         /** Runs inside each {@link #setCursor}: what Neovim reports for it, or a failure. */
         Runnable duringSetCursor = () -> { };
 
@@ -45,6 +51,17 @@ class CaretSyncTest {
         public void setCursor(int line1Based, int col0Based) {
             moves.add("now " + line1Based + ":" + col0Based);
             duringSetCursor.run();
+        }
+
+        @Override
+        public void followSelection(EclipseSelection selection) throws Exception {
+            CursorPort.super.followSelection(selection);
+            selectedTo.add(selection.last() == null ? "none"
+                    : at(selection.last()) + " " + at(selection.after()) + (selection.caretAtStart() ? " up" : ""));
+        }
+
+        private static String at(CursorPos pos) {
+            return pos.line1Based() + ":" + pos.col0Based();
         }
     }
 
@@ -225,6 +242,34 @@ class CaretSyncTest {
         caret.place(11, 6, 5); // "beta\n", the caret after it
         sync.pushThenPlaceCursor(() -> neovimChanges(8, 1, "TT", 10));
         assertEquals(List.of("now 2:0"), neovim.moves);
+    }
+
+    /**
+     * After a change of Eclipse's (Move Lines) both ends of its selection go to Neovim, whose visual
+     * selection still names the old lines: the last character, not the offset after it.
+     */
+    @Test
+    void afterAPushNeovimFollowsBothEndsOfTheSelection() {
+        caret.place(14, 6, 8); // "beta\naé " from the start of line 2
+        sync.pushThenPlaceCursor(() -> { });
+        assertEquals(List.of("3:3 3:4"), neovim.selectedTo, "the space, after the 2-byte é");
+        caret.place(11, 6, 5); // "beta\n": the line break is line 2's
+        sync.pushThenPlaceCursor(() -> { });
+        assertEquals("2:4 3:0", neovim.selectedTo.get(1));
+        caret.userMovesTo(1, 0);
+        sync.pushThenPlaceCursor(() -> { });
+        assertEquals("none", neovim.selectedTo.get(2), "visual mode ends");
+    }
+
+    /** The end of a selection is its last character's own column, also of one with two chars; the caret's end is told. */
+    @Test
+    void aSelectionThatEndsWithAnEmojiOrGoesUpIsFollowedAsItIs() {
+        document.set("a\uD83D\uDE00b\n");
+        caret.place(3, 1, 2);
+        sync.pushThenPlaceCursor(() -> { });
+        caret.place(1, 1, 2);
+        sync.pushThenPlaceCursor(() -> { });
+        assertEquals(List.of("1:1 1:5", "1:1 1:5 up"), neovim.selectedTo);
     }
 
     /** A line inserted right at the caret pushes the caret's line down, as Neovim's cursor. */

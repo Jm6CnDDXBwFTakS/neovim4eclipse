@@ -117,6 +117,10 @@ that Neovim's text does not have yet. Example: three lines added above a caret o
 Neovim's cursor on line 5 of the old text, whose place in the document is line 8, and the caret went
 there. The push places the cursor. A move Eclipse makes after its change (its undo's selection) is sent;
 it is queued behind the push.
+In visual mode both ends of Neovim's selection go to Eclipse's (`CursorPort.followSelection`,
+`LuaScripts.FOLLOW_SELECTION`): with the cursor alone, *Move Lines* on a `Vj` left the other end on its old line
+number, and `d` deleted another line than the marked ones. The cursor stays at the end the caret is at. If
+Eclipse marks nothing, or the selection was a block, visual mode ends.
 The comparison after a save (`checkAfterSaveAsync`) leaves a change that waits for this push to it: an
 undo back to the saved text makes the editor clean, as a save does, so the comparison is queued first,
 and it places no cursor.

@@ -103,6 +103,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `R` and `gR` write over the text however slowly you type. After a short pause the letters were
   inserted. `Backspace`, a count and `.` work as in Vim. Neovim types there, so content assist and
   automatic brackets do not.
+- After an Eclipse command on a visual selection (*Move Lines*, *Shift Right*, *Undo*), `d` and the other
+  commands act on the lines Eclipse marks. They took other lines. A block selection ends.
 
 ## [0.4.2] - 2026-12-23
 

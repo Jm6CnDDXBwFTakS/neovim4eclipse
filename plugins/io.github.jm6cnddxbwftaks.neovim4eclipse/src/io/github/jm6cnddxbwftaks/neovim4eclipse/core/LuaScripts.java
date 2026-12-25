@@ -1815,6 +1815,56 @@ final class LuaScripts {
             """;
 
     /**
+     * Makes Neovim's visual selection the one Eclipse has after a change of its own ({@link EclipseSelection}).
+     * Arguments: the editor's window; line and byte column of the first selected character, of the last
+     * one and of the place behind it, as text; whether Eclipse has a selection at all, and whether its
+     * caret is at the start. Returns Neovim's cursor while visual mode goes on, else {@code false}.
+     *
+     * <p>Why both ends: Eclipse's Move Lines keeps the moved lines marked, and Neovim, whose
+     * selection names line numbers, still had one end on the old line, so {@code d} deleted
+     * another line than the marked ones. {@code o} goes to the selection's other end, so the two
+     * cursor moves set one end each. A block cannot be Eclipse's selection: visual mode ends, as
+     * it does after a command of Vim's own on a selection ({@code >}, {@code gU}).
+     *
+     * <p>What an Eclipse selection cannot say is asked of Neovim's own: an empty line at the end of a
+     * {@code V} selection has no character to mark, so Eclipse's reads as if it were
+     * not selected. It stays selected when Neovim's selection has as many lines with it. Example:
+     * <code>V}</code> over a paragraph and the empty line after it, then a save action changes another line. Not an empty line alone: Eclipse then has no selection, as
+     * after its Cut of a whole line, and visual mode ends.
+     */
+    static final String FOLLOW_SELECTION = """
+            local win, line1, col1, line2, col2, line3, col3, selected, upward = ...
+            win = tonumber(win)
+            win = win == 0 and vim.api.nvim_get_current_win() or win
+            local first = { tonumber(line1), tonumber(col1) }
+            local last = { tonumber(line2), tonumber(col2) }
+            local after = { tonumber(line3), tonumber(col3) }
+            -- In a plug-in's float visual mode is that window's: only the editor's cursor moves.
+            local mode = win == vim.api.nvim_get_current_win() and vim.fn.mode() or ''
+            local follows = selected and (mode == 'v' or mode == 'V')
+            if follows then
+              local count = math.abs(vim.fn.line('v') - vim.fn.line('.')) + 1
+              if mode == 'v' and vim.o.selection == 'exclusive' then
+                last = after
+              elseif mode == 'V' and after[1] == last[1] + 1 and after[2] == 0
+                  and vim.fn.getline(after[1]) == '' and count == after[1] - first[1] + 1 then
+                last = after
+              end
+            end
+            if not follows and mode:match('^[vV' .. string.char(22) .. ']') then
+              vim.cmd('normal! ' .. string.char(27))
+            end
+            if not follows then
+              vim.api.nvim_win_set_cursor(win, first)
+              return false
+            end
+            vim.api.nvim_win_set_cursor(win, upward and last or first)
+            vim.cmd('noautocmd normal! o')
+            vim.api.nvim_win_set_cursor(win, upward and first or last)
+            return vim.api.nvim_win_get_cursor(win)
+            """;
+
+    /**
      * One mouse event for Neovim's own mouse handling ({@code nvim_input_mouse}): arguments button
      * ({@code "left"}), action ({@code "press"}, {@code "drag"}, {@code "release"}), modifiers
      * ({@code "S"}, {@code "A"}, {@code ""}), line (1-based) and byte column (0-based, both as text) of the

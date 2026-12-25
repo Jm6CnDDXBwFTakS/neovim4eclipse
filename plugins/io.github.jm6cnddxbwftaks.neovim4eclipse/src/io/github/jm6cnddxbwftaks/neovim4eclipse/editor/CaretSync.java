@@ -17,6 +17,7 @@ import org.eclipse.jface.text.IRegion;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPos;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.CursorPort;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.EclipseSelection;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.DocumentPush;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
@@ -352,8 +353,12 @@ final class CaretSync implements DocumentPush.Caret {
             return;
         }
         try {
-            int[] lineCol = DocumentPositions.offsetToCursor(document.get(), cursorModelOffset());
-            session.setCursorAsync(lineCol[0], lineCol[1]);
+            EclipseSelection now = selected(document.get());
+            if (now.last() == null) {
+                session.setCursorAsync(now.first().line1Based(), now.first().col0Based());
+            } else {
+                session.followSelectionAsync(now);
+            }
         } catch (Exception e) {
             LOG.log(Level.FINE, "Eclipse→Neovim cursor failed", e);
         }
@@ -369,9 +374,29 @@ final class CaretSync implements DocumentPush.Caret {
         return caret.selectionLength() > 0 ? caret.selectionStart() : caret.caretOffset();
     }
 
+    /** Eclipse's selection now, as Neovim's positions. UI thread. */
+    private EclipseSelection selected(IDocument doc) throws BadLocationException {
+        int length = caret.selectionLength();
+        if (length == 0) {
+            return EclipseSelection.none(position(doc, cursorModelOffset()));
+        }
+        int start = caret.selectionStart();
+        int after = start + length;
+        // The last character's own place: of an emoji's two chars the first, whose column is the emoji's.
+        int last = length > 1 && Character.isLowSurrogate(doc.getChar(after - 1)) ? after - 2 : after - 1;
+        return new EclipseSelection(position(doc, start), position(doc, last), position(doc, after),
+                caret.caretOffset() == start);
+    }
+
+    private static CursorPos position(IDocument doc, int offset) {
+        int[] lineCol = DocumentPositions.offsetToCursor(doc, offset);
+        return new CursorPos(lineCol[0], lineCol[1]);
+    }
+
     /**
      * Runs {@code push}, which gives Neovim a change Eclipse made, then moves Neovim's cursor to
-     * {@link #cursorModelOffset()}: the push can move that cursor (lines inserted above it push it
+     * {@link #cursorModelOffset()}, and in visual mode both ends of its selection to Eclipse's
+     * ({@link CursorPort#followSelection}): the push can move that cursor (lines inserted above it push it
      * down) without moving Eclipse's caret. Until the cursor is placed the caret follows no report
      * of Neovim's, so the caret read here is the one Eclipse's change left (see the class comment).
      * Blocking: the session's input thread only.
@@ -418,12 +443,12 @@ final class CaretSync implements DocumentPush.Caret {
             CursorPos placed = null;
             for (int placing = 0; placing < DocumentPush.CURSOR_PLACINGS; placing++) {
                 int changes = changesWhilePlacing; // before the read: see afterNeovimChange
-                CursorPos pos = cursorFromCaret();
-                if (pos == null) {
+                EclipseSelection now = selectedFromCaret();
+                if (now == null) {
                     break;
                 }
-                session.setCursor(pos.line1Based(), pos.col0Based());
-                placed = pos;
+                session.followSelection(now);
+                placed = now.first();
                 if (changes == changesWhilePlacing) {
                     break;
                 }
@@ -443,17 +468,27 @@ final class CaretSync implements DocumentPush.Caret {
      * @return {@code null} if the editor or the UI is gone
      */
     private CursorPos cursorFromCaret() {
+        EclipseSelection now = selectedFromCaret();
+        return now == null ? null : now.first();
+    }
+
+    /** As {@link #cursorFromCaret}, with the selection's end. */
+    private EclipseSelection selectedFromCaret() {
         if (disposed || !ui.isAvailable()) {
             return null;
         }
-        int[][] lineCol = new int[1][];
+        EclipseSelection[] now = new EclipseSelection[1];
         ui.syncExec(() -> {
             IDocument doc = document.get();
             if (!disposed && !caret.isDisposed() && doc != null) {
-                lineCol[0] = DocumentPositions.offsetToCursor(doc, cursorModelOffset());
+                try {
+                    now[0] = selected(doc);
+                } catch (BadLocationException e) {
+                    LOG.log(Level.FINE, "Eclipse's selection is outside the document", e);
+                }
             }
         });
-        return lineCol[0] == null ? null : new CursorPos(lineCol[0][0], lineCol[0][1]);
+        return now[0];
     }
 
     /** Stops both directions. UI thread. */

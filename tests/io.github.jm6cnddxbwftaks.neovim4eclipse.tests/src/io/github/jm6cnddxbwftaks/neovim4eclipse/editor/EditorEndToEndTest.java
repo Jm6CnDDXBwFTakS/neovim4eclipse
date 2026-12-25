@@ -1917,6 +1917,20 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * Eclipse's Move Lines on a {@code V} selection keeps the moved lines marked, and {@code d}
+     * then deletes those, not the lines whose numbers they had before.
+     */
+    @Test
+    void afterMoveLinesDDeletesTheMarkedLines() throws Exception {
+        typeSlowly("ggVj");
+        runCommand("org.eclipse.ui.edit.text.moveLineDown");
+        settle();
+        expectText("gamma\nalpha\nbeta\n");
+        type(widget, 'd');
+        expectText("gamma\n");
+    }
+
+    /**
      * The Vim key contexts switch on the letters chosen for the mode (KeyContextRule): in normal mode
      * the Normal choices (Ctrl+F and Ctrl+W on, Ctrl+S off: {@link VimCtrlKeys#toNeovimByDefault}),
      * in insert mode the Insert choices (Ctrl+W on, Ctrl+F Eclipse's), whether Eclipse types or

@@ -1149,7 +1149,8 @@ In normal and visual mode the left mouse button is Neovim's, as in Neovim with `
 default): a click moves the cursor, a double click selects a word (on a bracket, up to its match), a
 triple click selects the line (`V`), a fourth click a block (`Ctrl-V`), dragging selects, and
 Shift+click extends the selection. The selection is Neovim's visual selection, so `d`, `y`, `>`, `:`
-act on what you see. Your `'mouse'`, `'mousetime'` and mappings such as `<2-LeftMouse>` apply; with
+act on what you see. After an Eclipse command on it (*Move Lines*, *Shift Right*) it is what Eclipse then
+marks, so `d` deletes that; a block selection, which Eclipse has none of, ends at any change Eclipse makes to the file. Your `'mouse'`, `'mousetime'` and mappings such as `<2-LeftMouse>` apply; with
 `'mouse'` empty a click only moves the cursor.
 
 Eclipse keeps the mouse in insert mode (except on a plug-in's window with Neovim typing, as a
