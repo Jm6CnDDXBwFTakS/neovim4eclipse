@@ -894,7 +894,8 @@ class NewFileEndToEndTest extends EndToEndTestBase {
             List<String> dialogs = closeModalDialogsWhile(widget);
             runCommandLine(widget, "e ext/new.txt");
             ITextEditor opened = activeEditorNamed("new.txt");
-            expectMessage(opened, "\"ext/new.txt\" [New]");
+            // EditPath.shown names the file with the system's separators: ext\new.txt on Windows.
+            expectMessage(opened, "\"" + Path.of("ext", "new.txt") + "\" [New]");
             insert(widgetOf(opened), "x");
             runCommandLine(widgetOf(opened), "w");
             waitUntil("the file", TIMEOUT_MS, () -> Files.exists(real) && !opened.isDirty(), () -> ": " + errmsg());
