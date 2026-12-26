@@ -17,6 +17,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
@@ -605,6 +606,23 @@ class NewFileEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * Writes {@code text} to {@code file} as another program would, and dates the write two seconds
+     * after the time Eclipse had for the file before it ({@link IFile#getLocalTimeStamp}). Eclipse
+     * tells a change on disk by that time alone, and on macOS its native file library keeps it in
+     * whole seconds: for a file written at 12:00:02.774 Eclipse has 12:00:02.000, and a write at
+     * 12:00:02.955 looks to it like no change. Linux and Windows keep milliseconds. Without the
+     * date, the tests would depend on whether the second turned between Eclipse's last write or
+     * refresh of the file and this write; a program's change seconds later, the case they mean, is
+     * seen on every system.
+     */
+    private static void anotherProgramWrites(IFile file, String text) throws IOException {
+        Path path = file.getLocation().toPath();
+        long eclipses = file.getLocalTimeStamp();
+        Files.writeString(path, text);
+        Files.setLastModifiedTime(path, FileTime.fromMillis(eclipses + 2000));
+    }
+
+    /**
      * {@code :w} without {@code !} asks first (Eclipse's Update Conflict), as Vim does; the test closes
      * the question, which is a No: the other program's text stays on disk, and the editor's in the
      * editor, unsaved.
@@ -615,7 +633,7 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         List<String> dialogs = closeModalDialogsWhile(widget);
         runCommandLine(widget, "e asked.txt");
         ITextEditor opened = activeEditorNamed("asked.txt");
-        Files.writeString(file.getLocation().toPath(), "of another program\n");
+        anotherProgramWrites(file, "of another program\n");
 
         runCommandLine(widgetOf(opened), "w");
 
@@ -635,7 +653,7 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         List<String> dialogs = closeModalDialogsWhile(widget);
         runCommandLine(widget, "e both.txt");
         ITextEditor opened = activeEditorNamed("both.txt");
-        Files.writeString(file.getLocation().toPath(), "of another program\n");
+        anotherProgramWrites(file, "of another program\n");
 
         runCommandLine(widgetOf(opened), "w!");
 
