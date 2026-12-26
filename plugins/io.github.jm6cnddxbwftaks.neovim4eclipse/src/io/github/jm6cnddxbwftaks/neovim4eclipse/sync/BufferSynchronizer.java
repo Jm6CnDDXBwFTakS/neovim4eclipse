@@ -643,7 +643,6 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             }
             List<String> lines = push.lines();
             List<String> before = session.setBufferLines(lines, () -> written(write));
-            written(write); // answered: at the latest now, the waiting thread may be ahead of the reader's
             if (push.known() != null && before != null && !droppedForWrite) {
                 TextRepairs.check(push.known(), before, LineTextUtil.nonEmptyLines(lines), // as the push wrote them
                         checkWhen, reporting, this::firstRepairReport);
@@ -730,8 +729,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
     /**
      * Neovim has the lines of the whole push {@code write}: its changes from now on are of those
-     * lines, and are applied. Once for each push (the second call finds it done), and not for one that
-     * gave up waiting or was refused ({@link BufferPort#setBufferLines}). On the thread that delivers
+     * lines, and are applied. Nothing to do when that push gave up waiting before the answer came, and not
+     * called for one that was refused ({@link BufferPort#setBufferLines}). On the thread that delivers
      * Neovim's changes, in order with them.
      */
     private synchronized void written(Object write) {

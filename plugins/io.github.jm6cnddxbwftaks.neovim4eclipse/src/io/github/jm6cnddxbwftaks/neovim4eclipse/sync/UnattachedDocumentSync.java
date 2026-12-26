@@ -191,7 +191,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
          * after all. {@code null} until then: {@link #unpushed} is that.
          */
         private UnpushedEdits after;
-        /** {@link UnattachedDocumentSync#written} was told of the answer: it is told twice. */
+        /** {@link UnattachedDocumentSync#written} was told of the answer. */
         private boolean answered;
 
         Write(UnpushedEdits before) {
@@ -284,7 +284,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         return sync;
     }
 
-    /** How often {@link #open()} asks again for a buffer a plug-in's handler holds up. */
+    /** How often {@link #open()} asks in all for a buffer a plug-in's handler holds up. */
     private static final int LATE_OPENS = 3;
 
     /**
@@ -616,7 +616,6 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             };
             done = session.setDocumentBufferLines(buffer, snapshot.lines(), written);
             if (done) {
-                written.run(); // this thread may go on, and read the next push, before the reader's has said it
                 pushedEdits = snapshot.edits();
                 // The buffer equals the document at this stamp: the next attach can skip its push.
                 buffer.markInSyncAt(snapshot.stamp());
@@ -649,9 +648,6 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         }
         if (movedTo != null) {
             movedTo.written(write);
-            return;
-        }
-        if (write.answered) {
             return;
         }
         write.answered = true;
