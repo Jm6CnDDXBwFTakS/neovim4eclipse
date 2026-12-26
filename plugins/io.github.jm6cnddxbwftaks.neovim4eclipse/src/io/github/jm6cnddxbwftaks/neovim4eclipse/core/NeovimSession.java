@@ -1464,7 +1464,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
                 return;
             }
             // Before the attach: no line event for it. The lines as one list, however long.
-            await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER, List.of(String.valueOf(buffer.bufnr), target)));
+            await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER,
+                    List.of(String.valueOf(buffer.bufnr), target, buffer.shownOnly)));
             await(api.bufAttach(handle, false));
             applyModified(buffer);
             reloaded(buffer);
@@ -1769,7 +1770,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private boolean loadFirst(DocumentBuffer document, List<String> lines, Runnable written) throws Exception {
         List<String> target = lines.isEmpty() ? List.of("") : List.copyOf(lines); // a buffer always has one line
         // By number: Neovim may be in a plug-in's float, or in another editor. One list, however long.
-        Object outcome = await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER, List.of(String.valueOf(document.bufnr), target),
+        Object outcome = await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER,
+                List.of(String.valueOf(document.bufnr), target, document.shownOnly),
                 () -> {
                     document.markLoaded(); // here, in order with Neovim's changes: the next one is to this text
                     written.run();
@@ -1879,6 +1881,23 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         buffer.eclipseDirty = dirty;
         String what = "modified " + dirty + " for " + buffer.name();
         submit(what, Level.FINE, () -> applyModified(buffer));
+    }
+
+    /**
+     * Says whether Eclipse only shows {@code buffer}'s text (an old revision, the source of a class in a library): Neovim
+     * then refuses to change it, with Vim's own E21 ({@link LuaScripts#SET_SHOWN_ONLY}). Said before the
+     * first load, which sets it along with the text; for a loaded buffer, sent only when it is news. Any thread.
+     */
+    public void setShownOnly(DocumentBuffer buffer, boolean shownOnly) {
+        if (buffer.shownOnly == shownOnly) {
+            return;
+        }
+        buffer.shownOnly = shownOnly;
+        submit("only shown: " + shownOnly + ", " + buffer.name(), Level.FINE, () -> {
+            if (buffers.handleOf(buffer) != null && buffer.loaded) {
+                await(api.execLua(LuaScripts.SET_SHOWN_ONLY, List.of(buffer.bufnr, buffer.shownOnly)));
+            }
+        });
     }
 
     /** Sets the buffer's {@code 'modified'} to its document's dirty flag, if the buffer exists. */

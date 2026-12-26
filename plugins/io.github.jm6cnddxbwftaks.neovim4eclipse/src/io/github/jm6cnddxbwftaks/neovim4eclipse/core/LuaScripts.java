@@ -846,7 +846,9 @@ final class LuaScripts {
                 end
                 vim.api.nvim_buf_call(buf, function() -- :undojoin acts on the current buffer
                   vim.cmd('silent! undojoin') -- E790 right after an undo: then a step of its own
-                  vim.api.nvim_buf_set_lines(buf, row - 1, row, true, parts)
+                  package.loaded['neovim4eclipse.document_buffer'].changeable(buf, function()
+                    vim.api.nvim_buf_set_lines(buf, row - 1, row, true, parts)
+                  end)
                 end)
                 if cursor and cursor[1] > row then
                   cursor[1] = cursor[1] + #parts - 1
@@ -895,8 +897,8 @@ final class LuaScripts {
             """;
 
     /**
-     * Loads a document's text into its buffer (arguments: the buffer number, and the lines as one
-     * list), with {@link #LOAD_WITHOUT_UNDO} (no undo step, marks kept) run in that buffer: for the
+     * Loads a document's text into its buffer (arguments: the buffer number, the lines as one
+     * list, and whether Eclipse only shows the text, {@link #SET_SHOWN_ONLY}), with {@link #LOAD_WITHOUT_UNDO} (no undo step, marks kept) run in that buffer: for the
      * first load, by number because Neovim may be in a plug-in's float during an attach, whose text
      * it would replace; and again after Neovim loaded it empty by itself, with no text kept from the
      * unload ({@link #DOCUMENT_BUFFER_MODULE}, "Reloaded by Neovim"). Nothing for a buffer that is
@@ -910,6 +912,19 @@ final class LuaScripts {
               return 'gone'
             end
             vim.api.nvim_buf_call(buf, function() load(lines) end)
+            package.loaded['neovim4eclipse.document_buffer'].show_only(buf, (select(3, ...)))
+            """;
+
+    /**
+     * Makes a loaded buffer {@code 'nomodifiable'} (arguments: its number, {@code true}) when Eclipse
+     * only shows its text, or takes that back ({@code false}); nothing for a buffer that is gone. The
+     * module's {@code show_only} says more. Eclipse's own text still comes in ({@code changeable}).
+     */
+    static final String SET_SHOWN_ONLY = """
+            local buf, shown_only = ...
+            if vim.api.nvim_buf_is_valid(buf) then
+              package.loaded['neovim4eclipse.document_buffer'].show_only(buf, shown_only)
+            end
             """;
 
     /**
@@ -975,7 +990,7 @@ final class LuaScripts {
               end
               local chan = vim.g.neovim4eclipse_channel or 0 -- 0: every channel, Eclipse's among them
               vim.rpcnotify(chan, 'eclipse_echo', buf, true)
-              local ok, err = pcall(function()
+              local ok, err = pcall(package.loaded['neovim4eclipse.document_buffer'].changeable, buf, function()
                 local failed = nil
                 for i = #parts, 1, -1 do
                   local old, old_count, new, new_count = unpack(parts[i]) -- lines from 1, counted from `from`
@@ -1823,7 +1838,9 @@ final class LuaScripts {
             local saved = vim.bo.undolevels
             vim.bo.undolevels = -1
             package.loaded['neovim4eclipse.load'] = (...)
-            local ok, err = pcall(vim.cmd, "lockmarks lua vim.api.nvim_buf_set_lines(0, 0, -1, false, package.loaded['neovim4eclipse.load'])")
+            local ok, err = pcall(package.loaded['neovim4eclipse.document_buffer'].changeable, 0, function()
+              vim.cmd("lockmarks lua vim.api.nvim_buf_set_lines(0, 0, -1, false, package.loaded['neovim4eclipse.load'])")
+            end)
             package.loaded['neovim4eclipse.load'] = nil
             vim.bo.undolevels = saved
             if not ok then

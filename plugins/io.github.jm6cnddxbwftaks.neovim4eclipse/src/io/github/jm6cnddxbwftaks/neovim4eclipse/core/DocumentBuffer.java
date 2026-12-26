@@ -39,6 +39,8 @@ public final class DocumentBuffer {
      * and {@code :wall} write exactly what Eclipse would save, and {@code :ls} shows {@code +}.
      */
     volatile boolean eclipseDirty;
+    /** Whether Eclipse only shows this text and cannot change it ({@link NeovimSession#setShownOnly}). */
+    volatile boolean shownOnly;
     /**
      * The buffer's text when Neovim had changed it before an editor showed the file
      * ({@link LuaScripts#CREATE_DOCUMENT_BUFFER}), until the document takes it

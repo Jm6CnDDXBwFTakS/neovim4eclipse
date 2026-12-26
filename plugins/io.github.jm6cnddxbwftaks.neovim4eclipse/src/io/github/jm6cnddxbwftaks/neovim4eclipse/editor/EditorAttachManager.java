@@ -650,6 +650,7 @@ public final class EditorAttachManager {
         // Neovim's 'modified' follows the editor's dirty flag, from the first load on.
         editor.addPropertyListener(dirtyListener); // once per editor: a listener list holds it once
         session.setModifiedAsync(buffer, editor.isDirty());
+        session.setShownOnly(buffer, EclipseFileCommands.isShownOnly(textEditor));
         UnattachedDocumentSync sync = startUnattachedSync(document, buffer, session);
         sync.attach(); // before the controller's synchronizer takes over
         attachedBuffer = buffer;
@@ -728,6 +729,8 @@ public final class EditorAttachManager {
             DocumentBuffer buffer = documents.bufferOf(open.document()).orElseThrow();
             if (!unattachedSyncs.containsKey(buffer)) {
                 session.setModifiedAsync(buffer, open.editor().isDirty());
+                ITextEditor text = textEditorOf(open.editor());
+                session.setShownOnly(buffer, text != null && EclipseFileCommands.isShownOnly(text));
                 startUnattachedSync(open.document(), buffer, session).open();
             }
         }
@@ -1248,6 +1251,10 @@ public final class EditorAttachManager {
         if (text == null) {
             return EclipseFileCommands.savePart(part) ? DocumentWrite.Result.saved("")
                     : DocumentWrite.Result.failed("Eclipse could not save " + part.getTitle() + " (see the Error Log)");
+        }
+        if (EclipseFileCommands.isShownOnly(text)) {
+            return DocumentWrite.Result.failed("Eclipse only shows " + part.getTitle()
+                    + ", it has no file to save it to; :w {file} writes a copy");
         }
         // Even if unchanged: Neovim asks only for :w, or for :update of a modified buffer, and
         // 'modified' follows Eclipse's dirty flag; so this is a write Vim would make.

@@ -26,6 +26,8 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IEditorReference;
+import org.eclipse.ui.IFileEditorInput;
+import org.eclipse.ui.IURIEditorInput;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchWindow;
@@ -91,6 +93,17 @@ public final class EclipseFileCommands {
             LOG.log(Level.FINE, "Unknown encoding for " + editor.getTitle(), e);
         }
         return StandardCharsets.UTF_8;
+    }
+
+    /**
+     * Whether {@code editor} shows a text that is no file and that Eclipse does not let anyone change: an old
+     * revision from the history, the source of a class in a library. Not a class file in a project's own
+     * folder, which counts as a file there, nor a file that is read-only on disk: Eclipse offers
+     * to make that one writable at the first change. UI thread.
+     */
+    static boolean isShownOnly(ITextEditor editor) {
+        IEditorInput input = editor.getEditorInput();
+        return !(input instanceof IFileEditorInput) && !(input instanceof IURIEditorInput) && !editor.isEditable();
     }
 
     /**

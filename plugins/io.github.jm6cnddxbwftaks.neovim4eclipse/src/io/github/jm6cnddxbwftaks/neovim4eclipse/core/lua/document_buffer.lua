@@ -460,8 +460,10 @@ local function on_read(ev)
     local saved = vim.bo[b].undolevels
     vim.bo[b].undolevels = -1 -- no undo step, as for a file just read
     package.loaded['neovim4eclipse.load'] = { buf = b, lines = k.lines }
-    pcall(vim.cmd, "lockmarks lua local l = package.loaded['neovim4eclipse.load'] "
-      .. "vim.api.nvim_buf_set_lines(l.buf, 0, -1, false, l.lines)")
+    M.changeable(b, function()
+      pcall(vim.cmd, "lockmarks lua local l = package.loaded['neovim4eclipse.load'] "
+        .. "vim.api.nvim_buf_set_lines(l.buf, 0, -1, false, l.lines)")
+    end)
     package.loaded['neovim4eclipse.load'] = nil
     vim.bo[b].undolevels = saved
     vim.bo[b].modified = k.modified
@@ -509,6 +511,40 @@ end
 --- then unloads it): Neovim reads the file itself again if the buffer is shown later.
 function M.close(buf)
   remove_hooks(buf)
+end
+
+local function set_modifiable(buf, yes)
+  vim.api.nvim_buf_call(buf, function() -- without a word to the user's own OptionSet handlers
+    vim.cmd('noautocmd setlocal ' .. (yes and 'modifiable' or 'nomodifiable'))
+  end)
+end
+
+--- Makes `buf` 'nomodifiable' when Eclipse only shows its text (an old revision from the history, the
+--- source of a class in a library), so that Neovim itself refuses `dd` or `i` (E21) instead of changing what the
+--- editor shows. `false` takes that back, for a buffer reused by an editor whose text can be changed;
+--- not the user's own `:set nomodifiable`.
+function M.show_only(buf, yes)
+  if yes then
+    set_modifiable(buf, false)
+    vim.b[buf].neovim4eclipse_shown_only = true
+  elseif vim.b[buf].neovim4eclipse_shown_only then
+    set_modifiable(buf, true)
+    vim.b[buf].neovim4eclipse_shown_only = nil
+  end
+end
+
+--- Runs `change`, which writes Eclipse's own text into `buf`, also when `buf` is 'nomodifiable'. An
+--- error of `change` is raised once the option is back.
+function M.changeable(buf, change)
+  if vim.bo[buf].modifiable then
+    return change()
+  end
+  set_modifiable(buf, true)
+  local ok, err = pcall(change)
+  set_modifiable(buf, false)
+  if not ok then
+    error(err, 0)
+  end
 end
 
 --- Makes buffer `buf` a document buffer: 'acwrite', b:neovim4eclipse_file, and the hooks

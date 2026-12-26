@@ -160,9 +160,14 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   notch down moved the caret, so that `dd` deleted another line, and after scrolling on past the end the first
   notches back up did nothing. The last lines no longer stay hidden under the status line.
 - A click on the line of a collapsed method or other fold puts the caret on the letter you clicked, so `*`,
-  `K` and `gd` act on that word. It went to the start of the line.
+  `K` and `gd` act on that word. It went to the start of the line, and still does where the fold begins above
+  the line you see (a method with `@Override`).
 - One Eclipse change in several places (*Rename*, *Format*, *Replace All*) keeps your marks and the jump list's
-  places on the lines in between. They were gone.
+  places on the lines in between. They were gone, and still go when there are more than 1,000 such places, or
+  when they are more than 20,000 lines (or about 1 MB of text) apart.
+- A text Eclipse only shows (an old revision from a file's history, the source of a class in a library) can no longer
+  be changed from Neovim: `dd` answers E21, as Vim does for its help pages. The line went from the view, and
+  `:w` said "written" though nothing was stored. `:w` now says that there is no file, and `:w name` writes a copy.
 
 ### Security
 

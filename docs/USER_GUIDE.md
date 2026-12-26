@@ -740,7 +740,8 @@ after the file it writes (`:help cpo-F`). `:wq a.txt` and `:x a.txt` do the same
 without asking about changes. Until its next write, `:file` (`Ctrl-G`) says `[Not edited]`. An
 untitled document open in two editors (*Window → Editor → Clone*) gets a copy instead, and both stay
 untitled. A file's revision from Git's history or a jar's entry is no untitled editor: `:w name` writes
-a copy there.
+a copy there. Neovim refuses to change such a text (E21), as Eclipse does, and `:w` alone says that it has
+no file; so does `:wq`, which leaves it open, as Vim does when a write fails. `:q` and `:x` close it.
 
 `:saveas new.txt` is Eclipse's *File → Save As* without the dialog: the document is saved as `new.txt`
 and the editor moves there, keeping Neovim's undo history and marks; the old file stays as it was.

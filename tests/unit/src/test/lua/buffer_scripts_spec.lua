@@ -56,6 +56,33 @@ t.test('modified is set and cleared on request, for a buffer that exists', funct
   t.run('SET_MODIFIED', '999', '1') -- gone already (Eclipse closed it): nothing to do, no error
 end)
 
+-- An old revision's text: Neovim refuses every change of its own; Eclipse's text still comes in, on each way.
+t.test('a text Eclipse only shows is changed by Eclipse alone', function()
+  local buf = vim.api.nvim_get_current_buf()
+  local name = tostring(buf)
+  t.run('RELOAD_DOCUMENT_BUFFER', name, { 'one', 'two' }, true)
+  local ok, err = pcall(vim.cmd, 'normal! dd')
+  t.eq(false, ok)
+  t.eq(true, err:find('E21', 1, true) ~= nil, err)
+  t.eq({ 'one', 'two' }, lines())
+  t.eq({ 'changed' }, t.run('SET_LINES_MARKED', buf, 0, 0, { 'one', '2' }, false))
+  t.eq('changed', t.run('SET_DOCUMENT_LINES', name, { 'one', 'a\rb' }))
+  t.run('SPLIT_LINE_BREAKS', name, tostring(vim.api.nvim_get_current_win()), { { 2, { 'a', 'b' } } })
+  t.eq({ 'one', 'a', 'b' }, lines())
+  t.eq(false, vim.bo[buf].modifiable, 'still after each')
+  t.run('SET_SHOWN_ONLY', buf, false)
+  t.eq(true, vim.bo[buf].modifiable)
+  t.run('SET_SHOWN_ONLY', buf, true)
+  t.run('RELOAD_DOCUMENT_BUFFER', name, { 'x' }, false)
+  t.eq(true, vim.bo[buf].modifiable, 'reused for a text that can be changed')
+  vim.bo[buf].modifiable = false -- the user's own :set noma
+  t.run('RELOAD_DOCUMENT_BUFFER', name, { 'y' }, false)
+  t.eq({ 'y' }, lines())
+  t.eq(false, vim.bo[buf].modifiable)
+  vim.bo[buf].modifiable = true
+  t.run('SET_SHOWN_ONLY', 9999, true) -- gone: nothing
+end)
+
 -- SHOW_BUFFER: the plug-in's own switch to a buffer shows no file info message, also for a user whose
 -- 'shortmess' lacks F (common in configs from Vim). Neovim decides about the message while entering the
 -- buffer, so F must be in 'shortmess' then; the user's value is back afterwards.
