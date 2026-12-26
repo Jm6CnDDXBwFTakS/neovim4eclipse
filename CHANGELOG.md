@@ -152,6 +152,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - The first `:w` of a new file in a project uses the encoding the file's text or type names (an XML file's
   `encoding="UTF-8"`, `.properties`), not always the project's. Eclipse read an `é` back as another
   character, and the next save lost it.
+- After a project is renamed, Neovim works in its new folder. `:w copy.txt` in an open editor wrote into the
+  folder above it, outside every project, and `:e src/b.txt` opened an empty new file there.
 
 ### Security
 

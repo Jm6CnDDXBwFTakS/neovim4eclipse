@@ -1325,6 +1325,11 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   say) from hanging Eclipse. Past it, the delete goes on and may fail on Windows, as before. The
   request goes straight to Neovim, not through the input thread, whose work can itself wait for the
   UI thread.
+  A project's rename is announced by the same `PRE_DELETE`, so Neovim leaves then too (Windows does not
+  rename a folder a process works in either). The `POST_CHANGE` that says the old name is gone names the new
+  one, and each working folder that was moved goes back to its place below that; one the user changed
+  since stays. Not into a name with a `$`, which `chdir()` would expand. A project moved to another place on
+  disk under its old name sends no `PRE_DELETE`, so Neovim neither leaves the old place nor follows.
 - **Host commands are parsed by Neovim** (`LuaScripts.HOST_COMMANDS`): Enter on a `:` line goes to Neovim
   like any key. Just before the line runs, a `CmdlineLeavePre` autocommand parses it with
   `nvim_parse_cmd()`. One gate decides it: a command Eclipse carries out (`:q`, `:wq`, `:e`, `:tabn`

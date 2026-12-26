@@ -2777,6 +2777,24 @@ class EditorEndToEndTest extends EndToEndTestBase {
         assertEquals(folder.getParent().toString(), workingFolder());
     }
 
+    /**
+     * Eclipse announces a project's rename as a delete, so Neovim leaves its folder first; once the
+     * project has its new folder, Neovim works in that one ({@code ProjectFolderExit}). It stayed in
+     * the folder above, and {@code :w copy.txt} wrote there, outside every project.
+     */
+    @Test
+    void neovimWorksInTheNewFolderAfterAProjectIsRenamed() throws Exception {
+        java.nio.file.Path above = project.getLocation().toPath().toRealPath().getParent();
+        waitUntil("Neovim works in the project", TIMEOUT_MS,
+                () -> above.resolve(project.getName()).toString().equals(workingFolder()));
+        org.eclipse.core.resources.IProject renamed = project.getWorkspace().getRoot().getProject("e2e-renamed");
+        project.move(renamed.getFullPath(), true, null);
+        project = renamed; // the teardown deletes it
+        waitUntil("Neovim works in the renamed project", TIMEOUT_MS,
+                () -> above.resolve("e2e-renamed").toString().equals(workingFolder()),
+                () -> "; it works in " + workingFolder());
+    }
+
     /** Neovim's process folder, real path (macOS: /var is /private/var). */
     private String workingFolder() {
         try {

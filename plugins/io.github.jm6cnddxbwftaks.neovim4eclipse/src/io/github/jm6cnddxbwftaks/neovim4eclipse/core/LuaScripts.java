@@ -2182,16 +2182,49 @@ final class LuaScripts {
      * {@code c:/work/app} are one folder, and a folder reached through a link or junction is the
      * folder it points to. Example:
      * the window works in {@code /ws/app/src}; leaving {@code /ws/app} moves it to {@code /ws}.
+     *
+     * <p>With argument 2, the way back: Eclipse announces a project's rename as a delete, so Neovim leaves
+     * the old folder (Windows needs that for a rename too), and once the project has its new folder this script,
+     * called with both, puts each scope into the new one, in the same folder below it. Which scopes
+     * were moved is kept in {@code package.loaded['neovim4eclipse.left']}, by the folder left. One that works
+     * elsewhere by now (a {@code :lcd} since) stays. Example: {@code /ws/app} renamed to {@code /ws/app2}:
+     * the window goes from {@code /ws} to {@code /ws/app2/src}.
      */
     static final String LEAVE_FOLDER = """
-            local folder = ...
+            local folder, back_to = ...
             local paths = package.loaded['neovim4eclipse.paths'] -- PATHS: case, links, separators
             local inner = paths.canonical(folder)
+            local all_left = package.loaded['neovim4eclipse.left'] or {}
+            package.loaded['neovim4eclipse.left'] = all_left
+            local before = back_to and all_left[folder] or {} -- scope -> its folder below the one left
+            local left = {}
+            if back_to then
+              all_left[folder] = nil
+              if back_to:find('$', 1, true) or vim.fn.isdirectory(back_to) == 0 then
+                return 0 -- chdir() would expand it (windows/init.lua, set_folder); or renamed again since
+              end
+            end
             local function inside(dir)
               return paths.within(paths.canonical(dir), inner)
             end
-            local refuge = vim.fs.dirname(vim.fs.normalize(folder))
-            local function kept(dir) return inside(dir) and refuge or dir end
+            -- Neither may take a `$HOME` in a folder's name for a variable, as vim.fs.relpath() does.
+            local function as_written(path) return vim.fs.normalize(path, { expand_env = false }) end
+            local function below(dir, base) -- 'src' for /ws/app/src below /ws/app, '.' for itself
+              return paths.within(dir, base) and (dir == base and '.' or dir:sub(#base + 2)) or nil
+            end
+            local refuge = vim.fs.dirname(as_written(folder))
+            -- The folder for one scope ('win1003') that works in dir.
+            local function kept(scope, dir)
+              if back_to then
+                if not before[scope] or not paths.same(dir, refuge) then return dir end
+                local same_place = vim.fs.joinpath(back_to, before[scope])
+                local usable = not same_place:find('$', 1, true) and vim.fn.isdirectory(same_place) == 1
+                return usable and same_place or back_to
+              end
+              if not inside(dir) then return dir end
+              left[scope] = below(as_written(dir), as_written(folder)) or below(paths.canonical(dir), inner)
+              return refuge
+            end
             local moved = 0
             local tabs, wins = {}, {}
             for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
@@ -2206,15 +2239,17 @@ final class LuaScripts {
                 end
               end
             end
-            if inside(vim.fn.getcwd(-1, -1)) then
-              vim.fn.chdir(refuge, 'global')
+            local global = vim.fn.getcwd(-1, -1)
+            local new_global = kept('global', global)
+            if new_global ~= global then
+              vim.fn.chdir(new_global, 'global')
               moved = moved + 1
             end
             -- Sets one scope's folder, unless it already is that (a folder outside, which may be gone
             -- by now: setting it again would fail with E344).
-            local function set(win, command, scope_cwd, dir)
-              local target = kept(dir)
-              if inside(dir) then moved = moved + 1 end
+            local function set(win, command, scope_cwd, scope, dir)
+              local target = kept(scope, dir)
+              if target ~= dir then moved = moved + 1 end
               vim.api.nvim_win_call(win, function()
                 if scope_cwd() ~= dir or target ~= dir then
                   -- chdir(), not :tcd/:lcd, which would expand `...` in the name as a shell command
@@ -2223,20 +2258,26 @@ final class LuaScripts {
               end)
             end
             for _, t in ipairs(tabs) do
-              set(vim.api.nvim_tabpage_get_win(t[1]), 'tcd', function() return vim.fn.getcwd(-1, 0) end, t[2])
+              set(vim.api.nvim_tabpage_get_win(t[1]), 'tcd', function() return vim.fn.getcwd(-1, 0) end, 'tab' .. t[1], t[2])
             end
             for _, w in ipairs(wins) do
               -- getcwd(0): the window's own, never its buffer's (:bcd), which getcwd() would answer.
-              set(w[1], 'lcd', function() return vim.fn.haslocaldir() == 1 and vim.fn.getcwd(0) or '' end, w[2])
+              set(w[1], 'lcd', function() return vim.fn.haslocaldir() == 1 and vim.fn.getcwd(0) or '' end,
+                'win' .. w[1], w[2])
             end
             for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-              if vim.fn.haslocaldir(-1, -1, buf) == 1 and inside(vim.fn.getcwd(-1, -1, buf)) then
-                moved = moved + 1
-                vim.api.nvim_buf_call(buf, function()
-                  pcall(vim.fn.chdir, refuge, 'buffer')
-                end)
+              if vim.fn.haslocaldir(-1, -1, buf) == 1 then
+                local dir = vim.fn.getcwd(-1, -1, buf)
+                local target = kept('buf' .. buf, dir)
+                if target ~= dir then
+                  moved = moved + 1
+                  vim.api.nvim_buf_call(buf, function()
+                    pcall(vim.fn.chdir, target, 'buffer')
+                  end)
+                end
               end
             end
+            all_left[folder] = next(left) and left or nil -- also forgets an earlier leave of a folder of that name
             return moved
             """;
 

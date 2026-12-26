@@ -2740,6 +2740,15 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
                 .thenApply(names -> ((List<?>) names).stream().map(String::valueOf).toList());
     }
 
+    /**
+     * Puts the windows that left {@code old} ({@link #leaveFolder}) into {@code now}, the folder the
+     * project has since: for a project renamed, which Eclipse announces as a delete. Queued.
+     */
+    public void returnToFolderAsync(String old, String now) {
+        submit("return to folder " + now, Level.WARNING,
+                () -> await(api.execLua(LuaScripts.LEAVE_FOLDER, List.of(old, now))));
+    }
+
     /** Runs normal-mode {@code keys} without mappings, then refreshes Eclipse. See {@link CommandRunner#normal}. */
     public void normalAsync(String keys) {
         submit("normal! " + keys, Level.WARNING, () -> commands.normal(keys));

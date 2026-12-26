@@ -600,7 +600,9 @@ When the plug-in must wait for Neovim where it cannot queue, the wait is bounded
 announces a project delete (`IResourceChangeEvent.PRE_DELETE`) and deletes the files as soon as the
 listeners return, so `editor/ProjectFolderExit` cannot just queue "leave this folder" for later; it
 waits for Neovim's answer, at most 1 s. If Neovim is waiting for the character after `f`, the request
-is held, the wait ends after 1 s, and Eclipse goes on with the delete.
+is held, the wait ends after 1 s, and Eclipse goes on with the delete. (A project's rename arrives as a
+`PRE_DELETE` too. The way back into the renamed folder needs no wait: it is queued at the `POST_CHANGE`
+event that says the old name is gone, when the files are where they belong.)
 
 ### 2.7 Buffers and line events
 
