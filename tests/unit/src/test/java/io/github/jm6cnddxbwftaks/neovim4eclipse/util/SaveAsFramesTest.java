@@ -6,6 +6,8 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.function.BooleanSupplier;
+
 import org.junit.jupiter.api.Test;
 
 /**
@@ -38,6 +40,34 @@ class SaveAsFramesTest {
     @Test
     void anInputSetOutsideIsNot() {
         assertFalse(setInput(), "a reused editor's new input");
+    }
+
+    /** As TextFileDocumentProvider's, for a workspace file. */
+    private boolean createFileFromDocument(BooleanSupplier asked) {
+        return asked.getAsBoolean();
+    }
+
+    /** As TextFileDocumentProvider's, for a file outside the workspace. */
+    private boolean createFileStoreFromDocument(BooleanSupplier asked) {
+        return asked.getAsBoolean();
+    }
+
+    /** As Display's: runs what an event does. */
+    private boolean readAndDispatch(BooleanSupplier event) {
+        return event.getAsBoolean();
+    }
+
+    @Test
+    void theWriteIsToldByItsMethods() {
+        assertTrue(createFileFromDocument(SaveAsFrames::inWrite));
+        assertTrue(createFileStoreFromDocument(SaveAsFrames::inWrite));
+        assertFalse(SaveAsFrames.inWrite());
+    }
+
+    @Test
+    void whatAnEventDoesDuringTheWriteIsNotTheWrites() {
+        assertFalse(createFileFromDocument(() -> readAndDispatch(SaveAsFrames::inWrite)));
+        assertTrue(readAndDispatch(() -> createFileFromDocument(SaveAsFrames::inWrite)), "a write started by an event");
     }
 
     @Test

@@ -180,7 +180,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   the project too, the second editor lost its document, and saving it failed. The first editor's text also no
   longer comes back at a later `:e new.txt`, after the file was deleted.
 - A *Save As* that failed, for a character the file's encoding does not have, say, no longer leaves that text
-  behind. The file it was to replace opened with it, not with its own, until Eclipse was restarted.
+  behind. The file it was to replace opened with it, not with its own, until Eclipse was restarted. The
+  same for a file that another kind of editor has open: it opened with that text after that editor was closed.
 
 ### Security
 

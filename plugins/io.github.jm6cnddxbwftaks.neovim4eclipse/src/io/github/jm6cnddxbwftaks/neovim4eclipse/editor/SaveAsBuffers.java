@@ -46,8 +46,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SaveAsFrames;
  * when the write throws: a character the file's encoding does not have, a full disk. The buffer then stays until
  * Eclipse exits, with the text that could not be saved. The file opened later shows that text, not its own;
  * {@code :saveas} to it is refused (E139); and a second try beside another editor on the name shows "Resource ...
- * does not exist". So the buffer made for the write is disconnected here when the write failed, as
- * {@link OtherFileWrites} does for {@code :w} and {@code :saveas}.
+ * does not exist". So the use Eclipse's write took is given back here when it failed, as {@link OtherFileWrites}
+ * does for {@code :w} and {@code :saveas}. One use, not the buffer: another kind of editor may have the file open
+ * (it shows the failed text until it is closed or reverted, since Eclipse writes through its document).
  *
  * <p>Not covered: a Save As under the file's own name, without unsaved changes, for a file two open projects
  * contain (a module inside its parent project). Nothing is written then.
@@ -67,7 +68,7 @@ final class SaveAsBuffers implements IFileBufferListener {
     /** Whether {@link #releaseOnceSaved} is queued. */
     private boolean queued;
 
-    /** The buffer Eclipse made for the write of the Save As running now, or {@code null}. */
+    /** The buffer Eclipse made for the last write of a Save As, or {@code null}. */
     private IFileBuffer madeForTheWrite;
 
     private SaveAsBuffers() {
@@ -84,7 +85,9 @@ final class SaveAsBuffers implements IFileBufferListener {
         if (isDirty || !inSaveAs()) {
             return;
         }
-        madeForTheWrite = null;
+        if (written == madeForTheWrite) { // not another file, saved by an event during the write
+            madeForTheWrite = null;
+        }
         // Those of an earlier Save As in the same go (Save All) tell what was true then: the files may have
         // come or gone since, in the next one's dialog.
         release();
@@ -115,21 +118,31 @@ final class SaveAsBuffers implements IFileBufferListener {
     /** Also called for every file that opens, on any thread. */
     @Override
     public void bufferCreated(IFileBuffer buffer) {
-        if (inSaveAs()) {
+        // Only in the write itself: the next buffer made in this Save As is the one the editor is given, and a
+        // later save of that one which fails must not take the editor's document.
+        if (inSaveAs() && SaveAsFrames.inWrite()) {
             madeForTheWrite = buffer;
-            // Forgotten once events are handled again, so before the next write. It must be: the next buffer made
-            // in this Save As is the one the editor is given, and a later save of it that fails (the file was
-            // deleted, so Save is a Save As again) would otherwise take that editor's document.
-            SwtUiExecutor.INSTANCE.asyncExec(() -> madeForTheWrite = null);
         }
     }
 
-    /** A write failed; see the class comment. Only a buffer made for it goes: one that was there is an editor's. */
+    /**
+     * A write failed; see the class comment. Only in {@link SaveAsFrames#inWrite}, where Eclipse has used the
+     * buffer once more and forgets it: a save of the editor's own buffer that fails has taken no use.
+     */
     @Override
     public void stateChangeFailed(IFileBuffer failed) {
-        if (inSaveAs() && failed == madeForTheWrite) {
-            // Not at once: Eclipse is still in the write, which throws right after this.
-            SwtUiExecutor.INSTANCE.asyncExec(() -> safely(() -> disconnect(failed)));
+        if (inSaveAs() && SaveAsFrames.inWrite()) {
+            boolean made = failed == madeForTheWrite;
+            madeForTheWrite = null;
+            // Not at once: Eclipse is still in the write, which throws right after this. An Eclipse that no longer
+            // forgets its use must not cost an editor its document. A buffer made for the write is then gone; one
+            // that was there before is only released while it has a second use, the other editor's beside the
+            // forgotten one. The price: when that editor closes before this runs, the text stays.
+            SwtUiExecutor.INSTANCE.asyncExec(() -> safely(() -> {
+                if (made || failed.isShared()) {
+                    disconnect(failed);
+                }
+            }));
         }
     }
 

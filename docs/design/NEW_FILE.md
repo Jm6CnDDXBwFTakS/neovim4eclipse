@@ -283,11 +283,11 @@ text, as Eclipse's own `Ctrl+S` does. If the file is missing, `NewFiles.save`:
    file does not exist. A Save As announces nothing itself, but it writes through the new file's own file
    buffer, and Eclipse tells when that one is written, before it lets go of the old one. (A buffer Eclipse
    made only for that write is not used once more: it keeps the status "does not exist", which the
-   saved editor would then show instead of the text. When the write fails, Eclipse forgets to let
-   that buffer go, and the plug-in does it.) Not covered: a Save As under the file's own name,
-   without unsaved changes, for a file that two open projects contain (a module inside its parent
-   project): nothing is written then. With two editors on the document (*Clone*) only the last one's
-   close disconnects it.
+   saved editor would then show instead of the text. When the write fails, Eclipse forgets to give
+   back the use it took of the buffer, and the plug-in does it.) Not covered: a
+   Save As under the file's own name, without unsaved changes, for a file that two open projects contain
+   (a module inside its parent project): nothing is written then. With two editors on the document
+   (*Clone*) only the last one's close disconnects it.
 6. **Message:** `"name" [New] 1L, 6B written`: the document's line count and the bytes written
    in the file's encoding (`WrittenMessage`).
 

@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -33,6 +34,8 @@ import org.eclipse.core.commands.CommandManager;
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.core.commands.NotEnabledException;
 import org.eclipse.core.filebuffers.FileBuffers;
+import org.eclipse.core.filebuffers.IFileBuffer;
+import org.eclipse.core.filebuffers.IFileBufferListener;
 import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.filesystem.IFileStore;
@@ -561,6 +564,83 @@ class NewFileEndToEndTest extends EndToEndTestBase {
                 () -> FileBuffers.getTextFileBufferManager().getFileStoreFileBuffer(target) == null);
         assertEquals("mine", documentOf(saved).get());
         closeAll();
+    }
+
+    /**
+     * The same onto a file that another kind of editor has open (here the test itself uses the buffer): once that
+     * one lets it go, the file opens with its own text.
+     */
+    @Test
+    void aFailedSaveAsOntoAFileWithABufferLeavesNoTextBehind() throws Exception {
+        project.setDefaultCharset("ISO-8859-1", null);
+        ITextEditor saved = newFileInSaveAsEditor("onto.saveas");
+        IFile there = project.getFile("there.saveas");
+        there.create(new ByteArrayInputStream("theirs".getBytes(StandardCharsets.UTF_8)), true, null);
+        var manager = FileBuffers.getTextFileBufferManager();
+        manager.connect(there.getFullPath(), LocationKind.IFILE, null);
+        try {
+            documentOf(saved).set("\u20ac"); // ISO-8859-1 has no euro sign
+            TestSaveAsEditor.target = there;
+            expectSaveAsFails(saved);
+            waitUntil("the use taken for the write to be given back", TIMEOUT_MS,
+                    () -> !manager.getFileBuffer(there.getFullPath(), LocationKind.IFILE).isShared());
+        } finally {
+            manager.disconnect(there.getFullPath(), LocationKind.IFILE, null);
+        }
+
+        assertNull(manager.getFileBuffer(there.getFullPath(), LocationKind.IFILE));
+        ITextEditor theirs = (ITextEditor) IDE.openEditor(page(), there);
+        assertEquals("theirs", documentOf(theirs).get());
+        closeAll();
+    }
+
+    /**
+     * The same when Eclipse handles events in the middle of the write, as a slow one's progress does. One of them
+     * leaves another file without unsaved text, which must not be taken for the end of this write.
+     */
+    @Test
+    void aFailedSaveAsThatHandledEventsLeavesNoTextBehind() throws Exception {
+        project.setDefaultCharset("ISO-8859-1", null);
+        ITextEditor saved = newFileInSaveAsEditor("slow.saveas");
+        IFile target = project.getFile("slow-target.saveas");
+        documentOf(saved).set("\u20ac"); // ISO-8859-1 has no euro sign
+        TestSaveAsEditor.target = target;
+        var manager = FileBuffers.getTextFileBufferManager();
+        documentOf(editor).set("unsaved");
+        IFileBufferListener slow = whenChanged(target, () -> {
+            widget.getDisplay().asyncExec(editor::doRevertToSaved);
+            while (widget.getDisplay().readAndDispatch()) {
+                // everything queued so far
+            }
+        });
+        manager.addFileBufferListener(slow);
+        try {
+            expectSaveAsFails(saved);
+        } finally {
+            manager.removeFileBufferListener(slow);
+        }
+        waitUntil("the buffer made for the write to be released", TIMEOUT_MS,
+                () -> manager.getFileBuffer(target.getFullPath(), LocationKind.IFILE) == null);
+        assertFalse(editor.isDirty(), "the event ran");
+        assertEquals("\u20ac", documentOf(saved).get());
+        closeAll();
+    }
+
+    /** Runs {@code work} once {@code file}'s buffer has unsaved text. A proxy: the interface has eleven methods. */
+    private static IFileBufferListener whenChanged(IFile file, Runnable work) {
+        return (IFileBufferListener) Proxy.newProxyInstance(IFileBufferListener.class.getClassLoader(),
+                new Class<?>[] {IFileBufferListener.class}, (proxy, method, args) -> switch (method.getName()) {
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == args[0];
+                    case "toString" -> "whenChanged " + file;
+                    case "dirtyStateChanged" -> {
+                        if ((Boolean) args[1] && file.getFullPath().equals(((IFileBuffer) args[0]).getLocation())) {
+                            work.run();
+                        }
+                        yield null;
+                    }
+                    default -> null;
+                });
     }
 
     private static void expectSaveAsFails(ITextEditor saved) {

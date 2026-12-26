@@ -38,6 +38,15 @@ public final class SaveAsFrames {
     /** The method names of a Save As, in Eclipse's editor API. */
     private static final Set<String> SAVE_AS_METHODS = Set.of("doSaveAs", "performSaveAs");
 
+    /**
+     * Where Eclipse writes a Save As to a file that no editor of the same kind has open
+     * ({@code TextFileDocumentProvider}): a workspace file, and one outside.
+     */
+    private static final Set<String> WRITE_METHODS = Set.of("createFileFromDocument", "createFileStoreFromDocument");
+
+    /** Where the UI thread takes the next event, in {@code org.eclipse.swt.widgets.Display}. */
+    private static final String EVENT_LOOP_METHOD = "readAndDispatch";
+
     private SaveAsFrames() {
     }
 
@@ -47,6 +56,21 @@ public final class SaveAsFrames {
      */
     public static boolean onStack() {
         return StackWalker.getInstance().walk(frames -> frames.anyMatch(f -> isSaveAs(f.getMethodName())));
+    }
+
+    /**
+     * Whether the current thread runs inside the write of a Save As to a file that no editor of the same
+     * kind has open: connect the file's buffer, write it, disconnect it ({@code editor/SaveAsBuffers} uses it).
+     *
+     * <p>The write can handle events on the way (a progress monitor that keeps the window alive). What such an
+     * event does is not the write's, so the walk ends at the event loop. Example: a slow write, and a click that
+     * opens a file meanwhile: {@code bufferCreated, connect, ..., readAndDispatch, commit,
+     * createFileFromDocument, ...} is the click's file, not the one being written.
+     */
+    public static boolean inWrite() {
+        return StackWalker.getInstance().walk(frames -> frames
+                .takeWhile(f -> !EVENT_LOOP_METHOD.equals(f.getMethodName()))
+                .anyMatch(f -> WRITE_METHODS.contains(f.getMethodName())));
     }
 
     /** Whether {@code methodName} is one of a Save As ({@code doSaveAs}, {@code performSaveAs}). */
