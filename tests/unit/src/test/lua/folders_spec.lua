@@ -159,7 +159,8 @@ t.test('on Windows the folder is matched ignoring case and slashes', function()
   end
   local project, root = folder('App')
   vim.cmd.cd(project)
-  t.eq(1, t.run('LEAVE_FOLDER', (root .. '/app'):upper():gsub('/', '\\')))
+  -- gsub also returns a count; its own parentheses keep it from reaching LEAVE_FOLDER as back_to.
+  t.eq(1, t.run('LEAVE_FOLDER', ((root .. '/app'):upper():gsub('/', '\\'))))
 end)
 
 -- On Linux and macOS the system reports the working folder with links resolved (getcwd), so this
