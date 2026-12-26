@@ -154,6 +154,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   character, and the next save lost it.
 - After a project is renamed, Neovim works in its new folder. `:w copy.txt` in an open editor wrote into the
   folder above it, outside every project, and `:e src/b.txt` opened an empty new file there.
+- On a `:help` or `:messages` page, a `:` line you had begun is drawn again when you come back from another
+  program. Neovim still had it and took your next keys into it, but nothing was shown.
 
 ### Security
 

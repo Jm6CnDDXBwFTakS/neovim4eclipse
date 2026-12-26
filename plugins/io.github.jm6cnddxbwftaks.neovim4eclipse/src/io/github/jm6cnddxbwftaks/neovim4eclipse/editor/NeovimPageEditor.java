@@ -261,6 +261,10 @@ public final class NeovimPageEditor extends EditorPart implements INavigationLoc
         return pane.canvas();
     }
 
+    WindowPane paneForTests() {
+        return pane;
+    }
+
     /**
      * Closes every page editor's tab Eclipse brought back from its saved layout, at the start, in
      * each window. Its input is not saved ({@link NeovimPageInput#getPersistable}), but Eclipse

@@ -558,6 +558,29 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
         key(canvas, SWT.ESC, (char) 27, 0);
     }
 
+    /**
+     * A line left open in a page while another program has the keyboard is drawn again when the page
+     * has it back. The page's own steps are run here, since a test cannot count on another program:
+     * {@code focusLost} is what its check after a FocusOut does, and FocusIn is SWT's event.
+     */
+    @Test
+    void aLineLeftOpenInAPageIsDrawnAgainAfterAnotherProgram() throws Exception {
+        colon("help help-context");
+        NeovimPageEditor view = pageShowing("help-context");
+        GridCanvas canvas = view.canvasForTests();
+        UiTestSupport.requireKeyboardFocus(canvas, TIMEOUT_MS);
+        for (char c : ":echo 'abc".toCharArray()) {
+            key(canvas, c, c, 0);
+        }
+        waitUntil("the line drawn", TIMEOUT_MS, () -> ui2DrawnOver(canvas).contains(":echo 'abc"));
+        view.paneForTests().focusLost();
+        assertFalse(ui2DrawnOver(canvas).contains("abc"), "not drawn while the keyboard is elsewhere");
+        canvas.notifyListeners(SWT.FocusIn, new Event());
+        waitUntil("the line drawn again", TIMEOUT_MS, () -> ui2DrawnOver(canvas).contains(":echo 'abc"));
+        key(canvas, SWT.ESC, (char) 27, 0);
+        expectCommandLine("");
+    }
+
     /** {@code /} searches in the page editor, {@code yy} yanks, and {@code p} in the editor pastes the line. */
     @Test
     void aLineYankedInTheViewPastesInTheEditor() {

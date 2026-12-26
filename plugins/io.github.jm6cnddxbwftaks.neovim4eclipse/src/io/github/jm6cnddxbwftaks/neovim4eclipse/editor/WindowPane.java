@@ -406,6 +406,12 @@ final class WindowPane {
         }
         focused = true;
         session.focus(target);
+        // Neovim's windows as they are now: focusLost took them off the page, and Neovim sends no
+        // new list for one that did not change. Example: a : line typed on the page, another
+        // program and back: Neovim still has the line, and the next keys go into it.
+        floats.setInsertMode(VimModes.isTyping(session.getMode()));
+        floats.show(session.floatingWindows());
+        host.floatsChanged();
         session.focusPageAsync(window);
         sendSize();
     }
