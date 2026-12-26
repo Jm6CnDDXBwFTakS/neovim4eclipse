@@ -225,14 +225,43 @@ local function noting(new, rename)
   end
   return ok, err
 end
+-- Whether a quickfix or location list, the current one or an older one (:colder), points to buffer b.
+-- Reads every entry (about 1 ms for 1,000), so it is asked last, of the one buffer a write left behind.
+local function in_a_list(b)
+  local function any(get)
+    for nr = 1, get({ nr = '$' }).nr do
+      for _, entry in ipairs(get({ nr = nr, items = 0 }).items) do
+        if entry.bufnr == b then
+          return true
+        end
+      end
+    end
+    return false
+  end
+  if any(vim.fn.getqflist) then
+    return true
+  end
+  for _, win in ipairs(vim.api.nvim_list_wins()) do
+    if any(function(what) return vim.fn.getloclist(win, what) end) then
+      return true
+    end
+  end
+  return false
+end
 -- Writing or renaming under another name leaves a buffer of that name behind, empty and not
 -- loaded: Vim's alternate file (:help cpo-A, cpo-f). It stands for no editor, so it is wiped once
 -- the command is over; one that stays does no harm (an editor opened on that file later takes it
 -- over, CREATE_DOCUMENT_BUFFER). A document buffer, or any loaded one, is never touched, nor one the
 -- command did not make (`new`, else those in `made`): a quickfix list may point to it. Example:
--- `:vimgrep` found qb.txt; after `:w! qb.txt`, `:cnext` still goes there.
+-- `:vimgrep` found qb.txt; after `:w! qb.txt`, `:cnext` still goes there. Nor one that something took
+-- up since, before the command line was over: a list points to it, or it is listed now and was not
+-- (`:w! qb.txt | vimgrep /foo/j q*.txt`, `:w! qb.txt | badd qb.txt`). Both are asked at the wipe.
 local function wipe_left_over(keep, names, new)
   new = new or vim.deepcopy(made)
+  local listed = {}
+  for b in pairs(new) do
+    listed[b] = vim.fn.buflisted(b) == 1 -- :saveas lists the one it leaves behind
+  end
   -- Compared canonically: on Windows Neovim reports a written name with forward slashes
   -- (C:/tmp/other.txt) while the buffer left behind keeps backslashes. Read now, since a relative
   -- name (`~x`) means another file after a `:lcd` on the same line.
@@ -241,7 +270,8 @@ local function wipe_left_over(keep, names, new)
     for _, other in ipairs(vim.api.nvim_list_bufs()) do
       local name = vim.api.nvim_buf_get_name(other)
       if other ~= keep and new[other] and not vim.api.nvim_buf_is_loaded(other) and not vim.b[other].neovim4eclipse_file
-          and name ~= '' and vim.tbl_contains(wanted, canonical(name)) then
+          and name ~= '' and vim.tbl_contains(wanted, canonical(name))
+          and (listed[other] or not vim.bo[other].buflisted) and not in_a_list(other) then
         pcall(vim.api.nvim_buf_delete, other, { force = true })
       end
     end

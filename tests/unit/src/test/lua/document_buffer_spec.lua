@@ -1219,6 +1219,36 @@ t.test('the check after every test finds a document buffer loaded again without 
   t.loads_unchecked('this test breaks the rule on purpose, to see the check find it')
 end)
 
+-- Each `line` runs on one command line, so before the write's clean-up.
+for _, case in ipairs({
+  { 'vimgrep after the write', 'w! qb.txt | vimgrep /foo/j q*.txt' },
+  { 'lvimgrep after the write', 'w! qb.txt | lvimgrep /foo/j q*.txt' },
+  { 'vimgrep before the write', 'vimgrep /foo/j q*.txt | w! qb.txt' },
+  { 'an older list', 'w! qb.txt | vimgrep /foo/j q*.txt | cgetexpr []' },
+  { ':badd', 'w! qb.txt | badd qb.txt' },
+  { 'a script\'s list before the write', "call setqflist([{'filename': 'qb.txt', 'lnum': 1}]) | w! qb.txt" },
+}) do
+  local what, line = case[1], case[2]
+  t.test('a write keeps the buffer it left behind when it is in use: ' .. what, function()
+    t.setup()
+    t.document('A.txt', { 'a' })
+    t.answer('eclipse_write', function() return { '', '', '' } end)
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, 'p')
+    for _, name in ipairs({ 'qa.txt', 'qb.txt', 'qc.txt' }) do
+      vim.fn.writefile({ 'foo' }, dir .. '/' .. name)
+    end
+    vim.cmd('lcd ' .. vim.fn.fnameescape(dir))
+    vim.cmd(line)
+    local used = vim.fn.bufnr('^qb.txt$')
+    t.ok(used > 0, 'a buffer for qb.txt')
+    local looped = false
+    vim.schedule(function() looped = true end)
+    t.wait_for('the write\'s clean-up', function() return looped end)
+    t.ok(vim.api.nvim_buf_is_valid(used), 'qb.txt keeps its buffer')
+  end)
+end
+
 t.test('a write over a file the quickfix list has keeps that file\'s buffer', function()
   t.setup()
   t.document('A.txt', { 'a' })
