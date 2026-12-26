@@ -702,6 +702,10 @@ If another program changed the file since Eclipse read it, `:w` brings Eclipse's
 Conflict*), also when you changed nothing, and `:w!` writes the editor's text without asking. If the file
 was moved or deleted, `:w` creates it again with the editor's text.
 
+A new file in a project (`:e new.xml`) is written in the encoding Eclipse reads it in: the one its text names
+(an XML file's `encoding="UTF-8"`), else its type's (`.properties`: ISO-8859-1, unless you changed that under
+*Preferences → General → Content Types*), else the project's.
+
 A write under another name, `:w other.txt`, writes a copy, as in Vim: the text goes to `other.txt` (in
 the file's own encoding, `++p` creating missing folders), and the editor stays on its own file with its
 unsaved changes, so a later `:w` still saves it. A relative name is relative to the folder

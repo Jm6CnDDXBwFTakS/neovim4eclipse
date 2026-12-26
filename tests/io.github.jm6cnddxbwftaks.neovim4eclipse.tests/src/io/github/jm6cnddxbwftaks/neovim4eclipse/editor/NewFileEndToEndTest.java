@@ -683,6 +683,61 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         closeAll();
     }
 
+    /**
+     * The first write uses the encoding Eclipse will read the file in, not only the folder's: an XML
+     * file's own header, a type's own ({@code .properties}: ISO-8859-1). Read back wrongly, the next
+     * save would have lost the letter.
+     */
+    @Test
+    void theFirstWriteUsesTheEncodingTheTextOrTheTypeGives() throws Exception {
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a>\u00e9</a>";
+        for (String[] c : new String[][] { { "ISO-8859-1", "new.xml", xml, "UTF-8" },
+                { "UTF-8", "messages_de.properties", "k=\u00fc", "ISO-8859-1" } }) {
+            project.setDefaultCharset(c[0], null);
+            page().activate(editor);
+            waitForAttach(editor, "test.txt");
+            runCommandLine(widget, "e " + c[1]);
+            ITextEditor opened = activeEditorNamed(c[1]);
+            runCommandLine(widgetOf(opened), "call setline(1, '" + c[2] + "')");
+            expectText(opened, c[2]);
+
+            runCommandLine(widgetOf(opened), "w");
+
+            waitUntil(c[1] + " in the workspace", TIMEOUT_MS, () -> project.getFile(c[1]).exists());
+            expectText(opened, c[2]);
+            try (var in = project.getFile(c[1]).getContents(true)) {
+                assertArrayEquals(c[2].getBytes(c[3]), in.readAllBytes(), c[1] + " is written in " + c[3]);
+            }
+        }
+        closeAll();
+    }
+
+    /** A first write that failed over the encoding the text names leaves nothing behind for the next one. */
+    @Test
+    void afterAFailedFirstWriteTheTextIsAskedForItsEncodingAgain() throws Exception {
+        String wrong = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>\u20ac</a>"; // it has no euro sign
+        String right = wrong.replace("ISO-8859-1", "UTF-8");
+        project.setDefaultCharset("UTF-8", null);
+        runCommandLine(widget, "e new.xml");
+        ITextEditor opened = activeEditorNamed("new.xml");
+        runCommandLine(widgetOf(opened), "call setline(1, '" + wrong + "')");
+        expectText(opened, wrong);
+        runCommandLine(widgetOf(opened), "w");
+        settle();
+        assertFalse(project.getFile("new.xml").exists(), "not written");
+
+        runCommandLine(widgetOf(opened), "call setline(1, '" + right + "')");
+        expectText(opened, right);
+        runCommandLine(widgetOf(opened), "w");
+
+        waitUntil("new.xml in the workspace", TIMEOUT_MS, () -> project.getFile("new.xml").exists());
+        expectText(opened, right);
+        try (var in = project.getFile("new.xml").getContents(true)) {
+            assertArrayEquals(right.getBytes(java.nio.charset.StandardCharsets.UTF_8), in.readAllBytes());
+        }
+        closeAll();
+    }
+
     /** No editor is registered for this extension: the Text Editor opens, never an outside program. */
     @Test
     void anUnknownExtensionOpensInTheTextEditor() {

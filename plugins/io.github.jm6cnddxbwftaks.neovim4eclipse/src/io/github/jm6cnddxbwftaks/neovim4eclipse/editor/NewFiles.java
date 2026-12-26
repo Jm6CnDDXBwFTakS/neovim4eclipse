@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import java.io.StringReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -324,6 +325,40 @@ final class NewFiles {
     }
 
     /**
+     * Gives a new file's editor, right before its first write, the encoding Eclipse will read the
+     * written file in. It may differ from the folder's, set when the editor opened empty
+     * ({@link #useWorkspaceEncoding}): an XML file's own header names one, and a type of file can have
+     * one ({@code .properties}: ISO-8859-1). {@code IFile.getCharsetFor} answers by Eclipse's own rule
+     * for a file that does not exist yet: its type and text first, then the folder. Example: in an
+     * ISO-8859-1 project a new.xml that says {@code encoding="UTF-8"} is written in UTF-8.
+     *
+     * <p>An encoding the user chose meanwhile (<i>Edit &gt; Set Encoding</i>) is kept: only the
+     * folder's own is replaced (also one chosen that is the same, which nothing tells apart). Not for an
+     * editor on the workspace file, which follows it already.
+     *
+     * @return gives the editor the folder's encoding back, for a write that made no file: the next one goes
+     *         by the text again, which may name another encoding by then
+     */
+    private static Runnable useEncodingOfTheText(ITextEditor editor, IFile workspaceFile) {
+        IEditorInput input = editor.getEditorInput();
+        IDocument document = documentOfEditor(editor);
+        if (workspaceFile == null || document == null || input.getAdapter(IFile.class) != null
+                || !(editor.getDocumentProvider() instanceof IStorageDocumentProvider provider)) {
+            return () -> { };
+        }
+        try {
+            String folders = workspaceFile.getCharset();
+            if (folders.equals(provider.getEncoding(input))) {
+                provider.setEncoding(input, workspaceFile.getCharsetFor(new StringReader(document.get())));
+                return () -> provider.setEncoding(input, folders);
+            }
+        } catch (CoreException e) {
+            LOG.log(Level.FINE, "No encoding by the text for " + workspaceFile, e);
+        }
+        return () -> { };
+    }
+
+    /**
      * The editor for a new file, chosen by its name only: never the default lookup on the missing
      * file, which picks the system's external editor. An external or in-place (OLE) editor is
      * replaced by the Text Editor, so {@code :e notes.xyz} never launches another program.
@@ -507,9 +542,20 @@ final class NewFiles {
             IDocumentProvider provider = editor.getDocumentProvider();
             IEditorInput input = editor.getEditorInput();
             IDocument document = provider.getDocument(input);
-            EclipseFileCommands.writeText(editor);
-            refreshWorkspaceFile(missing);
-            if (!missing.place().exists()) {
+            Runnable encodingAsBefore = useEncodingOfTheText(editor, missing.workspaceFile());
+            boolean made = false;
+            try {
+                EclipseFileCommands.writeText(editor);
+                refreshWorkspaceFile(missing);
+                made = missing.place().exists();
+            } finally {
+                // An unknown encoding, or a character it cannot hold, say. Not when the write broke off in a
+                // file it had made (a full disk): Eclipse reads that one by its text, and :w writes it again.
+                if (!made && !Files.exists(missing.onDisk())) {
+                    encodingAsBefore.run();
+                }
+            }
+            if (!made) {
                 // Whatever the provider did: "written" is said only of a file that is there.
                 return DocumentWrite.Result.failed("E212: Can't open file for writing: Eclipse did not create it");
             }

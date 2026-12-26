@@ -147,6 +147,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   in its question, and closing Eclipse asks first.
 - Neovim's "modified" flag of a file opened with unsaved changes was, rarely, not set, so that `:update`
   did not save it.
+- The first `:w` of a new file in a project uses the encoding the file's text or type names (an XML file's
+  `encoding="UTF-8"`, `.properties`), not always the project's. Eclipse read an `é` back as another
+  character, and the next save lost it.
 
 ### Security
 

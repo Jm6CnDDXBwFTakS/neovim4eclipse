@@ -143,7 +143,13 @@ location, a new file never meets it, so no workaround is needed
    `:e` lookups).
 5. **Encoding:** an editor opened by location would use the workspace default, so it takes the
    encoding the file will have in its project or folder (`IFile.getCharset()`, which answers for a
-   missing file too). Example: in an ISO-8859-1 project, `é` is written as one byte, not two.
+   missing file too). Example: in an ISO-8859-1 project, `é` is written as one byte, not two. The text or
+   the type of the file can name another one, and Eclipse reads the written file in that: so right before
+   the first write the editor takes the encoding `IFile.getCharsetFor` gives for its text
+   (`NewFiles.useEncodingOfTheText`). Example: in the same project, a `new.xml` whose first line says
+   `encoding="UTF-8"` is written in UTF-8. Another one than the folder's, chosen with *Edit → Set
+   Encoding*, stays. A write that fails (the text names an unknown encoding, or one that lacks a
+   character) leaves the editor with the folder's, so that the next `:w` goes by the text as it is then.
 6. **Message:** `"name" [New]` in the status line, through the same channel as other host command
    messages (`HostCommands`), after the plug-in attaches.
 7. **A dangling symbolic link:** a link whose target does not exist counts as missing
