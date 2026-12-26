@@ -1218,3 +1218,23 @@ t.test('the check after every test finds a document buffer loaded again without 
   t.ok(found[1]:find('buffer ' .. hooked .. ' ', 1, true), found[1])
   t.loads_unchecked('this test breaks the rule on purpose, to see the check find it')
 end)
+
+t.test('a write over a file the quickfix list has keeps that file\'s buffer', function()
+  t.setup()
+  t.document('A.txt', { 'a' })
+  t.answer('eclipse_write', function() return { '', '', '' } end)
+  local other = vim.fn.tempname() .. '-qb.txt'
+  vim.fn.writefile({ 'foo' }, other)
+  vim.fn.setqflist({ { filename = other, lnum = 1, text = 'foo' } })
+  local listed = vim.fn.getqflist()[1].bufnr
+  local looped = false
+  vim.schedule(function() looped = true end)
+  t.wait_for('the list made on an earlier loop', function() return looped end)
+  vim.cmd('write! ' .. vim.fn.fnameescape(other))
+  looped = false
+  vim.schedule(function() looped = true end)
+  t.wait_for('the write\'s clean-up', function() return looped end)
+  t.ok(vim.api.nvim_buf_is_valid(listed), 'the list still points to a buffer')
+  vim.cmd('cfirst')
+  t.same_file(other, vim.api.nvim_buf_get_name(0))
+end)

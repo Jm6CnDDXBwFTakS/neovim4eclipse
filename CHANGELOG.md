@@ -172,6 +172,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   not have, for example). Every later try answered E139, "File is loaded in another buffer", until Eclipse exited.
 - `Ctrl-W f`, `:sfind` and `:tabfind` on a `file://` link open the file it names, as `gf` does. They opened an
   empty new file with the link as its name. Any other link (`https://`) is now "Can't find file in path".
+- `:w name`, in an editor that has a file, over a file that is in the quickfix list keeps the list's entry: `:cnext` still goes there. It said
+  E92, "Buffer not found", since the write had wiped that file's buffer.
 
 ### Security
 

@@ -201,11 +201,38 @@ local function own(b, name)
   local c = canonical(name)
   return c == canonical(vim.b[b].neovim4eclipse_file) or c == canonical(vim.api.nvim_buf_get_name(b))
 end
+-- The buffers Neovim made since its last loop, by number: the one a write or rename leaves behind is
+-- among them when its hook runs. Cleared on the next loop, so a buffer from before the command
+-- never is (one a quickfix list or :badd made).
+local made = {}
+vim.api.nvim_create_autocmd('BufNew', {
+  group = group,
+  desc = 'Eclipse notes a buffer a write leaves behind',
+  callback = function(ev)
+    if next(made) == nil then
+      vim.schedule(function() made = {} end) -- once, also for the thousands :vimgrep may make
+    end
+    made[ev.buf] = true
+  end,
+})
+-- Runs `rename`, a rename of the plug-in's own that fires no BufNew (in a hook, or :noautocmd), and
+-- adds the buffer it leaves behind to `new`: Neovim numbers buffers upward.
+local function noting(new, rename)
+  local last = vim.fn.bufnr('$')
+  local ok, err = pcall(rename)
+  for b = last + 1, vim.fn.bufnr('$') do
+    new[b] = true
+  end
+  return ok, err
+end
 -- Writing or renaming under another name leaves a buffer of that name behind, empty and not
--- loaded: Vim's alternate file (:help cpo-A, cpo-f). Such a buffer would keep the plug-in from
--- naming the buffer of an editor opened on that file later (CREATE_DOCUMENT_BUFFER), so it is
--- wiped once the command is over. A document buffer, or any loaded one, is never touched.
-local function wipe_left_over(keep, names)
+-- loaded: Vim's alternate file (:help cpo-A, cpo-f). It stands for no editor, so it is wiped once
+-- the command is over; one that stays does no harm (an editor opened on that file later takes it
+-- over, CREATE_DOCUMENT_BUFFER). A document buffer, or any loaded one, is never touched, nor one the
+-- command did not make (`new`, else those in `made`): a quickfix list may point to it. Example:
+-- `:vimgrep` found qb.txt; after `:w! qb.txt`, `:cnext` still goes there.
+local function wipe_left_over(keep, names, new)
+  new = new or vim.deepcopy(made)
   -- Compared canonically: on Windows Neovim reports a written name with forward slashes
   -- (C:/tmp/other.txt) while the buffer left behind keeps backslashes. Read now, since a relative
   -- name (`~x`) means another file after a `:lcd` on the same line.
@@ -213,7 +240,7 @@ local function wipe_left_over(keep, names)
   vim.schedule(function()
     for _, other in ipairs(vim.api.nvim_list_bufs()) do
       local name = vim.api.nvim_buf_get_name(other)
-      if other ~= keep and not vim.api.nvim_buf_is_loaded(other) and not vim.b[other].neovim4eclipse_file
+      if other ~= keep and new[other] and not vim.api.nvim_buf_is_loaded(other) and not vim.b[other].neovim4eclipse_file
           and name ~= '' and vim.tbl_contains(wanted, canonical(name)) then
         pcall(vim.api.nvim_buf_delete, other, { force = true })
       end
@@ -316,6 +343,7 @@ local function on_write(ev)
   else
     -- :w other.txt: the text to another file, as in Vim. The editor's changes stay unsaved.
     local old = vim.api.nvim_buf_get_name(ev.buf)
+    local new = vim.deepcopy(made)
     local ok, saved_as = ask(ev.buf, 'copy', target, 0, 0)
     if ok and saved_as ~= '' then
       -- An editor without a file of its own (an untitled one): Eclipse saved it as the
@@ -326,7 +354,9 @@ local function on_write(ev)
       -- (Neovim's alternate file, or the buffer kept from a closed editor of the file)
       -- is wiped by the rename; a loaded one makes it fail (E95).
       state_of(ev.buf).saveas_tried = true -- the BufFilePost check below then stays quiet
-      local renamed, rename_err = pcall(vim.api.nvim_buf_set_name, ev.buf, saved_as)
+      local renamed, rename_err = noting(new, function()
+        vim.api.nvim_buf_set_name(ev.buf, saved_as)
+      end)
       if renamed then
         vim.b[ev.buf].neovim4eclipse_file = saved_as
         vim.bo[ev.buf].modified = false
@@ -339,7 +369,7 @@ local function on_write(ev)
           .. ', but Neovim could not name this buffer after it: ' .. tostring(rename_err))
       end
     end
-    wipe_left_over(ev.buf, { ev.match, target, old })
+    wipe_left_over(ev.buf, { ev.match, target, old }, new)
   end
 end
 
@@ -371,6 +401,7 @@ local function after_rename(ev)
   local st = state_of(b)
   local names = { st.name_before, vim.api.nvim_buf_get_name(b) }
   st.name_before = nil
+  local new = vim.deepcopy(made) -- now: cleared before the scheduled work runs
   vim.schedule(function()
     if not vim.api.nvim_buf_is_valid(b) then
       return
@@ -379,7 +410,7 @@ local function after_rename(ev)
     st.saveas_tried = nil
     local file = vim.b[b].neovim4eclipse_file
     if canonical(vim.api.nvim_buf_get_name(b)) ~= canonical(file) then
-      vim.api.nvim_buf_call(b, function()
+      local function name_back()
         if file:find('[\r\n]') then
           -- Not through :file: a line break would split the command in two (see the
           -- read hook in PROJECT_FILES); the API takes the name as it is.
@@ -389,12 +420,16 @@ local function after_rename(ev)
         else
           vim.cmd('keepalt noautocmd file ' .. vim.fn.fnameescape(file))
         end
-      end)
+      end
+      local ok, err = noting(new, function() vim.api.nvim_buf_call(b, name_back) end)
+      if not ok then
+        error(err, 0)
+      end
       if not quiet then
         fail('file: Eclipse names this buffer after its file; :file name typed renames the file, :saveas writes a copy')
       end
     end
-    wipe_left_over(b, names)
+    wipe_left_over(b, names, new)
   end)
 end
 

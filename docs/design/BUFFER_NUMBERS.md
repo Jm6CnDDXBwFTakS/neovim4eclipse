@@ -204,7 +204,7 @@ README's `vim.g.neovim4eclipse` check stays the way to skip them altogether.
 
 | Place | Behavior |
 |---|---|
-| `wipe_left_over` (`core/lua/document_buffer.lua`) | wipes unloaded buffers named like a written file; skips buffers with `b:neovim4eclipse_file`, so a closed document's buffer stays |
+| `wipe_left_over` (`core/lua/document_buffer.lua`) | wipes unloaded buffers named like a written file, only ones the write itself made (one a quickfix list or `:badd` made stays); skips buffers with `b:neovim4eclipse_file`, so a closed document's buffer stays |
 | `HOST_COMMANDS` `open_document_edited` | loaded document buffers only: a closed one is not loaded (or, after X8, not listed) |
 | `:bd 3` of a closed file's number | an E516-like "no editor" message: nothing to close |
 | `:ls` | closed files are gone from `:ls`, and shown by `:ls!` with `u`, as in Vim |
