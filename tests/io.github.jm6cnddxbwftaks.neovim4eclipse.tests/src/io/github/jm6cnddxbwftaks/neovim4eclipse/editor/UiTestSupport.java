@@ -154,7 +154,7 @@ final class UiTestSupport {
     }
 
     /** The texts of {@code parent}'s labels, for a failure message. */
-    private static String textsOf(Composite parent) {
+    static String textsOf(Composite parent) {
         StringBuilder texts = new StringBuilder();
         for (Control child : parent.getChildren()) {
             String text = child instanceof Label label ? label.getText()

@@ -20,10 +20,14 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.eclipse.core.resources.IFile;
+import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IFileEditorInput;
+import org.eclipse.ui.IWorkbench;
+import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.ITextEditor;
@@ -41,6 +45,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
  * {@code target/neovim-home/state} (this module's {@code pom.xml}).
  */
 class RestartNeovimEndToEndTest extends EndToEndTestBase {
+
+    private static final int DIALOG_CHECK_MS = 100;
 
     /**
      * Asks {@code target} for an expression's value. Waits with the event loop running, not with a
@@ -64,6 +70,81 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
         assertEquals(List.of(RestartNeovimHandler.TITLE), dialogs);
         assertSame(session, Activator.getDefault().currentSession(), "the same Neovim");
         assertTrue(session.isAlive());
+    }
+
+    /**
+     * A file {@code :cfdo} changed that no editor shows is in Neovim only, so whatever ends Neovim says so
+     * first: {@code :qa} is refused, the restart question names the file, and closing Eclipse asks. After
+     * {@code :qa!} nothing is left to ask about.
+     */
+    @Test
+    void nothingEndsNeovimWithoutAWordAboutAChangedFileNoEditorShows() throws Exception {
+        assertTrue(exitQuestionWasInstalled, "Eclipse asks when it closes");
+        IWorkbench workbench = PlatformUI.getWorkbench();
+        NeovimExit exit = new NeovimExit(() -> session);
+        createFile("wa.txt", "foo\n");
+        createFile("wb.txt", "foo\n");
+        assertTrue(exit.preShutdown(workbench, false), "nothing is changed: no question");
+
+        runCommandLine(widget, "vimgrep /foo/j w*.txt");
+        runCommandLine(widget, "cfdo %s/foo/BAR/");
+        waitUntil("the changed file no editor shows", TIMEOUT_MS,
+                () -> NeovimExit.changedIn(session).files().stream().anyMatch(name -> name.endsWith("wa.txt")));
+
+        List<String> texts = new ArrayList<>();
+        cancelDialogs(texts);
+        assertFalse(exit.preShutdown(workbench, false), "Cancel keeps Eclipse open");
+        assertEquals(1, texts.size(), texts.toString());
+        assertTrue(texts.get(0).contains("wa.txt"), texts.get(0));
+        assertTrue(exit.preShutdown(workbench, true), "a forced close is not held up");
+        RestartNeovimHandler.askAndRestart(widget.getShell());
+        assertEquals(2, texts.size(), texts.toString());
+        assertTrue(texts.get(1).contains("wa.txt"), texts.get(1));
+        assertSame(session, Activator.getDefault().currentSession(), "the same Neovim");
+
+        ITextEditor front = (ITextEditor) page().getActiveEditor();
+        runCommandLine(widgetOf(front), "qa");
+        assertTrue(page().getEditorReferences().length > 0, "nothing closed");
+        runCommandLine(widgetOf(front), "qa!");
+        waitUntil("every editor closed", TIMEOUT_MS, () -> page().getEditorReferences().length == 0);
+        assertTrue(exit.preShutdown(workbench, false), "nothing is left to ask about");
+        assertEquals(2, texts.size(), texts.toString());
+    }
+
+    /** Neovim waits for the second key of a command, or is stuck: Eclipse says so, and can be closed all the same. */
+    @Test
+    void aNeovimThatDoesNotAnswerIsSaidNotTakenForNoChanges() throws Exception {
+        type(widget, 'f');
+        settle();
+        List<String> texts = new ArrayList<>();
+        cancelDialogs(texts);
+        assertFalse(new NeovimExit(() -> session).preShutdown(PlatformUI.getWorkbench(), false));
+        assertEquals(1, texts.size(), texts.toString());
+        assertTrue(texts.get(0).contains("Neovim does not answer"), texts.get(0));
+        type(widget, SWT.ESC);
+    }
+
+    /** Closes each modal dialog that opens during this test, as Esc would, and keeps its text in {@code texts}. */
+    private void cancelDialogs(List<String> texts) {
+        Runnable ended = UiTestSupport.dialogWatchStarted();
+        widget.addDisposeListener(e -> ended.run());
+        Display display = widget.getDisplay();
+        display.timerExec(DIALOG_CHECK_MS, new Runnable() {
+            @Override
+            public void run() {
+                if (widget.isDisposed()) {
+                    return;
+                }
+                for (Shell shell : display.getShells()) {
+                    // By title: the progress dialog of a slow answer is Eclipse's to close.
+                    if (shell.isVisible() && List.of(NeovimExit.TITLE, RestartNeovimHandler.TITLE).contains(shell.getText())) {
+                        texts.add(UiTestSupport.textsOf(shell));
+                        shell.close();
+                    }
+                }
+                display.timerExec(DIALOG_CHECK_MS, this);
+            }
+        });
     }
 
     /**

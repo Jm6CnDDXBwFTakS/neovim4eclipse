@@ -34,7 +34,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage;
  * quit and started again in a terminal. Lost: the undo history (kept in memory, unless
  * {@code 'undofile'} is on), and what was set by hand since the start ({@code :set}, {@code :map},
  * {@code :let}) and is not in {@code init.lua}. {@code RestartNeovimEndToEndTest} checks both
- * sides.
+ * sides. Lost as well: changes Neovim made to files no editor shows, until {@code :wa} writes them. The
+ * question names those files, when there are any ({@link NeovimExit#changedIn}).
  *
  * <p>When Neovim has died on its own, <em>Attach Neovim</em> already starts a new one without asking,
  * since nothing is left to lose; this command is for a Neovim that still runs.
@@ -69,7 +70,8 @@ public final class RestartNeovimHandler extends AbstractHandler {
      * {@code ZR} ({@code util/HostCommand.Kind.RESTART}). UI thread.
      */
     static void askAndRestart(Shell shell) {
-        MessageDialog dialog = new HeadedMessageDialog(shell, TITLE, MessageDialog.QUESTION, QUESTION,
+        HeadedMessage question = NeovimExit.changedIn(Activator.getDefault().currentSession()).in(QUESTION);
+        MessageDialog dialog = new HeadedMessageDialog(shell, TITLE, MessageDialog.QUESTION, question,
                 1, "&Restart", "Cancel"); // Cancel is the default button: Enter does not lose state
         if (dialog.open() == 0) {
             Activator.getDefault().restartNeovim();

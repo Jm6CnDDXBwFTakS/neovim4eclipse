@@ -129,6 +129,14 @@ abstract class EndToEndTestBase {
      */
     private ExpectedLog splitsLog;
 
+    /**
+     * Whether Eclipse asked before it closes ({@link NeovimExit}) until the first test took that out. The run
+     * ends by closing the test Eclipse, unforced, as a user does: a changed file a test left in
+     * Neovim would open the question then, with nobody there to answer. A test of the question calls the
+     * listener itself.
+     */
+    static boolean exitQuestionWasInstalled;
+
     @BeforeEach
     void openEditor() throws Exception {
         repairs = ExpectedLog.of(TextRepairs.class, Level.FINE);
@@ -175,6 +183,7 @@ abstract class EndToEndTestBase {
         } else {
             UiTestSupport.focusWithoutTakingTheFront(widget, TIMEOUT_MS);
         }
+        exitQuestionWasInstalled |= NeovimExit.uninstall(); // here: installed once the workbench is up
         session = Activator.getDefault().getOrCreateSession();
         keepSwapPathsShort(session);
         // One Neovim serves the whole IDE, so a previous test may have left it in another mode.

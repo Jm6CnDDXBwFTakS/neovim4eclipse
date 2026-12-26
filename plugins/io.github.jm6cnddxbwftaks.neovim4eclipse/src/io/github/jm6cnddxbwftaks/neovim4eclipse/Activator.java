@@ -29,6 +29,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.ClipboardBridge;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.EditorAttachManager;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimEditorController;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimExit;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimLeftNotice;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimPageEditor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimPageOpener;
@@ -121,6 +122,7 @@ public class Activator extends AbstractUIPlugin {
         projectFolderExit = null;
         ProjectFolders.uninstall(projectFolders);
         projectFolders = null;
+        NeovimExit.uninstall();
         QuickfixLists.uninstall(quickfixLists);
         quickfixLists = null;
         EditorAttachManager.getInstance().detachQuietly();

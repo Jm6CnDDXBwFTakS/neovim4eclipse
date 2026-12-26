@@ -2726,6 +2726,20 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
     }
 
+    /**
+     * The changed files only Neovim holds ({@link LuaScripts#CHANGED_WITHOUT_EDITOR}), by their full names.
+     * Asked straight, not behind the input thread's work, for the reasons {@link #leaveFolder} gives. Any
+     * thread; returns at once.
+     *
+     * @return fails when Neovim refuses or its connection ends. While Neovim waits for a key (after an
+     *         {@code f}, say), or is stuck, the answer does not come: wait with a limit
+     */
+    public CompletableFuture<List<String>> filesChangedWithoutEditor() {
+        return BoundedSend.start("neovim4eclipse-changed-files",
+                () -> api.execLua(LuaScripts.CHANGED_WITHOUT_EDITOR, List.of()))
+                .thenApply(names -> ((List<?>) names).stream().map(String::valueOf).toList());
+    }
+
     /** Runs normal-mode {@code keys} without mappings, then refreshes Eclipse. See {@link CommandRunner#normal}. */
     public void normalAsync(String keys) {
         submit("normal! " + keys, Level.WARNING, () -> commands.normal(keys));

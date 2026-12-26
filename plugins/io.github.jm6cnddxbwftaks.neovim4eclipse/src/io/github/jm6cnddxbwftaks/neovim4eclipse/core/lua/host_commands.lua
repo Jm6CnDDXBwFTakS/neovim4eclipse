@@ -691,9 +691,63 @@ local function write_quit(name, bang, args)
 end
 package.loaded['neovim4eclipse.host_commands'].write_quit = write_quit
 
+-- The changed files only Neovim holds: { buf, name } of every changed buffer of a file but the documents',
+-- which are Eclipse's. `:cfdo %s/foo/BAR/` over closed files leaves such buffers. The one answer to what
+-- `:wa` writes, what stops `:qa`, and what Eclipse names before it ends Neovim (own_changed_names).
+local function own_changed()
+  local documents = package.loaded['neovim4eclipse.document_buffer']
+  local own = {}
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    local name = vim.api.nvim_buf_get_name(buf)
+    if name ~= '' and vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].modified and vim.bo[buf].buftype == ''
+        and not documents.is_document(buf) then
+      own[#own + 1] = { buf = buf, name = name }
+    end
+  end
+  return own
+end
+package.loaded['neovim4eclipse.host_commands'].own_changed_names = function()
+  return vim.tbl_map(function(file)
+    return file.name
+  end, own_changed())
+end
+local function unwritten_error(name)
+  return 'E162: No write since last change for buffer "' .. vim.fn.strtrans(name) .. '"' -- on one line
+end
+
+-- :qa closes nothing while Neovim holds such a file: E162 names it, as Vim's :qa does. Eclipse asks about
+-- its editors' changes, but knows nothing of these, and with the last editor gone nothing would show that
+-- they are still there. `:qa!` drops them. Neovim runs on after Eclipse's `:qa`, so without that the next
+-- `:wa` would write what the user threw away. Dropped as `:bunload!` does: the text goes, the buffer keeps
+-- its number and marks, and the file is read again when needed. One in a window (a plug-in's float shows it)
+-- is read again at once, as `:edit!` does: an unload would close the window, and fails for the last one. One
+-- that cannot be dropped (E937: a plug-in's handler runs in it) stops the command, too.
+local QUIT_ALL = { qall = true, quitall = true }
+local function quit_own(bang)
+  for _, file in ipairs(own_changed()) do
+    if not bang then
+      return unwritten_error(file.name) .. ' (add ! to override)'
+    end
+    if vim.api.nvim_buf_is_loaded(file.buf) then -- else an autocommand of the one before took it along
+      local ok, err
+      if #vim.fn.win_findbuf(file.buf) > 0 then
+        ok, err = pcall(vim.api.nvim_buf_call, file.buf, function()
+          vim.api.nvim_cmd({ cmd = 'edit', bang = true }, {})
+        end)
+      else
+        ok, err = pcall(vim.api.nvim_buf_delete, file.buf, { force = true, unload = true })
+      end
+      -- By the buffer, not by the error: a plug-in's BufUnload handler may fail after the text is gone.
+      if vim.api.nvim_buf_is_loaded(file.buf) and vim.bo[file.buf].modified then
+        return ok and unwritten_error(file.name) or error_text(err)
+      end
+    end
+  end
+end
+
 -- :wa, :wqa and :xa: Eclipse saves its editors, but a file Neovim changed that no editor shows is only
 -- in its buffer (`:cfdo %s/foo/BAR/` over closed files), so Neovim writes those itself first, as its own
--- `:update` in the :cfdo would. Every changed buffer of a file but the documents', which are Eclipse's.
+-- `:update` in the :cfdo would (own_changed).
 -- All are tried, as Vim's :wa does; returns the first error (E45 for a read-only file), or nil when each
 -- one is written. Written means that the buffer is no longer changed, never only that no error was
 -- raised: `n` at Neovim's "Do you really want to write to it" (the file changed on disk) raises none, nor
@@ -725,17 +779,15 @@ local function write_one(buf, name, bang)
     return error_text(err)
   end
   if vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modified then
-    return 'E162: No write since last change for buffer "' .. name .. '"'
+    return unwritten_error(name)
   end
 end
 local function write_own(bang)
-  local documents = package.loaded['neovim4eclipse.document_buffer']
   local first
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    local name = vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_name(buf) or ''
-    if name ~= '' and vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].modified and vim.bo[buf].buftype == ''
-        and not documents.is_document(buf) then
-      local unwritten = write_one(buf, name, bang)
+  for _, file in ipairs(own_changed()) do
+    -- A write's autocommands may have deleted, or written, one of the others meanwhile.
+    if vim.api.nvim_buf_is_loaded(file.buf) and vim.bo[file.buf].modified then
+      local unwritten = write_one(file.buf, file.name, bang)
       first = first or unwritten
     end
   end
@@ -753,6 +805,10 @@ local function run_eclipse(name, bang, args)
       tell(name, bang, args) -- the editors are saved all the same; the others close nothing
     end
     fail(unwritten)
+  end
+  local kept = QUIT_ALL[name] and quit_own(bang)
+  if kept then
+    fail(kept)
   end
   args = vim.deepcopy(args)
   local command -- the +cmd of :e +cmd name, which Neovim runs itself (open_commands)

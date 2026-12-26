@@ -1802,6 +1802,57 @@ t.test(':wa goes on after a file it cannot write; :wqa then closes nothing', fun
   t.eq({ 'A' }, vim.fn.readfile(a))
 end)
 
+t.test(':qa closes nothing while Neovim holds a changed file no editor shows; :qa! drops the change', function()
+  start()
+  local a, buf = changed_file('A')
+  local doc = t.document('doc.txt', { 'eclipse' })
+  vim.bo[doc].modified = true
+  local host = package.loaded['neovim4eclipse.host_commands']
+  t.eq({ vim.api.nvim_buf_get_name(buf) }, host.own_changed_names(), "not the document, which is Eclipse's")
+  vim.v.errmsg = ''
+  t.type(':qa<CR>')
+  t.eq({}, t.commands())
+  t.ok(vim.v.errmsg:find('E162: No write since last change for buffer "' .. vim.api.nvim_buf_get_name(buf), 1, true), vim.v.errmsg)
+  t.eq({ 'A' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+
+  t.type(':qa!<CR>')
+  t.eq({ { 'qall', true, {} } }, t.commands())
+  t.eq({}, host.own_changed_names())
+  t.eq(true, vim.bo[doc].modified, "the editors' changes are Eclipse's to discard")
+  t.type(':wa<CR>')
+  t.eq({ 'foo' }, vim.fn.readfile(a), 'no later :wa writes it')
+  vim.fn.bufload(buf)
+  t.eq({ 'foo' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false), 'read again when needed')
+end)
+
+t.test(':quitall! drops a changed file that windows show, too, and leaves the windows', function()
+  start()
+  local _, buf = changed_file('A')
+  vim.cmd('split')
+  t.type(':quitall!<CR>')
+  t.eq(2, #vim.fn.win_findbuf(buf))
+  t.eq({ 'foo' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+  t.eq({ { 'quitall', true, {} } }, t.commands())
+  t.eq({}, package.loaded['neovim4eclipse.host_commands'].own_changed_names())
+end)
+
+t.test(':qa! goes on when a BufUnload handler fails after the change is gone', function()
+  start()
+  changed_file('A')
+  vim.cmd('enew')
+  vim.api.nvim_create_autocmd('BufUnload', { once = true, callback = function() error('boom') end })
+  t.type(':qa!<CR>')
+  t.eq({ { 'qall', true, {} } }, t.commands())
+  t.eq({}, package.loaded['neovim4eclipse.host_commands'].own_changed_names())
+end)
+
+t.test(':qa goes to Eclipse when nothing is changed in Neovim alone', function()
+  start()
+  t.document('doc.txt', { 'eclipse' })
+  t.type(':qa<CR>')
+  t.eq({ { 'qall', false, {} } }, t.commands())
+end)
+
 -- "Written" is asked of the buffer: under :silent! a failed write raises no error.
 t.test(':wqa closes nothing when a write failed without an error', function()
   start()

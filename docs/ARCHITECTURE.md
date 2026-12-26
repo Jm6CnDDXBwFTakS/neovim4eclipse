@@ -249,7 +249,13 @@ hook recorded the write (`document_buffer.lua`'s `writes`), never because no err
 `:silent!` a failed write raises nothing). A failed `:wq!` keeps the editor, as Neovim keeps its
 window. `:wa` stays Eclipse's command (`util/HostCommand`): it saves editors that have no buffer. Before
 it, and before `:wqa` and `:xa`, Neovim writes the changed files that have no editor
-(`host_commands.lua`, `write_own`): Eclipse has no text of theirs to save. A file whose read was refused (a
+(`host_commands.lua`, `write_own`): Eclipse has no text of theirs to save. The same list (`own_changed`)
+decides whether Neovim may end or be left without a word. `:qa` is refused while it is not empty (E162), and `:qa!` drops those
+changes, since Neovim runs on and a later `:wa` would write them. Before *Restart Neovim* and before Eclipse
+closes (`editor/NeovimExit`, an `IWorkbenchListener`), Eclipse asks Neovim for the names at that moment,
+waiting in the event loop for at most two seconds, and the question names them (`util/ChangedWithoutEditor`).
+No answer is not taken for "none": the question then says that it could not be checked, so a stuck Neovim
+keeps nobody from closing Eclipse. A file whose read was refused (a
 pipe) is not written either: its buffer is `'readonly'`, which stops every other write command too. An error fails the write as a real failed write does
 (`nvim_echo` with `err = true`, which works like `:echoerr`): Neovim shows it, `vim.cmd('w | q')` stops before
 quitting, and `:bufdo update` stops at that buffer, which stays `'modified'`. `'modified'` follows Eclipse's

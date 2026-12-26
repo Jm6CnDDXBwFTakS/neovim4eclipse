@@ -142,6 +142,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   files (`:cfdo %s/old/new/ | update`) changes the text of the open editors you have not been to since,
   too. It changed their files on disk instead, without the editor's unsaved changes, and the editor did
   not show it.
+- A file changed by `:cfdo` that no editor shows no longer loses its change without a word. Until `:wa`
+  writes it, `:qa` closes nothing and names the file (`:qa!` drops the change), *Restart Neovim* names it
+  in its question, and closing Eclipse asks first.
 - Neovim's "modified" flag of a file opened with unsaved changes was, rarely, not set, so that `:update`
   did not save it.
 

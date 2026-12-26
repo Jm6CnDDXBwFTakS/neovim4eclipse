@@ -2150,6 +2150,16 @@ final class LuaScripts {
     static final String PASTE = "vim.api.nvim_paste(select(1, ...), false, -1)";
 
     /**
+     * The changed files only Neovim holds, by their full names: those no editor shows, which {@code :cfdo}
+     * changed, say. What Eclipse names before it ends Neovim ({@code util/ChangedWithoutEditor}). The same
+     * list {@code :qa} refuses for and {@code :wa} writes ({@code core/lua/host_commands.lua},
+     * {@code own_changed}). Example: {@code {"/ws/app/a.txt"}}.
+     */
+    static final String CHANGED_WITHOUT_EDITOR = """
+            return package.loaded['neovim4eclipse.host_commands'].own_changed_names()
+            """;
+
+    /**
      * Moves Neovim out of folder argument 1 and everything under it, before Eclipse deletes or
      * closes the project there, and returns how many working folders it moved (0 when none was in
      * it). Each working folder inside it, the global one ({@code :cd}), a tab page's ({@code :tcd}),
