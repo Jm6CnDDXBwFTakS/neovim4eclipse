@@ -26,6 +26,7 @@ import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IStorage;
+import org.eclipse.core.resources.IWorkspaceRoot;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.jface.resource.ImageDescriptor;
@@ -712,6 +713,38 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         runCommandLine(widgetOf(untitled), "w notes.txt");
         waitUntil("the file", TIMEOUT_MS, () -> "notes.txt".equals(untitled.getTitle()), () -> ": " + errmsg());
         assertEquals("a b", fileText("notes.txt"));
+    }
+
+    /**
+     * The same for {@code :saveas}, and outside the workspace, where Eclipse keeps the buffer under the file
+     * itself, not a path. Such a file has the workspace's encoding.
+     */
+    @Test
+    void aFailedSaveasOrOutsideWriteCanBeTriedAgain(@TempDir Path outside) throws Exception {
+        IWorkspaceRoot root = ResourcesPlugin.getWorkspace().getRoot();
+        String charset = root.getDefaultCharset(false);
+        root.setDefaultCharset("ISO-8859-1", null);
+        project.setDefaultCharset("ISO-8859-1", null);
+        try {
+            for (String write : List.of("saveas in.txt", "saveas " + outside.resolve("as.txt"),
+                    "w " + outside.resolve("w.txt"))) {
+                ITextEditor untitled = openUntitledFile();
+                String name = Path.of(write.substring(write.indexOf(' ') + 1)).getFileName().toString();
+                runCommandLine(widgetOf(untitled), "call setline(1, 'a \u2192 b')");
+                expectText(untitled, "a \u2192 b");
+                runCommandLine(widgetOf(untitled), "let v:errmsg = '' | " + write);
+                waitUntil("the refusal", TIMEOUT_MS, () -> errmsg().contains("E212"), () -> ": " + write + errmsg());
+
+                runCommandLine(widgetOf(untitled), "call setline(1, 'a b')");
+                expectText(untitled, "a b");
+                runCommandLine(widgetOf(untitled), write);
+                waitUntil("the file", TIMEOUT_MS, () -> name.equals(untitled.getTitle()), () -> ": " + write + errmsg());
+                assertEquals("a b", name.equals("in.txt") ? fileText(name) : Files.readString(outside.resolve(name)));
+                page().closeEditor(untitled, false);
+            }
+        } finally {
+            root.setDefaultCharset(charset, null);
+        }
     }
 
     /** {@code :w! name} in an untitled editor, over a file Eclipse has not seen yet. */
