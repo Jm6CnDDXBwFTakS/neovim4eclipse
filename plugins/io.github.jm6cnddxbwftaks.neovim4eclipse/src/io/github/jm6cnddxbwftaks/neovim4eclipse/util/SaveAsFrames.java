@@ -9,7 +9,7 @@ import java.util.Set;
  * Tells whether the current thread is inside an editor's Save As: a method named
  * {@code doSaveAs} or {@code performSaveAs} is on its call stack. Read by
  * {@code editor/SaveAsWatch} when an editor gets a new input, to tell a Save As from an editor
- * Eclipse reuses for another file.
+ * Eclipse reuses for another file, and by {@code editor/SaveAsBuffers} when a file is written.
  *
  * <p>Why the call stack: every Save As of an Eclipse text editor sets the new input inside these
  * two methods, whatever started it, and nothing else does. {@code IEditorPart.doSaveAs} is the

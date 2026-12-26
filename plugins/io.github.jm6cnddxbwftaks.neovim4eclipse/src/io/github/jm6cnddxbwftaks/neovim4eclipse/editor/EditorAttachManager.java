@@ -1543,10 +1543,17 @@ public final class EditorAttachManager {
     /**
      * Sees to it that {@code part}, which is closing, lets go of its own file buffers and no other editor's
      * ({@link FileBufferRelease}). Eclipse says that a part closes, then disposes it, all in one go, so what
-     * is queued here runs after its editors have left their documents.
+     * is queued here runs after its editors have left their documents. An editor that fails here (another
+     * plug-in's document provider) is passed over, so that Neovim still closes the part's window and buffers.
      */
     private void releaseFileBuffersOf(IEditorPart part) {
-        textEditorsOf(part).stream().map(FileBufferRelease::before).forEach(SwtUiExecutor.INSTANCE::asyncExec);
+        for (ITextEditor text : textEditorsOf(part)) {
+            try {
+                SwtUiExecutor.INSTANCE.asyncExec(FileBufferRelease.before(text));
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Could not guard the file buffers at the close of " + part.getTitle(), e);
+            }
+        }
     }
 
     /** {@code part}'s text editors: itself, or a multi-page editor's pages (those shown so far). */

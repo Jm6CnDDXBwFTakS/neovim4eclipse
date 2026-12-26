@@ -40,6 +40,19 @@ public class TestSaveAsEditor extends TextEditor {
     /** The input for {@link #target}, or another kind of input on it that a test sets. */
     static volatile IEditorInput input;
 
+    /** Whether the document provider fails when the plug-in asks for it to release a file buffer. */
+    static volatile boolean providerFails;
+
+    /** As another plug-in's editor may: only for {@code FileBufferRelease}, so that Eclipse's own close works. */
+    @Override
+    public IDocumentProvider getDocumentProvider() {
+        if (providerFails && StackWalker.getInstance().walk(frames -> frames
+                .anyMatch(f -> f.getClassName().equals(FileBufferRelease.class.getName())))) {
+            throw new IllegalStateException("the test's document provider fails");
+        }
+        return super.getDocumentProvider();
+    }
+
     /** Stops Eclipse asking "File Changed" when this editor is activated and another program changed its file. */
     void askNothingAboutChanges() {
         enableSanityChecking(false);

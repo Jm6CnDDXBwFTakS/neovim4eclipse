@@ -558,6 +558,23 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         assertNoFileBuffer(name, projects);
     }
 
+    /** An editor whose document provider fails as it closes: Neovim still lets its buffer go. */
+    @Test
+    void anEditorWhoseProviderFailsAtItsCloseLeavesNoNeovimBuffer() throws Exception {
+        ITextEditor opened = newFileInSaveAsEditor("fails-at-close.saveas");
+        settle();
+        TestSaveAsEditor.providerFails = true;
+        try {
+            page().closeEditor(opened, false);
+        } finally {
+            TestSaveAsEditor.providerFails = false;
+        }
+        AtomicReference<String> loaded = new AtomicReference<>();
+        session.evalAsync("bufloaded('" + project.getFile("fails-at-close.saveas").getLocation() + "')", loaded::set);
+        waitUntil("bufloaded()", TIMEOUT_MS, () -> loaded.get() != null);
+        assertEquals("0", loaded.get(), "closed, so unloaded in Neovim");
+    }
+
     /**
      * A Save As that fails leaves nothing behind: the file it was to replace opens with its own text. And a
      * second try works, beside an editor on the name too: the saved editor shows the text, not "Resource ...

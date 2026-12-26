@@ -92,10 +92,10 @@ final class SaveAsBuffers implements IFileBufferListener {
     /**
      * Right before the command <i>File &gt; Save As</i> runs, for one that writes nothing (see the class comment).
      * One that writes looks again then ({@link #dirtyStateChanged}); one that is canceled, or does not run at
-     * all, only gives back what was held here.
+     * all, only gives back what was held here. Nothing may be thrown: it would stop the command.
      */
     void beforeCommand() {
-        guard(null);
+        safely(() -> guard(null));
     }
 
     /** Also called for every ordinary save, on any thread. */
