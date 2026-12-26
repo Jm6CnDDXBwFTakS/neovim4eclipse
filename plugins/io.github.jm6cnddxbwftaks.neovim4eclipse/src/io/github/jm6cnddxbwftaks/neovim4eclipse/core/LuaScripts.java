@@ -1726,19 +1726,20 @@ final class LuaScripts {
             """;
 
     /**
-     * Scrolls the current window by the mouse wheel (arguments: the buffer number and the lines,
-     * positive down, as strings); see {@link #VIEWPORT}'s {@code scroll_lines} and
-     * {@code util/WheelScroll}. Nothing when that buffer is not in the editor's window ({@link #WINDOWS}' {@code editor_window}: the current one, or the one under a plug-in's float Neovim is in). Example:
-     * {@code ("3", "-3")} scrolls three lines up, as {@code 3 Ctrl-Y}.
+     * Scrolls the current window by the mouse wheel (arguments, as strings: the buffer number, the lines,
+     * positive down, and the last top line the editor can show); see {@link #VIEWPORT}'s
+     * {@code scroll_lines} and {@code util/WheelScroll}. Nothing when that buffer is not in the editor's
+     * window ({@link #WINDOWS}' {@code editor_window}: the current one, or the one under a plug-in's float
+     * Neovim is in). Example: {@code ("3", "-3", "79")} scrolls three lines up, as {@code 3 Ctrl-Y}.
      */
     static final String SCROLL_LINES = """
-            local buf, n = tonumber((select(1, ...))), tonumber((select(2, ...)))
+            local buf, n, last_top = tonumber((select(1, ...))), tonumber((select(2, ...))), tonumber((select(3, ...)))
             local windows = package.loaded['neovim4eclipse.windows']
             local win = windows and windows.editor_window() or vim.api.nvim_get_current_win()
             if vim.api.nvim_win_get_buf(win) ~= buf or not n or n == 0 then
               return
             end
-            vim.api.nvim_win_call(win, function() package.loaded['neovim4eclipse.viewport'].scroll_lines(n) end)
+            vim.api.nvim_win_call(win, function() package.loaded['neovim4eclipse.viewport'].scroll_lines(n, last_top) end)
             """;
 
     /**

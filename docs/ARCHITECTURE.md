@@ -698,7 +698,8 @@ the next paint and sends it with `scrollToAsync` (newest only); the same script 
 cursor into the view as `Ctrl-E` does. The vertical wheel does not scroll the editor at all in
 those modes: `editor/NeovimWheel`, a display filter, swallows it and sends its lines
 (`util/WheelScroll`, SWT's `count`) with `scrollLinesAsync` (added up) to `LuaScripts.SCROLL_LINES`,
-which steps the top line as `Ctrl-E` does; the editor then follows Neovim's top line. A top line from Neovim becomes the agreed one once
+which steps the top line as `Ctrl-E` does, but no further than the editor can follow (the text's end at the
+bottom; the last such top line comes with the lines, `editor/TopLines`); the editor then follows Neovim's top line. A top line from Neovim becomes the agreed one once
 applied, so it is not sent back. With word wrap off, Neovim's `leftcol` rides the same reports and
 is applied the same way, as a horizontal pixel (`CellMetrics.x`), before the caret; the editor's own
 sideways scroll goes back with its top line, and the sideways wheel and Shift+wheel go to

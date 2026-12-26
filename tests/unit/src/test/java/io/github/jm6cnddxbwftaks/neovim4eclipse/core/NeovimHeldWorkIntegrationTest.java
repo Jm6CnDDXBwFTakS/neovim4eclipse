@@ -82,7 +82,7 @@ class NeovimHeldWorkIntegrationTest {
             s.setBufferLines(Collections.nCopies(200, "one"));
             s.lua("vim.o.background = 'light'");
             s.inputAsync("r");
-            s.scrollLinesAsync(doc, 3);
+            s.scrollLinesAsync(doc, 3, 200);
             s.scrollColumnsAsync(doc, 1);
             s.scrollToAsync(doc, 20, 0);
             s.setTopLineAsync(doc, 20, 0);

@@ -87,8 +87,10 @@ public interface ViewportPort {
      * the cursor along; the editor follows through {@link #addTopLineListener}. Events that arrive
      * faster than Neovim answers are added up. Nothing happens when {@code buffer} is no longer the
      * one shown.
+     *
+     * @param lastTopLine the last top line (1-based) the editor can show, where Neovim's window stops too
      */
-    void scrollLinesAsync(DocumentBuffer buffer, int lines);
+    void scrollLinesAsync(DocumentBuffer buffer, int lines, int lastTopLine);
 
     /**
      * Hears Neovim's window scroll ({@code Ctrl-E}, {@code zz}, {@code 50G}, a resize), on a session

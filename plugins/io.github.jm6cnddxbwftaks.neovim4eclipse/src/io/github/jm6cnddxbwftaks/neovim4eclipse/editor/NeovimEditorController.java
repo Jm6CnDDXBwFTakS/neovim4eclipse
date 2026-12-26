@@ -175,6 +175,7 @@ public final class NeovimEditorController implements AutoCloseable {
     private final FoldMirror foldMirror;
     /** Neovim's window kept the size of this editor's text area, and {@code 'wrap'} its word wrap. */
     private final ViewportFollower viewport;
+    private final ViewportEditor viewportEditor = new ViewportEditor();
     /** The wheel through Neovim: it scrolls Neovim's window, as in a terminal. */
     private final NeovimWheel wheel;
     private volatile boolean closed;
@@ -250,7 +251,7 @@ public final class NeovimEditorController implements AutoCloseable {
         if (foldMirror != null) {
             caret.setFoldPlaces(foldMirror::captionOffset, foldMirror::afterFoldOffset); // a closed fold's caption, and the line after it for a selection's end
         }
-        this.viewport = new ViewportFollower(styledText, new ViewportSession(session, buffer), new ViewportEditor());
+        this.viewport = new ViewportFollower(styledText, new ViewportSession(session, buffer), viewportEditor);
         this.caretSync = new CaretSync(caret, session, SwtUiExecutor.INSTANCE,
                 () -> documentOf(editor), this::isNeovimModeActive, synchronizer::isApplyingRemote);
         this.synchronizer.setCaretKeeper((edit, eclipseAhead) ->
@@ -341,7 +342,7 @@ public final class NeovimEditorController implements AutoCloseable {
                     abandonLineAndFloat();
                 }, this::leaveFloatForEclipse);
         this.wheel = new NeovimWheel(styledText, this::neovimHandlesMouse, viewport::rows,
-                lines -> session.scrollLinesAsync(buffer, lines),
+                lines -> session.scrollLinesAsync(buffer, lines, viewportEditor.lastTopLine() + 1),
                 () -> neovimHandlesMouse() && !styledText.getWordWrap(), // wrapped, nothing scrolls sideways
                 cells -> session.scrollColumnsAsync(buffer, cells));
         keyInterceptor.setSyncPointSupplier(this::consumeSyncPoint);
@@ -758,7 +759,13 @@ public final class NeovimEditorController implements AutoCloseable {
                 styledText.setTopIndex(line0);
                 return;
             }
-            viewer.setTopIndex(captionLine(viewer, line0));
+            TopLines.show(styledText, viewer, captionLine(viewer, line0));
+        }
+
+        /** The last top line the editor can show ({@link TopLines#last}), for the wheel. */
+        int lastTopLine() {
+            ITextViewer viewer = viewerOf(editor);
+            return viewer == null ? styledText.getLineCount() - 1 : TopLines.last(styledText, viewer);
         }
 
         private int captionLine(ITextViewer viewer, int line0) {

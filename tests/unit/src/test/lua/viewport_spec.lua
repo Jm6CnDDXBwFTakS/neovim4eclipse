@@ -224,9 +224,10 @@ t.test('a scroll that keeps the cursor in view leaves it where it is, column inc
   t.eq({ 45, 3 }, vim.api.nvim_win_get_cursor(0))
 end)
 
---- SCROLL_LINES as the session sends it for the mouse wheel: the buffer number and the lines.
-local function wheel(n)
-  t.run('SCROLL_LINES', tostring(vim.api.nvim_get_current_buf()), tostring(n))
+--- SCROLL_LINES as the session sends it for the mouse wheel: the buffer number, the lines, and the last
+--- top line the editor can show (without one: any).
+local function wheel(n, last_top)
+  t.run('SCROLL_LINES', tostring(vim.api.nvim_get_current_buf()), tostring(n), tostring(last_top or 9999))
 end
 
 t.test('the wheel scrolls by lines and drags the cursor along, as Ctrl-E and Ctrl-Y', function()
@@ -242,6 +243,28 @@ t.test('the wheel scrolls by lines and drags the cursor along, as Ctrl-E and Ctr
   t.eq(1, vim.fn.line('w0'), 'stops at the first line')
 end)
 
+t.test('the wheel stops where Eclipse stops, at the end of the text', function()
+  start()
+  vim.o.scrolloff = 0
+  long_buffer(10, 1)
+  wheel(3, 1)
+  t.eq({ 1, 1 }, { vim.fn.line('w0'), vim.fn.line('.') }, 'all of it shows: nothing scrolls, the cursor stays')
+  long_buffer(200, 1)
+  wheel(500, 180)
+  t.eq(180, vim.fn.line('w0'))
+  wheel(-3, 180)
+  t.eq(177, vim.fn.line('w0'), 'the first notch up shows')
+  vim.cmd('normal! Gzt') -- Neovim alone goes further
+  wheel(3, 180)
+  t.eq({ 200, 200 }, { vim.fn.line('w0'), vim.fn.line('.') }, 'a notch down never goes up')
+  wheel(-3, 180)
+  t.eq(177, vim.fn.line('w0'), 'up from what the editor shows')
+  vim.wo.foldmethod = 'manual'
+  vim.cmd('178,185fold') -- Eclipse shows a line of the fold that is not its first, 179 say
+  wheel(3, 179)
+  t.eq(178, vim.fn.line('w0'), 'onto the fold, not past it')
+end)
+
 t.test('a closed fold is one line for the wheel', function()
   start()
   vim.o.scrolloff = 0
@@ -254,17 +277,17 @@ t.test('a closed fold is one line for the wheel', function()
   t.eq(5, vim.fn.line('w0'), 'back onto the fold, at its first line')
 end)
 
-t.test('the wheel stops with the last line at the top, as Ctrl-E does', function()
+--- SET_TOPLINE at Esc: a cursor in the editor's view stays, one outside it is dragged in.
+local function show(line)
+  t.run('SET_TOPLINE', tostring(vim.api.nvim_get_current_buf()), tostring(line), 'show')
+end
+
+t.test('without a stop of the editor\'s the wheel ends with the last line at the top', function()
   start()
   long_buffer(30, 1)
   wheel(100)
   t.eq(30, vim.fn.line('w0'))
 end)
-
---- SET_TOPLINE at Esc: a cursor in the editor's view stays, one outside it is dragged in.
-local function show(line)
-  t.run('SET_TOPLINE', tostring(vim.api.nvim_get_current_buf()), tostring(line), 'show')
-end
 
 t.test("at Esc a cursor the editor scrolled away from is dragged into the editor's view", function()
   start()

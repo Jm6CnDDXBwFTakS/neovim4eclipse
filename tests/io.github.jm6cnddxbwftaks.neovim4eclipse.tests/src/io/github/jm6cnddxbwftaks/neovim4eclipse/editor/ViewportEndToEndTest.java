@@ -217,6 +217,26 @@ class ViewportEndToEndTest extends EndToEndTestBase {
         assertEquals(text, document.get(), "the x was the f's");
     }
 
+    /** At the end of the text the wheel stops where the editor stops, so the first notch back up shows. */
+    @Test
+    void theWheelStopsAtTheEditorsEnd() {
+        longDocument();
+        session.inputAsync("G");
+        settle();
+        for (int i = 0; i < 20; i++) {
+            wheelDown();
+        }
+        settle();
+        int top = neovim("w0");
+        waitUntil("the editor at its end, as Neovim", TIMEOUT_MS, () -> editorTop() == top, this::tops);
+        Event up = new Event();
+        up.count = 3;
+        up.detail = SWT.SCROLL_LINE;
+        up.doit = true;
+        widget.notifyListeners(SWT.MouseVerticalWheel, up);
+        waitUntil("three lines up at once", TIMEOUT_MS, () -> editorTop() == top - 3, this::tops);
+    }
+
     /**
      * The scroll bar (or the wheel, or Eclipse revealing a search hit) scrolls the editor: Neovim's
      * window goes there too and drags its cursor along, so the next key does not scroll the editor

@@ -156,6 +156,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   folder above it, outside every project, and `:e src/b.txt` opened an empty new file there.
 - On a `:help` or `:messages` page, a `:` line you had begun is drawn again when you come back from another
   program. Neovim still had it and took your next keys into it, but nothing was shown.
+- The mouse wheel stops at the end of the file where the editor stops. In a file that fits the window one
+  notch down moved the caret, so that `dd` deleted another line, and after scrolling on past the end the first
+  notches back up did nothing. The last lines no longer stay hidden under the status line.
 
 ### Security
 

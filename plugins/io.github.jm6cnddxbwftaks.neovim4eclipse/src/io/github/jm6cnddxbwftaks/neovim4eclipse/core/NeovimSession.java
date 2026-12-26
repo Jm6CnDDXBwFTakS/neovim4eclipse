@@ -216,9 +216,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private Grids.UnseenCursor unseenAsked;
     /** Editor sizes not sent yet: only the newest counts (a window being dragged larger). */
     private final LatestValue<int[]> pendingEditorSize = new LatestValue<>();
-    /** Wheel lines not sent yet, added up ({@link #scrollLinesAsync}); and the buffer they are for. */
+    /** Wheel lines not sent yet, added up ({@link #scrollLinesAsync}); and the newest event's {@link Wheel}. */
     private final AtomicInteger pendingWheelLines = new AtomicInteger();
-    private volatile DocumentBuffer wheelBuffer;
+    private volatile Wheel wheel;
     /** Sideways wheel cells not sent yet, added up ({@link #scrollColumnsAsync}); and the buffer they are for. */
     private final AtomicInteger pendingWheelColumns = new AtomicInteger();
     private volatile DocumentBuffer wheelColumnsBuffer;
@@ -2281,23 +2281,32 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     @Override
-    public void scrollLinesAsync(DocumentBuffer buffer, int lines) {
+    public void scrollLinesAsync(DocumentBuffer buffer, int lines, int lastTopLine) {
         if (lines == 0) {
             return;
         }
-        wheelBuffer = buffer;
+        wheel = new Wheel(buffer, lastTopLine);
         // Added up, not replaced: every wheel event counts. The task takes the sum so far; one
         // that finds 0 (events that cancelled out) sends nothing.
         if (pendingWheelLines.getAndAdd(lines) == 0) {
             submit("wheel", Level.FINE, () -> {
                 int sum = pendingWheelLines.getAndSet(0);
-                DocumentBuffer target = wheelBuffer;
+                Wheel newest = wheel;
+                DocumentBuffer target = newest.buffer();
                 if (sum != 0 && target != null && buffers.handleOf(target) != null && target.loaded) {
                     await(api.execLua(LuaScripts.SCROLL_LINES,
-                            List.of(String.valueOf(target.bufnr), String.valueOf(sum))));
+                            List.of(String.valueOf(target.bufnr), String.valueOf(sum),
+                                    String.valueOf(newest.lastTopLine()))));
                 }
             });
         }
+    }
+
+    /**
+     * The buffer the mouse wheel turned over, and the last top line (1-based) its editor can show. One value, so
+     * that one editor's line is never used for another's buffer when the wheel turns over both in a row.
+     */
+    private record Wheel(DocumentBuffer buffer, int lastTopLine) {
     }
 
     /** A scroll of the editor, for {@link #pendingScroll}; {@code leftcol} may be {@link ViewportSize#NO_LEFTCOL}. */

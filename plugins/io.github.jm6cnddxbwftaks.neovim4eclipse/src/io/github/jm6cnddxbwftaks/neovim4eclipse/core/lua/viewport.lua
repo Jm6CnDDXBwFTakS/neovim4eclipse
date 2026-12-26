@@ -20,9 +20,9 @@
 --   view as `Ctrl-E` and `Ctrl-Y` drag it, `'scrolloff'` lines from its edges, so that the view is
 --   kept. `'show'` (Esc, after Eclipse scrolled while it typed): a cursor in the view stays, one
 --   outside it is dragged in, so the view is kept as Neovim's wheel would have kept it.
--- - `scroll_lines(n)`, used by LuaScripts.SCROLL_LINES: the mouse wheel. Scrolls `n` lines down
---   (negative: up) as `n` times `Ctrl-E` (`Ctrl-Y`) would, a closed fold counting as one line, and
---   drags the cursor along.
+-- - `scroll_lines(n, last_top)`, used by LuaScripts.SCROLL_LINES: the mouse wheel. Scrolls `n` lines
+--   down (negative: up) as `n` times `Ctrl-E` (`Ctrl-Y`) would, a closed fold counting as one line,
+--   and drags the cursor along, but no further down than the editor can follow.
 -- - `set_leftcol(col, mode)`, used by LuaScripts.SET_LEFTCOL and, with a top line, by SET_TOPLINE:
 --   the editor's sideways scroll (`'nowrap'` only; with wrap on nothing scrolls sideways). `col` is
 --   the first text column the window shows, 0-based, in screen cells, as `winsaveview().leftcol`
@@ -317,16 +317,22 @@ function M.scroll_columns(n)
   end
 end
 
--- n lines from top, a closed fold counting as one, as Ctrl-E and Ctrl-Y step. Stops at
--- the first line, and at the last (Ctrl-E can put it at the top). Example: top 1, a
+-- n lines from top, a closed fold counting as one, as Ctrl-E and Ctrl-Y step. Stops at the first
+-- line, and at `last_top`, the last top line the editor can show (its text's end is at the bottom
+-- then; `editor/TopLines` says why Eclipse is asked): scrolled further, Neovim would drag the cursor
+-- along through a file that stands still in Eclipse. Up from beyond it (after `Ctrl-E` or `zt` near
+-- the end) it starts there, where the editor is, so that the first notch shows. Example: top 1, a
 -- closed fold on lines 5-10, n = 5: 2, 3, 4, 5, then 11.
-function M.scroll_lines(n)
-  local top, last = vim.fn.line('w0'), vim.api.nvim_buf_line_count(0)
+function M.scroll_lines(n, last_top)
+  local top = vim.fn.line('w0')
+  if n < 0 then
+    top = math.min(top, last_top)
+  end
   for _ = 1, math.abs(n) do
     if n > 0 then
       local fold_end = vim.fn.foldclosedend(top)
       local next_top = (fold_end ~= -1 and fold_end or top) + 1
-      if next_top > last then
+      if next_top > math.min(last_top, vim.api.nvim_buf_line_count(0)) then
         break
       end
       top = next_top

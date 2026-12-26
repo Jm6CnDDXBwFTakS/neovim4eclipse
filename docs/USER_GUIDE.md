@@ -318,6 +318,7 @@ as your system reports (its speed and momentum, so as far as Eclipse would scrol
 `'mouse'` and `'mousescroll'` are not used over the text, so the wheel scrolls even with
 `set mouse=`, as in any Eclipse editor. The cursor is dragged into the view as `Ctrl-E` drags it,
 `'scrolloff'` lines from the edge: the caret moves when you scroll it off the screen, as in Vim.
+The wheel stops where the editor does, with the end of the file at the bottom; `Ctrl-E` goes further.
 `'scrolloffpad'` is not honored: it keeps the cursor line in the middle at the end of a
 file by showing empty rows past the last line, and an Eclipse editor cannot scroll past its last
 line, so the editor stops there.

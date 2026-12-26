@@ -221,6 +221,7 @@
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/FoldPaintGate.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/CursorStyleController.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/ViewportFollower.java</include>
+            <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/TopLines.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/NeovimWheel.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/StatusBarLabels.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/LiveDisplay.java</include>

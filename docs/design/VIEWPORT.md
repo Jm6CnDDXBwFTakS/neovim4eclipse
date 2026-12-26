@@ -224,7 +224,8 @@ global-local, and an empty local value falls back to the global one.
   function, turns SWT's `count` and `detail` into lines; a page (`SWT.SCROLL_PAGE`, Windows' "one
   screen at a time") is the editor's rows less two, as `Ctrl-F`. `LuaScripts.SCROLL_LINES` steps the
   top line as `Ctrl-E` and `Ctrl-Y` do, a closed fold counting as one line, and then uses
-  `set_topline(…, 'drag')`; no `:normal`, which would end visual mode or fire `ModeChanged`. The
+  `set_topline(…, 'drag')`; no further down than the last top line the editor can show, which comes with
+  the lines (`editor/TopLines`: only Eclipse knows it); no `:normal`, which would end visual mode or fire `ModeChanged`. The
   editor scrolls only when Neovim's top line comes back (3.2): one source of truth, so no race. The
   sideways wheel and Shift+wheel go to Neovim as cells (`scrollColumnsAsync`, `SCROLL_COLUMNS`,
   3.5), unless word wrap is on. Each event logs one FINE line
@@ -426,7 +427,8 @@ With word wrap off, Neovim's `leftcol` (the window's first shown column, 0-based
   `'showbreak'`, the user's values back, no echo, `'nolinebreak'` set back with one message, a
   modeline too, `eclipse_viewport` once per batch; `SET_TOPLINE` keeps the cursor visible, drags it
   as `Ctrl-E` does with `'scrolloff'`, and `show` at Esc; `SCROLL_LINES` scrolls and drags as
-  `Ctrl-E` and `Ctrl-Y`, a closed fold as one line, stops with the last line at the top; sideways:
+  `Ctrl-E` and `Ctrl-Y`, a closed fold as one line, stops where the editor stops (the end of the text at
+  the bottom); sideways:
   the leftcol drags the cursor with `'sidescrolloff'`, a short line, `fit` taken or refused,
   `SCROLL_COLUMNS`, nothing with `'wrap'`, `SET_TOPLINE` with both values.
 - Integration (`NeovimViewportIntegrationTest`, real Neovim through the session, since
