@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -685,6 +686,40 @@ class NeovimBufferIntegrationTest {
                             Diagnostic.Severity.WARN, "w" + i)).toList());
             waitFor(() -> problems == count(s, "#vim.fn.getqflist()"), "the quickfix list");
             assertEquals(2L, ((Number) s.lua("return 1 + 1")).longValue(), "Neovim is still there");
+        }
+    }
+
+    /** An editor in the background when Neovim was restarted: its document's buffer, not the file on disk. */
+    @Test
+    void aDocumentOpenedInTheBackgroundIsNotReadFromDisk(@TempDir Path folder) throws Exception {
+        Path file = Files.writeString(folder.resolve("b.txt"), "disk foo\n");
+        try (NeovimSession s = start()) {
+            DocumentBuffer a = new DocumentBuffer("");
+            s.showBuffer(a);
+            DocumentBuffer b = new DocumentBuffer(file.toString());
+            s.setModifiedAsync(b, true);
+            assertFalse(s.setDocumentBufferLines(b, List.of("eclipse foo")), "it has no buffer yet");
+            s.openDocumentBuffer(b);
+            assertFalse(b.isLoaded());
+            assertTrue(s.setDocumentBufferLines(b, List.of("eclipse foo")));
+            assertTrue(b.isLoaded());
+            assertEquals(1, count(s, "vim.bo[" + b.bufnr + "].modified and 1 or 0"), "its unsaved changes");
+            assertEquals(0, count(s, "vim.fn.undotree(" + b.bufnr + ").seq_last"), "the first load is no undo step");
+            assertEquals("eclipse foo", firstLineOf(s, b.bufnr));
+            assertEquals("acwrite", s.lua("return vim.bo[" + b.bufnr + "].buftype"));
+            assertEquals(a.bufnr, count(s, "vim.api.nvim_get_current_buf()"), "Neovim stays where it was");
+        }
+    }
+
+    /** Wiped where the plug-in cannot see it, between the buffer and its text: no push that worked. */
+    @Test
+    void theFirstLoadOfAWipedBufferDidNotHappen() throws Exception {
+        try (NeovimSession s = start()) {
+            s.showBuffer(new DocumentBuffer(""));
+            DocumentBuffer b = new DocumentBuffer("");
+            s.openDocumentBuffer(b);
+            s.lua("vim.cmd('noautocmd bwipeout! " + b.bufnr + "')");
+            assertFalse(s.setDocumentBufferLines(b, List.of("eclipse")));
         }
     }
 

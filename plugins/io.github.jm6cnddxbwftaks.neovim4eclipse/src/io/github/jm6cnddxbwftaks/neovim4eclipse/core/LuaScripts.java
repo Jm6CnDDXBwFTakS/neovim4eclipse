@@ -900,15 +900,16 @@ final class LuaScripts {
      * first load, by number because Neovim may be in a plug-in's float during an attach, whose text
      * it would replace; and again after Neovim loaded it empty by itself, with no text kept from the
      * unload ({@link #DOCUMENT_BUFFER_MODULE}, "Reloaded by Neovim"). Nothing for a buffer that is
-     * gone.
+     * gone, and then it answers {@code "gone"}.
      */
     static final String RELOAD_DOCUMENT_BUFFER = "local function load(...)\n" + LuaScripts.LOAD_WITHOUT_UNDO + """
             end
             local buf = tonumber((select(1, ...)))
             local lines = (select(2, ...))
-            if vim.api.nvim_buf_is_valid(buf) then
-              vim.api.nvim_buf_call(buf, function() load(lines) end)
+            if not vim.api.nvim_buf_is_valid(buf) then
+              return 'gone'
             end
+            vim.api.nvim_buf_call(buf, function() load(lines) end)
             """;
 
     /**

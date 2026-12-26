@@ -76,6 +76,13 @@ public final class EditorBuffers<D, E> {
         return entry.buffer;
     }
 
+    /** Every document with a buffer, each with the first editor opened on it, in the order they were added. */
+    public List<Showing<D, E>> all() {
+        List<Showing<D, E>> all = new ArrayList<>();
+        documents.forEach((document, entry) -> all.add(new Showing<>(document, entry.editors.iterator().next())));
+        return all;
+    }
+
     /** The buffer of {@code document}, or empty when no editor showing it was attached yet. */
     public Optional<DocumentBuffer> bufferOf(D document) {
         Entry<E> entry = documents.get(document);

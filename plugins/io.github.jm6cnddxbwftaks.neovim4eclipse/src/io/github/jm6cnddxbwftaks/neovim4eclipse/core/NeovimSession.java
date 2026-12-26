@@ -1598,10 +1598,21 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     @Override
+    public void openDocumentBuffer(DocumentBuffer buffer) throws Exception {
+        buffers.open(buffer);
+    }
+
+    @Override
     public boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines, Runnable written) throws Exception {
         Handle handle = buffers.handleOf(buffer);
-        if (handle == null || !buffer.loaded) {
+        if (handle == null) {
             return false;
+        }
+        if (!buffer.loaded) {
+            if (buffer.changedText != null || buffer.changedElsewhere) {
+                return false; // Neovim's own change of the file: the editor's attach takes it (takeChangedText)
+            }
+            return loadFirst(buffer, lines, written);
         }
         // Read, compared and set in one script, which marks its own echo (see SET_DOCUMENT_LINES).
         Object outcome = await(api.execLua(LuaScripts.SET_DOCUMENT_LINES,
@@ -1736,13 +1747,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         List<String> target = lines.isEmpty() ? List.of("") : lines; // a buffer always has one line
         DocumentBuffer document = buffers.attachedDocument();
         if (document != null && !document.loaded) {
-            // By number: Neovim may be in a plug-in's float now. One list, however long.
-            await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER, List.of(String.valueOf(document.bufnr), target),
-                    () -> {
-                        document.markLoaded(); // here, in order with Neovim's changes: the next one is to this text
-                        written.run();
-                    }));
-            applyModifiedAfterWrite(document);
+            loadFirst(document, target, written);
             return null;
         }
         List<?> answer = setAttachedLines(0, 0, target, true, written);
@@ -1754,6 +1759,26 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             old.forEach(line -> before.add(String.valueOf(line)));
         }
         return before;
+    }
+
+    /**
+     * The first load of a document's text into its buffer: no undo step, and {@code 'modified'} as Eclipse has it.
+     *
+     * @return {@code false} when the buffer was wiped in Neovim meanwhile; the next show makes it anew
+     */
+    private boolean loadFirst(DocumentBuffer document, List<String> lines, Runnable written) throws Exception {
+        List<String> target = lines.isEmpty() ? List.of("") : List.copyOf(lines); // a buffer always has one line
+        // By number: Neovim may be in a plug-in's float, or in another editor. One list, however long.
+        Object outcome = await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER, List.of(String.valueOf(document.bufnr), target),
+                () -> {
+                    document.markLoaded(); // here, in order with Neovim's changes: the next one is to this text
+                    written.run();
+                }));
+        if ("gone".equals(outcome)) {
+            return false;
+        }
+        applyModifiedAfterWrite(document);
+        return true;
     }
 
     @Override

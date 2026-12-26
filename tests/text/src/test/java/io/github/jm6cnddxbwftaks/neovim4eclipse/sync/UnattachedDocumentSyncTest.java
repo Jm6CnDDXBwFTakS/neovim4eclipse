@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.BufferChange;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBuffer;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBufferPort;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.LateAnswerException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.BufferSynchronizerTest.HeldUi;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
@@ -52,6 +54,18 @@ class UnattachedDocumentSyncTest {
         final List<Runnable> lateAnswers = new ArrayList<>();
         /** The answer to one of those comes at once, just as the push has given up. */
         boolean answersAsThePushGivesUp;
+        /** The buffers made for documents in the background. */
+        final List<DocumentBuffer> opened = new ArrayList<>();
+        /** A plug-in's handler waits as a buffer is made, until this call is over; {@code null}: none does. */
+        CompletableFuture<Object> handlerWaits;
+
+        @Override
+        public void openDocumentBuffer(DocumentBuffer buffer) {
+            if (handlerWaits != null && !handlerWaits.isDone()) {
+                throw new LateAnswerException(handlerWaits);
+            }
+            opened.add(buffer);
+        }
 
         @Override
         public boolean isHoldingDocumentWork() {
@@ -122,6 +136,69 @@ class UnattachedDocumentSyncTest {
     @AfterEach
     void close() {
         sync.close();
+    }
+
+    /** After Restart Neovim: the new one gets a background document as it is when the push runs, not as it was queued. */
+    @Test
+    void aDocumentOpenedInTheBackgroundGetsItsBufferThenItsText() throws Exception {
+        sync.start();
+        sync.open();
+        assertEquals(List.of(), neovim.opened, "nothing on the UI thread");
+        document.replace(0, 5, "ALPHA"); // a refactoring, before Neovim is asked
+        neovim.runQueued();
+        assertEquals(List.of(buffer), neovim.opened);
+        assertEquals(List.of("ALPHA", "beta", "gamma"), neovim.pushed.get(0));
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("BETA"))); // :cfdo s/beta/BETA/
+        assertEquals("ALPHA\nBETA\ngamma\n", document.get(), "and its changes reach the document");
+    }
+
+    /** The editor came to the front first: its attach loads the text, amid whose insert no push of this may come. */
+    @Test
+    void aDocumentShownBeforeItIsOpenedInTheBackgroundIsLeftToItsEditor() {
+        sync.start();
+        sync.open();
+        sync.attach();
+        neovim.runQueued();
+        assertEquals(List.of(), neovim.pushed);
+    }
+
+    @Test
+    void aDocumentClosedBeforeItIsOpenedInTheBackgroundGetsNoBuffer() {
+        sync.start();
+        sync.open();
+        sync.close();
+        neovim.runQueued();
+        assertEquals(List.of(), neovim.opened);
+        assertEquals(List.of(), neovim.pushed);
+    }
+
+    @Test
+    void aDocumentRenamedBeforeItIsOpenedInTheBackgroundIsOpenedAllTheSame() {
+        sync.start();
+        sync.open();
+        try (UnattachedDocumentSync renamed = sync.moveTo(new Document("moved\n"))) {
+            neovim.runQueued();
+            assertEquals(List.of(buffer), neovim.opened);
+            assertTrue(neovim.pushed.contains(List.of("moved")), neovim.pushed.toString());
+        }
+    }
+
+    /** A plug-in's BufNew handler with a vim.wait: asked again once it is over, and the input thread goes on meanwhile. */
+    @Test
+    void aBufferAPluginHoldsUpIsOpenedOnceThatIsOver() {
+        try (ExpectedLog log = ExpectedLog.of(UnattachedDocumentSync.class)) {
+            CompletableFuture<Object> call = new CompletableFuture<>();
+            neovim.handlerWaits = call;
+            sync.start();
+            sync.open();
+            neovim.runQueued();
+            assertEquals(List.of(), neovim.queued, "not asked again while it waits");
+            call.complete("made");
+            neovim.runQueued();
+            assertEquals(List.of(buffer), neovim.opened);
+            assertEquals(1, neovim.pushed.size());
+            log.assertLogged(Level.WARNING, "A Neovim plug-in waits");
+        }
     }
 
     @Test

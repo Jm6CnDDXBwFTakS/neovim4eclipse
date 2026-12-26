@@ -26,6 +26,16 @@ import java.util.function.Consumer;
 public interface DocumentBufferPort {
 
     /**
+     * Makes the document's buffer if this Neovim has none yet, in no window: the editor is in the
+     * background, and Neovim new. {@link #setDocumentBufferLines} then loads the text. Blocking RPC:
+     * input thread.
+     *
+     * @throws LateAnswerException when a plug-in's handler waits as the buffer is made; the same call
+     *                             again, once it is over, takes that buffer
+     */
+    void openDocumentBuffer(DocumentBuffer buffer) throws Exception;
+
+    /**
      * Makes the text of {@code buffer} equal to {@code lines}, attached or not, changing only the
      * lines that differ (so undo history and marks of the others survive). Neovim's line events for
      * this write are not reported: they would echo it back. A change Neovim makes to the buffer
@@ -38,8 +48,10 @@ public interface DocumentBufferPort {
      *                from before the write, every one after it was made to the written lines
      *                ({@link BufferPort#setBufferLines}). Must not block
      * @return {@code false}, having done nothing, when the buffer does not exist in this session
-     *         (never attached, wiped, or from a Neovim that was restarted) or has not been loaded:
-     *         the next attach loads it
+     *         (never attached, wiped, or from a Neovim that was restarted), or when Neovim had changed
+     *         the file before an editor showed it: the next attach takes that text
+     *         ({@link NeovimSession#takeChangedText}). Into a buffer without the document's text yet,
+     *         this is the first load, which is no undo step
      */
     boolean setDocumentBufferLines(DocumentBuffer buffer, List<String> lines, Runnable written) throws Exception;
 

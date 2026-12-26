@@ -225,6 +225,15 @@ class EditorBuffersTest {
         assertEquals(List.of(), buffers.editorsOf("B.java"), "no buffer, no editors");
     }
 
+    @Test
+    void everyDocumentIsListedOnceWithItsFirstEditor() {
+        buffers.add("A.java", "editor 1", () -> "/src/A.java");
+        buffers.add("B.java", "editor 2", () -> "/src/B.java");
+        buffers.add("A.java", "clone", () -> "/src/A.java");
+        assertEquals(List.of(new EditorBuffers.Showing<>("A.java", "editor 1"),
+                new EditorBuffers.Showing<>("B.java", "editor 2")), buffers.all());
+    }
+
     /**
      * An editor that moved to another document gives up only the old one: a multi-page editor's
      * other pages keep theirs, and a clone keeps the shared buffer until it moves too.

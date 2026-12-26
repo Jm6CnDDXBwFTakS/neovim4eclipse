@@ -501,12 +501,14 @@ final class DocumentBuffers {
     }
 
     /**
-     * One try of {@link #show(DocumentBuffer, EditorWindow, String)}: returns the window shown, or
-     * {@link #BUFFER_GONE} when the buffer this session made for {@code buffer} was wiped in Neovim,
-     * and nothing was shown. When SHOW_WINDOW found it gone, the attachment already names it (set
-     * before the switch); when OPEN_WINDOW did, before any window was given, nothing was attached.
+     * The document's buffer in this Neovim, made on first use, without showing it: Neovim knows the
+     * file as a document's from then on, and neither reads nor writes it itself. Without the document's
+     * text at first ({@link DocumentBuffer#isLoaded}). Input thread.
+     *
+     * @throws LateAnswerException as {@link #show(DocumentBuffer, EditorWindow, String)} does; the next
+     *                             call takes the buffer this one began to make
      */
-    private int showOnce(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
+    Handle open(DocumentBuffer buffer) throws Exception {
         Handle target = owns(buffer) ? created.get(buffer.bufnr) : null;
         if (target == null) {
             Created made = create(buffer);
@@ -520,6 +522,17 @@ final class DocumentBuffers {
             buffer.markOutOfSync();
             documents.put(buffer.bufnr, buffer);
         }
+        return target;
+    }
+
+    /**
+     * One try of {@link #show(DocumentBuffer, EditorWindow, String)}: returns the window shown, or
+     * {@link #BUFFER_GONE} when the buffer this session made for {@code buffer} was wiped in Neovim,
+     * and nothing was shown. When SHOW_WINDOW found it gone, the attachment already names it (set
+     * before the switch); when OPEN_WINDOW did, before any window was given, nothing was attached.
+     */
+    private int showOnce(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
+        Handle target = open(buffer);
         // The window attached before, whose folder a new untitled window inherits (folderOfNewWindow).
         int before = attachedWin;
         int win = window == null ? homeWin : windowFor(window, target, folder, before);

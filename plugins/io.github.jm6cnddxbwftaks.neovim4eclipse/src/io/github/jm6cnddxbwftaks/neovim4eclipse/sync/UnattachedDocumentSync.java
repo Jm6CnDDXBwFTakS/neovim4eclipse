@@ -19,6 +19,7 @@ import org.eclipse.jface.text.IDocumentListener;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.BufferChange;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBuffer;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBufferPort;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.LateAnswerException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineTextUtil;
@@ -281,6 +282,50 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             sync = next;
         }
         return sync;
+    }
+
+    /** How often {@link #open()} asks again for a buffer a plug-in's handler holds up. */
+    private static final int LATE_OPENS = 3;
+
+    /**
+     * Gives a new Neovim this document while its editor is in the background: makes its buffer, in no
+     * window, and pushes the text, unsaved changes included. For the editors that were open when Neovim
+     * was restarted. Without it Neovim takes such a file for one no editor shows: it reads the file from
+     * disk, and writes it itself. Example: a.txt has unsaved changes, Neovim is restarted from b.txt, and
+     * {@code :cfdo %s/foo/BAR/ | update} runs over both files. a.txt on disk had the substitution without the
+     * unsaved changes, and its editor the changes without the substitution.
+     *
+     * <p>The text is read as the push runs, so a change Eclipse makes meanwhile is in it. A plug-in's
+     * handler that waits as the buffer is made ({@link LateAnswerException}) is waited for off this thread.
+     * An editor that comes to the front first makes and fills the buffer itself; this finds it there. Any
+     * thread; returns at once.
+     */
+    public void open() {
+        open(LATE_OPENS);
+    }
+
+    private void open(int tries) {
+        session.runAsync("open " + describe() + " in the background", () -> {
+            UnattachedDocumentSync sync = current(); // the file may have been renamed meanwhile
+            if (sync.closed) {
+                return; // its editor closed: no buffer for it
+            }
+            try {
+                session.openDocumentBuffer(buffer);
+            } catch (LateAnswerException e) {
+                LOG.log(Level.WARNING, "A Neovim plug-in waits as " + describe() + " is opened in the background", e);
+                if (tries > 1) {
+                    e.whenAnswered(() -> open(tries - 1));
+                }
+                return;
+            } catch (Exception e) {
+                LOG.log(Level.WARNING, "Could not open " + describe() + " in Neovim; its editor does when it is shown", e);
+                return;
+            }
+            if (!sync.attached) {
+                sync.push();
+            }
+        });
     }
 
     /** The document is attached now: its {@link BufferSynchronizer} pushes Eclipse's changes. UI thread. */

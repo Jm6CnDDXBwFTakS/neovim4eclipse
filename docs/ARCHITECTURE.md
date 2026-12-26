@@ -318,7 +318,19 @@ the Save As paths without the command, such as the prompt for a file deleted whi
 the new document and is renamed after the new file (`NeovimSession.renameBufferAsync`,
 `LuaScripts.RENAME_DOCUMENT_BUFFER`): its number, undo history and marks stay. The new name is
 recorded in `DocumentBuffer` at once, so a Neovim started by Restart Neovim makes the buffer under
-it. An editor reused for another file gives its buffer up instead, as that file's text must not get
+it.
+
+A new Neovim has no buffers, so after its first attach every other document that had one gets one again,
+in no window (`EditorAttachManager.openInBackground`, `UnattachedDocumentSync.open`): the buffer first,
+then the document's text as it is at that moment, unsaved changes included. (Except where the user's
+config already changed that file as Neovim started: its editor takes that change once it is shown, as for
+any file Neovim changed before it had an editor.) The rule: after an attach,
+each document with a buffer in the plug-in has one in the Neovim that runs. Without it Neovim takes such a
+file for one no editor shows (`project_files.lua`), reads it from disk and writes it itself: `:cfdo
+%s/foo/BAR/ | update` after a restart wrote the file of a background editor without its unsaved changes,
+and the editor did not show the substitution.
+
+An editor reused for another file gives its buffer up instead, as that file's text must not get
 the old one's undo history; that holds for a file with the same text too (two empty files), which
 is why "moved" is not read from the text. The plug-in's own input changes (a new file's first `:w`, `:saveas`)
 keep the buffer through `replaceInputKeepingBuffer`. In both, the sync of a document in the background

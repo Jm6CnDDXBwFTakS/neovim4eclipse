@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +24,7 @@ import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IFileEditorInput;
+import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.Test;
@@ -104,6 +106,37 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
                 () -> "alpha".equals(eval(fresh, "getline(1)")),
                 () -> "; line 1 is " + eval(fresh, "getline(1)"));
         assertEquals("alpha\nbeta\ngamma\n", document.get(), "Eclipse's text is kept");
+    }
+
+    /**
+     * An editor in the background with unsaved changes is a document of the new Neovim's too. Before, a
+     * command over many files wrote the file on disk behind it, without the unsaved change, and the
+     * editor kept its text without the command's.
+     */
+    @Test
+    void anEditorInTheBackgroundIsADocumentOfTheNewNeovim() throws Exception {
+        IFile file = createFile("behind.txt", "one foo\ntwo\n");
+        ITextEditor behind = (ITextEditor) IDE.openEditor(page(), file, TEXT_EDITOR, true);
+        waitForAttach(behind, "behind.txt");
+        documentOf(behind).set("unsaved foo\n");
+        page().activate(editor);
+        waitForAttach(editor, "test.txt");
+
+        Activator.getDefault().restartNeovim();
+        waitForAttach(editor, "test.txt again");
+        NeovimSession fresh = Activator.getDefault().currentSession();
+        waitUntil("the background document in the new Neovim", TIMEOUT_MS,
+                () -> "unsaved foo".equals(eval(fresh, "join(getbufline('behind.txt', 1, '$'), '|')")));
+        assertEquals("1", eval(fresh, "getbufvar('behind.txt', '&modified')"), "unsaved there too");
+        session = fresh; // for the command line below
+
+        runCommandLine(widget, "vimgrep /foo/j behind.txt");
+        runCommandLine(widget, "cfdo %s/foo/BAR/ | update");
+
+        waitUntil("the command's change in the editor, saved", TIMEOUT_MS,
+                () -> "unsaved BAR\n".equals(documentOf(behind).get()) && !behind.isDirty(),
+                () -> "; the editor has " + documentOf(behind).get());
+        assertEquals("unsaved BAR\n", Files.readString(file.getLocation().toPath()));
     }
 
     /**

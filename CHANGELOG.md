@@ -138,6 +138,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   an opened file from Neovim, with the keys going to the previous file; the error is shown.
 - Eclipse asks once about unsaved changes when a Neovim plug-in wipes a file's buffer (`:bwipeout!`).
   After *Cancel* the same question came again.
+- After *Restart Neovim*, or when a new Neovim takes the place of one that crashed, a command over many
+  files (`:cfdo %s/old/new/ | update`) changes the text of the open editors you have not been to since,
+  too. It changed their files on disk instead, without the editor's unsaved changes, and the editor did
+  not show it.
+- Neovim's "modified" flag of a file opened with unsaved changes was, rarely, not set, so that `:update`
+  did not save it.
 
 ### Security
 

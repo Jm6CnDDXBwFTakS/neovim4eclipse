@@ -18,7 +18,8 @@ numbers in `:ls`, `:b N` and `:bd N` mean what they mean in Vim, and marks survi
 
 Not changed: the undo history is lost when the buffer unloads (as in Vim, unless `'undofile'`), and
 jumps into a closed file are dropped (Neovim's default `'jumpoptions'` has `clean`). Restart Neovim
-starts the numbers over, as a new Vim does.
+starts the numbers over, as a new Vim does: the editor in front comes first, then the others in the
+order they were first shown.
 
 The experiments used Neovim 0.12.6 on Linux, headless (`nvim --clean -l`), unless a row names
 another system.

@@ -627,7 +627,7 @@ public final class EditorAttachManager {
             session.setQuickfixHandler(QuickfixLists.handlerFor(session)); // :Eproblems, :Etasks, :copen
             // Neovim then reads no project's file by itself (docs/design/BUFFER_NUMBERS.md, 2.3).
             ProjectFolders.sendTo(session);
-            // A new Neovim has none of the old buffers; each document gets a new one on its next attach.
+            // A new Neovim has none of the old buffers; each document gets a new one below.
             unattachedSyncs.values().forEach(UnattachedDocumentSync::close);
             unattachedSyncs.clear();
             diagnosticsSyncs.values().forEach(DiagnosticsSync::close);
@@ -667,6 +667,7 @@ public final class EditorAttachManager {
         // After the controller: its attach queued the buffer's creation and first load, and the
         // problems sent now are queued behind them, so they land on the document's text.
         startDiagnostics(textEditor, document, buffer, session);
+        openInBackground(session);
         ToggleButtonRefresh.request(); // the toolbar button shows this editor's mode
         LOG.fine("Attached Neovim to: " + textEditor.getTitle());
         return activeController;
@@ -711,6 +712,24 @@ public final class EditorAttachManager {
                 }
             }
         });
+    }
+
+    /**
+     * Gives a new Neovim every other document the last one had a buffer for
+     * ({@link UnattachedDocumentSync#open}). So after any attach, each document that has a buffer here has
+     * one in the Neovim that runs, and Neovim takes none of their files for one no editor shows. After the
+     * attach, so that the editor in front comes first. A document that has its sync already has its buffer
+     * too: nothing is done for it, as for all of them at every attach but a new Neovim's first. Its
+     * problems come when its editor is shown. Guarded by {@code this}. UI thread.
+     */
+    private void openInBackground(NeovimSession session) {
+        for (EditorBuffers.Showing<IDocument, IEditorPart> open : documents.all()) {
+            DocumentBuffer buffer = documents.bufferOf(open.document()).orElseThrow();
+            if (!unattachedSyncs.containsKey(buffer)) {
+                session.setModifiedAsync(buffer, open.editor().isDirty());
+                startUnattachedSync(open.document(), buffer, session).open();
+            }
+        }
     }
 
     /**

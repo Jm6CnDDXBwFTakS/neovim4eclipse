@@ -89,6 +89,11 @@ class BackgroundRaceTest {
             sync.start();
         }
 
+        @Override
+        public void openDocumentBuffer(DocumentBuffer opened) {
+            throw new UnsupportedOperationException("the buffer is there from the start");
+        }
+
         void run() throws Exception {
             for (int i = 0; i < 25; i++) {
                 step();
