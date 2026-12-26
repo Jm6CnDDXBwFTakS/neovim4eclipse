@@ -296,6 +296,115 @@ t.test('a push into the attached buffer sets only the lines that differ and mark
   t.eq({ { buf, true }, { buf, false } }, t.sent('eclipse_echo'))
 end)
 
+-- Eclipse's Rename or Format: changes far apart, in one push. For the attached buffer and for one in the
+-- background.
+t.test('a push that changes lines in several places keeps the marks and jumps between them, and is one undo step', function()
+  local buf = vim.api.nvim_get_current_buf()
+  for _, script in ipairs({ 'SET_LINES_MARKED', 'SET_DOCUMENT_LINES' }) do
+    local before = {}
+    for i = 1, 60 do
+      before[i] = 'line ' .. i
+    end
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, before)
+    vim.bo.undolevels = vim.bo.undolevels -- the push is a step of its own (:help undo-break)
+    vim.cmd('normal! gg')
+    vim.cmd('clearjumps')
+    vim.cmd('normal! 20Gma30Gmb40G')
+    local after = vim.list_extend({}, before)
+    after[5], after[50] = 'LINE 5', 'LINE 50'
+    table.insert(after, 25, 'new')
+    table.remove(after, 11) -- line 11
+    if script == 'SET_LINES_MARKED' then
+      t.eq({ 'changed' }, t.run(script, buf, 0, 0, after, false))
+    else
+      t.eq('changed', t.run(script, tostring(buf), after))
+    end
+    t.eq(after, lines())
+    t.eq({ 19, 0 }, vim.api.nvim_buf_get_mark(buf, 'a'), script)
+    t.eq({ 30, 0 }, vim.api.nvim_buf_get_mark(buf, 'b'), script)
+    t.eq({ 1, 19, 30 }, vim.tbl_map(function(jump) return jump.lnum end, vim.fn.getjumplist()[1]), script)
+    vim.cmd('silent undo')
+    t.eq(before, lines(), script)
+  end
+end)
+
+-- Any lines to any others, so many equal ones that Neovim's diff has a choice.
+t.test('a push leaves exactly the lines pushed', function()
+  local buf = vim.api.nvim_get_current_buf()
+  math.randomseed(5) -- the same lines in every run
+  local function some()
+    local list = {}
+    for i = 1, math.random(1, 9) do
+      list[i] = ({ '', 'a', 'b', 'c' })[math.random(4)]
+    end
+    return list
+  end
+  for _ = 1, 500 do
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, some())
+    local pushed = some()
+    t.run('SET_LINES_MARKED', buf, 0, 0, pushed, false)
+    t.eq(pushed, lines())
+  end
+end)
+
+t.test('a push with very many changed parts sets them as one', function()
+  local buf = vim.api.nvim_get_current_buf()
+  local before, after = {}, {}
+  for i = 1, 2002 do
+    before[i] = 'line ' .. i
+    after[i] = i % 2 == 0 and before[i] or 'LINE ' .. i
+  end
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, before)
+  local changes = 0
+  vim.api.nvim_buf_attach(buf, false, { on_lines = function() changes = changes + 1 end })
+  t.run('SET_LINES_MARKED', buf, 0, 0, after, false)
+  t.eq(after, lines())
+  t.eq(1, changes)
+end)
+
+t.test('a push over a very long stretch sets it as one, with lines added or removed too', function()
+  local buf = vim.api.nvim_get_current_buf()
+  local short, long = { 'top', 'end' }, { 'top' }
+  for i = 1, 20001 do
+    long[#long + 1] = 'line ' .. i
+  end
+  long[#long + 1] = 'end'
+  for _, pushed in ipairs({ long, short, long }) do
+    t.run('SET_LINES_MARKED', buf, 0, 0, pushed, false)
+    t.eq(true, vim.deep_equal(pushed, lines()))
+  end
+end)
+
+t.test('a push over long lines sets them as one, as one over many lines', function()
+  local buf = vim.api.nvim_get_current_buf()
+  local long = string.rep('x', 600000)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'a', 'keep', long, 'b' })
+  vim.api.nvim_buf_set_mark(buf, 'm', 2, 0, {})
+  t.run('SET_LINES_MARKED', buf, 0, 0, { 'A', 'keep', long, 'B' }, false)
+  t.eq({ 2, 0 }, vim.api.nvim_buf_get_mark(buf, 'm'), '1.2 MB for both: each part on its own')
+  local longer = { 'a', 'keep', long, long, 'b' }
+  t.run('SET_LINES_MARKED', buf, 0, 0, longer, false)
+  vim.api.nvim_buf_set_mark(buf, 'm', 2, 0, {})
+  longer[1], longer[5] = 'A', 'B'
+  t.run('SET_LINES_MARKED', buf, 0, 0, longer, false)
+  t.eq(true, vim.deep_equal(longer, lines()))
+  t.eq({ 0, 0 }, vim.api.nvim_buf_get_mark(buf, 'm'), '2.4 MB: as one, which takes the mark')
+end)
+
+t.test('an error of a plug-in\'s handler in one part does not keep the others out', function()
+  local buf = vim.api.nvim_get_current_buf()
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'a', 'b', 'c' })
+  local throws = true
+  vim.api.nvim_buf_attach(buf, false, { on_bytes = function()
+    if throws then
+      throws = false
+      error('a faulty plug-in')
+    end
+  end })
+  t.eq(false, (pcall(t.run, 'SET_LINES_MARKED', buf, 0, 0, { 'x', 'b', 'y' }, false)))
+  t.eq({ 'x', 'b', 'y' }, lines())
+end)
+
 t.test('a push of equal lines sets nothing and marks no echo', function()
   local buf = vim.api.nvim_get_current_buf()
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'same' })

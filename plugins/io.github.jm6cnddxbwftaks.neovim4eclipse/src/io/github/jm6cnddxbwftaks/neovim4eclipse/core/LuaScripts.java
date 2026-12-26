@@ -926,6 +926,78 @@ final class LuaScripts {
             """;
 
     /**
+     * The start of the two scripts that write Eclipse's lines into a buffer: {@code set_differing(buf, at,
+     * current, lines)} makes {@code lines} of the buffer's lines {@code current}, which begin at line
+     * {@code at} (0-based), and answers whether any differed. Every changed part is set on its own, between
+     * two {@code eclipse_echo} notifications.
+     *
+     * <h2>Why each part on its own</h2>
+     * Neovim drops the marks and jumps of every line it is given anew, also of one that reads the same.
+     * Example: Eclipse's Rename changes lines 5 and 50; set as one range, 5 to 50, it took the marks on
+     * lines 20 and 30. Neovim's own diff ({@code :help vim.text.diff()}) finds the parts, among the lines
+     * between the first and the last that differ: 2 ms for 20,000 lines. Set from the last part up, so that
+     * the line numbers above still hold. One script is one undo step, however many parts it sets.
+     *
+     * <p>Above 1000 parts they are set as one range after all: each part is a change of its own to every
+     * plug-in that listens to the buffer, and to Eclipse. Example: Format turning the tabs of 50,000 lines
+     * into spaces, with an unchanged line after each. The same above 20,000 lines, or 2 MB for the old and the
+     * new text together, between the first and the last that differ: the diff is one call, in which Neovim
+     * answers nothing, and lines made for it (all with the same hash) take it four times as long for twice as
+     * many, and longer the longer they are. Up to both limits that is about 2 s (ordinary lines: 3 ms).
+     */
+    private static final String SET_DIFFERING = """
+            local function set_differing(buf, at, current, lines)
+              -- The lines that differ: past the common first lines, before the common last ones.
+              local from = 1
+              while from <= #current and from <= #lines and current[from] == lines[from] do
+                from = from + 1
+              end
+              if from > #current and from > #lines then
+                return false
+              end
+              local old_end, new_end = #current, #lines
+              while old_end >= from and new_end >= from and current[old_end] == lines[new_end] do
+                old_end, new_end = old_end - 1, new_end - 1
+              end
+              local function text(of, last)
+                return from > last and '' or table.concat(of, '\\n', from, last) .. '\\n'
+              end
+              local parts = nil
+              if math.max(old_end, new_end) - from < 20000 then
+                local old_text, new_text = text(current, old_end), text(lines, new_end)
+                if #old_text + #new_text <= 2000000 then
+                  parts = vim.text.diff(old_text, new_text, { result_type = 'indices' })
+                end
+              end
+              if not parts or #parts > 1000 then -- as one: an empty side starts at the line before
+                local old_count, new_count = old_end - from + 1, new_end - from + 1
+                parts = { { old_count == 0 and 0 or 1, old_count, new_count == 0 and 0 or 1, new_count } }
+              end
+              local chan = vim.g.neovim4eclipse_channel or 0 -- 0: every channel, Eclipse's among them
+              vim.rpcnotify(chan, 'eclipse_echo', buf, true)
+              local ok, err = pcall(function()
+                local failed = nil
+                for i = #parts, 1, -1 do
+                  local old, old_count, new, new_count = unpack(parts[i]) -- lines from 1, counted from `from`
+                  -- With no old line, `old` is the line the new ones come after.
+                  local start = at + from - 1 + (old_count == 0 and old or old - 1)
+                  local set, problem = pcall(vim.api.nvim_buf_set_lines, buf, start, start + old_count, true,
+                    new_count == 0 and {} or vim.list_slice(lines, from + new - 1, from + new + new_count - 2))
+                  failed = failed or not set and problem -- a plug-in's on_bytes handler, say: the rest goes in
+                end
+                if failed then
+                  error(failed, 0)
+                end
+              end)
+              vim.rpcnotify(chan, 'eclipse_echo', buf, false)
+              if not ok then
+                error(err, 0)
+              end
+              return true
+            end
+            """;
+
+    /**
      * Makes part of a buffer equal to Eclipse's lines, replacing only the lines that differ, between
      * two {@code eclipse_echo} notifications, so that the session drops the change's line events. For
      * the pushes into the attached buffer ({@code NeovimSession.setBufferLines}, {@code
@@ -948,35 +1020,14 @@ final class LuaScripts {
      * the differing ones. A whole push also gets Neovim's old lines back, as its earlier read did;
      * a part's push (insert mode's few typed lines) gets nothing back.
      */
-    static final String SET_LINES_MARKED = """
+    static final String SET_LINES_MARKED = SET_DIFFERING + """
             local buf, first, keep, lines, want_old = ...
             local count = vim.api.nvim_buf_line_count(buf)
             if first < 0 or keep < 0 or first + keep > count then
               return { 'outside' }
             end
             local current = vim.api.nvim_buf_get_lines(buf, first, count - keep, true)
-            local old = want_old and current or nil
-            -- The lines that differ: past the common first lines, before the common last ones.
-            local from = 1
-            while from <= #current and from <= #lines and current[from] == lines[from] do
-              from = from + 1
-            end
-            if from > #current and from > #lines then
-              return { 'equal', old }
-            end
-            local old_end, new_end = #current, #lines
-            while old_end >= from and new_end >= from and current[old_end] == lines[new_end] do
-              old_end, new_end = old_end - 1, new_end - 1
-            end
-            local chan = vim.g.neovim4eclipse_channel or 0 -- 0: every channel, Eclipse's among them
-            vim.rpcnotify(chan, 'eclipse_echo', buf, true)
-            local ok, err = pcall(vim.api.nvim_buf_set_lines, buf, first + from - 1, first + old_end, true,
-              vim.list_slice(lines, from, new_end))
-            vim.rpcnotify(chan, 'eclipse_echo', buf, false)
-            if not ok then
-              error(err, 0)
-            end
-            return { 'changed', old }
+            return { set_differing(buf, first, current, lines) and 'changed' or 'equal', want_old and current or nil }
             """;
 
     /**
@@ -998,7 +1049,7 @@ final class LuaScripts {
      * (Reading the lines in one request and setting them in a second left a gap where such a change
      * was lost, or met a replacement computed for the lines before it.)
      */
-    static final String SET_DOCUMENT_LINES = """
+    static final String SET_DOCUMENT_LINES = SET_DIFFERING + """
             local buf, lines = tonumber((select(1, ...))), (select(2, ...))
             if not buf or not vim.api.nvim_buf_is_valid(buf) then
               return 'gone'
@@ -1007,27 +1058,7 @@ final class LuaScripts {
               lines = { '' } -- a buffer always has one line
             end
             local current = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-            -- The lines that differ: past the common first lines, before the common last ones.
-            local first = 1
-            while first <= #current and first <= #lines and current[first] == lines[first] do
-              first = first + 1
-            end
-            if first > #current and first > #lines then
-              return 'equal' -- nothing to set, no echo
-            end
-            local old_end, new_end = #current, #lines
-            while old_end >= first and new_end >= first and current[old_end] == lines[new_end] do
-              old_end, new_end = old_end - 1, new_end - 1
-            end
-            local chan = vim.g.neovim4eclipse_channel or 0 -- 0: every channel, Eclipse's among them
-            vim.rpcnotify(chan, 'eclipse_echo', buf, true)
-            local ok, err = pcall(vim.api.nvim_buf_set_lines, buf, first - 1, old_end, true,
-              vim.list_slice(lines, first, new_end))
-            vim.rpcnotify(chan, 'eclipse_echo', buf, false)
-            if not ok then
-              error(err, 0)
-            end
-            return 'changed'
+            return set_differing(buf, 0, current, lines) and 'changed' or 'equal' -- equal: nothing set, no echo
             """;
 
     /**

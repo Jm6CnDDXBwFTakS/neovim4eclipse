@@ -161,6 +161,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   notches back up did nothing. The last lines no longer stay hidden under the status line.
 - A click on the line of a collapsed method or other fold puts the caret on the letter you clicked, so `*`,
   `K` and `gd` act on that word. It went to the start of the line.
+- One Eclipse change in several places (*Rename*, *Format*, *Replace All*) keeps your marks and the jump list's
+  places on the lines in between. They were gone.
 
 ### Security
 

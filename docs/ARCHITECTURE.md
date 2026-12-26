@@ -96,7 +96,8 @@ in Eclipse's document after Esc.
 In **insert mode Eclipse inserts the characters itself** (no flicker, content assist and IME
 keep working); in replace mode (`R`) Neovim does. On `Esc` the document is pushed to Neovim (`BufferSynchronizer.pushDocumentToNeovim`)
 and *then* `<Esc>` is sent. A push replaces only the lines that differ (`LuaScripts.SET_LINES_MARKED`), so it adds no
-undo step when nothing changed and keeps the marks of untouched lines. A few keys (`p P x X s ~ . u <C-r>`) and every `:` command are followed by
+undo step when nothing changed and keeps the marks of untouched lines, also of those between two changed
+places (Eclipse's Rename; `LuaScripts.SET_DIFFERING`). A few keys (`p P x X s ~ . u <C-r>`) and every `:` command are followed by
 a full re-sync instead of trusting line events alone (`NvimKeys.isBufferMutating`).
 
 Changes **Eclipse makes by itself outside insert mode** (a format, a refactoring, Organize Imports,
