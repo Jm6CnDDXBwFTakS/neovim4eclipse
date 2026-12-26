@@ -96,10 +96,19 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
         assertFalse(exit.preShutdown(workbench, false), "Cancel keeps Eclipse open");
         assertEquals(1, texts.size(), texts.toString());
         assertTrue(texts.get(0).contains("wa.txt"), texts.get(0));
+        assertTrue(texts.get(0).contains(NeovimExit.TITLE), texts.get(0));
         assertTrue(exit.preShutdown(workbench, true), "a forced close is not held up");
         RestartNeovimHandler.askAndRestart(widget.getShell());
         assertEquals(2, texts.size(), texts.toString());
         assertTrue(texts.get(1).contains("wa.txt"), texts.get(1));
+        workbench.addWorkbenchListener(exit); // as installed: Eclipse's own restart calls it
+        try {
+            assertFalse(workbench.restart(), "Cancel keeps Eclipse running");
+        } finally {
+            workbench.removeWorkbenchListener(exit);
+        }
+        assertEquals(3, texts.size(), texts.toString());
+        assertTrue(texts.get(2).contains(NeovimExit.RESTART_TITLE), texts.get(2));
         assertSame(session, Activator.getDefault().currentSession(), "the same Neovim");
 
         ITextEditor front = (ITextEditor) page().getActiveEditor();
@@ -108,7 +117,7 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
         runCommandLine(widgetOf(front), "qa!");
         waitUntil("every editor closed", TIMEOUT_MS, () -> page().getEditorReferences().length == 0);
         assertTrue(exit.preShutdown(workbench, false), "nothing is left to ask about");
-        assertEquals(2, texts.size(), texts.toString());
+        assertEquals(3, texts.size(), texts.toString());
     }
 
     /** Neovim waits for the second key of a command, or is stuck: Eclipse says so, and can be closed all the same. */
@@ -137,7 +146,8 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
                 }
                 for (Shell shell : display.getShells()) {
                     // By title: the progress dialog of a slow answer is Eclipse's to close.
-                    if (shell.isVisible() && List.of(NeovimExit.TITLE, RestartNeovimHandler.TITLE).contains(shell.getText())) {
+                    if (shell.isVisible() && List.of(NeovimExit.TITLE, NeovimExit.RESTART_TITLE, RestartNeovimHandler.TITLE)
+                            .contains(shell.getText())) {
                         texts.add(UiTestSupport.textsOf(shell));
                         shell.close();
                     }

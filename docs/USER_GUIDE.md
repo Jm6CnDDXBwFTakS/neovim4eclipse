@@ -691,8 +691,8 @@ Eclipse's local history has no copy of it. Opened before it is written, its edit
 unsaved; if the file may have changed on disk meanwhile, it shows the file's text, a line says so,
 and `u` brings yours back. Until it is written, its change is in Neovim only, so nothing ends Neovim
 without a word about it: `:qa` is refused, *Restart Neovim* names the file in its question, and closing
-Eclipse asks, naming it (*Exit*, or *Cancel* and then `:wa`). Of more than eight files the questions name
-the first eight and count the others. `:wa` cannot write a file Neovim did not read (a pipe): `:qa!` drops
+Eclipse asks, naming it (*Exit*, or *Restart* for *File → Restart* and a workspace switch; or *Cancel* and then `:wa`). Of more than eight files the questions name
+the first eight and count the others; a very long name is shown without its middle. `:wa` cannot write a file Neovim did not read (a pipe): `:qa!` drops
 its change. If Neovim does not answer within two seconds
 (it waits for the second key of a command, say), the question says that this could not be checked. Neovim's
 "modified" flag follows Eclipse's unsaved-changes marker, so `:update` saves exactly what Eclipse would,

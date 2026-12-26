@@ -34,6 +34,14 @@ public record ChangedWithoutEditor(List<String> files, boolean answered) {
     /** How many files are named; of more, only how many. A {@code :cfdo} can go over hundreds. */
     static final int NAMED = 8;
 
+    /**
+     * The longest name shown whole, in characters; of a longer one the middle is left out. Eight names of
+     * the length a system allows (4,096) would push the buttons off the screen; most paths are far shorter.
+     */
+    static final int NAME_LENGTH = 160;
+    /** How much of a longer name's start is shown: the project's place. The end, with the file's name, gets the rest. */
+    private static final int NAME_START = 50;
+
     public ChangedWithoutEditor {
         files = List.copyOf(files);
     }
@@ -71,10 +79,19 @@ public record ChangedWithoutEditor(List<String> files, boolean answered) {
     }
 
     /**
-     * A name on one line, as it reads: a cloned repository's file may have a line break in its name, or a
-     * character that turns the text after it around, and look like another file or like the dialog's words.
+     * A name on one line, as it reads, and not too long: a cloned repository's file may have a line break in
+     * its name, a character that turns the text after it around, or hundreds of spaces, and look like another
+     * file or like the dialog's words. Several spaces are shown as one, and a long name without its middle:
+     * {@code /ws/app/src/main/java/com/...long/way/down/Name.java} (with a real ellipsis).
      */
     private static String shown(String name) {
-        return name.replaceAll("[\\p{Cc}\\p{Cf}\\x{2028}\\x{2029}]", "?");
+        String line = name.replaceAll("[\\p{Cc}\\p{Cf}\\x{2028}\\x{2029}]", "?").replaceAll("\\p{Z}{2,}", " ");
+        int length = line.codePointCount(0, line.length()); // code points: a cut never halves a character
+        if (length <= NAME_LENGTH) {
+            return line;
+        }
+        int end = NAME_LENGTH - NAME_START - 1; // 1: the ellipsis
+        return line.substring(0, line.offsetByCodePoints(0, NAME_START)) + '\u2026'
+                + line.substring(line.offsetByCodePoints(0, length - end));
     }
 }

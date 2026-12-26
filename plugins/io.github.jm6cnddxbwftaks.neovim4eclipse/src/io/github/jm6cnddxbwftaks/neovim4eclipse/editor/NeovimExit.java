@@ -36,17 +36,18 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage;
  * {@link #TIMEOUT}, so a stuck Neovim never keeps Eclipse from closing: the user is told that it could not
  * be checked, and decides.
  *
+ * <p><em>File &gt; Restart</em> and a workspace switch come here too, and the question then says
+ * <em>Restart</em> ({@link #restarts}).
+ *
  * <p>Not asked when Eclipse must close ({@code forced}: nothing can keep it open), nor when no Neovim runs.
  */
 public final class NeovimExit implements IWorkbenchListener {
 
     private static final Logger LOG = Logger.getLogger(NeovimExit.class.getName());
 
-    /** The question's title (also what a test looks for). */
+    /** The question's titles (also what a test looks for). */
     static final String TITLE = "Exit Eclipse";
-
-    /** The question, before the point that names the files. */
-    static final HeadedMessage QUESTION = new HeadedMessage("Exit Eclipse, and end Neovim?", List.of(), "");
+    static final String RESTART_TITLE = "Restart Eclipse";
 
     /** The longest Neovim is waited for. It answers in milliseconds unless it is busy or waits for a key. */
     static final Duration TIMEOUT = Duration.ofSeconds(2);
@@ -100,12 +101,28 @@ public final class NeovimExit implements IWorkbenchListener {
                 return true;
             }
             IWorkbenchWindow window = workbench.getActiveWorkbenchWindow();
+            boolean restart = restarts();
+            String title = restart ? RESTART_TITLE : TITLE;
+            HeadedMessage question = new HeadedMessage(title + ", and end Neovim?", List.of(), "");
             // Cancel is the default button: Enter does not lose the changes.
-            return new HeadedMessageDialog(window == null ? null : window.getShell(), TITLE, MessageDialog.WARNING,
-                    changed.in(QUESTION), 1, "&Exit", "Cancel").open() == 0;
+            return new HeadedMessageDialog(window == null ? null : window.getShell(), title, MessageDialog.WARNING,
+                    changed.in(question), 1, restart ? "&Restart" : "&Exit", "Cancel").open() == 0;
         } finally {
             asking = false;
         }
+    }
+
+    /**
+     * Whether Eclipse closes to start again. It does not tell a listener, and has no method to ask, but it
+     * calls the listeners from inside {@link IWorkbench#restart()} (or {@code restart(boolean)}), which
+     * <em>File &gt; Restart</em>, a workspace switch and an update all go through; an exit goes through
+     * {@code close()}. So the calls this one came through say it. Only words depend on the answer: should a
+     * later Eclipse restart another way, the question says <em>Exit</em>.
+     */
+    private static boolean restarts() {
+        return StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
+                .walk(calls -> calls.anyMatch(call -> call.getMethodName().equals("restart")
+                        && IWorkbench.class.isAssignableFrom(call.getDeclaringClass())));
     }
 
     @Override

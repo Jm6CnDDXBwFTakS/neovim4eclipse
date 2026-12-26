@@ -61,4 +61,24 @@ class ChangedWithoutEditorTest {
         String text = textOf(new ChangedWithoutEditor(List.of("/ws/a\nNothing is lost.txt", "/ws/\u202Etxt.exe"), true));
         assertTrue(text.endsWith("\n/ws/a?Nothing is lost.txt\n/ws/?txt.exe"), text);
     }
+
+    /** Spaces that fill a line would put the rest of the name where the dialog's own words are. */
+    @Test
+    void severalSpacesAreShownAsOne() {
+        String text = textOf(new ChangedWithoutEditor(
+                List.of("/ws/a" + " ".repeat(300) + "b c.txt", "/ws/a\u00a0\u3000\u00a0b.txt"), true));
+        assertTrue(text.endsWith("\n/ws/a b c.txt\n/ws/a b.txt"), text);
+    }
+
+    /** The start says which project, the end which file. The clef is one character, two in a Java string. */
+    @Test
+    void aLongNameLosesItsMiddle() {
+        String clef = "\uD834\uDD1E";
+        String whole = "/ws/" + clef.repeat(ChangedWithoutEditor.NAME_LENGTH - "/ws/Name.java".length()) + "Name.java";
+        String longer = whole.replace("Name.java", clef + "Name.java");
+        String[] shown = textOf(new ChangedWithoutEditor(List.of(whole, longer), true)).split("\n");
+        assertEquals(whole, shown[1]);
+        assertEquals(ChangedWithoutEditor.NAME_LENGTH, shown[2].codePointCount(0, shown[2].length()));
+        assertTrue(shown[2].matches("/ws/(" + clef + ")+\u2026(" + clef + ")+Name\\.java"), shown[2]);
+    }
 }

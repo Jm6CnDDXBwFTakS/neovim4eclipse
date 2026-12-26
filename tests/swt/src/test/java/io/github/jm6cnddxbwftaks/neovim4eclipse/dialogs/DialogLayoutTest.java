@@ -12,12 +12,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.widgets.Display;
 import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.LayoutCheck;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ChangedWithoutEditor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GetNeovimText;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HeadedMessage;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimPlatform;
@@ -80,6 +82,18 @@ class DialogLayoutTest {
         fits("Old preference note, a Windows path with a space", MessageDialog.INFORMATION,
                 OldNeovimProgram.message("C:\\Program Files\\Neovim\\bin\\nvim.exe", "", true).orElseThrow(),
                 OldNeovimProgram.BUTTONS);
+    }
+
+    /**
+     * Names as long as a system allows (4,096 characters), as many as the question names: shown whole, they
+     * pushed the buttons off the screen. The question is worded by {@code editor/NeovimExit}.
+     */
+    @Test
+    void theQuestionAboutChangedFilesFitsWithTheLongestNames() {
+        List<String> names = IntStream.range(0, 20).mapToObj(i -> "/ws/" + ("d".repeat(250) + "/").repeat(16) + i).toList();
+        HeadedMessage question = new HeadedMessage("Exit Eclipse, and end Neovim?", List.of(), "");
+        fits("Exit Eclipse", MessageDialog.WARNING, new ChangedWithoutEditor(names, true).in(question),
+                List.of("Exit", "Cancel"));
     }
 
     /** Opens the dialog as the plug-in does, at its own size, and asserts that it fits. */
