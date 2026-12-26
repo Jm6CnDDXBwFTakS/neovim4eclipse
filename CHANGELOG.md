@@ -179,6 +179,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   another editor on that file alone. If another program had made the file in the meantime and you opened it from
   the project too, the second editor lost its document, and saving it failed. The first editor's text also no
   longer comes back at a later `:e new.txt`, after the file was deleted.
+- A *Save As* that failed, for a character the file's encoding does not have, say, no longer leaves that text
+  behind. The file it was to replace opened with it, not with its own, until Eclipse was restarted.
 
 ### Security
 

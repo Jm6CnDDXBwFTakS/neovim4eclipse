@@ -11,6 +11,9 @@ import java.util.logging.Logger;
 import org.eclipse.core.filebuffers.FileBuffers;
 import org.eclipse.core.filebuffers.IFileBuffer;
 import org.eclipse.core.filebuffers.IFileBufferListener;
+import org.eclipse.core.filebuffers.ITextFileBufferManager;
+import org.eclipse.core.filebuffers.LocationKind;
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IEditorReference;
@@ -37,8 +40,14 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SaveAsFrames;
  * </pre>
  * So this one place covers them all, and it looks at the files after the dialog and the write, not before:
  * another program may make or delete one while the dialog is open. Not {@code bufferCreated}: there is no new
- * buffer when another kind of editor has the new name open, or when Eclipse kept it from a save that failed
- * (a character the file's encoding does not have).
+ * buffer when another kind of editor has the new name open.
+ *
+ * <p><b>A save that fails.</b> Eclipse connects a buffer for the new file, writes it and disconnects it, but not
+ * when the write throws: a character the file's encoding does not have, a full disk. The buffer then stays until
+ * Eclipse exits, with the text that could not be saved. The file opened later shows that text, not its own;
+ * {@code :saveas} to it is refused (E139); and a second try beside another editor on the name shows "Resource ...
+ * does not exist". So the buffer made for the write is disconnected here when the write failed, as
+ * {@link OtherFileWrites} does for {@code :w} and {@code :saveas}.
  *
  * <p>Not covered: a Save As under the file's own name, without unsaved changes, for a file two open projects
  * contain (a module inside its parent project). Nothing is written then.
@@ -58,6 +67,9 @@ final class SaveAsBuffers implements IFileBufferListener {
     /** Whether {@link #releaseOnceSaved} is queued. */
     private boolean queued;
 
+    /** The buffer Eclipse made for the write of the Save As running now, or {@code null}. */
+    private IFileBuffer madeForTheWrite;
+
     private SaveAsBuffers() {
     }
 
@@ -69,9 +81,10 @@ final class SaveAsBuffers implements IFileBufferListener {
     /** Also called for every ordinary save, on any thread. */
     @Override
     public void dirtyStateChanged(IFileBuffer written, boolean isDirty) {
-        if (isDirty || !SwtUiExecutor.INSTANCE.isUiThread() || !SaveAsFrames.onStack()) { // this thread's stack
+        if (isDirty || !inSaveAs()) {
             return;
         }
+        madeForTheWrite = null;
         // Those of an earlier Save As in the same go (Save All) tell what was true then: the files may have
         // come or gone since, in the next one's dialog.
         release();
@@ -91,6 +104,47 @@ final class SaveAsBuffers implements IFileBufferListener {
                     }
                 }
             }
+        }
+    }
+
+    /** Whether this thread is the UI thread, and in a Save As. */
+    private static boolean inSaveAs() {
+        return SwtUiExecutor.INSTANCE.isUiThread() && SaveAsFrames.onStack();
+    }
+
+    /** Also called for every file that opens, on any thread. */
+    @Override
+    public void bufferCreated(IFileBuffer buffer) {
+        if (inSaveAs()) {
+            madeForTheWrite = buffer;
+            // Forgotten once events are handled again, so before the next write. It must be: the next buffer made
+            // in this Save As is the one the editor is given, and a later save of it that fails (the file was
+            // deleted, so Save is a Save As again) would otherwise take that editor's document.
+            SwtUiExecutor.INSTANCE.asyncExec(() -> madeForTheWrite = null);
+        }
+    }
+
+    /** A write failed; see the class comment. Only a buffer made for it goes: one that was there is an editor's. */
+    @Override
+    public void stateChangeFailed(IFileBuffer failed) {
+        if (inSaveAs() && failed == madeForTheWrite) {
+            // Not at once: Eclipse is still in the write, which throws right after this.
+            SwtUiExecutor.INSTANCE.asyncExec(() -> safely(() -> disconnect(failed)));
+        }
+    }
+
+    /** Takes back one use of {@code buffer}, if it is still there: under its path, or its file store (outside the workspace). */
+    private static void disconnect(IFileBuffer buffer) {
+        ITextFileBufferManager manager = FileBuffers.getTextFileBufferManager();
+        IPath location = buffer.getLocation();
+        try {
+            if (location != null && manager.getFileBuffer(location, LocationKind.LOCATION) == buffer) {
+                manager.disconnect(location, LocationKind.LOCATION, null); // its key as it is, a workspace path too
+            } else if (manager.getFileStoreFileBuffer(buffer.getFileStore()) == buffer) {
+                manager.disconnectFileStore(buffer.getFileStore(), null);
+            }
+        } catch (CoreException e) {
+            LOG.log(Level.FINE, "Could not release the file buffer of a failed Save As, " + location, e);
         }
     }
 
@@ -126,9 +180,6 @@ final class SaveAsBuffers implements IFileBufferListener {
     // The rest of the listener: nothing to do.
 
     @Override
-    public void bufferCreated(IFileBuffer buffer) { }
-
-    @Override
     public void bufferDisposed(IFileBuffer buffer) { }
 
     @Override
@@ -148,7 +199,4 @@ final class SaveAsBuffers implements IFileBufferListener {
 
     @Override
     public void underlyingFileDeleted(IFileBuffer buffer) { }
-
-    @Override
-    public void stateChangeFailed(IFileBuffer buffer) { }
 }

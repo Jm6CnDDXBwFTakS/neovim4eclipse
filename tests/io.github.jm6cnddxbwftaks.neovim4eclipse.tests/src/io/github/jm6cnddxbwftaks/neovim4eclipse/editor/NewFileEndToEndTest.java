@@ -35,9 +35,11 @@ import org.eclipse.core.commands.NotEnabledException;
 import org.eclipse.core.filebuffers.FileBuffers;
 import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.filesystem.EFS;
+import org.eclipse.core.filesystem.IFileStore;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.IStatus;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.IEditorPart;
@@ -466,43 +468,108 @@ class NewFileEndToEndTest extends EndToEndTestBase {
 
     /**
      * Save As onto a file whose buffer is there already, so that Eclipse makes none: another kind of editor
-     * has it open (here the test itself uses the buffer), or a save that failed left it.
+     * has it open (here the test itself uses the buffer).
      */
     @Test
     void saveAsOntoAFileWithABufferLeavesTheProjectsEditorItsText() throws Exception {
-        project.setDefaultCharset("ISO-8859-1", null);
-        for (boolean failedBefore : new boolean[] {false, true}) {
-            String name = failedBefore ? "has2.saveas" : "has1.saveas";
-            ITextEditor first = newFileInSaveAsEditor(name);
-            ITextEditor projects = openMadeByAnotherProgram(name);
-            IFile target = project.getFile("target-" + name);
-            TestSaveAsEditor.target = target;
-            if (failedBefore) {
-                documentOf(first).set("\u20ac"); // ISO-8859-1 has no euro sign
-                try {
-                    first.doSaveAs();
-                    fail("saved a character the encoding does not have");
-                } catch (IllegalStateException expected) {
-                    // Eclipse keeps the target's buffer
-                }
-                settle();
-                documentOf(first).set("mine");
-            } else {
-                target.create(new ByteArrayInputStream("old".getBytes(StandardCharsets.UTF_8)), true, null);
-                FileBuffers.getTextFileBufferManager().connect(target.getFullPath(), LocationKind.IFILE, null);
-            }
-            assertNotNull(FileBuffers.getTextFileBufferManager().getTextFileBuffer(target.getFullPath(),
-                    LocationKind.IFILE), "a buffer before the Save As");
+        ITextEditor first = newFileInSaveAsEditor("has.saveas");
+        ITextEditor projects = openMadeByAnotherProgram("has.saveas");
+        IFile target = project.getFile("target.saveas");
+        TestSaveAsEditor.target = target;
+        target.create(new ByteArrayInputStream("old".getBytes(StandardCharsets.UTF_8)), true, null);
+        FileBuffers.getTextFileBufferManager().connect(target.getFullPath(), LocationKind.IFILE, null);
+        try {
             first.doSaveAs();
 
-            assertEquals("mine", fileText("target-" + name));
+            assertEquals("mine", fileText("target.saveas"));
             assertNotNull(documentOf(projects), "the other editor's document");
             assertEquals("theirs\n", documentOf(projects).get());
-            waitForNoFileBuffer(name, "the new file's own text");
+            waitForNoFileBuffer("has.saveas", "the new file's own text");
             closeAll();
             settle();
+        } finally {
             FileBuffers.getTextFileBufferManager().disconnect(target.getFullPath(), LocationKind.IFILE, null);
         }
+    }
+
+    /**
+     * A Save As that fails leaves nothing behind: the file it was to replace opens with its own text. And a
+     * second try works, beside an editor on the name too: the saved editor shows the text, not "Resource ...
+     * does not exist".
+     */
+    @Test
+    void aFailedSaveAsLeavesNoTextBehindAndCanBeTriedAgain() throws Exception {
+        project.setDefaultCharset("ISO-8859-1", null);
+        ITextEditor saved = newFileInSaveAsEditor("fails.saveas");
+        newFileInSaveAsEditor("fails2.saveas"); // the other editor on the name of the second try
+        IFile there = project.getFile("there.saveas");
+        there.create(new ByteArrayInputStream("theirs".getBytes(StandardCharsets.UTF_8)), true, null);
+        documentOf(saved).set("\u20ac"); // ISO-8859-1 has no euro sign
+        for (IFile target : List.of(there, project.getFile("fails2.saveas"))) {
+            TestSaveAsEditor.target = target;
+            expectSaveAsFails(saved);
+            waitUntil("the buffer made for the write to be released", TIMEOUT_MS, () -> FileBuffers
+                    .getTextFileBufferManager().getFileBuffer(target.getFullPath(), LocationKind.IFILE) == null);
+        }
+        ITextEditor theirs = (ITextEditor) IDE.openEditor(page(), there);
+        assertEquals("theirs", documentOf(theirs).get());
+        assertFalse(theirs.isDirty(), "the file as it is on disk");
+
+        documentOf(saved).set("text");
+        saved.doSaveAs();
+        settle();
+        assertEquals("text", fileText("fails2.saveas"));
+        IStatus status = ((IDocumentProviderExtension) saved.getDocumentProvider()).getStatus(saved.getEditorInput());
+        assertTrue(status.isOK(), status.toString());
+        closeAll();
+    }
+
+    /** The same for the second new file of a <i>Save All</i>, with no event handled since the first was saved. */
+    @Test
+    void aFailedSecondSaveAsInOneGoLeavesNoTextBehind() throws Exception {
+        project.setDefaultCharset("ISO-8859-1", null);
+        ITextEditor first = newFileInSaveAsEditor("all1.saveas");
+        ITextEditor second = newFileInSaveAsEditor("all2.saveas");
+        documentOf(second).set("\u20ac"); // ISO-8859-1 has no euro sign
+        settle();
+        IFile target = project.getFile("all2.saveas");
+        TestSaveAsEditor.target = project.getFile("all1.saveas");
+        first.doSaveAs();
+        TestSaveAsEditor.target = target;
+        expectSaveAsFails(second);
+
+        waitUntil("the buffer made for the write to be released", TIMEOUT_MS, () -> FileBuffers
+                .getTextFileBufferManager().getFileBuffer(target.getFullPath(), LocationKind.IFILE) == null);
+        assertEquals("mine", documentOf(first).get());
+        assertEquals("\u20ac", documentOf(second).get());
+        closeAll();
+    }
+
+    /** The same for a file outside the workspace, whose buffer Eclipse keeps under its file store. */
+    @Test
+    void aFailedSaveAsOutsideTheWorkspaceLeavesNoTextBehind(@TempDir Path outside) throws Exception {
+        ITextEditor saved = newFileInSaveAsEditor("out.saveas");
+        IFileStore target = EFS.getLocalFileSystem().getStore(Files.writeString(outside.resolve("a-file"), "")
+                .resolve("out.txt").toUri());
+        TestSaveAsEditor.input = new FileStoreEditorInput(target); // a file is no folder: the write fails
+        try {
+            expectSaveAsFails(saved);
+        } finally {
+            TestSaveAsEditor.input = null;
+        }
+        waitUntil("the buffer made for the write to be released", TIMEOUT_MS,
+                () -> FileBuffers.getTextFileBufferManager().getFileStoreFileBuffer(target) == null);
+        assertEquals("mine", documentOf(saved).get());
+        closeAll();
+    }
+
+    private static void expectSaveAsFails(ITextEditor saved) {
+        try {
+            saved.doSaveAs();
+        } catch (IllegalStateException expected) {
+            return; // TestSaveAsEditor's, where Eclipse's own editor shows a message
+        }
+        fail("the Save As did not fail");
     }
 
     /**
