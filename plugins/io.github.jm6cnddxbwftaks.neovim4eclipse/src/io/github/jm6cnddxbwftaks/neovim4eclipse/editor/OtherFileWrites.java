@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 import org.eclipse.core.filebuffers.FileBuffers;
 import org.eclipse.core.filebuffers.ITextFileBuffer;
 import org.eclipse.core.filebuffers.ITextFileBufferManager;
+import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.filesystem.IFileStore;
 import org.eclipse.core.resources.IFile;
@@ -209,11 +210,17 @@ final class OtherFileWrites {
             if (created && !throughLink && place.exists()) {
                 return DocumentWrite.Result.failed(NewFiles.FILE_EXISTS); // made while this waited
             }
+            if (openBufferOf(place) != null) {
+                return DocumentWrite.Result.failed(loadedElsewhere(name)); // opened while this waited
+            }
             input = workspaceFile != null ? new FileEditorInput(workspaceFile)
                     : new FileStoreEditorInput(EFS.getLocalFileSystem().getStore(target.toUri()));
             provider.aboutToChange(input);
             try {
                 provider.saveDocument(new NullProgressMonitor(), input, document, true);
+            } catch (Exception e) {
+                releaseBufferOfAFailedSave(target, workspaceFile);
+                throw e;
             } finally {
                 provider.changed(input);
             }
@@ -432,6 +439,31 @@ final class OtherFileWrites {
     /** Vim's refusal of a write over a file another buffer has, with {@code !} too. */
     private static String loadedElsewhere(String name) {
         return "E139: File is loaded in another buffer (an Eclipse editor has \"" + name + "\" open)";
+    }
+
+    /**
+     * Releases the file buffer Eclipse keeps connected for {@code target} when a save under a new name
+     * fails: {@code TextFileDocumentProvider.createFileFromDocument} (and {@code createFileStoreFromDocument})
+     * connects a buffer, writes it and disconnects it, but not when the write throws. Left connected,
+     * {@link #openBufferOf} finds it at every later try, and {@code :w notes.txt} is refused with E139 until
+     * Eclipse exits. Example: the text has an arrow, the project is ISO-8859-1; the write fails, the arrow
+     * is removed, {@code :w notes.txt} again.
+     *
+     * <p>Safe because {@link #saveAs} saves only when no buffer is open on {@code target}, asked right before:
+     * one that is there after the failure is the one the failed save connected, and nobody else's.
+     */
+    private static void releaseBufferOfAFailedSave(Path target, IFile workspaceFile) {
+        ITextFileBufferManager manager = FileBuffers.getTextFileBufferManager();
+        try {
+            // Both do nothing when there is no such buffer (the save failed before connecting one).
+            if (workspaceFile != null) {
+                manager.disconnect(workspaceFile.getFullPath(), LocationKind.IFILE, null);
+            } else {
+                manager.disconnectFileStore(EFS.getLocalFileSystem().getStore(target.toUri()), null);
+            }
+        } catch (CoreException e) {
+            LOG.log(Level.FINE, "Could not release the file buffer of " + target, e);
+        }
     }
 
     private static IDocument documentOf(ITextEditor editor) {

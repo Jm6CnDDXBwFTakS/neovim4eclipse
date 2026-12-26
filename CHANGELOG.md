@@ -168,6 +168,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - A text Eclipse only shows (an old revision from a file's history, the source of a class in a library) can no longer
   be changed from Neovim: `dd` answers E21, as Vim does for its help pages. The line went from the view, and
   `:w` said "written" though nothing was stored. `:w` now says that there is no file, and `:w name` writes a copy.
+- `:w notes.txt` in an untitled editor can be tried again after it failed (a letter the project's encoding does
+  not have, for example). Every later try answered E139, "File is loaded in another buffer", until Eclipse exited.
 
 ### Security
 

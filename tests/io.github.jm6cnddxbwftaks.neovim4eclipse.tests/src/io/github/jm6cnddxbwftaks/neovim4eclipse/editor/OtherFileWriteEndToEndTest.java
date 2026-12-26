@@ -693,6 +693,41 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A {@code :w name} in an untitled editor that fails (a character the project's encoding has not)
+     * does not leave the name taken: Eclipse keeps its file buffer connected when the save throws,
+     * which looked like an editor that has the file open (E139) until Eclipse was restarted.
+     */
+    @Test
+    void aNameWhoseWriteFailedCanBeWrittenAgain() throws Exception {
+        project.setDefaultCharset("ISO-8859-1", null);
+        ITextEditor untitled = openUntitledFile();
+        runCommandLine(widgetOf(untitled), "call setline(1, 'a \u2192 b')");
+        expectText(untitled, "a \u2192 b");
+        runCommandLine(widgetOf(untitled), "w notes.txt");
+        waitUntil("the refusal", TIMEOUT_MS, () -> errmsg().contains("E212"), () -> ": " + errmsg());
+        assertFalse(Files.exists(project.getLocation().toPath().resolve("notes.txt")));
+
+        runCommandLine(widgetOf(untitled), "call setline(1, 'a b')");
+        expectText(untitled, "a b");
+        runCommandLine(widgetOf(untitled), "w notes.txt");
+        waitUntil("the file", TIMEOUT_MS, () -> "notes.txt".equals(untitled.getTitle()), () -> ": " + errmsg());
+        assertEquals("a b", fileText("notes.txt"));
+    }
+
+    /** {@code :w! name} in an untitled editor, over a file Eclipse has not seen yet. */
+    @Test
+    void anUntitledEditorIsSavedOverAFileMadeOutsideEclipse() throws Exception {
+        Path made = project.getLocation().toPath().resolve("made.txt");
+        Files.writeString(made, "from the shell\n");
+        ITextEditor untitled = openUntitledFile();
+        runCommandLine(widgetOf(untitled), "call setline(1, 'mine')");
+        expectText(untitled, "mine");
+        runCommandLine(widgetOf(untitled), "w! made.txt");
+        waitUntil("the save", TIMEOUT_MS, () -> "made.txt".equals(untitled.getTitle()), () -> ": " + errmsg());
+        assertEquals("mine", Files.readString(made));
+    }
+
+    /**
      * An untitled document shown in two editors (Window › Editor › Clone) gets a copy: a save as could
      * move only one editor. Before, the file was written and then an error said the editor could not
      * move.
