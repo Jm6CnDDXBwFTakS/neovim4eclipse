@@ -229,7 +229,10 @@ wrote nothing, and `:w` said "written". A dangling link is missing too. If the f
 editor as `Ctrl+S` would, with one exception (`EclipseFileCommands.saveOwn`): when another program changed the file
 since Eclipse read it, Eclipse's save of an unchanged editor again writes nothing, so the editor is marked as changed
 first. `:w` then brings Eclipse's question (*Update Conflict*), as for a changed editor and as Vim asks, and `:w!`
-writes without one. If the file is missing, `NewFiles.save`:
+writes without one. On macOS, Eclipse's native file library keeps a file's time in whole seconds, and Eclipse tells
+a change on disk by that time alone, so a change another program makes within the same second as Eclipse's last write
+or refresh of the file is not seen: `:w` of an unchanged editor then says "written" and leaves the other program's
+text, as Eclipse's own `Ctrl+S` does. If the file is missing, `NewFiles.save`:
 
 1. **Folder check, first:** if the parent folder is missing, then without `++p` show the E212
    message and stop. This comes before the save, because saving through the provider creates
