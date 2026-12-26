@@ -150,7 +150,7 @@ public final class MsgpackNeovimApi implements NeovimApi {
     @Override
     public CompletableFuture<Void> bufGetLines(Handle buffer, int start, int end, boolean strict,
             Consumer<List<String>> read) {
-        // Not a stage of the request's future: such a stage may run before "read" has.
+        // A future of its own: the request's completes also when "read" throws.
         CompletableFuture<Void> handled = new CompletableFuture<>();
         rpc.request(answer -> {
             try {

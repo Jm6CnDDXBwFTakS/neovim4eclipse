@@ -89,7 +89,7 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
      * written (so even an instant answer finds it) and removed when its future completes in any way:
      * answered, failed, or cancelled by a caller who stopped waiting.
      */
-    private final Map<Long, CompletableFuture<Object>> pending = new ConcurrentHashMap<>();
+    private final Map<Long, Pending> pending = new ConcurrentHashMap<>();
     /** msgids are unsigned 32-bit numbers in msgpack-rpc; they wrap around after 2^32 requests. */
     private final AtomicLong nextId = new AtomicLong();
     /** Set by {@link #closing()}: the end of the input is expected from now on. */
@@ -160,8 +160,12 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
      * <p>Not the same as {@code thenRun} on the returned future: that is added after the request is
      * sent, so the answer, and more messages after it, may have been handled by then.
      *
+     * <p>The returned future completes after {@code answered} has run, so who waited for it sees what
+     * {@code answered} did. Example: a document's first lines mark its buffer loaded there, and the
+     * caller, once the call is over, sets {@code 'modified'} in loaded buffers only.
+     *
      * @param answered must not ask Neovim something and wait for it (this thread would read the answer),
-     *                 nor throw. Not run when the request fails (Neovim refused it, the
+     *                 nor throw (that is logged, and the future completes all the same). Not run when the request fails (Neovim refused it, the
      *                 connection closed) or is cancelled: Neovim then did not do what was asked, and the
      *                 caller learns that from the future. Example: lines refused with {@code E565} are
      *                 not in the buffer, so a line event right behind the refusal is still of the lines
@@ -171,14 +175,13 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
     public CompletableFuture<Object> request(Consumer<Object> answered, String method, Object... params) {
         long id = nextId.getAndIncrement() & 0xFFFF_FFFFL;
         CompletableFuture<Object> answer = new CompletableFuture<>();
-        answer.thenAccept(answered); // added before the write: no answer can be earlier
         if (closed) {
             answer.completeExceptionally(closedException(method));
             return answer;
         }
         // Not the future whenComplete returns: callers get and may cancel the original one.
-        pending.put(id, answer);
-        answer.whenComplete((result, failure) -> pending.remove(id, answer));
+        pending.put(id, new Pending(answer, answered)); // before the write: no answer can be earlier
+        answer.whenComplete((result, failure) -> pending.remove(id));
         byte[] message;
         try {
             message = encode(List.of(REQUEST, id, method, Arrays.asList(params)));
@@ -346,13 +349,20 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
     }
 
     private void onResponse(long id, Object error, Object result) {
-        CompletableFuture<Object> answer = pending.remove(id);
-        if (answer == null) {
+        Pending request = pending.remove(id);
+        if (request == null) {
             LOG.fine(() -> "Response " + id + " came after its caller stopped waiting; dropped");
         } else if (error != null) {
-            answer.completeExceptionally(NeovimErrorException.fromResponse(error));
+            request.answer.completeExceptionally(NeovimErrorException.fromResponse(error));
         } else {
-            answer.complete(result);
+            try {
+                request.answered.accept(result);
+            } catch (RuntimeException | Error e) {
+                handlerFailures.log("What was to run at the answer to request " + id + " failed", e);
+            }
+            // After it, and not as a stage of this future: completing a future wakes who waits for it
+            // before its stages have run.
+            request.answer.complete(result);
         }
     }
 
@@ -407,11 +417,15 @@ public final class RpcChannel implements RpcRequests, AutoCloseable {
         return raw instanceof List<?> list ? list : raw == null ? List.of() : List.of(raw);
     }
 
+    /** A request without its answer yet: the caller's future, and what runs at the answer's place, before it completes. */
+    private record Pending(CompletableFuture<Object> answer, Consumer<Object> answered) {
+    }
+
     // ---- the end ----
 
     private void failPending() {
-        for (CompletableFuture<Object> answer : new ArrayList<>(pending.values())) {
-            answer.completeExceptionally(new NeovimConnectionClosedException("Neovim connection closed"));
+        for (Pending request : new ArrayList<>(pending.values())) {
+            request.answer.completeExceptionally(new NeovimConnectionClosedException("Neovim connection closed"));
         }
     }
 

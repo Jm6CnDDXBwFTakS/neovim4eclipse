@@ -182,6 +182,35 @@ class RpcChannelTest {
         assertEquals(List.of("notification before []", "answered result", "notification after []"), List.copyOf(heard));
     }
 
+    /**
+     * Who waits for the answer sees what ran at its place. Completing the future first woke the waiting
+     * thread before that had run: now and then a document's first load ended with its buffer not yet
+     * marked loaded, and Neovim then took its unsaved changes for saved.
+     */
+    @Test
+    void theFutureCompletesAfterWhatRunsAtTheAnswer() throws Exception {
+        CompletableFuture<CompletableFuture<Object>> request = new CompletableFuture<>();
+        CompletableFuture<Boolean> doneAlready = new CompletableFuture<>();
+        request.complete(channel.request(value -> doneAlready.complete(request.join().isDone()), "nvim_exec_lua"));
+        receive();
+        send(1, 0, null, "result");
+        assertEquals("result", result(request.join()));
+        assertFalse(doneAlready.get(TestWait.millis(), TimeUnit.MILLISECONDS), "who waits is not woken yet");
+    }
+
+    @Test
+    void aFailureOfWhatRunsAtTheAnswerIsLoggedAndTheFutureCompletes() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(RpcChannel.class)) {
+            CompletableFuture<Object> answer = channel.request(value -> {
+                throw new IllegalStateException("bug");
+            }, "nvim_exec_lua");
+            receive();
+            send(1, 0, null, "result");
+            assertEquals("result", result(answer));
+            log.assertLogged(Level.WARNING, "What was to run at the answer");
+        }
+    }
+
     /** A refused write is not in the buffer, so what waits for it must not take it as written. */
     @Test
     void whatRunsAtAnAnswerDoesNotRunWhenTheRequestFails() throws Exception {
