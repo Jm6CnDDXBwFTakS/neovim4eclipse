@@ -50,9 +50,11 @@ import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.commands.ICommandService;
+import org.eclipse.ui.editors.text.TextFileDocumentProvider;
 import org.eclipse.ui.handlers.IHandlerService;
 import org.eclipse.ui.ide.FileStoreEditorInput;
 import org.eclipse.ui.ide.IDE;
+import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.IDocumentProviderExtension;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.Test;
@@ -494,6 +496,66 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         } finally {
             FileBuffers.getTextFileBufferManager().disconnect(target.getFullPath(), LocationKind.IFILE, null);
         }
+    }
+
+    /**
+     * Save As over a file that another kind of editor has open and changed (here a document provider of the
+     * test's own), under the new file's own name: that editor keeps its document. The file is derived, so
+     * Eclipse gives its buffer a warning at the first change, which must not pass for "made only for the write".
+     */
+    @Test
+    void saveAsOverADerivedFileLeavesAnotherEditorItsText() throws Exception {
+        String name = "derived.saveas";
+        ITextEditor first = newFileInSaveAsEditor(name);
+        IFile file = project.getFile(name);
+        Files.writeString(file.getLocation().toPath(), "theirs");
+        file.refreshLocal(IResource.DEPTH_ZERO, null);
+        file.setDerived(true, null);
+        var manager = FileBuffers.getTextFileBufferManager();
+        var provider = new TextFileDocumentProvider();
+        var input = new FileEditorInput(file);
+        provider.connect(input);
+        try {
+            provider.validateState(input, null);
+            provider.getDocument(input).set("unsaved");
+            IFileBuffer theirs = manager.getFileBuffer(file.getFullPath(), LocationKind.IFILE);
+            assertFalse(theirs.getStatus().isOK(), "the warning");
+            TestSaveAsEditor.target = file;
+            first.doSaveAs();
+            waitForNoFileBuffer(name, "the new file's own text");
+
+            assertSame(theirs, manager.getFileBuffer(file.getFullPath(), LocationKind.IFILE));
+            closeAll();
+            settle();
+            assertSame(theirs, manager.getFileBuffer(file.getFullPath(), LocationKind.IFILE));
+        } finally {
+            provider.disconnect(input);
+        }
+        assertNull(manager.getFileBuffer(file.getFullPath(), LocationKind.IFILE), "no use is left");
+    }
+
+    /**
+     * The project's editor saved under its own name, and the new file's editor closed with no event handled in
+     * between: the written buffer has one use, and it is the project's editor's, not the write's.
+     */
+    @Test
+    void saveAsUnderItsOwnNameAndACloseInOneGoLeaveTheProjectsEditorItsText() throws Exception {
+        String name = "own.saveas";
+        ITextEditor first = newFileInSaveAsEditor(name);
+        ITextEditor projects = openMadeByAnotherProgram(name);
+        documentOf(projects).set("changed");
+        settle();
+        TestSaveAsEditor.target = project.getFile(name);
+        projects.doSaveAs();
+        page().closeEditor(first, false);
+
+        assertNotNull(documentOf(projects), "the other editor's document");
+        assertEquals("changed", documentOf(projects).get());
+        assertEquals("changed", fileText(name));
+        waitForNoFileBuffer(name, "the new file's own text");
+        closeAll();
+        settle();
+        assertNoFileBuffer(name, projects);
     }
 
     /**

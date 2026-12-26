@@ -16,12 +16,13 @@ import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
-import org.eclipse.core.runtime.IStatus;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.editors.text.ILocationProvider;
 import org.eclipse.ui.texteditor.IDocumentProvider;
 import org.eclipse.ui.texteditor.ITextEditor;
+
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SaveAsFrames;
 
 /**
  * Lets the right file buffer go when an editor opened by location closes, when the plug-in gives it the
@@ -83,10 +84,14 @@ final class FileBufferRelease {
     /**
      * {@link #before(ITextEditor)} in a Save As that has just written its file.
      *
-     * @param written the buffer it was written through. When the file did not exist, Eclipse made this buffer
-     *                only for the write, and it is not another editor's, so it is not used once more: its
-     *                status stays "does not exist", and kept alive it would become the saved editor's, which
-     *                then shows that message instead of the text.
+     * @param written the buffer it was written through. When only the write uses it, it is no other editor's,
+     *                so it is not used once more: Eclipse drops it right after. It must, when the file did not
+     *                exist before: the buffer's status stays "does not exist", and kept alive it would become
+     *                the saved editor's, which then shows that message instead of the text. Asked by its
+     *                uses, not its status: another editor's buffer can have a bad one too (a derived file's
+     *                has a warning once something is typed). And only in {@link SaveAsFrames#inWrite}, where
+     *                Eclipse uses the buffer for the write: an editor saved under its own name writes its own
+     *                buffer, which has one use as well, the editor's.
      */
     static Runnable before(ITextEditor editor, IFileBuffer written) {
         IDocumentProvider provider = editor.getDocumentProvider();
@@ -114,7 +119,8 @@ final class FileBufferRelease {
         }
         ITextFileBuffer there = keyNow.equals(location) ? null
                 : manager.getTextFileBuffer(keyNow, LocationKind.IFILE);
-        boolean onlyForTheWrite = there != null && there == written && !isOk(written);
+        boolean onlyForTheWrite = there != null && there == written && !written.isShared()
+                && SaveAsFrames.inWrite();
         boolean othersToo = there != null && !onlyForTheWrite;
         if (othersToo) {
             try {
@@ -137,11 +143,6 @@ final class FileBufferRelease {
                 disconnect(manager, keyNow, LocationKind.IFILE); // Eclipse did not take this use back
             }
         };
-    }
-
-    private static boolean isOk(IFileBuffer buffer) {
-        IStatus status = buffer.getStatus();
-        return status == null || status.isOK();
     }
 
     private static void disconnect(ITextFileBufferManager manager, IPath key, LocationKind kind) {
