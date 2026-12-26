@@ -102,6 +102,37 @@ class LargeFileEndToEndTest extends EndToEndTestBase {
         expectNeovimHasTheDocument();
     }
 
+    /**
+     * The toolbar's switch, off and on in the middle of an insert: switching on sends Neovim the document,
+     * with the text typed so far, so Esc must not type that text again. Then the same with text typed
+     * right after the switch, while the document may still be on its way: a word, and words on new lines,
+     * which Neovim has no lines for yet. The last time the switch is used twice, so two documents are.
+     */
+    @Test
+    void neovimModeOffAndOnInAnInsertKeepsTheTypedTextOnce() {
+        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        runCommandLine(widget, "7000");
+        for (String after : new String[] { "", "def", "def\rghi\rjkl", "def\rghi" }) {
+            boolean twice = after.equals("def\rghi");
+            type(widget, 'I');
+            waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+            type(widget, "abc");
+            String before = documentLine(7000);
+            for (int switches = twice ? 4 : 2; switches > 0; switches--) {
+                controller.toggleNeovimMode();
+            }
+            type(widget, after);
+            escape(widget);
+            waitUntil("normal mode", TIMEOUT_MS, () -> !session.isTypingMode());
+            String[] typed = ("abc" + after).split("\r");
+            for (int i = 0; i < typed.length; i++) {
+                expectLine(7000 + i, typed[i] + (i < typed.length - 1 ? "" : before.substring("abc".length())));
+            }
+            expectNeovimHasTheDocument();
+            runCommandLine(widget, "7000");
+        }
+    }
+
     /** Waits until the document's line {@code n} (1-based) reads {@code expected}. */
     private void expectLine(int n, String expected) {
         waitUntil("line " + n + " to read " + expected, TIMEOUT_MS, () -> expected.equals(documentLine(n)),

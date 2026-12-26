@@ -473,6 +473,8 @@ public final class NeovimEditorController implements AutoCloseable {
      * thread.
      */
     private void pushDocumentAndCursorAsync(int line1, int col0, boolean takeNeovimCursor) {
+        // The push brings the text typed in this insert so far: Esc would type it a second time.
+        insertTracker.reset();
         int tabWidth = styledText.isDisposed() ? 0 : styledText.getTabs();
         documentPush.start(tabWidth, indentationOf(tabWidth), line1, col0, takeNeovimCursor);
         sendFolds();
@@ -1351,10 +1353,20 @@ public final class NeovimEditorController implements AutoCloseable {
         modeStatus.setRecording(register);
     }
 
-    /** Whether a document change right now is typing to re-type at Esc; see {@link InsertReplay#tracksChange}. */
+    /**
+     * Whether a document change right now, the first of an insert, is typing to re-type at Esc; see
+     * {@link InsertReplay#tracksChange}. Only while Neovim has the text the change is made to: re-typed on
+     * another text it would land on the wrong line, or come twice. So not while a push of the whole document
+     * is under way, which may bring the change ({@link #pushDocumentAndCursorAsync}), nor after an edit
+     * Neovim does not have. Example: Neovim mode is switched off and on in an insert, and Enter and {@code x}
+     * are typed at once; the push brought the text from before the Enter, so Neovim has no line for the
+     * {@code x} yet. Text that is not re-typed is among the changed lines Esc pushes; only {@code .} and a
+     * count ({@code 3i}) do not know it.
+     */
     private boolean isTrackableInsertChange() {
-        return InsertReplay.tracksChange(!closed && neovimModeActive, synchronizer.isApplyingRemote(),
-                session.getMode(), session.isNeovimDrivenInsert());
+        return !documentPush.isUnderWay() && synchronizer.neovimHasEclipsesEdits()
+                && InsertReplay.tracksChange(!closed && neovimModeActive, synchronizer.isApplyingRemote(),
+                        session.getMode(), session.isNeovimDrivenInsert());
     }
 
     /**

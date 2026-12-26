@@ -1745,7 +1745,11 @@ controller for the sync point:
    that window of whole lines, widened by each later change with lines no change touched, so a long
    document is never copied whole on the UI thread. Which changes start it is decided by
    `util/InsertReplay.tracksChange`: typing in insert mode only, not Neovim's own changes, replace mode or
-   a Neovim-driven insert.
+   a Neovim-driven insert. And it starts only while Neovim has the text
+   (`NeovimEditorController.isTrackableInsertChange`): not while the whole document is on its way
+   (`DocumentPush.isUnderWay`), nor after an edit of Eclipse's that Neovim does not have yet
+   (`BufferSynchronizer.neovimHasEclipsesEdits`). Text typed then goes with the changed lines (step 3);
+   only `.` and a count do not know it. Example: Neovim mode switched off and on in an insert.
 2. `util/InsertReplay.syncPoint` checks that the window's text now is its text before plus one plain
    insertion at that offset, and splits the inserted text into small chunks of raw text (any line break
    as Enter and then `0 Ctrl-D`, `InsertReplay.ENTER`, which deletes Neovim's own indent of the new

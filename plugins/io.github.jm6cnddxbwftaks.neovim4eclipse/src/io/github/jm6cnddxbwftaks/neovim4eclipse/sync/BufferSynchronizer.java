@@ -308,6 +308,14 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         return edits;
     }
 
+    /**
+     * Whether Neovim has every edit of Eclipse's, but for a linked rename's copies: its line numbers are the
+     * document's then. An edit counts until the push that brings it is answered. UI thread.
+     */
+    public boolean neovimHasEclipsesEdits() {
+        return unpushed.isEmpty() && !isPushUnsettled();
+    }
+
     /** Whether Neovim may lack text that a push took from {@link #unpushed}: it is on its way, or it failed. */
     private boolean isPushUnsettled() {
         return awaitedWrite != null || changedLinesOnTheirWay || neovimBehind;

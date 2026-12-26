@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.sync;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -224,12 +225,22 @@ public final class DocumentPush {
     private final Mirror mirror;
     private final Caret caret;
     private final Again again;
+    /** The pushes asked for ({@link #start}) that have not ended. */
+    private final AtomicInteger underWay = new AtomicInteger();
 
     public DocumentPush(Neovim nvim, Mirror mirror, Caret caret, Again again) {
         this.nvim = nvim;
         this.mirror = mirror;
         this.caret = caret;
         this.again = again;
+    }
+
+    /**
+     * Whether a push was asked for and has not ended. It may bring any text typed until then, or not: which,
+     * is known once it has ended and by {@link BufferSynchronizer#neovimHasEclipsesEdits}. Any thread.
+     */
+    public boolean isUnderWay() {
+        return underWay.get() > 0;
     }
 
     /**
@@ -245,17 +256,20 @@ public final class DocumentPush {
         if (!takeNeovimCursor) {
             caret.ignoreNeovimCursor(); // see the class comment, "The caret stays put meanwhile"
         }
+        underWay.incrementAndGet();
         try {
             nvim.queue(() -> {
                 try {
                     run(tabWidth, indentation, line1, col0, takeNeovimCursor);
                 } finally {
+                    underWay.decrementAndGet();
                     if (!takeNeovimCursor) {
                         caret.followNeovimCursor();
                     }
                 }
             });
         } catch (RuntimeException e) {
+            underWay.decrementAndGet();
             LOG.log(Level.WARNING, "Document push could not be scheduled", e);
             mirror.pushNotMade();
             if (!takeNeovimCursor) {

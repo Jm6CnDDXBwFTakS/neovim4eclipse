@@ -4,7 +4,9 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.sync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -205,6 +207,20 @@ class DocumentPushTest {
         fake.calls.clear();
         fake.runQueued();
         assertEquals(List.of("follow"), fake.calls.stream().filter(c -> !c.equals("queue")).map(c -> c.startsWith("follow") ? "follow" : c).toList());
+    }
+
+    /** Until the last one asked for has ended, whether it ran or not: a text typed meanwhile may be in it. */
+    @Test
+    void aPushIsUnderWayUntilTheLastOneHasEnded() {
+        assertFalse(push.isUnderWay());
+        push.start(4, INDENT, 1, 0, false);
+        push.start(4, INDENT, 1, 0, true);
+        List<Runnable> work = List.copyOf(fake.queued);
+        fake.queued.clear();
+        work.get(0).run();
+        assertTrue(push.isUnderWay(), "the second waits");
+        work.get(1).run();
+        assertFalse(push.isUnderWay());
     }
 
     @Test

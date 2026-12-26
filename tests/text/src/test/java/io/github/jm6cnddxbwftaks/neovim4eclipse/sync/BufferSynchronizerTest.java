@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 
+import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.DocumentEvent;
 import org.eclipse.jface.text.IDocument;
@@ -1364,6 +1365,29 @@ class BufferSynchronizerTest {
         assertEquals("alpha\nbeta\ngamma\ndelta\n", document.get());
         neovim.runQueued();
         assertEquals(List.of("alpha", "beta", "gamma", "delta"), neovim.pushed.get(neovim.pushed.size() - 1));
+    }
+
+    /** An edit typed while the whole document is on its way is not in it: Neovim lacks it once that arrived. */
+    @Test
+    void neovimHasEclipsesEditsOnlyOnceTheirPushIsAnswered() throws Exception {
+        startComparedWhole("alpha\nbeta\n");
+        sync.pushLocalChanges(() -> false, null); // as in an insert: typing is recorded, and sent at Esc
+        assertTrue(sync.neovimHasEclipsesEdits());
+        document.replace(0, 0, "x");
+        assertFalse(sync.neovimHasEclipsesEdits(), "typed, not pushed");
+        neovim.duringPush = () -> {
+            assertFalse(sync.neovimHasEclipsesEdits(), "on its way");
+            neovim.duringPush = () -> { };
+            try {
+                document.replace(1, 0, "\n");
+            } catch (BadLocationException e) {
+                throw new AssertionError(e);
+            }
+        };
+        sync.pushDocumentToNeovim();
+        assertFalse(sync.neovimHasEclipsesEdits(), "the Enter came after the push had read the text");
+        sync.pushDocumentToNeovim();
+        assertTrue(sync.neovimHasEclipsesEdits());
     }
 
     /**
