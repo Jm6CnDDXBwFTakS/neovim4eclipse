@@ -175,10 +175,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `:w name`, in an editor that has a file, over a file that is in the quickfix list keeps the list's entry: `:cnext` still goes there. It said
   E92, "Buffer not found", since the write had wiped that file's buffer. The same for a list or `:badd` right
   after the write on one line: `:w! b.txt | vimgrep /x/j *.txt`.
-- Closing the editor of a new file (`:e new.txt`) leaves another editor on that file alone. If another program had
-  made the file in the meantime and you opened it from the project too, the second editor lost its document, and
-  saving it failed. The first editor's text also no longer comes back at a later `:e new.txt`, after the file was
-  deleted.
+- Closing the editor of a new file (`:e new.txt`), or saving it with *Save As*, `Ctrl+S` or *Save All*, leaves
+  another editor on that file alone. If another program had made the file in the meantime and you opened it from
+  the project too, the second editor lost its document, and saving it failed. The first editor's text also no
+  longer comes back at a later `:e new.txt`, after the file was deleted.
 
 ### Security
 

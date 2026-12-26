@@ -5,8 +5,10 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import org.eclipse.core.commands.ExecutionEvent;
 import org.eclipse.core.commands.ExecutionException;
-import org.eclipse.core.commands.IExecutionListener;
+import org.eclipse.core.commands.IExecutionListenerWithChecks;
+import org.eclipse.core.commands.NotEnabledException;
 import org.eclipse.core.commands.NotHandledException;
+import org.eclipse.core.commands.common.NotDefinedException;
 import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.eclipse.ui.commands.ICommandService;
 
@@ -30,10 +32,13 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SaveAsFrames;
  * {@code a.txt} as {@code b.txt}: {@code u} in {@code b.txt} undoes what was typed in {@code a.txt};
  * {@code b.txt} opened in a reused editor of an empty {@code a.txt} gets a buffer of its own.
  *
+ * <p>Every way the command can end counts, a disabled or undefined one too: Eclipse says "before
+ * execute" for those as well, and only a listener "with checks" hears that they did not run.
+ *
  * <p>Commands run on the UI thread, and so does {@link #running}'s reader (the editor's
  * {@code PROP_INPUT} listener).
  */
-final class SaveAsWatch implements IExecutionListener {
+final class SaveAsWatch implements IExecutionListenerWithChecks {
 
     private boolean running;
 
@@ -74,6 +79,16 @@ final class SaveAsWatch implements IExecutionListener {
 
     @Override
     public void notHandled(String commandId, NotHandledException exception) {
+        ended(commandId);
+    }
+
+    @Override
+    public void notEnabled(String commandId, NotEnabledException exception) {
+        ended(commandId);
+    }
+
+    @Override
+    public void notDefined(String commandId, NotDefinedException exception) {
         ended(commandId);
     }
 

@@ -275,9 +275,16 @@ text, as Eclipse's own `Ctrl+S` does. If the file is missing, `NewFiles.save`:
    text. Or another editor's buffer is there, because another program made the file (`git pull`) and
    the user opened it from the project too: that editor loses its document, and its next save fails.
    So right before Eclipse disconnects, the plug-in uses such a buffer once more itself, which is
-   the use Eclipse then takes back; right after, it disconnects the new file's own buffer by the
-   location without normalizing (`LocationKind.LOCATION`). This runs at the switch above and when any
-   text editor closes (`IPartListener2.partClosed` comes before the editor is disposed). With two
+   the use Eclipse then takes back; right after, it asks for the key again, and if it is the workspace
+   path it disconnects the new file's own buffer by the location without normalizing
+   (`LocationKind.LOCATION`). This runs at the switch above, when any
+   text editor closes (`IPartListener2.partClosed` comes before the editor is disposed), and in
+   every Save As (`SaveAsBuffers`), which *Save*, *Save All* and the save at a close are too while the
+   file does not exist. A Save As announces nothing itself, but it writes through the new file's own file
+   buffer, and Eclipse tells when that one is written, before it lets go of the old one. (A buffer Eclipse
+   made only for that write is not used once more: it keeps the status "does not exist", which the
+   saved editor would then show instead of the text.) Not covered: a Save As under the file's own name, without unsaved changes, for a file that two
+   open projects contain (a module inside its parent project): nothing is written then. With two
    editors on the document (*Clone*) only the last one's close disconnects it.
 6. **Message:** `"name" [New] 1L, 6B written`: the document's line count and the bytes written
    in the file's encoding (`WrittenMessage`).

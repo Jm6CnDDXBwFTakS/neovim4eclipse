@@ -21,12 +21,25 @@ import org.eclipse.ui.texteditor.IDocumentProvider;
  */
 public class TestSaveAsEditor extends TextEditor {
 
+    /** Its id in {@code fragment.xml}. */
+    static final String ID = "io.github.jm6cnddxbwftaks.neovim4eclipse.tests.saveAsEditor";
+
+    /** Run where Eclipse's own Save As shows its dialog, so before anything is written. */
+    static volatile Runnable dialog = () -> { };
+
+    /** Run once the text is saved, before the editor is given the new input. */
+    static volatile Runnable saved = () -> { };
+
     /** The file the next Save As writes. Set by the test before it runs the command. */
     static volatile IFile target;
 
+    /** The input for {@link #target}, or another kind of input on it that a test sets. */
+    static volatile IEditorInput input;
+
     @Override
     protected void performSaveAs(IProgressMonitor monitor) {
-        IEditorInput newInput = new FileEditorInput(target);
+        dialog.run();
+        IEditorInput newInput = input != null ? input : new FileEditorInput(target);
         IDocumentProvider provider = getDocumentProvider();
         try {
             provider.aboutToChange(newInput);
@@ -36,6 +49,7 @@ public class TestSaveAsEditor extends TextEditor {
         } finally {
             provider.changed(newInput);
         }
+        saved.run();
         setInput(newInput);
     }
 }

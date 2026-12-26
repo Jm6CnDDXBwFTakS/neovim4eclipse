@@ -1,0 +1,154 @@
+// SPDX-FileCopyrightText: 2026 Jm6CnDDXBwFTakS
+// SPDX-License-Identifier: EPL-2.0
+
+package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+import org.eclipse.core.filebuffers.FileBuffers;
+import org.eclipse.core.filebuffers.IFileBuffer;
+import org.eclipse.core.filebuffers.IFileBufferListener;
+import org.eclipse.core.runtime.IPath;
+import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IEditorReference;
+import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchWindow;
+import org.eclipse.ui.PlatformUI;
+
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SaveAsFrames;
+
+/**
+ * Sees to it that a Save As lets the right file buffer go ({@link FileBufferRelease}), whatever started it:
+ * <i>File &gt; Save As</i>; Save, Save All or the save at a close, which Eclipse turns into a Save As while
+ * the file does not exist; its question about a deleted file; another plug-in.
+ *
+ * <p><b>Why a file buffer listener.</b> Nothing announces a Save As as such: not the editor, not its document
+ * provider, and only one of its ways is a command. But each of them writes the text through the new file's
+ * file buffer, and only then gives the editor its new input, which is where Eclipse lets go of the old
+ * buffer. Eclipse tells of the write at once, on the same call stack:
+ * <pre>
+ * performSaveAs
+ *   the dialog
+ *   provider.saveDocument: writes the new file's buffer   -> dirtyStateChanged to "not modified", here
+ *   setInput: disconnects the old file's buffer           -> what must be guarded
+ * </pre>
+ * So this one place covers them all, and it looks at the files after the dialog and the write, not before:
+ * another program may make or delete one while the dialog is open. Not {@code bufferCreated}: there is no new
+ * buffer when another kind of editor has the new name open, or when Eclipse kept it from a save that failed
+ * (a character the file's encoding does not have).
+ *
+ * <p>Not covered: a Save As under the file's own name, without unsaved changes, for a file two open projects
+ * contain (a module inside its parent project). Nothing is written then.
+ *
+ * <p>{@link SaveAsWatch} asks another question, whether an input that was set comes from a Save As.
+ */
+final class SaveAsBuffers implements IFileBufferListener {
+
+    private static final Logger LOG = Logger.getLogger(SaveAsBuffers.class.getName());
+
+    /** How long a release waits before it looks again whether the Save As is over. */
+    private static final int AGAIN_MS = 100;
+
+    /** What {@link FileBufferRelease#before} gave for the Save As running now, or the last one, not run yet. */
+    private final List<Runnable> releases = new ArrayList<>();
+
+    /** Whether {@link #releaseOnceSaved} is queued. */
+    private boolean queued;
+
+    private SaveAsBuffers() {
+    }
+
+    /** Starts listening, for as long as Eclipse runs. Once. */
+    static void install() {
+        FileBuffers.getTextFileBufferManager().addFileBufferListener(new SaveAsBuffers());
+    }
+
+    /** Also called for every ordinary save, on any thread. */
+    @Override
+    public void dirtyStateChanged(IFileBuffer written, boolean isDirty) {
+        if (isDirty || !SwtUiExecutor.INSTANCE.isUiThread() || !SaveAsFrames.onStack()) { // this thread's stack
+            return;
+        }
+        // Those of an earlier Save As in the same go (Save All) tell what was true then: the files may have
+        // come or gone since, in the next one's dialog.
+        release();
+        if (!queued) {
+            queued = true;
+            SwtUiExecutor.INSTANCE.asyncExec(this::releaseOnceSaved);
+        }
+        // Which editor is being saved is not said. Asked of each: one that stays on its document
+        // is only held for a moment, and most have a workspace file and are passed over at once.
+        for (IWorkbenchWindow window : PlatformUI.getWorkbench().getWorkbenchWindows()) {
+            for (IWorkbenchPage page : window.getPages()) {
+                for (IEditorReference reference : page.getEditorReferences()) {
+                    IEditorPart part = reference.getEditor(false);
+                    if (part != null) {
+                        safely(() -> EditorAttachManager.getInstance().textEditorsOf(part)
+                                .forEach(editor -> releases.add(FileBufferRelease.before(editor, written))));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Releases once the Save As is over. Queued work can run inside it: Eclipse handles events while a save
+     * waits for a build, and in its message about a failed one. By a timer then, not queued again at once,
+     * which would keep that inner loop busy.
+     */
+    private void releaseOnceSaved() {
+        if (SaveAsFrames.onStack()) {
+            SwtUiExecutor.INSTANCE.timerExec(AGAIN_MS, this::releaseOnceSaved);
+        } else {
+            queued = false;
+            release();
+        }
+    }
+
+    private void release() {
+        List<Runnable> now = List.copyOf(releases);
+        releases.clear();
+        now.forEach(SaveAsBuffers::safely);
+    }
+
+    /** One editor's failure (a plug-in's document provider) must not keep the others' buffers held. */
+    private static void safely(Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "Could not guard or release an editor's file buffer in a Save As", e);
+        }
+    }
+
+    // The rest of the listener: nothing to do.
+
+    @Override
+    public void bufferCreated(IFileBuffer buffer) { }
+
+    @Override
+    public void bufferDisposed(IFileBuffer buffer) { }
+
+    @Override
+    public void bufferContentAboutToBeReplaced(IFileBuffer buffer) { }
+
+    @Override
+    public void bufferContentReplaced(IFileBuffer buffer) { }
+
+    @Override
+    public void stateChanging(IFileBuffer buffer) { }
+
+    @Override
+    public void stateValidationChanged(IFileBuffer buffer, boolean isStateValidated) { }
+
+    @Override
+    public void underlyingFileMoved(IFileBuffer buffer, IPath path) { }
+
+    @Override
+    public void underlyingFileDeleted(IFileBuffer buffer) { }
+
+    @Override
+    public void stateChangeFailed(IFileBuffer buffer) { }
+}

@@ -13,8 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -25,15 +27,27 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.eclipse.core.commands.AbstractHandler;
+import org.eclipse.core.commands.Command;
+import org.eclipse.core.commands.CommandManager;
+import org.eclipse.core.commands.ExecutionEvent;
+import org.eclipse.core.commands.NotEnabledException;
 import org.eclipse.core.filebuffers.FileBuffers;
 import org.eclipse.core.filebuffers.LocationKind;
+import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IWorkbenchCommandConstants;
 import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.commands.ICommandService;
+import org.eclipse.ui.handlers.IHandlerService;
+import org.eclipse.ui.ide.FileStoreEditorInput;
 import org.eclipse.ui.ide.IDE;
+import org.eclipse.ui.texteditor.IDocumentProviderExtension;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -307,6 +321,289 @@ class NewFileEndToEndTest extends EndToEndTestBase {
 
         assertNoFileBuffer("all.txt", first);
         assertNoFileBuffer("all.txt", projects);
+    }
+
+    /**
+     * Save As on the new file's editor, by the command and by a plug-in's own call: the project's editor on
+     * the same file keeps its text here too. In the second run Eclipse handles events in the middle of it.
+     */
+    @Test
+    void saveAsOfANewFilesEditorLeavesTheProjectsEditorItsText() throws Exception {
+        for (boolean events : new boolean[] {false, true}) {
+            String name = events ? "old2.saveas" : "old1.saveas";
+            ITextEditor first = newFileInSaveAsEditor(name);
+            ITextEditor projects = openMadeByAnotherProgram(name);
+            TestSaveAsEditor.target = project.getFile("other-" + name);
+            TestSaveAsEditor.saved = () -> {
+                while (events && widget.getDisplay().readAndDispatch()) {
+                    // what was queued runs now, inside the Save As
+                }
+            };
+            try {
+                first.doSaveAs();
+            } finally {
+                TestSaveAsEditor.saved = () -> { };
+            }
+
+            assertEquals("mine", fileText("other-" + name));
+            assertNotNull(documentOf(projects), "the other editor's document");
+            assertEquals("theirs\n", documentOf(projects).get());
+            waitForNoFileBuffer(name, "the new file's own text");
+            page().closeEditor(projects, false);
+            page().closeEditor(first, false);
+            settle();
+            assertNoFileBuffer(name, projects);
+        }
+        closeAll();
+    }
+
+    /**
+     * The project's editor has unsaved changes, so it stays when another program deletes the file. That one
+     * makes it again while the Save As dialog of the new file's editor is open.
+     */
+    @Test
+    void aFileThatComesBackDuringTheSaveAsDialogKeepsItsEditorsText() throws Exception {
+        ITextEditor first = newFileInSaveAsEditor("back.saveas");
+        ITextEditor projects = openMadeByAnotherProgram("back.saveas");
+        documentOf(projects).set("unsaved");
+        settle();
+        IFile file = project.getFile("back.saveas");
+        Files.delete(file.getLocation().toPath());
+        file.refreshLocal(IResource.DEPTH_ZERO, null);
+        settle();
+        TestSaveAsEditor.target = project.getFile("back2.saveas");
+        TestSaveAsEditor.dialog = () -> {
+            try {
+                Files.writeString(file.getLocation().toPath(), "again");
+                file.refreshLocal(IResource.DEPTH_ZERO, null);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        try {
+            first.doSaveAs();
+        } finally {
+            TestSaveAsEditor.dialog = () -> { };
+        }
+
+        assertEquals("mine", fileText("back2.saveas"));
+        assertNotNull(documentOf(projects), "the other editor's document");
+        assertEquals("unsaved", documentOf(projects).get());
+        waitForNoFileBuffer("back.saveas", "the new file's own text");
+        closeAll();
+        settle();
+        assertNoFileBuffer("back.saveas", projects);
+    }
+
+    /**
+     * Every way to save a new file under its own name, which Eclipse makes a Save As, since the file does not
+     * exist. No text stays behind, so the name opened again later, once the file was deleted, is empty.
+     */
+    @Test
+    void savingANewFileUnderItsOwnNameLeavesNoTextBehind() throws Exception {
+        for (String way : List.of(IWorkbenchCommandConstants.FILE_SAVE_AS, IWorkbenchCommandConstants.FILE_SAVE,
+                IWorkbenchCommandConstants.FILE_SAVE_ALL, "at a close")) {
+            String name = way.substring(way.lastIndexOf('.') + 1).replace(' ', '-') + ".saveas";
+            ITextEditor opened = newFileInSaveAsEditor(name);
+            TestSaveAsEditor.target = project.getFile(name);
+            if ("at a close".equals(way)) {
+                page().saveEditor(opened, false); // as the question at a close does on Save
+                page().closeEditor(opened, false);
+            } else {
+                Command save = page().getWorkbenchWindow().getService(ICommandService.class).getCommand(way);
+                waitUntil(way + " to be enabled", TIMEOUT_MS, save::isEnabled);
+                page().getWorkbenchWindow().getService(IHandlerService.class).executeCommand(way, null);
+                assertEquals("mine", documentOf(opened).get());
+            }
+
+            assertEquals("mine", fileText(name));
+            assertEquals(project.getFile(name), opened.getEditorInput().getAdapter(IFile.class));
+            waitForNoFileBuffer(name, "the new file's first text, " + way);
+            page().closeEditor(opened, false);
+            settle();
+            assertNoFileBuffer(name, opened);
+        }
+        closeAll();
+    }
+
+    /**
+     * Two Save As with no event handled between them (<i>Save All</i>): the second one's file comes back in its
+     * dialog, so what the first one found out about it no longer holds.
+     */
+    @Test
+    void theSecondSaveAsInOneGoLooksAtTheFilesAgain() throws Exception {
+        ITextEditor first = newFileInSaveAsEditor("go1.saveas");
+        ITextEditor second = newFileInSaveAsEditor("go2.saveas");
+        ITextEditor projects = openMadeByAnotherProgram("go2.saveas");
+        documentOf(projects).set("unsaved");
+        settle();
+        IFile file = project.getFile("go2.saveas");
+        Files.delete(file.getLocation().toPath());
+        file.refreshLocal(IResource.DEPTH_ZERO, null);
+        settle();
+        TestSaveAsEditor.target = project.getFile("go1b.saveas");
+        first.doSaveAs();
+        TestSaveAsEditor.target = project.getFile("go2b.saveas");
+        TestSaveAsEditor.dialog = () -> {
+            try {
+                Files.writeString(file.getLocation().toPath(), "again");
+                file.refreshLocal(IResource.DEPTH_ZERO, null);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        try {
+            second.doSaveAs();
+        } finally {
+            TestSaveAsEditor.dialog = () -> { };
+        }
+
+        assertNotNull(documentOf(projects), "the other editor's document");
+        assertEquals("unsaved", documentOf(projects).get());
+        waitForNoFileBuffer("go2.saveas", "the new file's own text");
+        closeAll();
+    }
+
+    /**
+     * Save As onto a file whose buffer is there already, so that Eclipse makes none: another kind of editor
+     * has it open (here the test itself uses the buffer), or a save that failed left it.
+     */
+    @Test
+    void saveAsOntoAFileWithABufferLeavesTheProjectsEditorItsText() throws Exception {
+        project.setDefaultCharset("ISO-8859-1", null);
+        for (boolean failedBefore : new boolean[] {false, true}) {
+            String name = failedBefore ? "has2.saveas" : "has1.saveas";
+            ITextEditor first = newFileInSaveAsEditor(name);
+            ITextEditor projects = openMadeByAnotherProgram(name);
+            IFile target = project.getFile("target-" + name);
+            TestSaveAsEditor.target = target;
+            if (failedBefore) {
+                documentOf(first).set("\u20ac"); // ISO-8859-1 has no euro sign
+                try {
+                    first.doSaveAs();
+                    fail("saved a character the encoding does not have");
+                } catch (IllegalStateException expected) {
+                    // Eclipse keeps the target's buffer
+                }
+                settle();
+                documentOf(first).set("mine");
+            } else {
+                target.create(new ByteArrayInputStream("old".getBytes(StandardCharsets.UTF_8)), true, null);
+                FileBuffers.getTextFileBufferManager().connect(target.getFullPath(), LocationKind.IFILE, null);
+            }
+            assertNotNull(FileBuffers.getTextFileBufferManager().getTextFileBuffer(target.getFullPath(),
+                    LocationKind.IFILE), "a buffer before the Save As");
+            first.doSaveAs();
+
+            assertEquals("mine", fileText("target-" + name));
+            assertNotNull(documentOf(projects), "the other editor's document");
+            assertEquals("theirs\n", documentOf(projects).get());
+            waitForNoFileBuffer(name, "the new file's own text");
+            closeAll();
+            settle();
+            FileBuffers.getTextFileBufferManager().disconnect(target.getFullPath(), LocationKind.IFILE, null);
+        }
+    }
+
+    /**
+     * Save As under the file's own name when two open projects contain it: Eclipse cannot tell which one is
+     * meant, so the editor stays on the file by its location, and its own buffer is what is written.
+     */
+    @Test
+    void saveAsThatStaysOnTheLocationLeavesTheProjectsEditorItsText() throws Exception {
+        ITextEditor first = newFileInSaveAsEditor("both.saveas");
+        ITextEditor projects = openMadeByAnotherProgram("both.saveas");
+        TestSaveAsEditor.target = project.getFile("both.saveas");
+        TestSaveAsEditor.input = new FileStoreEditorInput(EFS.getLocalFileSystem()
+                .getStore(project.getFile("both.saveas").getLocation()));
+        try {
+            first.doSaveAs();
+        } finally {
+            TestSaveAsEditor.input = null;
+        }
+
+        assertEquals("mine", fileText("both.saveas"));
+        assertNotNull(documentOf(projects), "the other editor's document");
+        waitForNoFileBuffer("both.saveas", "the new file's own text");
+        closeAll();
+        settle();
+        assertNoFileBuffer("both.saveas", projects);
+    }
+
+    /**
+     * A second editor on the new file's name, on a buffer of its own or on the same one (<i>Clone</i>): the
+     * saved editor shows the text. Eclipse shows "Resource ... does not exist" there when the buffer it wrote
+     * the file with outlives the save, since it keeps the state from before the file was made. An empty text
+     * is saved the same way.
+     */
+    @Test
+    void aSavedNewFileShowsItsTextBesideASecondEditorOnTheName() throws Exception {
+        for (String second : List.of("another", "clone", "clone, empty")) {
+            String name = "shows-" + second.replaceAll("\\W+", "-") + ".saveas";
+            ITextEditor other = newFileInSaveAsEditor(name);
+            boolean another = "another".equals(second);
+            ITextEditor saved = another ? newFileInSaveAsEditor("from-" + name)
+                    : (ITextEditor) page().openEditor(other.getEditorInput(), TestSaveAsEditor.ID, true,
+                            IWorkbenchPage.MATCH_NONE);
+            String text = second.endsWith("empty") ? "" : "text";
+            documentOf(saved).set(text);
+            TestSaveAsEditor.target = project.getFile(name);
+            saved.doSaveAs();
+            settle();
+
+            assertEquals(text, fileText(name), second);
+            assertTrue(((IDocumentProviderExtension) saved.getDocumentProvider()).getStatus(saved.getEditorInput())
+                    .isOK(), second + ": " + ((IDocumentProviderExtension) saved.getDocumentProvider())
+                            .getStatus(saved.getEditorInput()));
+            page().activate(saved);
+            assertTrue(((Control) saved.getAdapter(Control.class)).isVisible(), second + ": the text is shown");
+            closeAll();
+            settle();
+        }
+    }
+
+    /** An editor on the project's file {@code name}, which does not exist, whose Save As asks nothing; it reads "mine". */
+    private ITextEditor newFileInSaveAsEditor(String name) throws Exception {
+        page().activate(editor);
+        ITextEditor opened = (ITextEditor) page().openEditor(new FileStoreEditorInput(EFS.getLocalFileSystem()
+                .getStore(project.getFile(name).getLocation())), TestSaveAsEditor.ID);
+        waitForAttach(opened, name);
+        documentOf(opened).set("mine");
+        return opened;
+    }
+
+    /** Waits until no file buffer is left under {@code name}'s location: released right after a Save As. */
+    private void waitForNoFileBuffer(String name, String what) {
+        waitUntil(what + " to be released", TIMEOUT_MS, () -> FileBuffers.getTextFileBufferManager()
+                .getTextFileBuffer(project.getFile(name).getLocation(), LocationKind.LOCATION) == null);
+    }
+
+    /** A Save As that Eclipse announces and then does not run, since it is disabled, is over at once. */
+    @Test
+    void aDisabledSaveAsIsNotRunning() throws Exception {
+        Command saveAs = new CommandManager().getCommand(IWorkbenchCommandConstants.FILE_SAVE_AS);
+        saveAs.define("Save As", "", new CommandManager().getCategory("test"));
+        saveAs.setHandler(new AbstractHandler() {
+            @Override
+            public boolean isEnabled() {
+                return false;
+            }
+
+            @Override
+            public Object execute(ExecutionEvent event) {
+                return null;
+            }
+        });
+        SaveAsWatch watch = new SaveAsWatch();
+        saveAs.addExecutionListener(watch);
+        boolean refused = false;
+        try {
+            saveAs.executeWithChecks(new ExecutionEvent());
+        } catch (NotEnabledException e) {
+            refused = true;
+        }
+        assertTrue(refused, "a disabled command does not run");
+        assertFalse(watch.running());
     }
 
     /** Writes {@code name} past Eclipse, tells the workspace of it, and opens it as the Project Explorer does. */

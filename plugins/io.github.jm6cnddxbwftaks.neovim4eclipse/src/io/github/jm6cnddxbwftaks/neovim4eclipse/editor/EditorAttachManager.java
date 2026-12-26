@@ -349,6 +349,7 @@ public final class EditorAttachManager {
                 addPartListener(window);
             }
             saveAsWatch = SaveAsWatch.install(workbench.getService(ICommandService.class));
+            SaveAsBuffers.install();
             NeovimExit.install(workbench, () -> Activator.getDefault() == null ? null : Activator.getDefault().currentSession());
             workbench.addWindowListener(new IWindowListener() {
                 @Override
@@ -1545,6 +1546,11 @@ public final class EditorAttachManager {
      * is queued here runs after its editors have left their documents.
      */
     private void releaseFileBuffersOf(IEditorPart part) {
+        textEditorsOf(part).stream().map(FileBufferRelease::before).forEach(SwtUiExecutor.INSTANCE::asyncExec);
+    }
+
+    /** {@code part}'s text editors: itself, or a multi-page editor's pages (those shown so far). */
+    Set<ITextEditor> textEditorsOf(IEditorPart part) {
         Set<ITextEditor> texts = new LinkedHashSet<>();
         synchronized (this) {
             boundDocuments.forEach((text, bound) -> {
@@ -1557,7 +1563,7 @@ public final class EditorAttachManager {
         if (inFront != null) {
             texts.add(inFront);
         }
-        texts.stream().map(FileBufferRelease::before).forEach(SwtUiExecutor.INSTANCE::asyncExec);
+        return texts;
     }
 
     /**

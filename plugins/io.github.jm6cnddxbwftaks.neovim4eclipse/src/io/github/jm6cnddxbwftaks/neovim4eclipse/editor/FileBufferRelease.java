@@ -9,12 +9,14 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import org.eclipse.core.filebuffers.FileBuffers;
+import org.eclipse.core.filebuffers.IFileBuffer;
 import org.eclipse.core.filebuffers.ITextFileBuffer;
 import org.eclipse.core.filebuffers.ITextFileBufferManager;
 import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.IStatus;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.editors.text.ILocationProvider;
@@ -22,8 +24,8 @@ import org.eclipse.ui.texteditor.IDocumentProvider;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 /**
- * Lets the right file buffer go when an editor opened by location closes, or when the plug-in gives it the
- * workspace file instead.
+ * Lets the right file buffer go when an editor opened by location closes, when the plug-in gives it the
+ * workspace file instead, or at a Save As ({@link SaveAsBuffers}).
  *
  * <p><b>What Eclipse gets wrong.</b> A <i>file buffer</i> holds an open file's document, and a count of who
  * uses it. Eclipse keeps the buffers under a key that {@code FileBuffers.normalizeLocation} computes, once
@@ -41,9 +43,11 @@ import org.eclipse.ui.texteditor.ITextEditor;
  * </ul>
  *
  * <p><b>What this does about it.</b> Right before the disconnect it uses the other buffer once more itself,
- * so that Eclipse's wrong disconnect takes back that use and no one else's. Right after, it disconnects
- * the editor's own buffer, by the location as it is ({@code LocationKind.LOCATION}). Nothing is remembered in
- * between the opening and the closing: both keys are asked for at that moment. Two editors on one document
+ * so that Eclipse's wrong disconnect takes back that use and no one else's. Right after, it asks for the key
+ * again, which tells what Eclipse did: if it is the workspace path, the editor's own buffer is still there and is
+ * disconnected by the location as it is ({@code LocationKind.LOCATION}); if it is the location, Eclipse let
+ * go of the right one. Asked after, not before, since a Save As can itself make the file, or the file can go while
+ * its dialog is open. Two editors on one document
  * that close together (<i>Close All</i>) are one disconnect to Eclipse, so they are one here too
  * ({@link #PENDING}).
  *
@@ -73,6 +77,18 @@ final class FileBufferRelease {
      *         document still being there, and it only takes back its own use. It must be run, always.
      */
     static Runnable before(ITextEditor editor) {
+        return before(editor, null);
+    }
+
+    /**
+     * {@link #before(ITextEditor)} in a Save As that has just written its file.
+     *
+     * @param written the buffer it was written through. When the file did not exist, Eclipse made this buffer
+     *                only for the write, and it is not another editor's, so it is not used once more: its
+     *                status stays "does not exist", and kept alive it would become the saved editor's, which
+     *                then shows that message instead of the text.
+     */
+    static Runnable before(ITextEditor editor, IFileBuffer written) {
         IDocumentProvider provider = editor.getDocumentProvider();
         IEditorInput input = editor.getEditorInput();
         IDocument document = provider == null || input == null ? null : provider.getDocument(input);
@@ -89,14 +105,17 @@ final class FileBufferRelease {
         IPath keyNow = FileBuffers.normalizeLocation(location);
         ITextFileBufferManager manager = FileBuffers.getTextFileBufferManager();
         ITextFileBuffer own = manager.getTextFileBuffer(location, LocationKind.LOCATION);
-        if (keyNow.equals(location) || own == null || own.getDocument() != document) {
-            return NOTHING; // Eclipse finds the editor's own buffer
+        if (own == null || own.getDocument() != document) {
+            return NOTHING; // not a buffer under the location
         }
         Shown shown = new Shown(provider, document);
         if (PENDING.contains(shown)) {
             return NOTHING; // a clone closing in the same go: Eclipse disconnects once for both
         }
-        boolean othersToo = manager.getTextFileBuffer(keyNow, LocationKind.IFILE) != null;
+        ITextFileBuffer there = keyNow.equals(location) ? null
+                : manager.getTextFileBuffer(keyNow, LocationKind.IFILE);
+        boolean onlyForTheWrite = there != null && there == written && !isOk(written);
+        boolean othersToo = there != null && !onlyForTheWrite;
         if (othersToo) {
             try {
                 manager.connect(keyNow, LocationKind.IFILE, null); // it is there already: only counted
@@ -108,12 +127,21 @@ final class FileBufferRelease {
         PENDING.add(shown);
         return () -> {
             PENDING.remove(shown);
-            if (provider.getDocument(input) != document) {
-                disconnect(manager, location, LocationKind.LOCATION);
+            boolean left = provider.getDocument(input) != document;
+            boolean underWorkspacePath = !FileBuffers.normalizeLocation(location).equals(location);
+            if (left && underWorkspacePath) {
+                if (manager.getTextFileBuffer(location, LocationKind.LOCATION) == own) {
+                    disconnect(manager, location, LocationKind.LOCATION);
+                }
             } else if (othersToo) {
-                disconnect(manager, keyNow, LocationKind.IFILE);
+                disconnect(manager, keyNow, LocationKind.IFILE); // Eclipse did not take this use back
             }
         };
+    }
+
+    private static boolean isOk(IFileBuffer buffer) {
+        IStatus status = buffer.getStatus();
+        return status == null || status.isOK();
     }
 
     private static void disconnect(ITextFileBufferManager manager, IPath key, LocationKind kind) {
