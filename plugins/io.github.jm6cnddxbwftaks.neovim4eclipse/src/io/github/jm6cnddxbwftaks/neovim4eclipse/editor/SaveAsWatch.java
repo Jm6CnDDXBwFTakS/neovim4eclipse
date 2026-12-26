@@ -40,11 +40,21 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SaveAsFrames;
  */
 final class SaveAsWatch implements IExecutionListenerWithChecks {
 
+    private final Runnable before;
     private boolean running;
 
-    /** Starts watching {@code commands}, the workbench's command service; {@code null} watches nothing. */
-    static SaveAsWatch install(ICommandService commands) {
-        SaveAsWatch watch = new SaveAsWatch();
+    /** @param before run when the command is about to run, before its dialog */
+    SaveAsWatch(Runnable before) {
+        this.before = before;
+    }
+
+    /**
+     * Starts watching {@code commands}, the workbench's command service; {@code null} watches nothing.
+     *
+     * @param before see the constructor
+     */
+    static SaveAsWatch install(ICommandService commands, Runnable before) {
+        SaveAsWatch watch = new SaveAsWatch(before);
         if (commands != null) {
             commands.addExecutionListener(watch);
         }
@@ -64,6 +74,7 @@ final class SaveAsWatch implements IExecutionListenerWithChecks {
     public void preExecute(String commandId, ExecutionEvent event) {
         if (IWorkbenchCommandConstants.FILE_SAVE_AS.equals(commandId)) {
             running = true;
+            before.run();
         }
     }
 

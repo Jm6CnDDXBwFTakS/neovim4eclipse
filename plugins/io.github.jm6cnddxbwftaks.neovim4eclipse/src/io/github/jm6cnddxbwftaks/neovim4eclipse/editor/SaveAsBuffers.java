@@ -42,6 +42,17 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SaveAsFrames;
  * another program may make or delete one while the dialog is open. Not {@code bufferCreated}: there is no new
  * buffer when another kind of editor has the new name open.
  *
+ * <p><b>A Save As that writes nothing.</b> Under the file's own name, without unsaved changes, for a file two
+ * open projects contain (a module inside its parent project): Eclipse cannot tell which project is meant, so
+ * the editor stays on the location, and its clean buffer is not written. It is let go and taken again all the
+ * same. So <i>File &gt; Save As</i>, which is a command, is guarded before it runs too ({@link #beforeCommand}).
+ * Not covered, in just that case:
+ * <ul>
+ *   <li>a Save As without the command: another plug-in's, or the one Eclipse's question about a deleted file
+ *       starts, while the workspace does not know yet that the file is gone;</li>
+ *   <li>a file that was gone when the command began and comes back while its dialog is open.</li>
+ * </ul>
+ *
  * <p><b>A save that fails.</b> Eclipse connects a buffer for the new file, writes it and disconnects it, but not
  * when the write throws: a character the file's encoding does not have, a full disk. The buffer then stays until
  * Eclipse exits, with the text that could not be saved. The file opened later shows that text, not its own;
@@ -49,9 +60,6 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SaveAsFrames;
  * does not exist". So the use Eclipse's write took is given back here when it failed, as {@link OtherFileWrites}
  * does for {@code :w} and {@code :saveas}. One use, not the buffer: another kind of editor may have the file open
  * (it shows the failed text until it is closed or reverted, since Eclipse writes through its document).
- *
- * <p>Not covered: a Save As under the file's own name, without unsaved changes, for a file two open projects
- * contain (a module inside its parent project). Nothing is written then.
  *
  * <p>{@link SaveAsWatch} asks another question, whether an input that was set comes from a Save As.
  */
@@ -75,8 +83,19 @@ final class SaveAsBuffers implements IFileBufferListener {
     }
 
     /** Starts listening, for as long as Eclipse runs. Once. */
-    static void install() {
-        FileBuffers.getTextFileBufferManager().addFileBufferListener(new SaveAsBuffers());
+    static SaveAsBuffers install() {
+        SaveAsBuffers buffers = new SaveAsBuffers();
+        FileBuffers.getTextFileBufferManager().addFileBufferListener(buffers);
+        return buffers;
+    }
+
+    /**
+     * Right before the command <i>File &gt; Save As</i> runs, for one that writes nothing (see the class comment).
+     * One that writes looks again then ({@link #dirtyStateChanged}); one that is canceled, or does not run at
+     * all, only gives back what was held here.
+     */
+    void beforeCommand() {
+        guard(null);
     }
 
     /** Also called for every ordinary save, on any thread. */
@@ -88,6 +107,15 @@ final class SaveAsBuffers implements IFileBufferListener {
         if (written == madeForTheWrite) { // not another file, saved by an event during the write
             madeForTheWrite = null;
         }
+        guard(written);
+    }
+
+    /**
+     * Sees to the file buffer of every open text editor until the Save As is over.
+     *
+     * @param written the buffer it has just written, or {@code null} before it began
+     */
+    private void guard(IFileBuffer written) {
         // Those of an earlier Save As in the same go (Save All) tell what was true then: the files may have
         // come or gone since, in the next one's dialog.
         release();

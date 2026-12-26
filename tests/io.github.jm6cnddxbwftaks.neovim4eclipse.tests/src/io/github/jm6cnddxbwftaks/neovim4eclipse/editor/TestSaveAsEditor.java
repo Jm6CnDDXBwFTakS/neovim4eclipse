@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.editors.text.TextEditor;
 import org.eclipse.ui.part.FileEditorInput;
@@ -24,7 +25,10 @@ public class TestSaveAsEditor extends TextEditor {
     /** Its id in {@code fragment.xml}. */
     static final String ID = "io.github.jm6cnddxbwftaks.neovim4eclipse.tests.saveAsEditor";
 
-    /** Run where Eclipse's own Save As shows its dialog, so before anything is written. */
+    /**
+     * Run where Eclipse's own Save As shows its dialog, so before anything is written. An
+     * {@code OperationCanceledException} from it is the dialog's Cancel.
+     */
     static volatile Runnable dialog = () -> { };
 
     /** Run once the text is saved, before the editor is given the new input. */
@@ -36,9 +40,18 @@ public class TestSaveAsEditor extends TextEditor {
     /** The input for {@link #target}, or another kind of input on it that a test sets. */
     static volatile IEditorInput input;
 
+    /** Stops Eclipse asking "File Changed" when this editor is activated and another program changed its file. */
+    void askNothingAboutChanges() {
+        enableSanityChecking(false);
+    }
+
     @Override
     protected void performSaveAs(IProgressMonitor monitor) {
-        dialog.run();
+        try {
+            dialog.run();
+        } catch (OperationCanceledException e) {
+            return; // its Cancel button
+        }
         IEditorInput newInput = input != null ? input : new FileEditorInput(target);
         IDocumentProvider provider = getDocumentProvider();
         try {

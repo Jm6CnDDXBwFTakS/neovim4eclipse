@@ -348,8 +348,8 @@ public final class EditorAttachManager {
             for (IWorkbenchWindow window : workbench.getWorkbenchWindows()) {
                 addPartListener(window);
             }
-            saveAsWatch = SaveAsWatch.install(workbench.getService(ICommandService.class));
-            SaveAsBuffers.install();
+            saveAsWatch = SaveAsWatch.install(workbench.getService(ICommandService.class),
+                    SaveAsBuffers.install()::beforeCommand);
             NeovimExit.install(workbench, () -> Activator.getDefault() == null ? null : Activator.getDefault().currentSession());
             workbench.addWindowListener(new IWindowListener() {
                 @Override

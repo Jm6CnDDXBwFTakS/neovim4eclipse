@@ -43,6 +43,7 @@ import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.IEditorPart;
@@ -677,6 +678,69 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         assertNoFileBuffer("both.saveas", projects);
     }
 
+    /** The same with nothing unsaved, so that nothing is written: guarded before the command runs. */
+    @Test
+    void saveAsUnderItsOwnNameThatWritesNothingLeavesTheProjectsEditorItsText() throws Exception {
+        String name = "clean.saveas";
+        TestSaveAsEditor first = (TestSaveAsEditor) page().openEditor(new FileStoreEditorInput(EFS.getLocalFileSystem()
+                .getStore(project.getFile(name).getLocation())), TestSaveAsEditor.ID);
+        waitForAttach(first, name);
+        first.askNothingAboutChanges();
+        ITextEditor projects = openMadeByAnotherProgram(name);
+        documentOf(projects).set("unsaved");
+        page().activate(first);
+        settle();
+        assertFalse(first.isDirty());
+        TestSaveAsEditor.target = project.getFile(name);
+        TestSaveAsEditor.input = new FileStoreEditorInput(EFS.getLocalFileSystem()
+                .getStore(project.getFile(name).getLocation()));
+        try {
+            page().getWorkbenchWindow().getService(IHandlerService.class)
+                    .executeCommand(IWorkbenchCommandConstants.FILE_SAVE_AS, null);
+        } finally {
+            TestSaveAsEditor.input = null;
+        }
+
+        assertEquals("theirs\n", fileText(name), "nothing was written");
+        assertNotNull(documentOf(projects), "the other editor's document");
+        assertEquals("unsaved", documentOf(projects).get());
+        waitForNoFileBuffer(name, "the new file's own text");
+        closeAll();
+        settle();
+        assertNoFileBuffer(name, projects);
+    }
+
+    /** What is held before the command runs is given back when its dialog is canceled. */
+    @Test
+    void aCanceledSaveAsCommandHoldsNothing() throws Exception {
+        String name = "canceled.saveas";
+        TestSaveAsEditor first = (TestSaveAsEditor) newFileInSaveAsEditor(name);
+        first.askNothingAboutChanges();
+        ITextEditor projects = openMadeByAnotherProgram(name);
+        page().activate(first);
+        settle();
+        IFileBuffer theirs = FileBuffers.getTextFileBufferManager()
+                .getFileBuffer(project.getFile(name).getFullPath(), LocationKind.IFILE);
+        AtomicReference<Boolean> held = new AtomicReference<>();
+        TestSaveAsEditor.dialog = () -> {
+            settle(); // as the real dialog does, with the Save As still on the stack
+            held.set(theirs.isShared());
+            throw new OperationCanceledException();
+        };
+        try {
+            page().getWorkbenchWindow().getService(IHandlerService.class)
+                    .executeCommand(IWorkbenchCommandConstants.FILE_SAVE_AS, null);
+        } finally {
+            TestSaveAsEditor.dialog = () -> { };
+        }
+
+        assertEquals(true, held.get(), "held while the dialog is open");
+        waitUntil("the use to be given back", TIMEOUT_MS, () -> !theirs.isShared());
+        assertEquals("theirs\n", documentOf(projects).get());
+        assertEquals("mine", documentOf(first).get());
+        closeAll();
+    }
+
     /**
      * A second editor on the new file's name, on a buffer of its own or on the same one (<i>Clone</i>): the
      * saved editor shows the text. Eclipse shows "Resource ... does not exist" there when the buffer it wrote
@@ -741,7 +805,7 @@ class NewFileEndToEndTest extends EndToEndTestBase {
                 return null;
             }
         });
-        SaveAsWatch watch = new SaveAsWatch();
+        SaveAsWatch watch = new SaveAsWatch(() -> { });
         saveAs.addExecutionListener(watch);
         boolean refused = false;
         try {
