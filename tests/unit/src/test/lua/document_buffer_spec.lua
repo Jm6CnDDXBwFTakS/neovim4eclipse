@@ -1226,6 +1226,9 @@ for _, case in ipairs({
   { 'vimgrep before the write', 'vimgrep /foo/j q*.txt | w! qb.txt' },
   { 'an older list', 'w! qb.txt | vimgrep /foo/j q*.txt | cgetexpr []' },
   { ':badd', 'w! qb.txt | badd qb.txt' },
+  { ':badd before the write', 'badd qb.txt | w! qb.txt' },
+  { ':badd before a write of lines', 'badd qb.txt | 1w! qb.txt' },
+  { ':badd before an appending write', 'badd qb.txt | w! >> qb.txt' },
   { 'a script\'s list before the write', "call setqflist([{'filename': 'qb.txt', 'lnum': 1}]) | w! qb.txt" },
 }) do
   local what, line = case[1], case[2]

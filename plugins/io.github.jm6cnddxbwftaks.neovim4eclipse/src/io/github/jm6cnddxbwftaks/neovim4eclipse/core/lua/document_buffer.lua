@@ -202,8 +202,9 @@ local function own(b, name)
   return c == canonical(vim.b[b].neovim4eclipse_file) or c == canonical(vim.api.nvim_buf_get_name(b))
 end
 -- The buffers Neovim made since its last loop, by number: the one a write or rename leaves behind is
--- among them when its hook runs. Cleared on the next loop, so a buffer from before the command
--- never is (one a quickfix list or :badd made).
+-- among them when its hook runs. Cleared on the next loop, so a buffer from before the command line
+-- never is (one a quickfix list or :badd made). One made earlier on the same line is among them too
+-- (`:badd qb.txt | w! qb.txt`): wipe_left_over tells it by its being listed, or in a list.
 local made = {}
 vim.api.nvim_create_autocmd('BufNew', {
   group = group,
@@ -254,13 +255,16 @@ end
 -- over, CREATE_DOCUMENT_BUFFER). A document buffer, or any loaded one, is never touched, nor one the
 -- command did not make (`new`, else those in `made`): a quickfix list may point to it. Example:
 -- `:vimgrep` found qb.txt; after `:w! qb.txt`, `:cnext` still goes there. Nor one that something took
--- up since, before the command line was over: a list points to it, or it is listed now and was not
--- (`:w! qb.txt | vimgrep /foo/j q*.txt`, `:w! qb.txt | badd qb.txt`). Both are asked at the wipe.
-local function wipe_left_over(keep, names, new)
+-- up on the same command line, before or after: a list points to it, or it is listed, which a write's
+-- own never is (`:w! qb.txt | vimgrep /foo/j q*.txt`, `:badd qb.txt | w! qb.txt`). Asked at the wipe.
+-- A rename (`renamed`) is the exception: :saveas lists the buffer it leaves behind, so there only one
+-- listed since counts as taken up. A `:badd` of the old name on the same line (`:saveas b.txt | badd
+-- a.txt`) is then lost: it looks the same as that listing, and changes nothing Neovim would tell.
+local function wipe_left_over(keep, names, new, renamed)
   new = new or vim.deepcopy(made)
   local listed = {}
   for b in pairs(new) do
-    listed[b] = vim.fn.buflisted(b) == 1 -- :saveas lists the one it leaves behind
+    listed[b] = renamed and vim.fn.buflisted(b) == 1
   end
   -- Compared canonically: on Windows Neovim reports a written name with forward slashes
   -- (C:/tmp/other.txt) while the buffer left behind keeps backslashes. Read now, since a relative
@@ -318,8 +322,8 @@ end
 -- buffer its full name instead: that line comes before any later correction, and the rename leaves the
 -- buffer "[Not edited]".
 --
--- `:w! %` there leaves a buffer of b/other.txt, and `#` on it, as Vim does. Not wiped: nothing tells
--- it from one a quickfix list, `:badd` or `:balt` made.
+-- `:w! %` there leaves a buffer of b/other.txt, and `#` on it, as Vim does. Not wiped: it is
+-- the file `#` stands for, and one that stays does no harm (wipe_left_over).
 --
 -- Neovim gives the full name but, on Linux and macOS, for one that begins with `~`, which it takes for
 -- absolute there (`isabsolutepath('~x')`; the file `~x`, also `:sav ~x`'s new name): that one says no
@@ -459,7 +463,7 @@ local function after_rename(ev)
         fail('file: Eclipse names this buffer after its file; :file name typed renames the file, :saveas writes a copy')
       end
     end
-    wipe_left_over(b, names, new)
+    wipe_left_over(b, names, new, true)
   end)
 end
 
