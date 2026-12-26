@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -274,6 +275,7 @@ public final class EditorAttachManager {
                         }
                     });
                 }
+                releaseFileBuffersOf(closed); // before releaseDocumentsOf, which forgets the part's text editors
                 releaseDocumentsOf(closed);
                 ToggleButtonRefresh.request(); // the last editor closed: "no editor open"
             }
@@ -1317,7 +1319,12 @@ public final class EditorAttachManager {
             }
         }
         try {
-            reusable.setInput(input); // outside the lock: it notifies listeners
+            Runnable releaseOldBuffer = FileBufferRelease.before(editor);
+            try {
+                reusable.setInput(input); // outside the lock: it notifies listeners
+            } finally {
+                releaseOldBuffer.run();
+            }
             IDocument fresh = documentOf(editor);
             synchronized (this) {
                 if (old != null && fresh != null && fresh != old) {
@@ -1530,6 +1537,27 @@ public final class EditorAttachManager {
                 && !controller.isClosed()) {
             controller.afterSave();
         }
+    }
+
+    /**
+     * Sees to it that {@code part}, which is closing, lets go of its own file buffers and no other editor's
+     * ({@link FileBufferRelease}). Eclipse says that a part closes, then disposes it, all in one go, so what
+     * is queued here runs after its editors have left their documents.
+     */
+    private void releaseFileBuffersOf(IEditorPart part) {
+        Set<ITextEditor> texts = new LinkedHashSet<>();
+        synchronized (this) {
+            boundDocuments.forEach((text, bound) -> {
+                if (bound.part() == part) {
+                    texts.add(text); // the part itself, or a multi-page editor's pages
+                }
+            });
+        }
+        ITextEditor inFront = textEditorOf(part); // with Neovim mode off it was never bound
+        if (inFront != null) {
+            texts.add(inFront);
+        }
+        texts.stream().map(FileBufferRelease::before).forEach(SwtUiExecutor.INSTANCE::asyncExec);
     }
 
     /**

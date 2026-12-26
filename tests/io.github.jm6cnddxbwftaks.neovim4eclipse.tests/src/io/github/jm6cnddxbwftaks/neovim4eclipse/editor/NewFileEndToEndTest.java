@@ -8,7 +8,10 @@ import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.wait
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -193,7 +196,7 @@ class NewFileEndToEndTest extends EndToEndTestBase {
     /**
      * A reported bug: write a new file, delete it in Eclipse, then {@code :e} the same
      * name again. The new editor must be empty, in Eclipse and in Neovim. It showed the old text,
-     * from a file buffer Eclipse had failed to release (see {@code NewFiles.releaseLeftOverBuffer}).
+     * from a file buffer Eclipse had failed to release (see {@link FileBufferRelease}).
      */
     @Test
     void aNewFileWrittenDeletedAndOpenedAgainIsEmpty() throws Exception {
@@ -220,6 +223,109 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         assertEquals(List.of(""), session.getBufferLines(), "Neovim's buffer");
         assertEquals(List.of(), dialogs);
         closeAll();
+    }
+
+    /**
+     * A new file's editor, and one opened from the project once another program has made the file: closing
+     * the first leaves the second its text, whether the first was changed or not. It took the second's
+     * document away, and the next save there failed ({@link FileBufferRelease}).
+     */
+    @Test
+    void closingANewFilesEditorLeavesTheProjectsEditorOnTheSameFileItsText() throws Exception {
+        List<String> dialogs = closeModalDialogsWhile(widget);
+        for (boolean changed : new boolean[] {false, true}) {
+            String name = changed ? "late2.txt" : "late1.txt";
+            page().activate(editor);
+            waitForAttach(editor, "test.txt");
+            runCommandLine(widget, "e " + name);
+            ITextEditor first = activeEditorNamed(name);
+            if (changed) {
+                insert(widgetOf(first), "mine");
+                expectText(first, "mine");
+            }
+            ITextEditor second = openMadeByAnotherProgram(name);
+            assertNotSame(first, second);
+
+            assertTrue(page().closeEditor(first, false));
+            settle();
+
+            assertNotNull(documentOf(second), "the other editor's document");
+            page().activate(second);
+            waitForAttach(second, name);
+            type(widgetOf(second), "u");
+            settle();
+            assertEquals("theirs\n", documentOf(second).get(), "nothing of the closed editor's to undo");
+            type(widgetOf(second), "0x");
+            expectText(second, "heirs\n");
+            runCommandLine(widgetOf(second), "w");
+            assertEquals("heirs\n", fileText(name));
+            assertNoFileBuffer(name, first);
+            page().closeEditor(second, false);
+            settle();
+            assertNoFileBuffer(name, second);
+        }
+        assertEquals(List.of(), dialogs);
+        closeAll();
+    }
+
+    /** Two editors on the new file's document: it stays while one of them is open, and goes with the last. */
+    @Test
+    void theLastOfTwoEditorsOnANewFileReleasesItsText() throws Exception {
+        runCommandLine(widget, "e twin.txt");
+        ITextEditor first = activeEditorNamed("twin.txt");
+        ITextEditor clone = (ITextEditor) page().openEditor(first.getEditorInput(), first.getSite().getId(), true,
+                IWorkbenchPage.MATCH_NONE);
+        assertSame(documentOf(first), documentOf(clone));
+        ITextEditor projects = openMadeByAnotherProgram("twin.txt");
+
+        page().closeEditor(first, false);
+        settle();
+        assertNotNull(documentOf(clone), "the document of the editor still open on it");
+        assertEquals("theirs\n", documentOf(projects).get());
+        page().closeEditor(clone, false);
+        settle();
+        assertNoFileBuffer("twin.txt", clone);
+        assertEquals("theirs\n", documentOf(projects).get());
+        page().closeEditor(projects, false);
+        settle();
+        assertNoFileBuffer("twin.txt", projects);
+        closeAll();
+    }
+
+    /** The same with all three closed in one go, as {@code :qa} and Close All do: no text of either stays. */
+    @Test
+    void closingAllEditorsOnANewFileAtOnceReleasesTheirText() throws Exception {
+        runCommandLine(widget, "e all.txt");
+        ITextEditor first = activeEditorNamed("all.txt");
+        ITextEditor clone = (ITextEditor) page().openEditor(first.getEditorInput(), first.getSite().getId(), true,
+                IWorkbenchPage.MATCH_NONE);
+        assertSame(documentOf(first), documentOf(clone));
+        ITextEditor projects = openMadeByAnotherProgram("all.txt");
+
+        closeAll();
+        settle();
+
+        assertNoFileBuffer("all.txt", first);
+        assertNoFileBuffer("all.txt", projects);
+    }
+
+    /** Writes {@code name} past Eclipse, tells the workspace of it, and opens it as the Project Explorer does. */
+    private ITextEditor openMadeByAnotherProgram(String name) throws Exception {
+        IFile file = project.getFile(name);
+        Files.writeString(file.getLocation().toPath(), "theirs\n");
+        file.refreshLocal(IResource.DEPTH_ZERO, null);
+        ITextEditor opened = (ITextEditor) IDE.openEditor(page(), file);
+        assertEquals("theirs\n", documentOf(opened).get());
+        return opened;
+    }
+
+    /** That Eclipse holds no text of {@code name} for {@code closed}, under the key of its input. */
+    private void assertNoFileBuffer(String name, ITextEditor closed) {
+        IFile file = project.getFile(name);
+        var buffers = FileBuffers.getTextFileBufferManager();
+        assertNull(closed.getEditorInput().getAdapter(IFile.class) == null
+                ? buffers.getTextFileBuffer(file.getLocation(), LocationKind.LOCATION)
+                : buffers.getTextFileBuffer(file.getFullPath(), LocationKind.IFILE), name + " still has a file buffer");
     }
 
     /**

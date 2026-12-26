@@ -876,19 +876,6 @@ the page editor ── keys, mouse, size ──▶ NeovimSession (the editing Ne
   a treesitter parser for a code block's language. That is the user's own config, which their
   terminal Neovim runs on the same pages.
 
-
-## Not done
-
-- **New-file buffer, shared editors.** A new file's editor is opened by location and switched to the
-  workspace file at its first `:w`, which then releases the file buffer Eclipse leaves behind
-  (`NewFiles.releaseLeftOverBuffer`, see [NEW_FILE.md](design/NEW_FILE.md)). The switch is skipped
-  when two editors show the new file (*Window › Editor › Clone* before the first `:w`), so closing
-  them leaves that buffer connected; after the file is deleted, `:e` of the same name then shows the
-  old text in a clean editor (nothing is lost: a `:w` writes what is shown). The fix would release
-  the buffer under the unnormalized location when an editor opened by location closes, its file now
-  exists in the workspace and no other editor uses it (a hook in `EditorAttachManager`'s part-closed
-  handling).
-
 ## Threading rules
 
 | Thread | Allowed |

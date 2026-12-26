@@ -266,15 +266,19 @@ text, as Eclipse's own `Ctrl+S` does. If the file is missing, `NewFiles.save`:
    undo history and marks; Eclipse's own undo history starts over. The text is the same, so nothing
    is sent to Neovim. The switch is skipped (logged) when another editor shows the same document
    (*Window › Editor › Clone* before the first `:w`) or the editor cannot take a new input.
-5. **Releasing the left-over file buffer** (`NewFiles.releaseLeftOverBuffer`). Eclipse files a
+5. **Releasing the new file's own file buffer** (`editor/FileBufferRelease`). Eclipse files a
    buffer under a key from `FileBuffers.normalizeLocation`: the location (`/ws/proj/new.txt`) while
    the file does not exist, its workspace path (`/proj/new.txt`) once it does. The editor connected
-   under the location; at the switch the file exists, so the disconnect looks under the workspace
-   path, finds nothing and returns, and the buffer stays connected, with its text, until Eclipse
-   exits. Without the release: write `new.txt`, delete it in Eclipse, `:e new.txt` again, and the
-   clean new editor shows the old text. The plug-in disconnects it by the location without
-   normalizing (`LocationKind.LOCATION`), only when it is not the editor's current buffer. With the
-   switch skipped (two editors), the buffer stays connected; ARCHITECTURE.md lists that case.
+   under the location; once the file exists, its disconnect looks under the workspace path. Either
+   nothing is there, and the new file's buffer stays connected, with its text, until Eclipse exits:
+   write `new.txt`, delete it in Eclipse, `:e new.txt` again, and the clean new editor shows the old
+   text. Or another editor's buffer is there, because another program made the file (`git pull`) and
+   the user opened it from the project too: that editor loses its document, and its next save fails.
+   So right before Eclipse disconnects, the plug-in uses such a buffer once more itself, which is
+   the use Eclipse then takes back; right after, it disconnects the new file's own buffer by the
+   location without normalizing (`LocationKind.LOCATION`). This runs at the switch above and when any
+   text editor closes (`IPartListener2.partClosed` comes before the editor is disposed). With two
+   editors on the document (*Clone*) only the last one's close disconnects it.
 6. **Message:** `"name" [New] 1L, 6B written`: the document's line count and the bytes written
    in the file's encoding (`WrittenMessage`).
 
@@ -296,7 +300,9 @@ instead, and `:wa` reports failure.
   without writing leaves nothing; the `[New]` message names the file short after `:lcd` in another
   case; a missing folder needs `++p`, inside and outside the workspace; an outside file is created
   by `:w`; the written message counts bytes in the file's encoding (`é` in an ISO-8859-1 project is
-  `1B`, and one byte on disk); an unknown extension opens in the Text Editor; `:wq` and `ZZ` create
+  `1B`, and one byte on disk); an unknown extension opens in the Text Editor; closing the new file's
+  editor leaves the project's editor on the same file its document, and no file buffer behind, also
+  with a clone; `:wq` and `ZZ` create
   the file and close; `:x` on an untouched editor closes without creating one; a file moved away
   under its editor gets the editor's text back with `:w`, changed or not; after another program's
   change `:w` asks and `:w!` writes; `:wa` creates new
