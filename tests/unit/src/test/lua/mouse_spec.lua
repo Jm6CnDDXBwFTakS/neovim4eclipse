@@ -54,3 +54,21 @@ t.test('past the end of a line that fills the window, the click stays in the win
   local calls = click('press', 1, width)
   t.eq(width - 1, calls[1][6], "the window's last column, not the separator or the window beside")
 end)
+
+t.test('on a closed fold the click keeps its column', function()
+  lines({ 'one', '\tvoid 中method() {', '  a', '}', 'last' })
+  vim.wo.foldmethod = 'manual'
+  vim.cmd('2,4fold')
+  vim.cmd('redraw')
+  t.eq({ { 'left', 'press', '', 0, 1, 0 } }, click('press', 2, 0), 'the first cell')
+  t.eq({ { 'left', 'press', '', 0, 1, 15 } }, click('press', 2, 9), 'm: a Tab, "void " and a wide character before it')
+  vim.wo.number = true
+  vim.cmd('redraw')
+  t.eq({ { 'left', 'press', '', 0, 1, 19 } }, click('press', 2, 9), 'after the line numbers')
+  t.eq(vim.o.columns - 1, (function()
+    vim.api.nvim_buf_set_lines(0, 1, 2, false, { string.rep('x', 300) })
+    vim.cmd('redraw')
+    return click('press', 2, 299)[1][6]
+  end)(), 'kept inside the window')
+  t.eq(4, click('press', 3, 1)[1][6], "Eclipse shows a line behind the fold's first: Neovim's cursor goes to its start")
+end)

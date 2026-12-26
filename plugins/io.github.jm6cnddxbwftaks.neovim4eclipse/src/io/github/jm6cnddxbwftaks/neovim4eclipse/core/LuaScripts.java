@@ -1949,6 +1949,16 @@ final class LuaScripts {
               if pos.row == 0 then
                 return nil
               end
+              if vim.fn.foldclosed(l) == l then -- not a line behind the fold's first (@Override above a method)
+                -- A closed fold is one row, and screenpos() gives its first cell for every column.
+                -- Neovim's mouse takes the column from the cell all the same, as if the line were
+                -- shown, so the cell is counted here, kept inside the window's text.
+                local win = vim.fn.getwininfo(vim.api.nvim_get_current_win())[1]
+                local left = win.wincol - 1 + win.textoff
+                local cells = vim.fn.strdisplaywidth(vim.fn.getline(l):sub(1, c))
+                local scrolled = vim.wo.wrap and 0 or vim.fn.winsaveview().leftcol
+                return pos.row - 1, math.max(left, math.min(left + cells - scrolled, win.wincol + win.width - 2))
+              end
               if not past then
                 return pos.row - 1, pos.col - 1
               end

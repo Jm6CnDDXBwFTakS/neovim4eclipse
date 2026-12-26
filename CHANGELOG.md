@@ -159,6 +159,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - The mouse wheel stops at the end of the file where the editor stops. In a file that fits the window one
   notch down moved the caret, so that `dd` deleted another line, and after scrolling on past the end the first
   notches back up did nothing. The last lines no longer stay hidden under the status line.
+- A click on the line of a collapsed method or other fold puts the caret on the letter you clicked, so `*`,
+  `K` and `gd` act on that word. It went to the start of the line.
 
 ### Security
 
