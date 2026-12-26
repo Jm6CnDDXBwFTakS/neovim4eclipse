@@ -67,7 +67,9 @@ Neovim works out everything Vim would, before it sends one:
   taken as those two (see "Not done").
 - **The file**: named as `:e` names it (`expandcmd()`, then the full path against the window's
   folder), found in `'path'` for `:sfind` and `Ctrl-W f` (`findfile()`, which also tries
-  `'suffixesadd'`), buffer N's for `:sbuffer N` and `Ctrl-W ^`. A file that is this buffer's makes
+  `'suffixesadd'`), buffer N's for `:sbuffer N` and `Ctrl-W ^`. `findfile()` hands a link back as it
+  is, so a `file://` one becomes the path it names, by the rule `gf` and `:e` have (`file_url_path`),
+  and any other (`https://...`) is a name that was not found. A file that is this buffer's makes
   a clone. Vim's own errors come from Neovim: `E345` for a name not in `'path'`, `E86`, `E23`.
 - **The count**: `3 Ctrl-W w` is `window focus w 3`; `:resize +5` is `window size + 5`.
 

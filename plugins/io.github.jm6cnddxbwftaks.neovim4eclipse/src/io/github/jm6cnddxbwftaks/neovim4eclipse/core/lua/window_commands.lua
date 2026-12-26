@@ -152,6 +152,22 @@ local function sbuffer(p)
   return split(p.mods.vertical, p.mods, file)
 end
 
+--- The file `name` leads to in 'path', as a full path; or nil and why (`missing` when there is none).
+--- A link is no such file, but Neovim's search hands it back as it is: a `file://` one becomes the path
+--- it names, as for gf and :e, and any other (`https://...`) is `missing`. Two letters at least, so
+--- that a Windows drive is no link. Example: file:///ws/a%20b.txt is /ws/a b.txt.
+local function found_in_path(name, missing)
+  local found = vim.fn.findfile(name)
+  if found:find('^[Ff][Ii][Ll][Ee]://') then
+    local path, why = package.loaded['neovim4eclipse.project_files'].file_url_path(found, vim.fn.has('win32') == 1)
+    -- full() follows a symbolic link before a `..` after it, as :e does; Eclipse would drop both as text.
+    return path and full(path), why
+  elseif found == '' or found:find('^%a[%w+.-]+://') then
+    return nil, missing
+  end
+  return full(found)
+end
+
 --- The words for a split of the file p names: found in 'path' when `find` (:sfind; a
 --- name that is not there is Vim's E345), else read as :e reads its name. `empty` is
 --- what a split without a name shows (nil: this buffer; 'new' for :new).
@@ -166,11 +182,11 @@ local function named(p, vertical, find, empty, mods)
     if not ok then
       return nil, (tostring(name):gsub('^Vim:', ''))
     end
-    local found = vim.fn.findfile(name)
-    if found == '' then
-      return nil, 'E345: Can\'t find file "' .. name .. '" in path'
+    local found, why = found_in_path(name, 'E345: Can\'t find file "' .. name .. '" in path')
+    if not found then
+      return nil, why
     end
-    return split(vertical, mods, full(found))
+    return split(vertical, mods, found)
   end
   local file, why = host.file_name(p.args)
   if why then
@@ -277,11 +293,11 @@ function M.wincmd(key, count)
     if name == '' then
       return nil, 'E446: No file name under cursor'
     end
-    local found = vim.fn.findfile(name)
-    if found == '' then
-      return nil, 'E447: Can\'t find file "' .. name .. '" in path'
+    local found, why = found_in_path(name, 'E447: Can\'t find file "' .. name .. '" in path')
+    if not found then
+      return nil, why
     end
-    return split(false, nil, full(found))
+    return split(false, nil, found)
   elseif #key == 1 and ('hjklwWtbp'):find(key, 1, true) then
     return { 'window', 'focus', key, tostring(count) }
   elseif key == 'o' then

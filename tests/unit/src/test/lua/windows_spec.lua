@@ -699,6 +699,48 @@ t.test('Ctrl-W ^ splits onto the alternate file, Ctrl-W f onto the file under th
   t.eq({}, sent_windows())
 end)
 
+t.test('Ctrl-W f opens a file:// link\'s path, as gf does, and no other link', function()
+  commands()
+  t.run('PROJECT_FILES', { '/proc' })
+  local dir = vim.fs.normalize(vim.fn.tempname())
+  vim.fn.mkdir(dir, 'p')
+  vim.fn.writefile({ 'x' }, dir .. '/a b.txt')
+  local link = 'file://' .. (dir:find('^%a:') and '/' or '') .. dir .. '/a%20b.txt'
+  t.document('links.txt', { link, 'https://example.org/x.txt' })
+  t.type('gg<C-w>f')
+  t.type(':sfind ' .. link:gsub('%%', '\\%%') .. '<CR>')
+  expect_windows({
+    { 'window', 'split', 'above', 'file', file_at(dir .. '/a b.txt') },
+    { 'window', 'split', 'above', 'file', file_at(dir .. '/a b.txt') },
+  })
+  t.forget()
+  vim.v.errmsg = ''
+  t.type('G<C-w>f')
+  t.ok(vim.v.errmsg:find('E447', 1, true), vim.v.errmsg)
+  t.type(':tabfind https://example.org/x.txt<CR>')
+  t.ok(vim.v.errmsg:find('E345', 1, true), vim.v.errmsg)
+  t.eq({}, sent_windows())
+end)
+
+-- The `..` after a symbolic link is the folder above the link's target, for gf, :e and here.
+t.test('Ctrl-W f follows a symbolic link in a file:// link before a .. after it', function()
+  if vim.fn.has('win32') == 1 then
+    t.skip('Windows itself drops `lnk\\..` as text, and symbolic links need a right there')
+    return
+  end
+  commands()
+  t.run('PROJECT_FILES', { '/proc' })
+  local dir = vim.uv.fs_realpath(vim.fs.dirname(vim.fn.tempname()))
+  dir = dir .. '/dotdot'
+  vim.fn.mkdir(dir .. '/other/deep', 'p')
+  vim.fn.writefile({ 'x' }, dir .. '/other/x.txt')
+  vim.fn.writefile({ 'wrong' }, dir .. '/x.txt')
+  assert(vim.uv.fs_symlink(dir .. '/other/deep', dir .. '/lnk'))
+  t.document('links.txt', { 'file://' .. dir .. '/lnk/../x.txt' })
+  t.type('gg<C-w>f')
+  expect_windows({ { 'window', 'split', 'above', 'file', file_at(dir .. '/other/x.txt') } })
+end)
+
 t.test(':wincmd, :only and :resize send the same as the keys', function()
   commands()
   for _, line in ipairs({ 'wincmd l', '2wincmd w', 'only', 'only!', 'resize +5', 'resize -2', 'resize 10',

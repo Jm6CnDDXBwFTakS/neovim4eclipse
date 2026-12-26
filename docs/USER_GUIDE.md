@@ -378,7 +378,7 @@ Explorer, *Open Type*) goes into the stack you were last in, as in Eclipse.
 | `:vs[plit]`, `:vert[ical] split`, `Ctrl-W v` / `Ctrl-V` | the same to the left, or to the right with `'splitright'` |
 | `:sp file`, `:vs file`, `:sf[ind] file`, `:sb[uffer] N` | `file` (named as `:e` names it; `:sfind` looks in `'path'`), or buffer `N`'s file, in a new editor beside this one, even if another editor has it open. A file that does not exist opens as a new one, as for `:e` |
 | `:new`, `:vne[w]`, `Ctrl-W n` | a new untitled editor beside this one (with a name, `:new file` is `:split file`) |
-| `Ctrl-W ^`, `Ctrl-W f` | a split of the alternate file (with a count, of buffer N), or of the file under the cursor, found in `'path'` |
+| `Ctrl-W ^`, `Ctrl-W f` | a split of the alternate file (with a count, of buffer N), or of the file under the cursor, found in `'path'` (a `file://` link's file, as for `gf`) |
 | `Ctrl-W h` / `j` / `k` / `l` (and `Ctrl-H`, the arrows, `Backspace`) | the editor to the left, below, above or to the right, the one level with the cursor; with a count, that many editors on |
 | `Ctrl-W w` / `W`, `t` / `b`, `p` | the next or previous editor, top-left to bottom-right (with a count, editor N), the first or last one, the one you were in before |
 | `Ctrl-W o`, `:on[ly]` | this editor alone on screen: the other stacks' editors become tabs of this stack. Nothing is closed, since an editor may hold unsaved changes |
