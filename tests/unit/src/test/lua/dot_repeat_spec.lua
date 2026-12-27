@@ -82,9 +82,25 @@ end)
 
 t.test('a change up to a match, or of one, is repeated by its search', function()
   for _, entry in ipairs({ 'c/fi<CR>', 'c/fi/e<CR>', 'c?on<CR>', '2c/e<CR>', 'c/[xs]<CR>', '"xc/pq<CR>', '/fi<CR>ggcn', '/fi<CR>gg$cN',
-    '/five<CR>ggcgn', '/five<CR>GcgN', '/s.x<CR>gg"xcgn', '/five<CR>:nohlsearch<CR>ggcgn' }) do
+    '/five<CR>ggcgn', '/five<CR>GcgN', 'c/last<CR>', '"_c/fi<CR>', 'jc/^one<CR>', '/last<CR>ggcn', '/s.x<CR>gg"xcgn', '/five<CR>:nohlsearch<CR>ggcgn' }) do
     local result, child = lines_after('AB', entry, 'j0.')
     t.eq(plain('AB', entry, 'j0.'), result.lines, entry)
+    child.stop()
+  end
+end)
+
+t.test('the second pair of brackets around the cursor', function()
+  local result, child = lines_after('AB', 'c2i(', '', nil, "vim.api.nvim_buf_set_lines(0, 0, 1, false, { 'a ((two)) b' })")
+  t.eq('a (AB) b', result.lines[1])
+  t.eq('AB', result.lua("return vim.fn.getreg('.')"))
+  child.stop()
+end)
+
+-- A register has it as a line break, which cannot be put into a buffer's line.
+t.test('a NUL character in the deleted text is no error', function()
+  for _, entry in ipairs({ 'cc', 'C', 'viwc', 'c/xe<CR>' }) do
+    local result, child = lines_after('AB', entry, '', nil, "vim.api.nvim_buf_set_lines(0, 0, 1, false, { 'one a\0b two xe' })")
+    t.eq('AB', result.lua("return vim.fn.getreg('.')"), entry)
     child.stop()
   end
 end)
@@ -209,7 +225,7 @@ end)
 -- `.` without the text, as before: what these do cannot be done twice, or not on other text.
 t.test('an entry that is not known is not run again', function()
   for entry, count in pairs({ ['c:let g:ran = get(g:, "ran", 0) + 1 | normal! w<CR>'] = 1, ['v/fi<CR>c'] = 0,
-    ['viwy2vc'] = 0, ['viw:<C-u>let g:ran = 1 | normal! gv<CR>c'] = 1 }) do
+    ['viwy2vc'] = 0, ['10000A'] = 0, ['viw:<C-u>let g:ran = 1 | normal! gv<CR>c'] = 1 }) do
     local result, child = lines_after('AB', entry, '')
     t.eq(count, result.lua('return vim.g.ran or 0'), entry)
     t.eq('', result.lua("return vim.fn.getreg('.')"), entry)

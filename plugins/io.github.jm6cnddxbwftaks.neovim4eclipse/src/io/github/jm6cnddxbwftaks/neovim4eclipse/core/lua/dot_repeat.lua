@@ -16,7 +16,7 @@
 --
 -- When not. `.` then stays what Neovim made of it, the command without the text. Each rule is one check:
 --   * only a command in known_entry() is run: one that begins an insert and does nothing else. Never an Ex command
---     (`c:call Pay()<CR>`), a search or a mapping's function, which would then run twice;
+--     (`c:call Pay()<CR>`) or a mapping's function, which would then run twice;
 --   * not a selection made with a search, `gv` or the mouse: `.` repeats those on an area of the same size
 --     (`:help visual-repeat`), which would be that of the hidden buffer's text;
 --   * not if anything changed the text after the insert (a mapping's `<Esc>x`, a plug-in's scheduled `normal! x`):
@@ -85,7 +85,11 @@ local function known_entry(keys)
     end
     return nil
   end
-  command = command:gsub('^[1-9]%d*', '')
+  local count = command:match('^[1-9]%d*') or ''
+  if #count > 4 then
+    return nil -- `1000000A`: its copies would be made at once, and Ctrl-C does not end that
+  end
+  command = command:sub(#count + 1)
   if command:match('^[iIaAoO]$') or command:match('^g[iI]$') then
     return entry, register, false
   end
@@ -102,24 +106,27 @@ end
 --- Texts to run the command on, until one lets it begin its insert, each { lines, cursor }: `ci(` needs a pair of
 --- parentheses, `cfx` an `x` behind the cursor, `c10j` ten lines.
 ---
---- `deleted`, for a change: the lines it deleted, with the rest of the last one, `behind`. The surest text, and the
---- only one a search finds its pattern in; the cursor is at its start, then at its end for a command that goes
---- back (`cb`, `c?two`). It can lack what the command needs to see around it (the parentheses of `ci(`).
+--- `deleted`, for a change: the lines it deleted, and `behind`, the rest of the last one and the next line. The surest
+--- text, and the only one a search finds its pattern in: `c/five` ends right before the "five", or at the end of the
+--- line above it. The cursor is at its start, then at its end for a command that goes back (`cb`, `c?two`). It can
+--- lack what the command needs to see around it (the parentheses of `ci(`).
 local function samples(entry, deleted, behind)
   local tries = {}
   if deleted then
-    local lines = vim.list_slice(deleted)
+    -- A register's line has a NUL character as a line break, which no line of a buffer may have.
+    local lines = vim.tbl_map(function(line) return (line:gsub('\n', '\0')) end, deleted)
     local at_end = { #lines, #lines[#lines] }
-    lines[#lines] = lines[#lines] .. behind .. ' '
+    lines[#lines] = lines[#lines] .. behind[1] .. ' '
+    lines[#lines + 1] = behind[2]
     tries = { { lines, { 1, 0 } }, { lines, at_end } }
   end
-  local char = entry:match('[fFtT]([^\128-\255])c?$') or entry:match('[fFtT]([\194-\244][\128-\191]+)c?$') or 'x'
+  local char = entry:match('[fFtT]([^\128-\255%c])c?$') or entry:match('[fFtT]([\194-\244][\128-\191]+)c?$') or 'x'
   local wide, tall = ('x '):rep(200), {}
   for i = 1, 41 do
     tall[i] = wide
   end
-  for _, lines in ipairs({ { '' }, { char:rep(9) .. ' ' .. char:rep(9) }, { '"x"' }, { "'x'" }, { '`x`' }, { '(x)' },
-    { '[x]' }, { '{x}' }, { '<x>' }, { '<a>x</a>' }, tall }) do
+  for _, lines in ipairs({ { '' }, { char:rep(9) .. ' ' .. char:rep(9) }, { '"x"' }, { "'x'" }, { '`x`' }, { '((x))' },
+    { '[[x]]' }, { '{{x}}' }, { '<<x>>' }, { '<a><a>x</a></a>' }, tall }) do
     tries[#tries + 1] = { lines, { math.ceil(#lines / 2), math.floor(#lines[1] / 2) } } -- the middle
   end
   return tries
@@ -200,13 +207,16 @@ end
 --- Runs `f` with no autocommand hearing of it, and no message ("5 fewer lines" of a `c5j`). (:noautocmd, not 'eventignore' set and put back: that is an
 --- OptionSet itself.)
 local function unheard(f)
-  M.job = f
+  M.job = function()
+    M.job = nil -- it holds the text
+    f()
+  end
   vim.api.nvim_cmd({ cmd = 'lua', args = { "package.loaded['neovim4eclipse.dot_repeat'].job()" },
     mods = { noautocmd = true, silent = true } }, {})
 end
 
 --- `atoms`: the commands that are over since the insert's end, its own first. `after`: the buffer, its
---- `b:changedtick` as the insert's handlers were done, and the line's text `behind` the insert.
+--- `b:changedtick` as the insert's handlers were done, and the text `behind` the insert: its line's, and the next line.
 local function record(atoms, typed, after)
   local mode = vim.api.nvim_get_mode()
   if mode.mode ~= 'n' or mode.blocking then
@@ -226,7 +236,7 @@ local function record(atoms, typed, after)
   end
   local entry, register, change = known_entry(insert.keys or '')
   if entry then
-    -- What the command deleted is in its register (not with "_).
+    -- What the command deleted is in its register ("_ gives one empty line).
     local deleted = change and vim.fn.getreginfo(register or '"').regcontents
     local tries = samples(entry, deleted and #deleted > 0 and #deleted <= MOST_LINES and deleted, after.behind)
     unheard(function()
@@ -240,8 +250,9 @@ end
 --- behind it, all at once.
 function M.expect(typed)
   local atoms, over = {}, false
-  local after = { buf = vim.api.nvim_get_current_buf(),
-    behind = vim.api.nvim_get_current_line():sub(vim.api.nvim_win_get_cursor(0)[2] + 1) }
+  local line, col = unpack(vim.api.nvim_win_get_cursor(0))
+  local after = { buf = vim.api.nvim_get_current_buf(), behind = vim.api.nvim_buf_get_lines(0, line - 1, line + 1, false) }
+  after.behind[1] = after.behind[1]:sub(col + 1)
   local function forget()
     over = true
     vim.api.nvim_clear_autocmds({ group = group })

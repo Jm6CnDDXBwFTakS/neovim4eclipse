@@ -1839,7 +1839,7 @@ command it was, its mappings resolved, Neovim tells in its `CmdAtom` event (`:he
 - only commands on a list are run, those that begin an insert and do nothing else: never `c:call Pay()<CR>` or a
   mapping's function, which would then have run twice. A search is run (`c/word<CR>`, `cgn`), in the hidden buffer
   and without its pattern going into the history. The text it runs on is the one the command deleted, from its
-  register, with the rest of the line behind it, so it finds the match again;
+  register, with the rest of the line and the next line behind it, so it finds the match again;
 - the text is typed only where a trial without it was in Insert mode; elsewhere it would be commands;
 - it is done only with Neovim at rest in Normal mode, and nothing changed since the insert: `.` then belongs to
   that change (a mapping's `<Esc>x`, or a plug-in's scheduled `normal! x`, seen from `b:changedtick`). A formatter
@@ -1854,10 +1854,13 @@ and Neovim falls back to the size; that would be the size of the hidden buffer's
 `dot_repeat.lua` listens for `CmdAtom` all the time, with a function that does nothing: Neovim gathers the keys of
 `cgn` only if somebody listened as the command began. That costs about 0.002 ms a key.
 
-What is not on the list stays as it was, `.` repeats the command without the text: those selections, `"_cgn` and
-`"_c/word<CR>` (the deleted text is in no register), an operator's motion made by a plug-in (`c%` with matchit),
-`"+c` (the clipboard would see the hidden buffer's text), an insert whose first letters or a `Ctrl` key went to
-Neovim, and an insert a plug-in began by itself (a scheduled `startinsert` has no `CmdAtom`).
+One trace is left: after a command with `f`, `F`, `t` or `T` (`cfx`), a `CmdAtom` handler of the user's hears of the two
+hidden runs as well. Neovim reports those although `normal!` ran them, and only after `:noautocmd` is over.
+
+What is not on the list stays as it was, `.` repeats the command without the text: those selections, `"_cgn` with no
+other match near (the deleted one is in no register), an operator's motion made by a plug-in (`c%` with matchit), a rare motion (`c<Space>`, `cvw`), a
+count of 10,000 or more, `"+c` (the clipboard would see the hidden buffer's text), an insert whose first letters or a
+`Ctrl` key went to Neovim, and an insert a plug-in began by itself (a scheduled `startinsert` has no `CmdAtom`).
 
 The move back over the text after the caret is done with `<C-g>U<Left>` (`:help i_CTRL-G_U`)
 specifically to match mini.pairs as closely as is reasonable: mini.pairs closes a bracket with the same
