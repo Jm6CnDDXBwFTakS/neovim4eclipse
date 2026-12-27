@@ -82,14 +82,21 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * so a later SWT without them only leaves the composition open, as before. Until SWT has a public
  * call for it.
  *
- * <h2>What SWT still holds of an ended composition</h2>
- * SWT's {@link IME} remembers where the composition stands in the text, and its events mean "replace
- * that part". While it was Neovim's, the filter answered 0 for that place, so one such event let
- * through replaces the document's first characters: か composed in Normal mode, Eclipse mode, one
- * more key, and "alpha" was "かlpha". Nor can the plug-in know when an input method has done what it
- * was asked (it runs in a process of its own). So the input method filter stays on after the others
- * until SWT has let go of that place ({@link #swtHoldsOurPlace}): on Linux up to the next key. A
- * composition the widget gave its place, begun while the keys were Eclipse's, is left to the widget.
+ * <h2>When the keys change hands</h2>
+ * A composition has one owner. When the keys change hands it ends, and the other side never gets the
+ * rest of it:
+ * <ul>
+ *   <li>Neovim's, and the keys become Eclipse's ({@link #lineOpen} {@code false}): it is dropped, and what
+ *       SWT still says of it is kept from the widget ({@link CompositionLeftover}, which outlives this
+ *       object: the editor's controller may go meanwhile).</li>
+ *   <li>The widget's, and the keys become Neovim's ({@code true}): its composing text leaves the document
+ *       at once ({@link #takeFromWidget}), and what SWT still says of it stays in the filter. Example:
+ *       か composed in Eclipse mode, then Neovim mode; left alone, か stayed in the file, and the rest of
+ *       the word went to Neovim as commands.</li>
+ * </ul>
+ * So while the filters are on, nothing that SWT's {@link IME} speaks of is in the document, whoever
+ * began it; the plug-in need not know when an input method has done what it was asked (it runs in a
+ * process of its own).
  *
  * <p>UI thread only.
  */
@@ -122,13 +129,6 @@ final class LineInputMethod {
      * while a commit's key presses are still to come ({@link LineComposition#expectsEcho}).
      */
     private Display keyFiltered;
-    /**
-     * The display {@link #imeFilter} is on, or {@code null}: on with the others, and kept after them
-     * while SWT still holds the place given to a composition of Neovim's ({@link #swtHoldsOurPlace}).
-     */
-    private Display imeFiltered;
-    /** This filter, not the widget, said where the composition SWT holds stands ({@link #answerNoSelection}). */
-    private boolean placeIsOurs;
     /** Where the editor's caret was before a composition moved it to the line, or {@code null}. */
     private Point caretBefore;
     /** The caret {@link #caretBefore} belongs to: only that one is put back there. */
@@ -179,23 +179,30 @@ final class LineInputMethod {
      * method filter, which it adds or removes while the event is dispatched; SWT stops dispatching
      * an event whose type a filter cleared, so {@code onIme} runs once.
      *
-     * <p>A composition stays with whoever had it at its first event: never taken from Neovim while
-     * it goes on, since the widget would then get the rest of it with SWT's {@code start} at the
-     * document's beginning (the filter answered {@code COMPOSITION_SELECTION} with 0) and replace
-     * the document's first characters. And nothing while {@link #lineOpen} runs: the cancel it sends
-     * on Windows comes back as an event at once, which the input method filter must take.
+     * <p>A composition going on stays with its owner here, Neovim or the widget: an event is no place
+     * to end one, since SWT has already counted the event's text as shown. The report that calls
+     * {@code lineOpen} ends it, between two events. And nothing while {@link #lineOpen} runs: the
+     * cancel it sends on Windows comes back as an event at once, which the input method filter must take.
      */
     private void onWatch(Event e) {
         if (!ours(e) || switching || !composition.composing().isEmpty()) {
             return;
         }
         boolean now = neovimsNow.getAsBoolean();
-        if (now != (filtered != null)) {
-            lineOpen(now);
-            if (now) {
-                onIme(e);
-            }
+        if (now == (filtered != null) || now && widgetComposes()) {
+            return;
         }
+        lineOpen(now);
+        if (now) {
+            onIme(e);
+        } else if (CompositionLeftover.of(widget) != null) {
+            CompositionLeftover.of(widget).onIme(e); // here: a filter added during an event may miss it
+        }
+    }
+
+    /** Whether SWT holds a place the widget gave: a composition of the widget's own goes on. */
+    private boolean widgetComposes() {
+        return filtered == null && CompositionLeftover.placeHeld(widget) && CompositionLeftover.of(widget) == null;
     }
 
     /**
@@ -222,11 +229,13 @@ final class LineInputMethod {
             if (widget.isDisposed()) {
                 return;
             }
-            Display display = widget.getDisplay();
-            if (imeFiltered == null) {
-                display.addFilter(SWT.ImeComposition, imeFilter);
-                imeFiltered = display;
+            boolean taken = takeFromWidget();
+            CompositionLeftover leftover = CompositionLeftover.of(widget);
+            if (leftover != null) {
+                leftover.release(); // this filter keeps it from the widget now
             }
+            Display display = widget.getDisplay();
+            display.addFilter(SWT.ImeComposition, imeFilter);
             if (keyFiltered == null) {
                 display.addFilter(SWT.KeyDown, keyFilter);
                 keyFiltered = display;
@@ -235,6 +244,9 @@ final class LineInputMethod {
             widget.addListener(SWT.FocusOut, endFilter);
             widget.addListener(SWT.Paint, paintListener);
             filtered = display;
+            if (taken) {
+                dropComposition(); // with the filters on: Windows answers at once
+            }
         } else {
             Display display = filtered;
             if (!widget.isDisposed()) { // else its listeners, its caret and a composition went with it
@@ -244,63 +256,50 @@ final class LineInputMethod {
                 widget.removeListener(SWT.Paint, paintListener);
             }
             filtered = null;
+            if (!widget.isDisposed()) {
+                CompositionLeftover.keepFrom(widget);
+            }
             if (!display.isDisposed()) {
                 display.removeFilter(SWT.MouseDown, endFilter);
+                display.removeFilter(SWT.ImeComposition, imeFilter);
             }
-            if (widget.isDisposed() || !swtHoldsOurPlace()) {
-                removeImeFilter();
-            } // else it stays until SWT has let go of that place (onLeftover)
             if (widget.isDisposed() || !composition.expectsEcho()) {
                 removeKeyFilter();
             } // else it stays until the echo has come (onKey): a committed i began an insert Eclipse types
         }
     }
 
-    private void removeImeFilter() {
-        if (imeFiltered != null && !imeFiltered.isDisposed()) {
-            imeFiltered.removeFilter(SWT.ImeComposition, imeFilter);
-        }
-        imeFiltered = null;
-        placeIsOurs = false;
-    }
-
     /**
-     * Whether SWT's {@link IME} still holds the place this filter gave a composition of Neovim's: the
-     * document's start. The place decides, not the text: when a composition is emptied, SWT on GTK
-     * keeps the place, and hands the next plain key over as a commit there.
+     * The widget's own composition, taken out of the document: the keys become Neovim's while it goes
+     * on. The widget is told what the input method would say if the user emptied it, so it removes
+     * the text and puts its caret there as it always does. Not asked of the input method instead: on
+     * Linux it answers later, and Neovim would get the half-composed text meanwhile.
+     *
+     * <p>Only if the document has that very text at that place: nothing else is ever removed.
+     *
+     * @return whether the input method was composing in the widget: it must be ended
      */
-    private boolean swtHoldsOurPlace() {
-        IME ime = widget.getIME();
-        return placeIsOurs && ime != null && ime.getCompositionOffset() != -1;
-    }
-
-    /**
-     * An event at the place this filter gave, while the keys are Eclipse's: kept from the widget, and
-     * sent nowhere. A commit is the last one, and is not lost: every system repeats it as key presses,
-     * which nobody drops now, so the text is typed at the caret. Example, on GTK: か composed in Normal
-     * mode, Eclipse mode, {@code x}: SWT says "x replaces the document's start" (kept away), then
-     * presses {@code x}. A new composition asks for its place first; that one is the widget's.
-     */
-    private void onLeftover(Event e) {
-        IME ime = widget.getIME();
-        if (e.detail != SWT.COMPOSITION_CHANGED && (!swtHoldsOurPlace() || ime.getText().isEmpty())) {
-            removeImeFilter();
-            return; // the widget's
+    private boolean takeFromWidget() {
+        if (!widgetComposes() || widget.getIME().getText().isEmpty()) {
+            return false; // GTK keeps the place of an emptied composition: nothing goes on there
         }
-        if (e.detail == SWT.COMPOSITION_SELECTION) {
-            answerNoSelection(e);
-        } else if (e.detail == SWT.COMPOSITION_CHANGED && ime != null && ime.getCommitCount() > 0) {
-            removeImeFilter();
+        IME ime = widget.getIME();
+        String text = ime.getText();
+        int start = ime.getCompositionOffset();
+        int end = start + text.length();
+        if (end <= widget.getCharCount() && text.equals(widget.getTextRange(start, text.length()))) {
+            Event emptied = new Event();
+            emptied.detail = SWT.COMPOSITION_CHANGED;
+            emptied.start = start;
+            emptied.end = end;
+            emptied.text = "";
+            ime.notifyListeners(SWT.ImeComposition, emptied);
         }
-        e.type = SWT.None;
+        return true;
     }
 
     /** SWT asks where the composition stands: the document's start, with nothing selected. */
-    private void answerNoSelection(Event e) {
-        IME ime = widget.getIME();
-        if (ime != null && ime.getCompositionOffset() == -1) {
-            placeIsOurs = true; // asked for a new composition; Cocoa also asks during one, which keeps its place
-        }
+    private static void answerNoSelection(Event e) {
         e.text = "";
         e.start = 0;
         e.end = 0;
@@ -315,7 +314,6 @@ final class LineInputMethod {
 
     void dispose() {
         lineOpen(false);
-        removeImeFilter();
         removeKeyFilter();
         if (!widget.isDisposed()) {
             // The widget outlives this controller when the editor is detached and attached again.
@@ -335,11 +333,7 @@ final class LineInputMethod {
     }
 
     private void onIme(Event e) {
-        if (!ours(e)) {
-            return;
-        }
-        if (filtered == null) {
-            onLeftover(e);
+        if (!ours(e) || filtered == null) {
             return;
         }
         switch (e.detail) {
@@ -464,17 +458,24 @@ final class LineInputMethod {
             composition.end();
             showComposing();
             composingCaret.accept(false);
-            if (was && PlatformUtil.isMac()) {
-                discardMarkedText(widget);
-            } else if (was && PlatformUtil.isWindows()) {
-                cancelComposition(widget);
-            } else if (was) {
-                resetInputMethod(widget);
+            if (was) {
+                dropComposition();
             }
         } finally {
             switching = wasSwitching;
         }
         restoreCaret();
+    }
+
+    /** Has the input method drop what it composes in the widget (the class comment, "Ending a composition"). */
+    private void dropComposition() {
+        if (PlatformUtil.isMac()) {
+            discardMarkedText(widget);
+        } else if (PlatformUtil.isWindows()) {
+            cancelComposition(widget);
+        } else {
+            resetInputMethod(widget);
+        }
     }
 
     /** Moves the editor's caret to the line's cursor, where the systems open the candidate list. */

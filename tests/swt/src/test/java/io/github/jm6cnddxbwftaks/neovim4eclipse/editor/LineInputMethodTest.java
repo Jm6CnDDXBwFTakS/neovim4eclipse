@@ -329,19 +329,121 @@ class LineInputMethodTest {
     }
 
     /**
-     * The filters on and off again during a composition of the widget's own: it stands at its real
-     * place, which the widget gave, so its next events are the widget's as before.
+     * The keys become Neovim's while the widget composes: the composing text leaves the document at
+     * once, whenever the input method answers, and the answer ("replace か with nothing", when か is gone
+     * already) takes nothing more. Nor does it once the keys are Eclipse's again.
      */
     @Test
-    void aCompositionOfTheWidgetsOwnIsNotKeptFromItAfterwards() throws Exception {
+    void aCompositionOfTheWidgetsLeavesTheDocumentWhenTheKeysAreNeovims() throws Exception {
         int before = filters();
+        widgetComposesAt3();
+        line.lineOpen(true);
+        assertEquals("the document", widget.getText());
+        assertEquals(3, widget.getCaretOffset(), "the caret where the composition stood");
+        assertEquals(SWT.None, replacing("", 3, 4).type);
+        line.lineOpen(false);
+        assertEquals(before + 1, filters(), "SWT still holds the place");
+        assertEquals(SWT.None, replacing("", 3, 4).type, "an answer that comes only now");
+        assertEquals("the document", widget.getText());
+        assertEquals(List.of(), pasted);
+        swtComposes("", -1, 0);
+        assertEquals(3, asksForItsPlace().start, "the next composition is the widget's");
+        assertEquals(before, filters());
+    }
+
+    /**
+     * The composing text is taken from where it stands now (StyledText moves the place with the text
+     * before it), and only that very text: where the document has something else there, or ends before
+     * it, nothing is removed.
+     */
+    @Test
+    void onlyTheComposingTextItselfIsTakenOut() throws Exception {
+        widgetComposesAt3();
+        widget.replaceTextRange(0, 2, "");
+        line.lineOpen(true);
+        assertEquals("e document", widget.getText(), "found where it moved to");
+        line.lineOpen(false);
+
+        for (String text : List.of("theX document", "the")) {
+            swtComposes("", -1, 0);
+            asksForItsPlace(); // the one before is over
+            widget.setText(text);
+            swtComposes("か", 3, 0);
+            line.lineOpen(true);
+            assertEquals(text, widget.getText());
+            line.lineOpen(false);
+        }
+    }
+
+    /**
+     * Whose the composition is changes with no report while the widget composes: its events go on to
+     * it until the report ends the composition. Taken in the middle of an event, か would stay in the
+     * document: SWT's record has the event's text already, the document the one before.
+     */
+    @Test
+    void aCompositionOfTheWidgetsIsNotTakenDuringAnEvent() throws Exception {
+        boolean[] neovims = { false };
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0]);
+        try {
+            widgetComposesAt3();
+            neovims[0] = true;
+            swtComposes("かき", 3, 0);
+            assertEquals(SWT.ImeComposition, replacing("かき", 3, 4).type);
+            assertEquals("theかき document", widget.getText());
+            asking.lineOpen(true); // the report
+            assertEquals("the document", widget.getText());
+        } finally {
+            asking.dispose();
+        }
+    }
+
+    /**
+     * The controller goes while SWT holds a composition of Neovim's (another editor activated, Neovim
+     * detached), the widget stays: its events are kept away all the same. The next controller, attached
+     * to the widget again, takes over.
+     */
+    @Test
+    void whatIsLeftOfACompositionIsKeptAwayAlsoAfterTheControllerWent() throws Exception {
+        int before = filters();
+        line.lineOpen(true);
+        asksForItsPlace();
+        composition("か");
+        swtComposes("か", 0, 0);
+        line.dispose();
+        assertEquals(SWT.None, replacing("", 0, 1).type, "the answer to the end comes later");
+        swtComposes("", 0, 0);
+
+        LineInputMethod next = new LineInputMethod(widget, () -> CURSOR, pasted::add);
+        next.lineOpen(true);
+        next.lineOpen(false);
+        assertEquals(before + 1, filters());
+        swtComposes("x", 0, 1);
+        assertEquals(SWT.None, replacing("x", 0, 0).type, "GTK's commit of a plain key");
+        assertEquals("the document", widget.getText());
+        assertEquals(before, filters(), "the last event of that place");
+        next.dispose();
+    }
+
+    /** The widget goes with something still kept from it: so does the filter. */
+    @Test
+    void whatIsKeptAwayGoesWithTheWidget() throws Exception {
+        int before = filters();
+        line.lineOpen(true);
+        asksForItsPlace();
+        swtComposes("か", 0, 0);
+        line.dispose();
+        assertEquals(before + 1, filters());
+        widget.dispose();
+        assertEquals(before, filters());
+    }
+
+    /** か composed into the document by the widget itself, at offset 3: "theか document". */
+    private void widgetComposesAt3() throws Exception {
         widget.setCaretOffset(3);
         assertEquals(3, asksForItsPlace().start);
         swtComposes("か", 3, 0);
-        line.lineOpen(true);
-        asksForItsPlace(); // Cocoa asks at any time, not only for a new composition
-        line.lineOpen(false);
-        assertEquals(before, filters());
+        assertEquals(SWT.ImeComposition, replacing("か", 3, 3).type);
+        assertEquals("theか document", widget.getText());
     }
 
     /** SWT asks where a composition goes, as it does before a new one; the answer is the event's. */

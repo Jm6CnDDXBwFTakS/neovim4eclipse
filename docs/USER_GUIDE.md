@@ -521,7 +521,8 @@ In the text, outside an insert, the same holds: in Normal mode what you compose 
 cursor and stays out of the file, and the text you commit is typed into Neovim as keys. After `r`
 or `f`, a committed `か` is the character they wait for. In Replace mode (`R`) the commit replaces
 characters, as typed letters do. In an insert Eclipse types, the input method composes into the
-text as in Eclipse's own editors.
+text as in Eclipse's own editors. Switching between Neovim mode and Eclipse mode while composing drops
+what you were composing, either way.
 
 The line opens for every command line Neovim opens: a mapping in your `init.lua`
 (`vim.keymap.set('n', ';', ':')`, `vim.keymap.set('n', '<Space>s', ':%s/')`; in Vimscript

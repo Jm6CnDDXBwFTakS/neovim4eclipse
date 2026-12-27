@@ -378,28 +378,126 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * A composition of Eclipse's own goes on when the mode is switched to Neovim and back meanwhile:
-     * it stands at its real place, so nothing of it is kept from the text, nor typed twice.
+     * The other way round: something is composed into the text in Eclipse mode, and Neovim mode comes
+     * back. The composition ends and its text leaves the file, in both programs: the keys that would
+     * finish it are Neovim's now, and か alone would stay behind.
      */
     @Test
-    void eclipsesOwnCompositionOutlivesTwoSwitches() {
+    void switchingToNeovimModeTakesEclipsesCompositionOut() {
         cursorTo("beta", 2);
         NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
         controller.setNeovimModeActive(false);
         try {
             inputMethod(JAPANESE);
-            typeKeys("ka");
-            await("Eclipse's composition", () -> composition().equals("か"));
+            composeInTheText("ka", "か");
             controller.setNeovimModeActive(true);
-            controller.setNeovimModeActive(false);
-            typeKeys("ki");
-            await("it goes on", () -> composition().equals("かき"));
-            press("Return");
-            await("it is committed", () -> composition().isEmpty());
-            expectText("alpha\nbeかきta\ngamma\n");
+            assertEquals(text, document.get(), "at once, whenever the input method answers");
+            compose("ki", "き"); // Neovim's: a new one, not かき
+            press("Escape");
+            await("the composition dropped", () -> !composing());
+            inputMethod(DIRECT);
+            typeKeys("x");
+            expectText("alpha\nbea\ngamma\n"); // at the place the composition had, in Neovim as here
         } finally {
             inputMethod(DIRECT);
             controller.setNeovimModeActive(true);
+        }
+    }
+
+    /**
+     * Eclipse mode, Neovim mode and Eclipse mode again while composing, with and without keys in
+     * between: what was composed is gone, what follows stands at the caret, and nothing of the user's
+     * text goes with it. The input method's late answer once took the characters after the caret.
+     */
+    @Test
+    void twoSwitchesWhileComposingKeepTheText() {
+        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        try {
+            for (String between : List.of("", "kiku")) {
+                cursorTo("beta", 2);
+                controller.setNeovimModeActive(false);
+                inputMethod(JAPANESE);
+                composeInTheText("ka", "か");
+                controller.setNeovimModeActive(true);
+                if (!between.isEmpty()) {
+                    typeKeys(between);
+                    await("composed for Neovim", () -> composition().equals("きく"));
+                }
+                controller.setNeovimModeActive(false);
+                typeKeys("ke");
+                await("Eclipse's new composition", () -> composition().equals("け"));
+                press("Return");
+                expectText("alpha\nbeけta\ngamma\n");
+                press("BackSpace");
+                expectText(text);
+                inputMethod(DIRECT);
+                controller.setNeovimModeActive(true);
+            }
+        } finally {
+            inputMethod(DIRECT);
+            controller.setNeovimModeActive(true);
+        }
+    }
+
+    /** Neovim ends an insert Eclipse types while something is composed there (a plug-in's timer): the same. */
+    @Test
+    void anInsertNeovimEndsTakesTheCompositionOut() {
+        cursorTo("beta", 2);
+        typeKeys("i");
+        await("the insert", () -> "i".equals(session.getMode()));
+        inputMethod(JAPANESE);
+        composeInTheText("ka", "か");
+        SessionProbe.lua(session, "vim.cmd.stopinsert()");
+        expectText(text);
+        typeKeys("ki");
+        await("a composition of Neovim's", () -> composing() && composition().equals("き"));
+        press("Return"); // き is no command
+        await("the composition over", () -> !composing());
+        assertEquals(text, document.get());
+    }
+
+    /**
+     * Another editor is activated while something is composed for Neovim: the first editor's controller
+     * goes, and a new one comes with the return. GTK still holds the old composition's place, the
+     * document's start, for that editor's text: a letter typed in Eclipse mode must not stand there.
+     */
+    @Test
+    void anotherEditorAndBackLeavesNothingOfTheComposition() throws Exception {
+        cursorTo("beta", 2);
+        inputMethod(JAPANESE);
+        compose("ka", "か");
+        openOtherFile();
+        page().activate(editor);
+        waitForAttach(editor, "test.txt again");
+        requireKeyboardFocus(widget, TIMEOUT_MS);
+        inputMethod(DIRECT);
+        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        controller.setNeovimModeActive(false);
+        try {
+            widget.setCaretOffset(text.indexOf("beta") + 2);
+            typeKeys("xy");
+            expectText("alpha\nbexyta\ngamma\n");
+        } finally {
+            controller.setNeovimModeActive(true);
+        }
+    }
+
+    /** Neovim is detached from the editor while something is composed for it: the text stays, and so does its start. */
+    @Test
+    void detachingWhileComposingKeepsTheText() throws Exception {
+        cursorTo("beta", 2);
+        inputMethod(JAPANESE);
+        compose("ka", "か");
+        EditorAttachManager.getInstance().detach();
+        try {
+            await("the input method's answer", () -> composition().isEmpty());
+            assertEquals(text, document.get());
+            inputMethod(DIRECT);
+            typeKeys("xy");
+            expectText("alpha\nbexyta\ngamma\n");
+        } finally {
+            EditorAttachManager.getInstance().attach(editor, true);
+            waitForAttach(editor, "test.txt attached again");
         }
     }
 
@@ -482,6 +580,14 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         assertEquals(text, document.get());
     }
 
+    /** The same where Eclipse types: the input method composes into the text itself, at the caret. */
+    private void composeInTheText(String keys, String kana) {
+        int caret = widget.getCaretOffset();
+        typeKeys(keys);
+        await("the composition " + kana + " in the text", () -> composition().equals(kana));
+        assertEquals(text.substring(0, caret) + kana + text.substring(caret), document.get());
+    }
+
     /**
      * The candidate chosen in the open list, the next one if it is {@code kana} itself, which the list
      * offers too: a converted word shows more, and Anthy learns what is committed. After a committed
@@ -523,6 +629,12 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     private boolean composing() {
         Canvas box = box();
         return box != null && box.getVisible();
+    }
+
+    /** For a failure's message, also while Neovim is detached. */
+    private String drawn() {
+        return EditorAttachManager.getInstance().getActiveController() == null ? "Neovim detached"
+                : composing() ? "drawn at " + box().toDisplay(0, 0) : "not drawn";
     }
 
     private Canvas box() {
@@ -587,7 +699,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         waitUntil(what, TIMEOUT_MS, () -> {
             settle();
             return condition.getAsBoolean();
-        }, () -> "; composition \"" + composition() + "\", " + (composing() ? "drawn at " + box().toDisplay(0, 0) : "not drawn")
+        }, () -> "; composition \"" + composition() + "\", " + drawn()
                 + ", list " + candidateList() + ", line \"" + commandLine() + "\"");
     }
 
