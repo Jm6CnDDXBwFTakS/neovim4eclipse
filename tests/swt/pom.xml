@@ -212,6 +212,7 @@
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/NeovimWindowPanel.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/GridMouse.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/FloatingWindows.java</include>
+            <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/ComposingText.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/CompositionLeftover.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/LineInputMethod.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/ClipboardBridge.java</include>

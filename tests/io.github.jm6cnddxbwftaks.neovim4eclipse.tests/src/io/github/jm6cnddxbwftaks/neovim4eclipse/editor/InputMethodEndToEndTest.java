@@ -457,6 +457,35 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A plug-in of Neovim's changes the first line while Eclipse composes (a "last changed" stamp from a
+     * timer). SWT then looks for the composing text too far right: going on with it once took the
+     * letters after it, and ending it the user's own か. Both must find the composing text itself.
+     */
+    @Test
+    void changesAboveLeaveEclipsesCompositionInItsPlace() {
+        String user = "alpha\n書いたか、と\ngamma\n";
+        document.set(user);
+        expectNeovimText(user);
+        text = user;
+        cursorTo("書い", 2);
+        typeKeys("i");
+        await("the insert", () -> "i".equals(session.getMode()));
+        inputMethod(JAPANESE);
+        composeInTheText("ka", "か");
+        stampFirstLine("one");
+        typeKeys("ki");
+        await("it goes on", () -> composition().equals("かき"));
+        assertEquals("one\n書いかきたか、と\ngamma\n", document.get());
+        press("BackSpace");
+        await("か alone again", () -> composition().equals("か"));
+        stampFirstLine("two");
+        stampFirstLine("three");
+        SessionProbe.lua(session, "vim.cmd.stopinsert()");
+        expectText("three\n書いたか、と\ngamma\n");
+        expectNeovimText(document.get());
+    }
+
+    /**
      * Another editor is activated while something is composed for Neovim: the first editor's controller
      * goes, and a new one comes with the return. GTK still holds the old composition's place, the
      * document's start, for that editor's text: a letter typed in Eclipse mode must not stand there.
@@ -529,6 +558,17 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         int offset = text.indexOf(word) + character;
         SessionProbe.lua(session, "vim.fn.search('" + word + "', 'cw') vim.cmd('normal! 0" + character + "l')");
         await("the caret on " + word, () -> widget.getCaretOffset() == offset);
+    }
+
+    /** Neovim puts {@code stamp} in place of the first line; scheduled, as a timer's work is. */
+    private void stampFirstLine(String stamp) {
+        SessionProbe.lua(session, "vim.schedule(function() vim.api.nvim_buf_set_lines(0, 0, 1, false, { '" + stamp + "' }) end)");
+        await("the stamp " + stamp, () -> document.get().startsWith(stamp + "\n"));
+    }
+
+    private void expectNeovimText(String expected) {
+        await("Neovim's text", () -> expected.equals(SessionProbe.lua(session,
+                "return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\\n') .. '\\n'")));
     }
 
     /** Types {@code r}: Neovim now waits for the character to put in place of the cursor's. */

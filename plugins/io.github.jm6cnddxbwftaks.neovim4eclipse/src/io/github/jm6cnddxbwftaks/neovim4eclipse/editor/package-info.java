@@ -25,7 +25,7 @@
  *       {@link io.github.jm6cnddxbwftaks.neovim4eclipse.editor.VimKeyContexts}: Ctrl keys that Eclipse
  *       would otherwise take first (key bindings and contexts).</li>
  *   <li>{@code FloatingWindows} (Neovim's floats, its command line and messages among them),
- *       {@code LineInputMethod} (with {@code CompositionLeftover}), {@code OverlayFrame}: what is drawn over the editor; {@link io.github.jm6cnddxbwftaks.neovim4eclipse.editor.ModeStatusContribution} and
+ *       {@code LineInputMethod} (with {@code ComposingText}, {@code CompositionLeftover}), {@code OverlayFrame}: what is drawn over the editor; {@link io.github.jm6cnddxbwftaks.neovim4eclipse.editor.ModeStatusContribution} and
  *       {@code CursorStyleController}: status bar and caret.</li>
  * </ul>
  *

@@ -412,7 +412,7 @@ it: closing the page editors at Eclipse's exit as well would avoid it.
 
 - **On:** linux, macos, windows
 - **Launch:** checks
-- **Areas:** core/lua/windows/floats.lua, editor/FloatingWindows.java, editor/LineInputMethod.java, editor/CompositionLeftover.java, util/LineComposition.java, editor/EditorKeyContext.java, util/KeyContextRule.java, editor/GridCanvas.java, editor/CursorStyleController.java, editor/LineOnFocusLoss.java, util/Grids.java, util/FloatWindow.java, util/FloatPlacement.java, util/EnterDecision.java
+- **Areas:** core/lua/windows/floats.lua, editor/FloatingWindows.java, editor/LineInputMethod.java, editor/ComposingText.java, editor/CompositionLeftover.java, util/LineComposition.java, editor/EditorKeyContext.java, util/KeyContextRule.java, editor/GridCanvas.java, editor/CursorStyleController.java, editor/LineOnFocusLoss.java, util/Grids.java, util/FloatWindow.java, util/FloatPlacement.java, util/EnterDecision.java
 
 Pickers are tested at pinned commits: Telescope, snacks.nvim and fzf-lua (`PickersEndToEndTest`,
 `SnacksPicker*Test`, `FzfLua*Test`; fzf-lua only where `fzf` is on `PATH`, `live_grep` and snacks'
@@ -506,7 +506,7 @@ Japanese input method first, as for `ime-compose`.
 
 - **On:** macos, windows
 - **Launch:** normal
-- **Areas:** editor/LineInputMethod.java, editor/CompositionLeftover.java, util/LineComposition.java, /pom.xml
+- **Areas:** editor/LineInputMethod.java, editor/ComposingText.java, editor/CompositionLeftover.java, util/LineComposition.java, /pom.xml
 
 The input method's events come from the system itself. The decisions behind them are tested
 (`LineCompositionTest`), and the SWT side with synthetic events (`LineInputMethodTest`). Add a
@@ -556,7 +556,7 @@ region*.
 
 - **On:** macos, windows
 - **Launch:** normal
-- **Areas:** editor/LineInputMethod.java, editor/CompositionLeftover.java, util/LineComposition.java, editor/CommandLineEditHandlers.java, editor/LineOnFocusLoss.java, /pom.xml
+- **Areas:** editor/LineInputMethod.java, editor/ComposingText.java, editor/CompositionLeftover.java, util/LineComposition.java, editor/CommandLineEditHandlers.java, editor/LineOnFocusLoss.java, /pom.xml
 
 1. `:` `abc`, switch to Japanese, type `ka`, press <kbd>Esc</kbd> (twice if the input method
    needs it to drop the text).

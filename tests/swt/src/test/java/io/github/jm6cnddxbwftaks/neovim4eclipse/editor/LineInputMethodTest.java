@@ -134,7 +134,7 @@ class LineInputMethodTest {
         assertEquals(before + 3, filters(), "input method, key and click");
         widget.dispose();
         line.dispose();
-        assertEquals(before, filters());
+        assertEquals(before - 1, filters(), "nor the one that watches whose a composition is");
     }
 
     /** How many filters the display has: SWT tells it nowhere, so its table is read. */
@@ -352,27 +352,67 @@ class LineInputMethodTest {
     }
 
     /**
-     * The composing text is taken from where it stands now (StyledText moves the place with the text
-     * before it), and only that very text: where the document has something else there, or ends before
-     * it, nothing is removed.
+     * The text before the composition changes meanwhile (a plug-in of Neovim's stamps the first line):
+     * SWT moves the composition's place too far, by the caret's distance inside it, each time. The
+     * composing か is found all the same, and not the user's own か that stands where SWT looks.
      */
+    @Test
+    void changesBeforeTheCompositionDoNotMisleadIt() throws Exception {
+        widget.setText("書いたか、と");
+        widget.setCaretOffset(2);
+        compose("か", 2, 2);
+        assertEquals("書いかたか、と", widget.getText());
+        widget.replaceTextRange(0, 0, "x");
+        widget.replaceTextRange(0, 0, "y");
+        assertEquals(6, widget.getIME().getCompositionOffset(), "SWT's count: 4 is right, the user's か is at 6");
+        line.lineOpen(true);
+        assertEquals("yx書いたか、と", widget.getText());
+        assertEquals(4, widget.getCaretOffset());
+    }
+
+    /** The same while the composition goes on in the widget: SWT would replace the user's text beside it. */
+    @Test
+    void aCompositionOfTheWidgetsGoesOnInItsPlaceAfterAChangeBeforeIt() throws Exception {
+        widgetComposesAt3();
+        widget.replaceTextRange(0, 1, "THREE");
+        int place = widget.getIME().getCompositionOffset();
+        assertEquals(8, place, "SWT's count: 7 is right");
+        compose("かき", place, place + 1);
+        assertEquals("THREEheかき document", widget.getText());
+        assertEquals(9, widget.getCaretOffset());
+        widget.replaceTextRange(widget.getCharCount(), 0, " ends"); // after it: moves nothing
+        swtComposes("かき", 7, 2);
+        replacing("かき", 7, 9);
+        assertEquals("THREEhe document ends", widget.getText(), "committed: the key presses type it");
+        assertEquals(7, widget.getCaretOffset());
+    }
+
+    /** A character put right before the composing text, as long as its own step was: not taken for that step. */
+    @Test
+    void aCharacterPutBeforeTheComposingTextStays() throws Exception {
+        widgetComposesAt3();
+        widget.replaceTextRange(3, 0, "か");
+        line.lineOpen(true);
+        assertEquals("theか document", widget.getText());
+        assertEquals(4, widget.getCaretOffset(), "after it: the composing か went, not this one");
+    }
+
+    /** Where the composing text itself was changed, or the whole text replaced, nothing is removed. */
     @Test
     void onlyTheComposingTextItselfIsTakenOut() throws Exception {
         widgetComposesAt3();
-        widget.replaceTextRange(0, 2, "");
+        widget.replaceTextRange(3, 1, "か"); // the same text, but someone else's now
         line.lineOpen(true);
-        assertEquals("e document", widget.getText(), "found where it moved to");
+        assertEquals("theか document", widget.getText());
         line.lineOpen(false);
+        swtComposes("", -1, 0);
+        asksForItsPlace(); // the one before is over
 
-        for (String text : List.of("theX document", "the")) {
-            swtComposes("", -1, 0);
-            asksForItsPlace(); // the one before is over
-            widget.setText(text);
-            swtComposes("か", 3, 0);
-            line.lineOpen(true);
-            assertEquals(text, widget.getText());
-            line.lineOpen(false);
-        }
+        widget.setText("the document");
+        widgetComposesAt3();
+        widget.setText("theか");
+        line.lineOpen(true);
+        assertEquals("theか", widget.getText());
     }
 
     /**
@@ -398,6 +438,29 @@ class LineInputMethodTest {
     }
 
     /**
+     * GTK keeps the place of a composition the user emptied in the widget: nothing is composed there any
+     * more, so a key that comes after Neovim took over, and before the report of it, is Neovim's.
+     */
+    @Test
+    void aPlaceLeftByAnEmptiedCompositionKeepsNoKeyFromNeovim() throws Exception {
+        boolean[] neovims = { false };
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0]);
+        try {
+            widgetComposesAt3();
+            swtComposes("", 3, 0);
+            replacing("", 3, 4);
+            widget.setCaretOffset(9);
+            neovims[0] = true;
+            swtComposes("x", 3, 1);
+            assertEquals(SWT.None, replacing("x", 3, 3).type);
+            assertEquals(List.of("x"), pasted);
+            assertEquals(9, widget.getCaretOffset(), "the widget's caret did not jump to the old place");
+        } finally {
+            asking.dispose();
+        }
+    }
+
+    /**
      * The controller goes while SWT holds a composition of Neovim's (another editor activated, Neovim
      * detached), the widget stays: its events are kept away all the same. The next controller, attached
      * to the widget again, takes over.
@@ -416,12 +479,11 @@ class LineInputMethodTest {
         LineInputMethod next = new LineInputMethod(widget, () -> CURSOR, pasted::add);
         next.lineOpen(true);
         next.lineOpen(false);
-        assertEquals(before + 1, filters());
         swtComposes("x", 0, 1);
         assertEquals(SWT.None, replacing("x", 0, 0).type, "GTK's commit of a plain key");
         assertEquals("the document", widget.getText());
-        assertEquals(before, filters(), "the last event of that place");
         next.dispose();
+        assertEquals(before - 1, filters(), "that was the last event of that place, and both controllers went");
     }
 
     /** The widget goes with something still kept from it: so does the filter. */
@@ -432,18 +494,23 @@ class LineInputMethodTest {
         asksForItsPlace();
         swtComposes("か", 0, 0);
         line.dispose();
-        assertEquals(before + 1, filters());
+        assertEquals(before, filters(), "one kept, the controller's own gone");
         widget.dispose();
-        assertEquals(before, filters());
+        assertEquals(before - 1, filters());
     }
 
     /** か composed into the document by the widget itself, at offset 3: "theか document". */
     private void widgetComposesAt3() throws Exception {
         widget.setCaretOffset(3);
         assertEquals(3, asksForItsPlace().start);
-        swtComposes("か", 3, 0);
-        assertEquals(SWT.ImeComposition, replacing("か", 3, 3).type);
+        compose("か", 3, 3);
         assertEquals("theか document", widget.getText());
+    }
+
+    /** One step of a composition of the widget's own: {@code text} replaces what stands from {@code start} to {@code end}. */
+    private void compose(String text, int start, int end) throws Exception {
+        swtComposes(text, start, 0);
+        assertEquals(SWT.ImeComposition, replacing(text, start, end).type, "it reaches the widget");
     }
 
     /** SWT asks where a composition goes, as it does before a new one; the answer is the event's. */
@@ -457,7 +524,8 @@ class LineInputMethodTest {
     /** SWT's own record of a composition, which only a real input method sets: its fields are written. */
     private void swtComposes(String text, int start, int committed) throws Exception {
         IME ime = widget.getIME();
-        for (var value : java.util.Map.<String, Object>of("text", text, "startOffset", start, "commitCount", committed).entrySet()) {
+        for (var value : java.util.Map.<String, Object>of("text", text, "startOffset", start, "commitCount", committed,
+                "caretOffset", text.length()).entrySet()) {
             var field = IME.class.getDeclaredField(value.getKey());
             field.setAccessible(true);
             field.set(ime, value.getValue());

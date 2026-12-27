@@ -1293,9 +1293,12 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   them: all go through SWT's internal classes, by reflection, guarded: a later SWT without them only
   leaves the composition open.
 
-  A composition has one owner: when the keys change hands (Eclipse mode on or off, an insert that
-  begins or ends by itself, Neovim detached, another editor activated) it ends, and the other side
-  gets nothing of it. SWT remembers where a composition stands in the text
+  A composition has one owner: when the keys change hands (Eclipse mode chosen in Normal mode or
+  left again, an insert that begins or ends by itself, Neovim detached, another editor activated) it
+  ends, and the other side gets nothing of it. In an insert Eclipse types, Eclipse mode changes
+  nothing: the keys are Eclipse's before and after, and the composition goes on.
+
+  SWT remembers where a composition stands in the text
   (`IME.getCompositionOffset()`), and each of its events means "replace the part from there", also
   one that comes after the end: on Linux the input method runs in a process of its own and answers
   later, and on GTK the place outlives an emptied composition, up to the next key.
@@ -1304,8 +1307,15 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
     holds no place any more. It is the widget's, not the controller's, which goes each time another
     editor is activated.
   - *From Eclipse to Neovim:* the composing text is in the document. `LineInputMethod` takes it out
-    at once, if that very text still stands at that place, and keeps what follows from the widget.
-    `か` would stay behind otherwise, and the rest of the word reach Neovim as commands.
+    at once and keeps what follows from the widget. `か` would stay behind otherwise, and the rest of
+    the word reach Neovim as commands.
+
+  Where the composing text stands, `editor/ComposingText` counts itself. SWT moves the place when text
+  before it changes, but too far, by the caret's distance inside the composition
+  (`StyledText.handleTextChanged`), and Neovim's plug-ins change text from timers: a "last changed"
+  stamp on line 1, and the next step of the composition replaced the letters after it. The first event
+  has the place right; from there every change of the text is counted, and SWT's place is put right
+  before each event. If the composing text itself was changed, nothing is taken out.
 
   macOS's press-and-hold accent menu needs a text field and does not
   open on the drawn line; dead keys (Option+E, E) are ordinary key presses and work. SWT's side is
@@ -2350,7 +2360,7 @@ reason is gone.
 | A file manager's float that changes files on disk: a renamed line moves the file once written | `LuaScripts.WINDOWS` (`entered_float`: Neovim stays in the float), the `BufEnter` follow-up (`editor/EditorAttachManager`'s `followNeovimIntoFile` with `editor/ProjectFileEditors`: a file entered opens its editor; any other buffer in the editor's window is undone, `returnToAttachedBufferAsync`) | `OilIntegrationTest` (oil.nvim, pinned: its float with the keyboard, `cf.` renames a line, `:w` reaches oil, its confirmation takes `y`, the file moved with its text, no program started) and UI `OilEndToEndTest` (Enter opens the file's editor; an editor on the file moved ends on the new name; one with unsaved changes keeps them under the old name, and the new name's editor shows them unsaved too; Eclipse's *File Not Accessible*, *Save As* and replace dialogs save them there again, after a move or a delete; a saved file deleted loses its editor, Eclipse asking nothing; it restarts Neovim after each test) |
 | A file tree in its own float mode: Enter on a file opens its editor, the float goes | the same as a file manager's float: `LuaScripts.WINDOWS` (`entered_float`), `editor/EditorAttachManager`'s `followNeovimIntoFile`; its default split holds no file and is closed (`windows/net.lua`) | UI `FileTreesEndToEndTest` (nvim-tree, and neo-tree with nui and plenary, pinned, git off: the float drawn with the keyboard, Enter opens the file's editor and no window shows the tree, `q` closes it, no program started, also by the time its editors closed; `:NvimTreeOpen` and `:Neotree dir=.` typed on the `:` line open it on the project's folder; it restarts Neovim after each test), `windows_spec.lua` (a split a plug-in opens on what is no file is closed) |
 | Neovim's command line, prompts, pager and messages drawn by ui2: turning it on, the windows' ids, `'cmdheight'`, `:messages` to its page | `LuaScripts.UI2`, `core/NotificationBridge` (`eclipse_ui2_windows`, `eclipse_cmdline`, `eclipse_messages`), `util/Grids` (`ui2Windows`, `alwaysDrawn`, `rowsBelow`), `NeovimSession.echoAsync` | `ui2_spec.lua`, `GridsTest`, `NotificationBridgeTest`, `NeovimUi2IntegrationTest` (a real UI attached: the typed line, the pager), `NeovimSessionIntegrationTest` (typing, history, Tab, prompts, search preview, `q:`, `:lcd`) |
-| Eclipse's Paste, Copy, Cut and Select All while a line is open; an input method on the line | `editor/CommandLineEditHandlers`, `editor/LineInputMethod`, `editor/CompositionLeftover`, `util/LineComposition`, `editor/FloatingWindows.cursorCell` | `LineCompositionTest`, `tests/swt` `LineInputMethodTest` (synthetic `ImeComposition` events); a real input method: on Linux `InputMethodEndToEndTest`, elsewhere docs/MANUAL_CHECKS.md, `ime-compose`, `ime-keys` |
+| Eclipse's Paste, Copy, Cut and Select All while a line is open; an input method on the line | `editor/CommandLineEditHandlers`, `editor/LineInputMethod`, `editor/ComposingText`, `editor/CompositionLeftover`, `util/LineComposition`, `editor/FloatingWindows.cursorCell` | `LineCompositionTest`, `tests/swt` `LineInputMethodTest` (synthetic `ImeComposition` events); a real input method: on Linux `InputMethodEndToEndTest`, elsewhere docs/MANUAL_CHECKS.md, `ime-compose`, `ime-keys` |
 | File paths compared by one rule | `LuaScripts.PATHS` (module `neovim4eclipse.paths`), `util/FilePaths`, `NewFiles.workspaceFileAt` (the one workspace lookup) | `paths_spec.lua` and `FilePathsTest` (both run `tests/unit/src/test/resources/path-cases.tsv` on the Linux, macOS and Windows rules), `EditPathTest`, `t.same_file` in every spec, UI `FilePathsEndToEndTest` (`:e` and `:wq!` through a link; `:e` by the real path into a folder linked through a link), `ProjectFilesEndToEndTest` (a linked folder made and removed while running) |
 | `gd`/`K`/`gr*`/`gO`/`gt`/`gT` handed to Eclipse | `core/IdeKeys` (the one table: keys, actions, how each command is found), `core/IdeAction`, `LuaScripts.IDE_KEYS` (the mappings, from the table), `IdeKeys.pick` (the one loop, over the port `IdeKeys.Editor`; `dryRun` for tests), `editor/IdeActions` (`EclipseEditor`, the port's Eclipse side), `editor/HyperlinkProbe` (links for `gd` and `grt`) | `IdeKeysTest`, `setup_spec.lua`, `NeovimSessionIntegrationTest`, `EditorEndToEndTest`, `IdeKeysEndToEndTest`, `JavaEditorEndToEndTest` (heavyJava: Java's commands, `gri`, `grt`) |
 | `Ctrl-O`/`Ctrl-I` past Neovim's jumps: Back past the plug-in's own switches, Forward that retraces | `util/HistorySteps` (decisions), `util/LocalFiles` (which places count as gone), `editor/NavigationHistorySteps` (Eclipse glue), the trail of `Ctrl-O` steps in `LuaScripts.SETUP` | `HistoryStepsTest`, `LocalFilesTest`, `setup_spec.lua`, `EditorEndToEndTest` |

@@ -48,12 +48,15 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   Neovim. The Microsoft IME commits it as the window loses the focus: on the command line `:abc`
   became `:abcか`, and in Normal mode it ran as keys. Now it is dropped, as on macOS and, unless the
   input method is set to commit then, on Linux.
+- A Neovim plug-in that changes the text above while an input method composes in an insert (a "last
+  changed" stamp from a timer, say) no longer costs you the letters after the composition: its next
+  step replaced them.
 - Changing between Neovim mode and Eclipse mode while an input method is composing no longer damages the
   file. On Linux, after Eclipse mode was chosen the next key replaced the file's first characters, also
   when another editor was activated in between, and detaching Neovim deleted the first one. The other
   way round, `か` composed in Eclipse mode stayed in the file and the rest of the word was lost, as when
   Neovim ended the insert by itself. Now what is being composed is dropped (an input method on Linux
-  that is set to commit then still has its text typed).
+  that is set to commit then still has its text typed). In an insert Eclipse types it goes on.
 - A change a Neovim plug-in makes in answer to one of Eclipse's (a formatter or a "last changed" stamp
   that runs on `TextChanged`, after Eclipse's *Undo*, say), or to a file being opened, now reaches
   Eclipse. It was missing there, and Eclipse's next change took it out of Neovim too.
