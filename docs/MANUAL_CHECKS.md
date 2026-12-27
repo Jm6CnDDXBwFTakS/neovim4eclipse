@@ -2,8 +2,8 @@
 
 Most of what the plug-in does is checked by its tests ([CONTRIBUTING.md](../CONTRIBUTING.md), "Build
 and test"). This file lists what is left: the few checks that need a person, because they depend on
-something a test cannot fake (a real download, macOS's Gatekeeper or input methods), or
-on eyes (the gallery of dialogs, for the overall look), or because they *are* the release (the full
+something a test cannot fake (a real download, macOS's Gatekeeper, the input methods of macOS and
+Windows), or on eyes (the gallery of dialogs, for the overall look), or because they *are* the release (the full
 test runs on each platform, the install from the update site). Each is a *card* with an id, such as `gn-download`.
 
 **Why so few.** A check stays here only while no test can do it. When a card can become a test, it
@@ -421,13 +421,14 @@ and real clicks (`RealMouseEndToEndTest`; on macOS only with the Accessibility p
 completion menus are tested (`CompletionPluginsEndToEndTest`), and which-key is in `sh-colors`'
 pictures.
 
-Left for a person: a prompt that stays open across a switch to another application, and an input
-method composing in it. Its files are the code those two depend on: the floats' Lua, focus
+Left for a person: a prompt that stays open across a switch to another application, and, on macOS and
+Windows, an input method composing in it (on Linux `InputMethodEndToEndTest` does that: there leave
+out step 3, and step 4 shows `abcd`). Its files are the code those two depend on: the floats' Lua, focus
 loss, the input method on the line, the floats' drawing and placement. The rest of the plug-in's
 Lua, `LuaScripts.java` and `NeovimSession.java` are not among them: they change in nearly every
 release, and the tests above cover what they do for a float (typing, Enter, the mode it reports). `float-prompt.lua`, which `ManualChecks.java setup` puts in `n4e-alpha`,
 opens a floating prompt as a picker does, with no plug-in. Add a Japanese input method first, as
-for `ime-compose`. The `checks` launch reads your own Neovim config, so a mapping of yours on
+for `ime-compose` (not on Linux). The `checks` launch reads your own Neovim config, so a mapping of yours on
 insert-mode `<CR>` or `<Esc>` changes steps 3 and 4.
 
 1. In `n4e-alpha`'s `notes.txt`, type `:source float-prompt.lua` and <kbd>Enter</kbd>.
@@ -468,9 +469,12 @@ editor and watch it.
 
 ## Input method on Neovim's `:` line
 
+Not on Linux: there `InputMethodEndToEndTest` takes these steps with a real input method (IBus with
+Anthy, under X11), and LikeCi runs it (CONTRIBUTING.md, "The input method tests").
+
 ### `ime-quick` The input method, a quick once-over
 
-- **On:** linux, macos, windows
+- **On:** macos, windows
 - **Launch:** normal
 - **Areas:** editor/FloatingWindows.java, editor/StatusLineRow.java, util/FloatPlacement.java, editor/CursorStyleController.java
 
@@ -492,23 +496,21 @@ Japanese input method first, as for `ime-compose`.
    message line `float prompt: 今日`; `notes.txt` is unchanged.
 4. `:source blink.lua` and <kbd>Enter</kbd> (see `ime-compose` step 5); `:` `echo "`, Japanese,
    `kyou`, <kbd>Space</kbd>, and watch for a few seconds; <kbd>Esc</kbd> until the line closes
-   (the input method may take the first ones: on Linux one undoes the conversion and the next
-   drops the text, so three in all), direct input, `:source blink.lua` again.
-   ⇒ While the words blink, the list stays at the line's cursor (on Linux and Windows it may flick
+   (the input method may take the first ones), direct input, `:source blink.lua` again.
+   ⇒ While the words blink, the list stays at the line's cursor (on Windows it may flick
    to the text and straight back), and the second `:source blink.lua` stops the blinking.
 
 **Expect:** each step's result, after its ⇒.
 
 ### `ime-compose` Japanese typed on the `:` line, and in Normal mode, reaches Neovim once
 
-- **On:** linux, macos, windows
+- **On:** macos, windows
 - **Launch:** normal
 - **Areas:** editor/LineInputMethod.java, util/LineComposition.java, /pom.xml
 
-The input method's events come from the system itself, so no test can send them; the decisions
-behind them are tested (`LineCompositionTest`), and the SWT side with synthetic events
-(`LineInputMethodTest`). Add a Japanese input method first: on Linux an input method framework with
-one (fcitx5 or IBus with Mozc), on macOS *Japanese – Romaji* in *System Settings → Keyboard → Input
+The input method's events come from the system itself. The decisions behind them are tested
+(`LineCompositionTest`), and the SWT side with synthetic events (`LineInputMethodTest`). Add a
+Japanese input method first: on macOS *Japanese – Romaji* in *System Settings → Keyboard → Input
 Sources*, on Windows *Japanese* with the Microsoft IME in *Settings → Time & language → Language &
 region*.
 
@@ -531,10 +533,9 @@ region*.
    `n4e-alpha`; it highlights the words `alp...` every half second and redraws, so that the text
    is redrawn while you compose, as a timer that redraws would). Then `:` `echo "`, switch to
    Japanese, type `kyou` and press <kbd>Space</kbd>, and watch the list for a few seconds; then
-   <kbd>Esc</kbd> until the line closes (the input method may take the first ones: on Linux one
-   undoes the conversion and the next drops the text, so three in all), switch to direct input,
-   and `:source blink.lua` again.
-   ⇒ While the words blink, the candidate list stays at the line's cursor (on Linux and Windows it
+   <kbd>Esc</kbd> until the line closes (the input method may take the first ones), switch to direct
+   input, and `:source blink.lua` again.
+   ⇒ While the words blink, the candidate list stays at the line's cursor (on Windows it
    may flick to the text and straight back at a blink), and does not stay over the text. The
    second `:source blink.lua` stops the blinking, with no highlight left.
 6. <kbd>Esc</kbd> to close any line and save `notes.txt` (`:w`). In Normal mode, with the cursor on
@@ -553,7 +554,7 @@ region*.
 
 ### `ime-keys` Esc, a click, leaving Eclipse and Paste while composing
 
-- **On:** linux, macos, windows
+- **On:** macos, windows
 - **Launch:** normal
 - **Areas:** editor/LineInputMethod.java, util/LineComposition.java, editor/CommandLineEditHandlers.java, editor/LineOnFocusLoss.java, /pom.xml
 
@@ -579,7 +580,7 @@ region*.
    (`r` still waited); `u` undoes it.
 4. Copy `src` to the clipboard. <kbd>Esc</kbd> to close any line; `:`, Japanese, type `kaka`,
    <kbd>Enter</kbd> to keep it, then Eclipse's Paste (<kbd>Cmd+V</kbd> on macOS,
-   <kbd>Shift+Insert</kbd> on Linux and Windows, or *Edit › Paste* chosen with the mouse or the
+   <kbd>Shift+Insert</kbd> on Windows, or *Edit › Paste* chosen with the mouse or the
    arrow keys: with Japanese input on, the input method takes the menu's letter <kbd>P</kbd>).
    <kbd>Ctrl+V</kbd> is not Eclipse's Paste here: on the line it is Neovim's, and shows `^V`.
    ⇒ The line is `:かかsrc`; `notes.txt` is unchanged.
@@ -816,6 +817,8 @@ java releng/tools/release/Release.java check
 runs `LikeCi.java --download --clipboard` and records the commit for `promote`). A `warning:` line about
 `--download` or `--clipboard` means the download test, or on macOS and Windows the tests of the
 computer's clipboard, did not run: a `local.properties` changed the `tests` setting.
+The line `LikeCi: the input method tests did not run` must not be there: those tests stand for the
+`ime-*` cards on Linux. It names the programs to install.
 
 ### `rl-tests-macos` Every test on macOS
 
