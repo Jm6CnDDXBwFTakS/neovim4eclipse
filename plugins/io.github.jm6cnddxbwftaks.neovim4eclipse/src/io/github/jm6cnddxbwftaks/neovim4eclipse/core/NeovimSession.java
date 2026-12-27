@@ -368,8 +368,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         this.state = new StateSync(new StateSyncNeovim(), events, status, buffers::isAttached,
                 this::modeChanged);
         this.keyInput = new KeyInput(neovimKeys, state, status);
-        this.typedCaret = new TypedCaret(new TypedCaretNeovim(), state,
-                () -> keyInput.isNeovimDrivenInsert() || keyInput.isLeavingInsertMode());
+        this.typedCaret = new TypedCaret(new TypedCaretNeovim(), state, keyInput::isNeovimDrivenInsert);
         this.clipboard = new ClipboardRegisters(clipboard, System.lineSeparator());
         focus.setCommandRule((c, target) -> CommandOrigin.belongsToFocus(c.origin(), target.pageWindow(),
                 buffers.isPageWindow(c.origin())));
@@ -2687,7 +2686,12 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     @Override
     public void followSelectionAsync(EclipseSelection selection) {
-        placeCursorAsync(() -> followSelection(selection));
+        long insert = typedCaret.currentInsert();
+        CursorPos first = selection.first();
+        // In an insert the cursor alone follows, to the selection's start: a caret move like any other. Example: a word
+        // selected, then a plug-in ends the insert. Without the mark (TypedCaret) that move would be taken for the plug-in's.
+        placeCursorAsync(insert == TypedCaret.NONE ? () -> followSelection(selection)
+                : () -> typedCaret.place(first.line1Based(), first.col0Based(), insert));
     }
 
     private void placeCursorAsync(InputThread.Task work) {

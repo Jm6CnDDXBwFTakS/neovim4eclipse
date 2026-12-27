@@ -205,6 +205,14 @@ final class StateSync {
     }
 
     /**
+     * The insert Eclipse may type in now ({@link #isEclipseTypingReady()}), as its {@link #typingGeneration()}; -1 for
+     * none. In one step: asked apart, the insert could end and another begin in between.
+     */
+    synchronized long insertEclipseTypes() {
+        return isEclipseTypingReady() ? typingGeneration : -1;
+    }
+
+    /**
      * Eclipse stops typing in the current insert until a full sync read after this call has been
      * applied: at a sync point ({@code KeyInput#syncInsertThenInput}), Neovim's answer to the key is
      * about to change the text, and keys that follow go to Neovim, in order. A sync read before the

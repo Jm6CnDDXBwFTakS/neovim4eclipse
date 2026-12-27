@@ -301,6 +301,22 @@ class EditorEndToEndTest extends EndToEndTestBase {
         expectText("ABalpha\nbeta\namma\n");
     }
 
+    /** The lines are only Eclipse's until the end, so Neovim cannot tell by itself that the selection was no plug-in's move. */
+    @Test
+    void aSelectionMadeInAnInsertAPluginEndsIsWhereTheCursorGoes() {
+        document.set("alpha\nbeta\n");
+        settle();
+        type(widget, "ggi");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "AB\r");
+        widget.setSelection(0, 2);
+        settle();
+        SessionProbe.lua(session, "vim.schedule(function() vim.cmd.stopinsert() end) return true");
+        waitUntil("the end of the insert", TIMEOUT_MS, () -> "n".equals(session.getMode()));
+        type(widget, "dd");
+        expectText("alpha\nbeta\n");
+    }
+
     /**
      * Saved in the middle of an insert a plug-in then ends: writing the typed text marks Neovim's buffer changed, and
      * {@code :wa} would write a file Eclipse has as saved.

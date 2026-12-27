@@ -29,25 +29,25 @@ final class TypedCaret {
 
     private final Neovim nvim;
     private final StateSync state;
-    private final BooleanSupplier handedOver;
+    private final BooleanSupplier neovimTypes;
 
-    /**
-     * @param handedOver whether the insert there is, is not Eclipse's to type: Neovim types it
-     *                   ({@link KeyInput#isNeovimDrivenInsert}), or the user's Esc or {@code Ctrl} key is on its way
-     *                   ({@link KeyInput#isLeavingInsertMode}). Neovim's mode is still insert then, but the caret moves
-     *                   for what comes behind that key: a click right after Esc, or Enter that accepts a rename and
-     *                   puts the caret on the name's first letter
-     */
-    TypedCaret(Neovim nvim, StateSync state, BooleanSupplier handedOver) {
+    /** @param neovimTypes whether Neovim types the insert there is ({@link KeyInput#isNeovimDrivenInsert}) */
+    TypedCaret(Neovim nvim, StateSync state, BooleanSupplier neovimTypes) {
         this.nvim = nvim;
         this.state = state;
-        this.handedOver = handedOver;
+        this.neovimTypes = neovimTypes;
     }
 
-    /** The insert Eclipse types now, for {@link #place}, or {@link #NONE}. Read as the caret moves. Any thread. */
+    /**
+     * The insert Eclipse types now, for {@link #place}, or {@link #NONE}. Read as the caret moves. Any thread.
+     *
+     * <p>None from the moment the user's Esc or {@code Ctrl} key is routed ({@link KeyInput#handOver}). Neovim's mode
+     * is still insert then, but the caret moves for what comes behind that key: a click right after Esc, or Enter
+     * that accepts a rename and puts the caret on the name's first letter.
+     */
     long currentInsert() {
-        long insert = state.typingGeneration(); // before the mode: a change in between makes it out of date
-        return state.isTypingMode() && !handedOver.getAsBoolean() ? insert : NONE;
+        long insert = state.insertEclipseTypes();
+        return insert >= 0 && !neovimTypes.getAsBoolean() ? insert : NONE;
     }
 
     /**
