@@ -1722,9 +1722,14 @@ for a mode changed inside another autocommand that is not `++nested`, and an `nv
 catch such a passing mode, so the mode an answer brings stands only until Neovim next waits for a key
 (but `SafeState` does not fire while an operator is pending, during completion or in Terminal mode;
 `StateSync`, "A report beats an answer"; the listeners hear a repeat only when they last heard
-another mode). People rarely type that fast;
-`EditorEndToEndTest` does. Keys sent before Neovim even reports insert mode simply reach Neovim in order
-and are inserted there.
+another mode). A mode that only passes by in the middle of an insert is not reported: a plug-in's
+`:normal! zz` from a timer goes from `i` to `n` with a `ModeChanged` and back with none, and Eclipse, told
+of that `n`, gave the next letter to Neovim, which lacked the ones before it. An insert that really ends
+fires `InsertLeavePre` first, a `:normal` does not (`core/lua/setup.lua` counts them). When a plug-in
+ends the insert (`stopinsert`), no Esc hands the typed text over: the cursor's report that follows the
+mode's finds a line Neovim lacks, and asks for the push (`BufferSynchronizer.documentLineOf`). Keys sent before Neovim even reports insert mode
+simply reach Neovim in order and are inserted there. (People rarely type that fast; `EditorEndToEndTest`
+does.)
 
 ## Dot-repeat of text typed in insert mode
 
@@ -2204,7 +2209,7 @@ reason is gone.
 |------------|-------|----------------------------------|
 | Folds are created open, outer first, then the collapsed ones closed inner first, each on a *handle line* | `LuaScripts.FOLDS` (`set`, `handle_line`) | `:fold` makes a closed fold, and a range over a closed fold grows to cover it; `:foldclose` closes the innermost open fold on each line of its range (X3, X11, X13). `folds_spec.lua` |
 | Regions that cross another's border are dropped | `util/FoldRegions.forNeovim` | Neovim widens such a fold to contain the other (X14), hiding lines Eclipse shows. `FoldRegionsTest` |
-| Old folds are deleted with `:noautocmd normal! zE` | `LuaScripts.FOLDS` (`delete_all_folds`) | A plain `:normal` in insert mode passes through normal mode and fires `ModeChanged`; the plug-in took insert mode as ended and typed text went missing. `foldmethod=expr` and back does not work in insert mode (expression folds are not recomputed there). `folds_spec.lua` |
+| Old folds are deleted with `:noautocmd normal! zE` | `LuaScripts.FOLDS` (`delete_all_folds`) | A plain `:normal` in insert mode passes through normal mode and fires `ModeChanged`, for the user's autocommands too; the plug-in once took insert mode as ended on it, and typed text went missing. `foldmethod=expr` and back does not work in insert mode (expression folds are not recomputed there). `folds_spec.lua` |
 | `zf` `zF` `zd` `zD` `zE` are caught twice in mirrored buffers: by mappings of the two keys, and by a key watcher (`vim.on_key`) that drops the key when it is typed while Neovim's own pending command is `z` and sends the command as the mapping does | `LuaScripts.FOLDS` (`folds/keys.lua`: `fold_key` decides for both routes; `map_hand_keys`, `pending`, `hand_command`) | Mappings of the two keys time out after `'timeoutlen'` (1000 ms by default, or the user's); a slowly typed `zE` was Neovim's and deleted every fold. `z` alone is not mapped, so the user's `z` mappings and a menu of `z` keys (which-key) work. `NeovimFoldsIntegrationTest` (`aSlowZEGoesToEclipseToo`, `aFoldKeyAfterNeovimsOwnPendingZ...`), `fold_keys_spec.lua` |
 | `'showcmd'` is kept on (turned on again when turned off) | `LuaScripts.FOLDS` (`OptionSet`), `LuaScripts.SETUP` | The key watcher reads Neovim's pending command through it; without it a slow `zE` would get through. `fold_keys_spec.lua` |
 | `:fold` is caught through a hook in `HOST_COMMANDS` | `LuaScripts.HOST_COMMANDS` (`translate`, its function form) | A built-in command cannot be mapped. Neovim runs the hook's function instead, which sends the range to Eclipse. `fold_keys_spec.lua` |

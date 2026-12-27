@@ -81,11 +81,67 @@ vim.opt.showmode = false
 -- SafeState itself (:help SafeState): not while an operator is pending, during Insert-mode
 -- or command-line completion, and not in Terminal mode at all (measured), where a mode that
 -- passed unreported stands until the next ModeChanged.
-vim.api.nvim_create_autocmd({ 'ModeChanged', 'SafeState' }, {
+--
+-- A mode that only passes by in the middle of an insert is not reported. A plug-in's
+-- `:normal! zz` from a timer goes through Normal mode: Neovim fires ModeChanged from i to n, and
+-- none for the way back, only SafeState with i. Told of that n, Eclipse took the insert it types
+-- as ended and gave the next key to Neovim, which lacks the letters before it: `A`, the timer,
+-- `BCD` left `AD`. What tells the two apart is InsertLeavePre, which Neovim fires right before
+-- the ModeChanged of an insert that really ends (Esc, Ctrl-C, Ctrl-O, stopinsert), and not for a
+-- `:normal`. So the inserts begun and not ended are counted:
+--   i, a timer's `:normal! zz`        1        n at 1: passes by
+--   i, a timer's `:normal! ix`        1, 2, 1  an insert inside the insert: passes by, too
+--   i, Esc                            1, 0     n at 0: the insert's end, told at once
+-- At once, since an InsertLeave handler may ask for something (input(), a password): no
+-- ModeChanged or SafeState comes from inside it, and the keys must go to Neovim by then.
+-- Neovim fires ModeChanged only for a mode other than the last it fired one for. After a timer's
+-- `:normal! zz` that is n, so the insert's real end fires none: InsertLeavePre reports it then.
+-- (If the end is Ctrl-O's, its niI follows that n.) Not after a `:noautocmd normal!`, which moves
+-- Neovim's last mode unseen: SafeState tells that insert's end, once its InsertLeave handlers ran.
+-- SafeState sets the count right where an event was missed ('eventignore', :noautocmd). Terminal
+-- mode has no SafeState, and no `:normal` passes through it: it is reported, and ends the count.
+local open_inserts = 0
+local last_fired = vim.api.nvim_get_mode().mode -- the mode of the last ModeChanged
+
+local function report_mode(mode)
+  local windows = package.loaded['neovim4eclipse.windows']
+  vim.rpcnotify(0, 'eclipse_mode', mode, windows ~= nil and windows.focused_float(0))
+end
+
+--- Insert or Replace mode (util/VimModes.isTyping in Java).
+local function is_typing(mode)
+  return mode:match('^[iR]') ~= nil
+end
+
+vim.api.nvim_create_autocmd('InsertEnter', {
+  callback = function() open_inserts = open_inserts + 1 end
+})
+vim.api.nvim_create_autocmd('InsertLeavePre', {
   callback = function()
-    local windows = package.loaded['neovim4eclipse.windows']
-    vim.rpcnotify(0, 'eclipse_mode', vim.api.nvim_get_mode().mode,
-      windows ~= nil and windows.focused_float(0))
+    open_inserts = open_inserts - 1
+    if open_inserts <= 0 and not is_typing(last_fired) then
+      report_mode('n')
+    end
+  end
+})
+vim.api.nvim_create_autocmd('ModeChanged', {
+  callback = function()
+    local mode = vim.api.nvim_get_mode().mode
+    last_fired = mode
+    if mode == 't' then
+      open_inserts = 0
+    end
+    local passes_by = open_inserts > 1 or (open_inserts == 1 and not is_typing(mode))
+    if not passes_by then
+      report_mode(mode)
+    end
+  end
+})
+vim.api.nvim_create_autocmd('SafeState', {
+  callback = function()
+    local mode = vim.api.nvim_get_mode().mode
+    open_inserts = is_typing(mode) and 1 or 0
+    report_mode(mode)
   end
 })
 -- Neovim 0.13's multiple cursors (`Q`, `v_Q`, `zq`, `:help multicursor`) are cleared as an

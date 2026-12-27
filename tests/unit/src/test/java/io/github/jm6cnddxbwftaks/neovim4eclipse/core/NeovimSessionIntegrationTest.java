@@ -1791,6 +1791,30 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
+     * A plug-in ends an insert and its {@code InsertLeave} handler asks for something (a password, to
+     * write the file). No autocommand runs inside that handler, so nothing would tell of the end later:
+     * Eclipse must know by then, or the answer is typed into the document.
+     */
+    @Test
+    void theEndOfAnInsertIsKnownWhileItsInsertLeaveHandlerAsks() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("one", "two"));
+            keys(s, "i");
+            waitFor(() -> "i".equals(s.getMode()), "the insert");
+            s.lua("""
+                    vim.api.nvim_create_autocmd('InsertLeave', { once = true, callback = function()
+                      vim.g.answer = vim.fn.input('Password: ')
+                    end })
+                    vim.schedule(function() vim.cmd.stopinsert() end)""");
+            waitFor(() -> !s.isTypingMode(), "the end of the insert");
+            for (String key : List.of("a", "b", "<CR>")) {
+                s.inputAsync(key);
+            }
+            waitFor(() -> "ab".equals(uncheckedLua(s, "return vim.g.answer")), "the prompt answered");
+        }
+    }
+
+    /**
      * A user's busy {@code CursorMovedI} handler, started by the hand-over's cursor move (here the
      * caret on line 2, Neovim's insert cursor on line 1): the {@code <C-c>} waits for Neovim to
      * answer a request, so the handler runs to its end and the {@code <C-c>} then ends the insert.

@@ -196,8 +196,8 @@ Follow [docs/UPGRADING.md](docs/UPGRADING.md). In short:
   normal! zE`, fold sends held and cursor reports dropped while Eclipse types). Read the table
   "Folding: the workarounds, and why" in docs/ARCHITECTURE.md before changing `LuaScripts.FOLDS`,
   `FoldMirror` or `CaretSync`. A script the plug-in sends may run while Neovim is in insert mode:
-  never use a plain `:normal` in one, since it fires `ModeChanged` and the plug-in then takes
-  insert mode as ended (use `:noautocmd normal!`, or an API call).
+  never use a plain `:normal` in one, since it passes through Normal mode and fires `ModeChanged`, the
+  user's autocommands on it included (use `:noautocmd normal!`, or an API call).
 
 ## Conventions
 

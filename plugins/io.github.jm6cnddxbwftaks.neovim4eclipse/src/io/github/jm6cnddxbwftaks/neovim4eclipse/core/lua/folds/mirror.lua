@@ -40,8 +40,8 @@
 -- it too. The same holds for a list Neovim skipped (its window showed `q:`) and Eclipse sends again.
 --
 -- The old folds are deleted with `:noautocmd normal! zE`: Eclipse can send folds while Neovim is in
--- insert mode, and a plain `:normal` passes through normal mode, firing `ModeChanged`, which made
--- the plug-in take insert mode as ended.
+-- insert mode, and a plain `:normal` passes through normal mode, firing `ModeChanged`, the user's
+-- autocommands on it included.
 --
 -- An editor that cannot fold (`folding` false; no projection, or folding turned off in it): the
 -- window gets `'nofoldenable'` (window-local), so a user's `'foldmethod'` cannot hide lines that
@@ -78,9 +78,9 @@ vim.api.nvim_create_autocmd('BufUnload', {
 
 -- Deletes every manual fold of the current window (zE), without ModeChanged.
 -- Why: Eclipse may send folds while Neovim is in insert mode, and :normal passes through
--- normal mode on the way, which fires ModeChanged; the plug-in heard "normal" and took
--- insert mode as ended (a method typed in Eclipse then went missing). noautocmd keeps
--- that event (and the user's own autocommands) out; Neovim stays in insert mode. (Not
+-- normal mode on the way, which fires ModeChanged: the user's autocommands would take insert
+-- mode as ended, as this plug-in once did (a method typed in Eclipse then went missing).
+-- noautocmd keeps the event out; Neovim stays in insert mode. (Not
 -- foldmethod=expr with foldexpr=0 and back: in insert mode Neovim does not recompute
 -- expression folds, so the old folds stayed.)
 local function delete_all_folds()

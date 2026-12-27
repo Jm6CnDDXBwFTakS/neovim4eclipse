@@ -177,6 +177,31 @@ class EditorEndToEndTest extends EndToEndTestBase {
         expectText("alpha!?\nbeta!?\ngamma\n");
     }
 
+    /**
+     * A plug-in runs {@code :normal!} while Eclipse types (smooth scrolling, a timer's {@code zz}).
+     * Neovim passes through Normal mode for it, and Eclipse once took the insert as ended: the next
+     * letter went to Neovim, which lacked the ones before, and was lost, and {@code .} repeated only
+     * what came after.
+     */
+    @Test
+    void aPluginsNormalCommandInAnInsertLosesNoLetter() {
+        for (String command : new String[] { "zz", "l", "viwy" }) {
+            document.set("alpha\nbeta\n");
+            settle();
+            type(widget, "ggi");
+            waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+            type(widget, "A");
+            SessionProbe.lua(session, "vim.cmd('normal! " + command + "') return true");
+            type(widget, "BCD");
+            expectText("ABCDalpha\nbeta\n");
+            escape(widget);
+            settle();
+            type(widget, "j0.");
+            expectText("ABCDalpha\nABCDbeta\n");
+            settle();
+        }
+    }
+
     /** Keys typed before Neovim even reports insert mode reach Neovim in order, so they are inserted too. */
     @Test
     void textTypedTogetherWithTheInsertKeyIsKept() {

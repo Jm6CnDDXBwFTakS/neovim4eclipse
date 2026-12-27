@@ -81,6 +81,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   Neovim changes that file within the same few milliseconds, Neovim's change goes to the right line. It
   replaced another line, in the file and in Neovim. The same held for a file you had just left with text
   Neovim did not have yet. If both change the same lines, Eclipse's stay.
+- A Neovim plug-in that runs a Normal-mode command by itself while you type (smooth scrolling, a timer's
+  `:normal! zz`) no longer costs you the next letters, and `.` repeats all you typed.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
 - A macro that saves or closes (`ddZZ`, `dd:wq`, `dd:q`) no longer loses the change it made before. Eclipse

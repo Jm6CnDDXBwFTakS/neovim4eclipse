@@ -474,6 +474,102 @@ t.test('the mode is reported at SafeState, also one no ModeChanged told', functi
   t.eq({ { 'v', false } }, t.sent('eclipse_mode'), 'the same mode again')
 end)
 
+--- The modes reported since the last t.forget(). (SafeState is fired by hand below: Neovim fires none
+--- while keys a test fed are left.)
+local function modes_told()
+  return vim.tbl_map(function(report) return report[1] end, t.sent('eclipse_mode'))
+end
+
+-- `:normal` in an insert passes through other modes, and Neovim comes back with no ModeChanged of
+-- its own. The last commands are inserts inside the insert; `cw` changes the mode to n and i again.
+t.test("the modes a plug-in's :normal passes through in an insert are not told", function()
+  t.setup()
+  for _, command in ipairs({ 'l', 'zz', 'viwy', 'dw', 'ix', 'cwx', 'Rx', 'ix' .. vim.keycode('<C-o>') .. 'l' }) do
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'abc def' })
+    t.during('i', function()
+      t.forget()
+      vim.cmd('normal! ' .. command)
+      t.eq('i', vim.api.nvim_get_mode().mode)
+      t.eq({}, modes_told(), command)
+      vim.api.nvim_exec_autocmds('SafeState', {})
+      t.eq({ 'i' }, modes_told(), command)
+    end)
+  end
+end)
+
+t.test('the end of an insert is told at once, before InsertLeave', function()
+  t.setup()
+  for keys, left in pairs({ ['<Esc>'] = 'n', ['<C-c>'] = 'n', ['<C-o>l'] = 'niI' }) do
+    local at_leave
+    vim.api.nvim_create_autocmd({ 'InsertLeave', 'CursorMoved' }, { once = true, callback = function()
+      at_leave = at_leave or modes_told()
+    end })
+    t.forget()
+    t.type('iab' .. keys)
+    t.eq({ 'i', left }, vim.list_slice(modes_told(), 1, 2), keys)
+    if keys ~= '<C-c>' then -- it fires no InsertLeave
+      t.eq({ 'i', left }, at_leave, keys)
+    end
+  end
+end)
+
+-- Neovim's last ModeChanged said n by then, so it fires none for the real end.
+t.test("the end of an insert is told also after a plug-in's :normal in it", function()
+  t.setup()
+  local at_leave
+  vim.api.nvim_create_autocmd('InsertLeave', { callback = function() at_leave = modes_told() end })
+  t.during('i', function()
+    vim.cmd('normal! zz')
+    vim.api.nvim_exec_autocmds('SafeState', {})
+    t.forget()
+    vim.cmd.stopinsert()
+  end)
+  t.eq({ 'n' }, at_leave)
+  t.eq({ 'n' }, modes_told())
+end)
+
+t.test('an insert right after another is told as a new one', function()
+  t.setup()
+  for key, mode in pairs({ A = 'i', R = 'R' }) do
+    t.forget()
+    t.during('iab<Esc>' .. key, function()
+      t.eq({ 'i', 'n', mode }, modes_told())
+    end)
+  end
+end)
+
+-- An insert's begin or end that fired no event ('eventignore') must not leave every later mode unreported.
+t.test('SafeState sets a missed begin or end of an insert right', function()
+  t.setup()
+  vim.o.eventignore = 'InsertLeavePre'
+  t.type('iab<Esc>')
+  vim.o.eventignore = ''
+  vim.api.nvim_exec_autocmds('SafeState', {})
+  t.forget()
+  t.type('v<Esc>')
+  t.eq({ 'v', 'n' }, modes_told())
+
+  vim.o.eventignore = 'InsertLeavePre'
+  t.type('iab<Esc>')
+  vim.o.eventignore = ''
+  t.forget()
+  local get_mode = vim.api.nvim_get_mode
+  vim.api.nvim_get_mode = function() return { mode = 't', blocking = false } end -- it has no SafeState
+  local ok, problem = pcall(vim.api.nvim_exec_autocmds, 'ModeChanged', {})
+  vim.api.nvim_get_mode = get_mode
+  t.eq(true, ok, problem)
+  t.eq({ 't' }, modes_told())
+
+  vim.o.eventignore = 'InsertEnter'
+  t.during('i', function()
+    vim.o.eventignore = ''
+    vim.api.nvim_exec_autocmds('SafeState', {})
+    t.forget()
+    vim.cmd('normal! zz')
+    t.eq({}, modes_told())
+  end)
+end)
+
 t.test('the search options stay as init.lua set them', function()
   -- As a user's init.lua, which runs before SETUP.
   vim.o.hlsearch = false

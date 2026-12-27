@@ -332,7 +332,7 @@ t.test('a reopen in insert mode leaves insert mode alone', function()
     vim.api.nvim_del_autocmd(id)
     t.eq('i', vim.api.nvim_get_mode().mode, 'still inserting')
   end)
-  t.eq({}, modes, 'no ModeChanged: the plug-in would take insert mode as ended')
+  t.eq({}, modes, 'no ModeChanged: an autocommand would take insert mode as ended')
   t.eq({}, shown_closed(), 'the class opened')
 end)
 
@@ -442,7 +442,7 @@ t.test('SET_FOLDS in insert mode fires no ModeChanged and replaces the folds', f
     return { mode = vim.api.nvim_get_mode().mode, changes = vim.deepcopy(modes), closed = shown_closed(), level = vim.fn.foldlevel(3) }
   end)
   t.eq('i', during.mode, 'still in insert mode')
-  t.eq({}, during.changes, 'no ModeChanged: the plug-in would take insert mode as ended')
+  t.eq({}, during.changes, 'no ModeChanged: an autocommand would take insert mode as ended')
   t.eq({ '8-12' }, during.closed)
   t.eq(0, during.level, 'the old fold is gone')
 end)
