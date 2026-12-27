@@ -137,6 +137,8 @@ t.test('a SafeState notice is arranged once per insert, never outside one or whe
   local users = 0
   vim.api.nvim_create_autocmd('SafeState', { callback = function() users = users + 1 end })
   t.eq(false, t.run('SAFE_STATE_NOTICE', 6), 'Normal mode, as in a prompt: no wait')
+  t.eq('taken', t.run('SAFE_STATE_NOTICE', 6, true), 'Normal mode after the end of an insert: its handlers may run')
+  t.eq(false, t.during(':', function() return t.run('SAFE_STATE_NOTICE', 6, true) end), 'a prompt all the same: no wait')
   t.eq('taken', in_insert(7), 'in an insert: wait for SafeState')
   t.eq('taken', in_insert(8, 'R'), 'in Replace mode too')
   t.eq('taken', in_insert(9, 'gR'), 'in Virtual Replace mode too')

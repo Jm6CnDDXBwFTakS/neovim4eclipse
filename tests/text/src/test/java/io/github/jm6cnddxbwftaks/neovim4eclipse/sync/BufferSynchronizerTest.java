@@ -76,6 +76,14 @@ class BufferSynchronizerTest {
             return before;
         }
 
+        /** Runs while a push waits for the handlers of an insert's end. */
+        Runnable insertLeaveHandlers = () -> { };
+
+        @Override
+        public void awaitInsertLeaveHandlers() {
+            insertLeaveHandlers.run();
+        }
+
         /** The attached buffer is another document's. */
         boolean otherAttached;
 
@@ -240,16 +248,31 @@ class BufferSynchronizerTest {
         sync.pushLocalChanges(() -> false, null);
         int before = neovim.pushed.size();
         int[] done = { 0 };
-        sync.pushTypedText(() -> done[0]++);
+        sync.pushTypedText(Runnable::run, () -> done[0]++);
         neovim.runQueued();
         assertEquals(before, neovim.pushed.size(), "nothing was typed");
         document.replace(0, 0, "typed ");
-        sync.pushTypedText(() -> done[0]++);
-        sync.pushTypedText(() -> done[0]++);
+        sync.pushTypedText(Runnable::run, () -> done[0]++);
+        sync.pushTypedText(Runnable::run, () -> done[0]++);
         neovim.runQueued();
         assertEquals(before + 1, neovim.pushed.size());
         assertEquals("typed alpha", neovim.pushed.get(before).get(0));
         assertEquals(3, done[0]);
+    }
+
+    /** What a plug-in's {@code InsertLeave} handler changes is in the document before the push reads it. */
+    @Test
+    void typedTextIsPushedOnceTheHandlersOfTheInsertsEndHaveRun() throws Exception {
+        startComparedWhole("alpha\nbeta\n");
+        sync.pushLocalChanges(() -> false, null);
+        int before = neovim.pushed.size();
+        document.replace(0, 0, "typed ");
+        neovim.insertLeaveHandlers = () -> neovim.listeners.forEach(
+                each -> each.accept(new BufferChange(1, 2, List.of("BETA"))));
+        sync.pushTypedText(Runnable::run, () -> { });
+        neovim.runQueued();
+        assertEquals("typed alpha\nBETA\n", document.get());
+        assertEquals(List.of("typed alpha", "BETA"), neovim.pushed.get(before));
     }
 
     // ---- the push of the changed lines only (INSERT_CTRL_KEYS.md, section 4) ----

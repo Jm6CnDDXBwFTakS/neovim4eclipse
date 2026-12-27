@@ -84,7 +84,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - A Neovim plug-in that runs a Normal-mode command by itself while you type (smooth scrolling, a timer's
   `:normal! zz`) no longer costs you the next letters, and `.` repeats all you typed.
 - When a Neovim plug-in ends your insert by itself (`stopinsert`), Neovim gets the text you typed before
-  your next key, which so acts on the text you see.
+  your next key, which so acts on the text you see. If the plug-in moves the cursor too, or goes on inserting
+  elsewhere, the caret follows, and what its `InsertLeave` handler changes on other lines is kept.
 - A prompt a plug-in opens in an `InsertLeave` handler (for a password, say) gets your keys. With some plug-ins
   the first of them went into the file.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If

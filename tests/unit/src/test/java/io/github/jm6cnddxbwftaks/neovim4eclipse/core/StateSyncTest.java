@@ -468,6 +468,21 @@ class StateSyncTest {
         assertFalse(state.isEclipseTypingReady());
     }
 
+    /** A pause starts a generation of its own in the same insert; the plug-in may begin the next insert at once. */
+    @Test
+    void theInsertThatEndedLastIsKnownByTheGenerationItBeganWith() {
+        state.dispatchMode("i");
+        long first = state.typingGeneration();
+        state.pauseEclipseTyping();
+        state.dispatchMode("n");
+        assertEquals(first, state.endedInsert());
+        state.dispatchMode("i");
+        long second = state.typingGeneration();
+        assertEquals(first, state.endedInsert(), "the second goes on");
+        state.dispatchMode("n");
+        assertEquals(second, state.endedInsert());
+    }
+
     @Test
     void aFullSyncAppliedOutsideInsertModeDoesNotLetEclipseType() {
         state.syncBuffer();

@@ -2096,6 +2096,32 @@ class NeovimSessionIntegrationTest {
     }
 
     /**
+     * What a push after the end of an insert waits for: the {@code InsertLeave} handlers, though Neovim answers
+     * requests while one is in {@code vim.wait()}. Not for a prompt: it waits for the user, whose keys come
+     * behind the push.
+     */
+    @Test
+    void theHandlersOfAnInsertsEndAreWaitedForButNoPrompt() throws Exception {
+        for (boolean prompt : new boolean[] { false, true }) {
+            try (NeovimSession s = start()) {
+                s.setBufferLines(List.of("one", "two"));
+                keys(s, "i");
+                waitFor(() -> "i".equals(s.getMode()), "the insert");
+                s.lua("vim.api.nvim_create_autocmd('InsertLeave', { callback = function() vim.g.begun = true "
+                        + (prompt ? "vim.fn.input('Password: ')" : "vim.wait(300)") + " vim.g.done = true end }) "
+                        + "vim.schedule(function() vim.cmd.stopinsert() end)");
+                waitFor(() -> Boolean.TRUE.equals(uncheckedLua(s, "return vim.g.begun")), "the handler");
+                s.awaitInsertLeaveHandlers();
+                assertEquals(prompt ? null : true, s.lua("return vim.g.done"));
+                if (prompt) {
+                    s.inputAsync("<CR>");
+                    waitFor(() -> Boolean.TRUE.equals(uncheckedLua(s, "return vim.g.done")), "the prompt answered");
+                }
+            }
+        }
+    }
+
+    /**
      * {@code Ctrl-O} in an insert Neovim drives to its end goes through Normal mode and back: the insert stays
      * Neovim's, though InsertLeavePre tells of an end first.
      */

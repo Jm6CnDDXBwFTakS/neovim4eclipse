@@ -425,16 +425,24 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * column 0 and stays there, and {@code x} deleted a letter of the line below.
      *
      * <p>{@link #localPushGate} is not asked: a plug-in may begin the next insert right away
-     * ({@code <Esc>a}), and Neovim needs the text for that one too. Any thread.
+     * ({@code <Esc>a}), and Neovim needs the text for that one too. The plug-in's handlers run first
+     * ({@link BufferPort#awaitInsertLeaveHandlers}): the push writes the document's lines over Neovim's, and
+     * a change they made in between would be lost. Any thread.
      *
+     * @param runner given the push to run once, there and then, as {@link #pushLocalChanges}' is
      * @param done called on the session's input thread behind the push, also if none was needed or it failed
      */
-    public void pushTypedText(Runnable done) {
+    public void pushTypedText(Consumer<Runnable> runner, Runnable done) {
         session.runAsync("push the text of an insert Neovim ended", () -> {
             try {
                 if (!Boolean.TRUE.equals(onUi(this::neovimHasEclipsesEdits))) { // null: closed meanwhile (pushAsClosed)
+                    session.awaitInsertLeaveHandlers();
                     localPushPending.set(false); // this one reads the document now
-                    runPush(this::pushLocalChange);
+                    if (closed) {
+                        pushAsClosed();
+                    } else {
+                        runner.accept(this::pushLocalChange);
+                    }
                 }
             } finally {
                 done.run();

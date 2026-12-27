@@ -124,6 +124,10 @@ final class StateSync {
      * and the key goes to Neovim meanwhile ({@code KeyRouter}).
      */
     private long typingGeneration;
+    /** The {@link #typingGeneration} the newest insert began with (a pause starts another). Guarded by {@code this}. */
+    private long insertBegan;
+    /** The same of the insert that ended last ({@link #endedInsert}). Guarded by {@code this}. */
+    private long endedInsertBegan;
     /** How many mode reports Neovim has sent ({@link #dispatchMode}). Guarded by {@code this}. */
     private long modeReports;
     /**
@@ -221,8 +225,14 @@ final class StateSync {
      * since the insert goes on: a replace that follows an insert Eclipse types keeps Eclipse typing.
      */
     private synchronized void setMode(String newMode) {
-        if (VimModes.isTyping(newMode) != VimModes.isTyping(mode)) {
+        boolean typing = VimModes.isTyping(newMode);
+        if (typing != VimModes.isTyping(mode)) {
             typingGeneration++;
+            if (typing) {
+                insertBegan = typingGeneration;
+            } else {
+                endedInsertBegan = insertBegan;
+            }
         }
         mode = newMode;
     }
@@ -258,8 +268,16 @@ final class StateSync {
     }
 
     /** The current {@link #typingGeneration}: what a full sync remembers when it is read. */
-    private synchronized long currentGeneration() {
+    synchronized long typingGeneration() {
         return typingGeneration;
+    }
+
+    /**
+     * The {@link #typingGeneration} the insert that ended last began with: a generation before it is of an
+     * earlier insert. To be read as the end is reported, since a plug-in may begin and end another at once.
+     */
+    synchronized long endedInsert() {
+        return endedInsertBegan;
     }
 
     /** Whether Neovim is waiting for the argument character of a command ({@code f}, {@code @}, ...). */
@@ -416,7 +434,7 @@ final class StateSync {
      */
     void syncBuffer(BooleanSupplier mayType) {
         // Before the read: a mode change between the two then makes the sync not count, as it should.
-        long generation = currentGeneration();
+        long generation = typingGeneration();
         try {
             List<String> lines = nvim.bufferLines();
             LOG.fine(() -> "full buffer sync: " + lines.size() + " lines");
@@ -436,7 +454,7 @@ final class StateSync {
      * document ({@code KeyInput#syncInsertThenInput}).
      */
     void letEclipseTypeOnceApplied() {
-        long generation = currentGeneration();
+        long generation = typingGeneration();
         dispatchBufferChange(0, 0, List.of(), () -> letEclipseTypeIn(generation));
     }
 

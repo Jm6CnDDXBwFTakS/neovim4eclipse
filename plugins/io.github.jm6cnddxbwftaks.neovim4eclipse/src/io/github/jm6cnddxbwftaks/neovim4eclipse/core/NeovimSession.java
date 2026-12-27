@@ -130,6 +130,10 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /** The key-input pipeline. */
     private final KeyInput keyInput;
+    /** The raw Neovim calls {@link #keyInput} makes. */
+    private final KeyInputNeovim neovimKeys = new KeyInputNeovim();
+    /** Eclipse's caret in an insert Eclipse types. */
+    private final TypedCaret typedCaret;
     /** Status bar parts and macro recording, published to listeners. */
     private final StatusTracker status = new StatusTracker();
 
@@ -361,7 +365,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         // built first and given this::modeChanged, which reaches keyInput only when a mode arrives.
         this.state = new StateSync(new StateSyncNeovim(), events, status, buffers::isAttached,
                 this::modeChanged);
-        this.keyInput = new KeyInput(new KeyInputNeovim(), state, status);
+        this.keyInput = new KeyInput(neovimKeys, state, status);
+        this.typedCaret = new TypedCaret(new TypedCaretNeovim(), state, keyInput::isNeovimDrivenInsert);
         this.clipboard = new ClipboardRegisters(clipboard, System.lineSeparator());
         focus.setCommandRule((c, target) -> CommandOrigin.belongsToFocus(c.origin(), target.pageWindow(),
                 buffers.isPageWindow(c.origin())));
@@ -634,6 +639,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             LOG.info(() -> "Eclipse's problems " + (session.problemsEnabled ? "sent to Neovim" : "off (g:neovim4eclipse_problems)"));
             // Neovim's window follows the editor: its size, scrolling and word wrap (docs/design/VIEWPORT.md).
             await(api.execLua(LuaScripts.VIEWPORT, List.of()));
+            await(api.execLua(LuaScripts.TYPED_CARET, List.of()));
             // And for search highlighting (docs/design/SEARCH_HIGHLIGHTING.md, "Turning it off").
             session.searchEnabled = Boolean.TRUE.equals(await(api.execLua(LuaScripts.SEARCH, List.of())));
             LOG.info(() -> "search matches " + (session.searchEnabled ? "highlighted in the editor" : "off (g:neovim4eclipse_search_highlight)"));
@@ -875,6 +881,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      */
     public boolean isLeavingInsertMode() {
         return keyInput.isLeavingInsertMode();
+    }
+
+    /** The insert that ended last, for {@link #hasNeovimMovedCursor}: read as its end is reported. Any thread. */
+    public long endedInsert() {
+        return state.endedInsert();
     }
 
     /** Whether Eclipse may type in the current insert mode. See {@link StateSync#isEclipseTypingReady()}. */
@@ -2428,6 +2439,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /** @param line1Based 1-based line; @param col0Based 0-based UTF-8 byte column */
     public void setCursor(int line1Based, int col0Based) throws Exception {
+        typedCaret.forget();
         WinCursor placed = new WinCursor(line1Based, col0Based);
         try {
             await(api.winSetCursor(attachedWindow(), placed));
@@ -2446,6 +2458,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      */
     @Override
     public void followSelection(EclipseSelection selection) throws Exception {
+        typedCaret.forget();
         CursorPos first = selection.first();
         if (!VimModes.isVisual(state.mode())) {
             setCursor(first.line1Based(), first.col0Based());
@@ -2635,9 +2648,47 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * would move the cursor away from what the next key did. But held behind held document work: the
      * click is then in the editor that work attaches. Example: {@code r} in one editor, a click into
      * another: once {@code r} is finished, the cursor is where the user clicked.
+     *
+     * <p>In an insert Eclipse types the move belongs to that insert ({@link TypedCaret}): it does not
+     * undo a plug-in's, made as it ended the insert.
      */
     public void setCursorAsync(int line1Based, int col0Based) {
-        placeCursorAsync(() -> setCursor(line1Based, col0Based));
+        long insert = typedCaret.currentInsert();
+        placeCursorAsync(insert == TypedCaret.NONE ? () -> setCursor(line1Based, col0Based)
+                : () -> typedCaret.place(line1Based, col0Based, insert));
+    }
+
+    @Override
+    public boolean hasNeovimMovedCursor(long endedInsert) {
+        try {
+            return typedCaret.movedByNeovim(endedInsert);
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Could not ask whether a plug-in moved the cursor", e);
+            return false;
+        }
+    }
+
+    @Override
+    public boolean keepNeovimCursor(int caretLine1Based) {
+        try {
+            if (!typedCaret.keepCursor(caretLine1Based)) {
+                return false;
+            }
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Could not leave the cursor where a plug-in put it", e);
+            return false;
+        }
+        state.syncModeAndCursor();
+        return true;
+    }
+
+    @Override
+    public void awaitInsertLeaveHandlers() {
+        try {
+            neovimKeys.awaitInsertLeaveHandlers();
+        } catch (Exception e) {
+            LOG.log(Level.FINE, "Neovim is still busy after the end of an insert", e);
+        }
     }
 
     @Override
@@ -3719,6 +3770,27 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
     }
 
+    /** Gives {@link TypedCaret} the calls to its Lua module. */
+    private final class TypedCaretNeovim implements TypedCaret.Neovim {
+        @Override
+        public CursorPos place(int line1Based, int col0Based, boolean again, boolean ended) throws Exception {
+            Object cursor = await(api.execLua(LuaScripts.PLACE_TYPED_CARET,
+                    List.of(attachedWindow().id(), line1Based, col0Based, again, ended)));
+            return cursor instanceof List<?> at && at.size() == 2 && at.get(0) instanceof Number line
+                    && at.get(1) instanceof Number col ? new CursorPos(line.intValue(), col.intValue()) : null;
+        }
+
+        @Override
+        public boolean moved() throws Exception {
+            return Boolean.TRUE.equals(await(api.execLua(LuaScripts.TYPED_CARET_MOVED, List.of(attachedWindow().id()))));
+        }
+
+        @Override
+        public boolean keep(int caretLine1Based) throws Exception {
+            return Boolean.TRUE.equals(await(api.execLua(LuaScripts.KEEP_MOVED_CURSOR, List.of(caretLine1Based))));
+        }
+    }
+
     /** Gives {@link KeyInput} the raw Neovim calls it makes itself. */
     private final class KeyInputNeovim implements KeyInput.Neovim {
         @Override
@@ -3738,28 +3810,34 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
         @Override
         public void awaitWaitingForKey() throws Exception {
-            awaitSafeState(false);
+            awaitSafeState(false, false);
         }
 
         @Override
         public void awaitTypedTextTaken() throws Exception {
-            awaitSafeState(true);
+            awaitSafeState(true, false);
+        }
+
+        /** See {@link NeovimSession#awaitInsertLeaveHandlers}. */
+        void awaitInsertLeaveHandlers() throws Exception {
+            awaitSafeState(true, true);
         }
 
         /**
          * @param brieflyOnceTaken wait at most {@link #TAKEN_TEXT_WAIT_SEC} once Neovim has all fed text, and
          *                         ask every {@link #TYPED_TEXT_ASK_SEC} whether it has
+         * @param afterInsert      wait in Normal mode too: the insert has ended
          */
-        private void awaitSafeState(boolean brieflyOnceTaken) throws Exception {
+        private void awaitSafeState(boolean brieflyOnceTaken, boolean afterInsert) throws Exception {
             int token = safeStateTokens.incrementAndGet();
             CompletableFuture<Void> safe = new CompletableFuture<>();
             safeStateWaits.put(token, safe); // before asking: the notice may come before the answer is read
             try {
                 long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(Rpc.TIMEOUT_SEC);
-                Object answer = askForSafeState(token, end);
+                Object answer = askForSafeState(token, afterInsert, end);
                 while (brieflyOnceTaken && "typed".equals(answer) && System.nanoTime() < end && !isSafeWithin(safe,
                         Math.min(TimeUnit.SECONDS.toNanos(TYPED_TEXT_ASK_SEC), end - System.nanoTime()))) {
-                    answer = askForSafeState(token, end);
+                    answer = askForSafeState(token, afterInsert, end);
                 }
                 if (safe.isDone() || Boolean.FALSE.equals(answer)) {
                     return;
@@ -3777,8 +3855,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
 
         /** @param end when to give up ({@link System#nanoTime}), so that asking again does not make the wait longer */
-        private Object askForSafeState(int token, long end) throws Exception {
-            return api.execLua(LuaScripts.SAFE_STATE_NOTICE, List.of(token))
+        private Object askForSafeState(int token, boolean afterInsert, long end) throws Exception {
+            return api.execLua(LuaScripts.SAFE_STATE_NOTICE, List.of(token, afterInsert))
                     .get(Math.max(1, end - System.nanoTime()), TimeUnit.NANOSECONDS);
         }
 

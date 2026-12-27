@@ -565,7 +565,7 @@ class UnattachedDocumentSyncTest {
             editor[0].handOverTo(sync);
             document.replace(0, 0, "top\n");
             if (when.startsWith("insert ended")) {
-                editor[0].pushTypedText(() -> { }); // Neovim ended it by itself
+                editor[0].pushTypedText(Runnable::run, () -> { }); // Neovim ended it by itself
             }
             if (when.endsWith("closed before")) {
                 editor[0].close();

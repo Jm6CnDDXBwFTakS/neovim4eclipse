@@ -1314,6 +1314,26 @@ final class LuaScripts {
     static final String VIEWPORT = LuaModules.script("viewport.lua");
 
     /**
+     * Installs the module {@code package.loaded['neovim4eclipse.typed_caret']}: whether a plug-in moved
+     * the cursor as it ended an insert Eclipse types ({@link TypedCaret}). The code and its comments:
+     * {@code core/lua/typed_caret.lua}.
+     */
+    static final String TYPED_CARET = LuaModules.script("typed_caret.lua");
+
+    /**
+     * Puts the cursor at Eclipse's caret in an insert Eclipse types. Arguments: the window, line
+     * (1-based), byte column, whether the last placing was in the same insert, and whether that
+     * insert has ended. Returns the cursor.
+     */
+    static final String PLACE_TYPED_CARET = "return package.loaded['neovim4eclipse.typed_caret'].place(...)";
+
+    /** Whether the cursor of the window (argument 1) was moved since {@link #PLACE_TYPED_CARET}. */
+    static final String TYPED_CARET_MOVED = "return package.loaded['neovim4eclipse.typed_caret'].moved(...)";
+
+    /** Leaves the cursor where {@link #TYPED_CARET_MOVED} found it; argument 1: the line of Eclipse's caret. */
+    static final String KEEP_MOVED_CURSOR = "return package.loaded['neovim4eclipse.typed_caret'].keep(...)";
+
+    /**
      * Search highlighting (docs/design/SEARCH_HIGHLIGHTING.md): the matches of Neovim's search that
      * the current window shows, sent to Eclipse, which paints them behind the editor's text. The
      * code and its comments: {@code core/lua/search.lua}.
@@ -2155,6 +2175,10 @@ final class LuaScripts {
      * {@code state()} {@code x}, {@code nvim_get_mode().blocking} false), so it gets the
      * {@code <C-c>} only once the wait runs out.
      *
+     * <p><b>After the end of an insert.</b> With {@code true} as the second argument Normal mode
+     * counts as well: a plug-in has ended the insert, and its {@code InsertLeave} handlers may still
+     * run. A prompt such a handler opens is told apart by its mode, as above.
+     *
      * <p>The notice is sent to every channel ({@code 0}), so the script needs no channel number; a
      * number no wait asked for is ignored. The one-shot autocommand is in a group of its own,
      * cleared each time, so a wait that ran out (a {@code getchar()} handler holds {@code SafeState}
@@ -2168,7 +2192,7 @@ final class LuaScripts {
      */
     static final String SAFE_STATE_NOTICE = """
             local mode = vim.api.nvim_get_mode().mode
-            if not (mode == 'i' or mode == 'R' or mode == 'Rv') then
+            if not (mode == 'i' or mode == 'R' or mode == 'Rv' or (select(2, ...) and mode == 'n')) then
               return false
             end
             local group = vim.api.nvim_create_augroup('neovim4eclipse_safe_state', { clear = true })

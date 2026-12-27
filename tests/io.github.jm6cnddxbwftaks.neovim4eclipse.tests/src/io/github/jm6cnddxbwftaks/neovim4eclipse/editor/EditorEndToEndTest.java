@@ -203,6 +203,55 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A plug-in ends the insert Eclipse types and moves the cursor, or begins an insert elsewhere. The
+     * cursor stays where the plug-in put it, and the letters that follow go there. An edit its
+     * {@code InsertLeave} handler makes stays too, though Eclipse writes the typed text after it.
+     */
+    @Test
+    void aPluginThatEndsAnInsertDecidesWhereTheCursorGoes() {
+        record Case(String typed, String lua, String keys, String expected) { }
+        String onLeave = "vim.api.nvim_create_autocmd('InsertLeave', { once = true, callback = function() %s end }) vim.cmd.stopinsert()";
+        for (Case c : new Case[] {
+                new Case("AB", feed("<Esc>A"), "CD", "ABalphaCD\nbeta\ngamma\n"),
+                new Case("AB", feed("<Esc>o"), "CD", "ABalpha\nCD\nbeta\ngamma\n"),
+                new Case("AB", feed("<Esc>O"), "CD", "CD\nABalpha\nbeta\ngamma\n"),
+                new Case("AB", feed("<Esc>jA"), "CD", "ABalpha\nbetaCD\ngamma\n"),
+                // An insert of the plug-in's own, over before Eclipse writes the typed text.
+                new Case("AB", feed("<Esc>ofoo<Esc>"), "x", "ABalpha\nfo\nbeta\ngamma\n"),
+                new Case("AB", feed("<Esc>jA;<Esc>"), "x", "ABalpha\nbeta\ngamma\n"),
+                new Case("AB", feed("<Esc>$"), "x", "ABalph\nbeta\ngamma\n"),
+                new Case("AB", "vim.cmd.stopinsert() vim.schedule(function() vim.api.nvim_win_set_cursor(0, { 3, 0 }) end)",
+                        "x", "ABalpha\nbeta\namma\n"),
+                // Neovim does not have the line break yet: its line 3 is still "gamma".
+                new Case("AB\r", "vim.cmd.stopinsert() vim.schedule(function() vim.api.nvim_win_set_cursor(0, { 3, 0 }) end)",
+                        "x", "AB\nalpha\nbeta\namma\n"),
+                // ... and its line 2, where Eclipse's caret is, "beta": the cursor belongs on "alpha".
+                new Case("AB\r", feed("<Esc>A"), "CD", "AB\nCDalpha\nbeta\ngamma\n"),
+                // A line above moves cursor and caret alike: that is no move of the plug-in's.
+                new Case("AB", onLeave.formatted("vim.api.nvim_buf_set_lines(0, 0, 0, false, { 'top' })"),
+                        "x", "top\nABlpha\nbeta\ngamma\n"),
+                new Case("AB", onLeave.formatted("vim.wait(2) vim.api.nvim_buf_set_lines(0, 2, 3, false, { 'GAMMA' })"),
+                        "x", "ABlpha\nbeta\nGAMMA\n") }) {
+            document.set("alpha\nbeta\ngamma\n");
+            settle();
+            type(widget, "ggi");
+            waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+            type(widget, c.typed());
+            settle();
+            SessionProbe.lua(session, c.lua() + " return true");
+            settle();
+            type(widget, c.keys());
+            expectText(c.expected());
+            escape(widget);
+            settle();
+        }
+    }
+
+    private static String feed(String keys) {
+        return "vim.api.nvim_feedkeys(vim.keycode('" + keys + "'), 'nt', false)";
+    }
+
+    /**
      * An {@code InsertLeave} handler asks for a password after a plug-in ended the insert. The answer goes to the
      * prompt, never into the document, also when a {@code :noautocmd normal!} before it hid the last mode.
      */

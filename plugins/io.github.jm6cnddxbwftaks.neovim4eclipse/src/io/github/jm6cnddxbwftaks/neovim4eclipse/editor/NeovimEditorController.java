@@ -277,9 +277,7 @@ public final class NeovimEditorController implements AutoCloseable {
                 () -> isNeovimModeActive() && (!session.isTypingMode() || session.isWaitingForArgument()
                         || session.isCompleting() || session.isNeovimDrivenInsert()), push -> {
                     caretSync.pushThenPlaceCursor(push);
-                    if (!closed) {
-                        session.endCompletionAsync();
-                    }
+                    endCompletionAfterPush();
                 });
         this.synchronizer.setRepairReporting(new RepairNotice(editor, session));
         this.insertTracker = new InsertTracker(documentOf(editor), this::isTrackableInsertChange);
@@ -1469,6 +1467,13 @@ public final class NeovimEditorController implements AutoCloseable {
         }
     }
 
+    /** A completion remembers the line as it was before a push (the constructor says more). */
+    private void endCompletionAfterPush() {
+        if (!closed) {
+            session.endCompletionAsync();
+        }
+    }
+
     /** Whether the last mode reported was insert or replace (for {@link #linkedEditWatch}). */
     private volatile boolean typingSeen;
 
@@ -1517,7 +1522,11 @@ public final class NeovimEditorController implements AutoCloseable {
             if (!typing) {
                 if (!session.isLeavingInsertMode()) { // an Esc of the user's hands the text over itself
                     caretSync.holdNeovimCursor();
-                    synchronizer.pushTypedText(() -> caretSync.releaseNeovimCursor(VimModes.isVisual(session.getMode())));
+                    long ended = session.endedInsert(); // now: the plug-in may type an insert of its own next
+                    synchronizer.pushTypedText(push -> {
+                        caretSync.pushTypedText(push, ended);
+                        endCompletionAfterPush();
+                    }, () -> caretSync.releaseNeovimCursor(VimModes.isVisual(session.getMode())));
                 }
                 resendSkippedSearch(); // the insert ended: Neovim has Eclipse's typing now
             }

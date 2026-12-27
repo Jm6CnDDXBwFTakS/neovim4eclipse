@@ -57,6 +57,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
  * to line 2 just before it is read to say where Neovim's cursor belongs, and the next {@code dd}
  * would delete the wrong line.
  *
+ * <p><b>A cursor a plug-in moved as it ended an insert stays where it is</b> ({@link #pushTypedText}), and
+ * the caret goes there: the one push after which the caret does not decide.
+ *
  * <p>Neovim columns are UTF-8 bytes, Eclipse columns UTF-16 chars; {@link DocumentPositions}
  * converts between them. The caret is seen through {@link EditorCaret}, in document offsets (the
  * widget's own offsets leave out folded code), so this class is tested without a widget. Created
@@ -435,6 +438,22 @@ final class CaretSync implements DocumentPush.Caret {
      * Blocking: the session's input thread only.
      */
     void pushThenPlaceCursor(Runnable push) {
+        pushThenPlaceCursor(push, false);
+    }
+
+    /**
+     * {@link #pushThenPlaceCursor} for the text of an insert Neovim ended: if the plug-in that ended it
+     * also moved the cursor, the cursor stays there, and the caret goes to it. Example: {@code <Esc>o}
+     * after "AB" typed on "alpha": Neovim gets "ABalpha", and the next letters go on the new line below.
+     * Blocking: the session's input thread only.
+     *
+     * @param endedInsert which insert ({@link CursorPort#hasNeovimMovedCursor})
+     */
+    void pushTypedText(Runnable push, long endedInsert) {
+        pushThenPlaceCursor(push, session.hasNeovimMovedCursor(endedInsert));
+    }
+
+    private void pushThenPlaceCursor(Runnable push, boolean neovimMovedCursor) {
         synchronized (pushLock) {
             pushingEclipseChange = true;
             heldReport = null;
@@ -442,7 +461,9 @@ final class CaretSync implements DocumentPush.Caret {
         CursorPos placed = null;
         try {
             push.run();
-            placed = placeNeovimCursor();
+            if (!neovimMovedCursor || !keepNeovimCursor()) {
+                placed = placeNeovimCursor();
+            }
         } finally {
             synchronized (pushLock) { // a newer report waits, so it is followed after the held one
                 CursorPos held = heldReport;
@@ -460,6 +481,12 @@ final class CaretSync implements DocumentPush.Caret {
                 }
             }
         }
+    }
+
+    /** {@link CursorPort#keepNeovimCursor}; the report it brings is held as any is, until the push is done. */
+    private boolean keepNeovimCursor() {
+        CursorPos at = cursorFromCaret();
+        return at != null && session.keepNeovimCursor(at.line1Based());
     }
 
     /**

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.function.Consumer;
 
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
@@ -41,6 +42,11 @@ class CaretSyncTest {
         final List<String> selectedTo = new ArrayList<>();
         /** Runs inside each {@link #setCursor}: what Neovim reports for it, or a failure. */
         Runnable duringSetCursor = () -> { };
+        /** What a plug-in did as it ended an insert: where its cursor is, or {@code null} if it moved none. */
+        CursorPos movedTo;
+        /** Whether that cursor is on the caret's line only by its number ({@link CursorPort#keepNeovimCursor}). */
+        boolean refusesToKeep;
+        Consumer<CursorPos> report;
 
         @Override
         public void setCursorAsync(int line1Based, int col0Based) {
@@ -58,6 +64,21 @@ class CaretSyncTest {
             CursorPort.super.followSelection(selection);
             selectedTo.add(selection.last() == null ? "none"
                     : at(selection.last()) + " " + at(selection.after()) + (selection.caretAtStart() ? " up" : ""));
+        }
+
+        @Override
+        public boolean hasNeovimMovedCursor(long endedInsert) {
+            moves.add("moved in " + endedInsert + "?");
+            return movedTo != null;
+        }
+
+        @Override
+        public boolean keepNeovimCursor(int caretLine1Based) {
+            moves.add("keep, caret on " + caretLine1Based);
+            if (!refusesToKeep) {
+                report.accept(movedTo);
+            }
+            return !refusesToKeep;
         }
 
         private static String at(CursorPos pos) {
@@ -234,6 +255,37 @@ class CaretSyncTest {
         sync.pushThenPlaceCursor(() -> neovimChanges(0, 12, "ALPHAS\nbeta\nA", 13));
         assertEquals(List.of("now 2:2"), neovim.moves, "and no echo of the caret's way back");
         caret.assertCaretPosition(2, 2);
+    }
+
+    /**
+     * A plug-in ended an insert: if it moved the cursor too, the caret goes there once Neovim has the typed
+     * text; else Neovim's cursor goes to the caret. Asked before the push, which moves the cursor's line.
+     */
+    @Test
+    void afterTheTypedTextACursorThePluginMovedStays() {
+        neovim.report = sync::onNeovimCursor;
+        caret.userMovesTo(1, 2);
+        for (boolean moved : new boolean[] { true, false }) {
+            for (boolean refused : new boolean[] { false, true }) {
+                caret.userMovesTo(1, 2);
+                neovim.moves.clear();
+                neovim.movedTo = moved ? new CursorPos(3, 0) : null;
+                neovim.refusesToKeep = refused;
+                sync.holdNeovimCursor();
+                sync.pushTypedText(() -> neovim.moves.add("push"), 7);
+                sync.releaseNeovimCursor(false);
+                boolean kept = moved && !refused;
+                caret.assertCaretPosition(kept ? 3 : 1, kept ? 0 : 2);
+                List<String> expected = new ArrayList<>(List.of("moved in 7?", "push"));
+                if (moved) {
+                    expected.add("keep, caret on 1");
+                }
+                if (!kept) {
+                    expected.add("now 1:2");
+                }
+                assertEquals(expected, neovim.moves);
+            }
+        }
     }
 
     /**

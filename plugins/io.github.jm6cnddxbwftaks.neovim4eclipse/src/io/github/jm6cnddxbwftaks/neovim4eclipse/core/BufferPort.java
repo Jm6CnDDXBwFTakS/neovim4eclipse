@@ -101,6 +101,16 @@ public interface BufferPort {
     }
 
     /**
+     * Waits until the handlers a plug-in's end of an insert set off have run, keys it fed included, so that
+     * what they change is in the document before Eclipse's text is written over Neovim's. Example: an
+     * {@code InsertLeave} handler waits a few ms in {@code vim.wait()} and then changes a line. Not
+     * for a prompt, and for a handler that waits for a key (2 s) no longer than Esc does. Blocking RPC:
+     * call on the session's input thread. Nothing by default.
+     */
+    default void awaitInsertLeaveHandlers() {
+    }
+
+    /**
      * Whether document work is held because Neovim waits for the rest of a command
      * ({@code NeovimSession.runAsync}). An Eclipse change waiting for its push then makes Neovim's
      * line numbers stale: the synchronizers drop Neovim's change, and the push restores its buffer.
