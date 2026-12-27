@@ -22,6 +22,7 @@ local function neovim(typed)
       if typed then
         local at = vim.api.nvim_win_get_cursor(0)
         vim.api.nvim_buf_set_text(0, at[1] - 1, at[2], at[1] - 1, at[2], { typed })
+        vim.api.nvim_win_set_cursor(0, { at[1], at[2] + #typed }) -- Eclipse's caret
         package.loaded['neovim4eclipse.dot_repeat'].expect(typed)
         typed = nil
       end
@@ -70,6 +71,16 @@ t.test('`.` repeats the text with every way into an insert', function()
   end
 end)
 
+-- Neovim writes the byte 128 of a character as three in the keys it tells. "’" and "À" have one, "é" has none.
+t.test('a character of several bytes is found', function()
+  local text = "vim.api.nvim_buf_set_lines(0, 0, 2, false, { 'one two’s À é five', 'six’s À é ten' })"
+  for _, entry in ipairs({ 'ct’', 'cfÀ', 'ctÀ', 'cfé', 'vf’c', 'c/’s<CR>', 'c/À é<CR>' }) do
+    local result, child = lines_after('AB’', entry, 'j0.', nil, text)
+    t.eq({ 'AB’', 'AB’' }, { result.lines[1]:match('AB’'), result.lines[2]:match('^AB’') }, entry)
+    child.stop()
+  end
+end)
+
 -- Each `.` on other text than the insert's: `viw` selects a longer word there, `V` an indented line.
 t.test('a Visual change is repeated by its keys', function()
   for _, entry in ipairs({ 'viwc', 'v2lc', 'vec', 'v$c', 'vjc', 'v2jhc', 'vfec', 'vawoc', 'vi(c', 'vapc', 'Vc', 'Vjc', 'vC', 'vS', 'vR',
@@ -85,6 +96,17 @@ t.test('a change up to a match, or of one, is repeated by its search', function(
     '/five<CR>ggcgn', '/five<CR>GcgN', 'c/last<CR>', '"_c/fi<CR>', 'jc/^one<CR>', '/last<CR>ggcn', '/s.x<CR>gg"xcgn', '/five<CR>:nohlsearch<CR>ggcgn' }) do
     local result, child = lines_after('AB', entry, 'j0.')
     t.eq(plain('AB', entry, 'j0.'), result.lines, entry)
+    child.stop()
+  end
+end)
+
+-- Its only other match is two lines down, where the `.` finds it.
+t.test('a match at the end of a line is found', function()
+  local text = "vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'one two five', 'none', 'three five' })"
+  for entry, want in pairs({ ['c/five$<CR>'] = { 'one tABfive', 'none', 'ABfive' },
+    ['/five$<CR>ggcgn'] = { 'one two AB', 'none', 'three AB' } }) do
+    local result, child = lines_after('AB', entry, 'jj0.', nil, text)
+    t.eq(want, result.lines, entry)
     child.stop()
   end
 end)

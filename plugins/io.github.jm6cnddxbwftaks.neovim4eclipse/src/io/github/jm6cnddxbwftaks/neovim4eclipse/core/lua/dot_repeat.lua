@@ -69,14 +69,20 @@ end
 --- `keys` without the <Esc> that ended the insert, if they are a command that only begins an insert, the register
 --- it writes to, and whether it is a change (it deletes text first): '"aciw<Esc>' gives '"aciw', 'a', true. Else
 --- nil. The keys are as typed without mappings.
+---
+--- Neovim writes a character's byte 128 as three (`\128\254X`), as 128 also begins a special key (`<Left>` is
+--- `\128kl`). The answer has the character itself, for `:normal`. To tell the two apart here, the rules look at the keys
+--- with another byte in its place: "’" is the bytes 226 128 153, as in `ct’`.
 local function known_entry(keys)
-  local entry = keys:match('^(.*)\27$')
-  if not entry then
+  local typed = keys:match('^(.*)\27$')
+  if not typed then
     return nil
   end
+  local entry = typed:gsub('\128\254X', '\128')
+  typed = typed:gsub('\128\254X', '\129')
   -- Not the clipboard's registers, + and *: the hidden buffer's text would be in the clipboard for a moment.
-  local register, command = entry:match('^"([%w_%-"])(.*)$')
-  command = command or entry
+  local register, command = typed:match('^"([%w_%-"])(.*)$')
+  command = command or typed
   if command:match('^[vV]') then -- not `2v`, an area twice as large as the last one selected
     local change = behind_selection(command:sub(2)) or ''
     local named, operator = change:match('^"([%w_%-"])(.*)$')
@@ -116,7 +122,7 @@ local function samples(entry, deleted, behind)
     -- A register's line has a NUL character as a line break, which no line of a buffer may have.
     local lines = vim.tbl_map(function(line) return (line:gsub('\n', '\0')) end, deleted)
     local at_end = { #lines, #lines[#lines] }
-    lines[#lines] = lines[#lines] .. behind[1] .. ' '
+    lines[#lines] = lines[#lines] .. behind[1]
     lines[#lines + 1] = behind[2]
     tries = { { lines, { 1, 0 } }, { lines, at_end } }
   end
