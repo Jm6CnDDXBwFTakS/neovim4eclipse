@@ -202,6 +202,38 @@ class EditorEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * A plug-in ends the insert Eclipse types ({@code stopinsert}, as in an autocommand on
+     * {@code CursorHoldI}): with no Esc to hand the typed text over, Neovim gets it all the same, and
+     * the next key acts on it.
+     */
+    @Test
+    void anInsertAPluginEndsHandsTheTypedTextToNeovim() {
+        record Case(String typed, String lua, String keys, String expected) { }
+        for (Case c : new Case[] {
+                new Case("AB", "vim.cmd.stopinsert()", "0x", "Balpha\nbeta\n"),
+                // Neovim's last ModeChanged was the :normal's, so it fires none for the end.
+                new Case("AB", "vim.cmd('normal! zz') vim.cmd.stopinsert()", "0x", "Balpha\nbeta\n"),
+                // The cursor stays in column 0, so Neovim reports none.
+                new Case("AB\r", "vim.cmd.stopinsert()", "x", "AB\nlpha\nbeta\n"),
+                // The plug-in begins the next insert at once.
+                new Case("AB", "vim.api.nvim_feedkeys(vim.keycode('<Esc>a'), 'nt', false)", "CD", "ABCDalpha\nbeta\n") }) {
+            document.set("alpha\nbeta\n");
+            settle();
+            type(widget, "ggi");
+            waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+            type(widget, c.typed());
+            SessionProbe.lua(session, c.lua() + " return true");
+            settle();
+            type(widget, c.keys());
+            expectText(c.expected());
+            escape(widget);
+            settle();
+            waitUntil("Neovim to have the document's text", TIMEOUT_MS, () -> document.get().equals(
+                    SessionProbe.lua(session, "return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\\n') .. '\\n'")));
+        }
+    }
+
     /** Keys typed before Neovim even reports insert mode reach Neovim in order, so they are inserted too. */
     @Test
     void textTypedTogetherWithTheInsertKeyIsKept() {

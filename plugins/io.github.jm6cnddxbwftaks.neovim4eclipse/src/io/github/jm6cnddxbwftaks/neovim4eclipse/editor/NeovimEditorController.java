@@ -1515,6 +1515,10 @@ public final class NeovimEditorController implements AutoCloseable {
                 }
             });
             if (!typing) {
+                if (!session.isLeavingInsertMode()) { // an Esc of the user's hands the text over itself
+                    caretSync.holdNeovimCursor();
+                    synchronizer.pushTypedText(() -> caretSync.releaseNeovimCursor(VimModes.isVisual(session.getMode())));
+                }
                 resendSkippedSearch(); // the insert ended: Neovim has Eclipse's typing now
             }
         }

@@ -97,7 +97,8 @@ final class CaretSync implements DocumentPush.Caret {
     private final Object pushLock = new Object();
     /**
      * Set while a change of Eclipse's is pushed and Neovim's cursor placed after it
-     * ({@link #pushThenPlaceCursor}). Not {@link #placingNeovimCursor}: an attach may set that one
+     * ({@link #pushThenPlaceCursor}), and for the text of an insert Neovim ended already from the end of
+     * that insert ({@link #holdNeovimCursor}). Not {@link #placingNeovimCursor}: an attach may set that one
      * on the UI thread while such a push still runs, and the end of this push must not clear it.
      */
     private boolean pushingEclipseChange;
@@ -391,6 +392,38 @@ final class CaretSync implements DocumentPush.Caret {
     private static CursorPos position(IDocument doc, int offset) {
         int[] lineCol = DocumentPositions.offsetToCursor(doc, offset);
         return new CursorPos(lineCol[0], lineCol[1]);
+    }
+
+    /**
+     * A push is about to be queued ({@link #pushThenPlaceCursor}): the caret follows no report of
+     * Neovim's from now on, as during the push, until {@link #releaseNeovimCursor}. For the text of an
+     * insert Neovim ended: cursor moves sent while Eclipse typed may still be on their way, and their
+     * reports count Neovim's lines. Example: "AB", Enter above "alpha", "beta": the caret's line 2 is
+     * "beta" in Neovim, and the caret would follow it there. Any thread, before the push is queued.
+     */
+    void holdNeovimCursor() {
+        synchronized (pushLock) {
+            pushingEclipseChange = true;
+            heldReport = null;
+        }
+    }
+
+    /**
+     * Ends {@link #holdNeovimCursor}, behind the push: if none was needed, Neovim had the text, and
+     * the caret goes to the last cursor it reported meanwhile. The session's input thread only.
+     *
+     * @param visual whether Neovim is in Visual mode by now: the selection it drew stays, since the cursor
+     *               reported before it is out of date ({@code v} typed right behind the insert)
+     */
+    void releaseNeovimCursor(boolean visual) {
+        synchronized (pushLock) {
+            CursorPos held = heldReport;
+            heldReport = null;
+            pushingEclipseChange = false;
+            if (held != null && !visual) {
+                onNeovimCursor(held);
+            }
+        }
     }
 
     /**

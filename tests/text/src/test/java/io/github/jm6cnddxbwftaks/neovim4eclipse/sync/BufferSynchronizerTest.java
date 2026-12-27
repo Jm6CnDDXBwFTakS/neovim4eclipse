@@ -230,6 +230,28 @@ class BufferSynchronizerTest {
         sync.close();
     }
 
+    /**
+     * Neovim ended an insert by itself: the typed text goes to it, once, also when Neovim is in the next
+     * insert by then (the gate is shut), and nothing goes if it has the text.
+     */
+    @Test
+    void typedTextIsPushedWhenNeovimEndsTheInsert() throws Exception {
+        startComparedWhole("alpha\nbeta\n");
+        sync.pushLocalChanges(() -> false, null);
+        int before = neovim.pushed.size();
+        int[] done = { 0 };
+        sync.pushTypedText(() -> done[0]++);
+        neovim.runQueued();
+        assertEquals(before, neovim.pushed.size(), "nothing was typed");
+        document.replace(0, 0, "typed ");
+        sync.pushTypedText(() -> done[0]++);
+        sync.pushTypedText(() -> done[0]++);
+        neovim.runQueued();
+        assertEquals(before + 1, neovim.pushed.size());
+        assertEquals("typed alpha", neovim.pushed.get(before).get(0));
+        assertEquals(3, done[0]);
+    }
+
     // ---- the push of the changed lines only (INSERT_CTRL_KEYS.md, section 4) ----
 
     @Test

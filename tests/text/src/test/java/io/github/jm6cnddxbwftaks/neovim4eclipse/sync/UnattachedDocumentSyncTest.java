@@ -526,7 +526,8 @@ class UnattachedDocumentSyncTest {
     @Test
     void aPushOfAnEditorThatClosedIsMadeInItsPlace() throws Exception {
         sync.start();
-        for (String when : new String[] { "closed before", "closed while it waits for the UI", "at Esc" }) {
+        for (String when : new String[] { "closed before", "closed while it waits for the UI", "at Esc",
+                "insert ended, closed before", "insert ended" }) {
             document.set("alpha\nbeta\ngamma\n");
             neovim.runQueued();
             BufferSynchronizer[] editor = new BufferSynchronizer[1];
@@ -559,11 +560,14 @@ class UnattachedDocumentSyncTest {
             BufferSynchronizerTest.FakeBufferPort editorPort = new BufferSynchronizerTest.FakeBufferPort();
             sync.attach();
             editor[0] = new BufferSynchronizer(document, editorPort, ui);
-            editor[0].pushLocalChanges(() -> !when.equals("at Esc"), null); // typed in an insert: pushed at Esc
+            editor[0].pushLocalChanges(() -> when.startsWith("closed"), null); // else typed in an insert
             editor[0].startRemoteListening();
             editor[0].handOverTo(sync);
             document.replace(0, 0, "top\n");
-            if (when.equals("closed before")) {
+            if (when.startsWith("insert ended")) {
+                editor[0].pushTypedText(() -> { }); // Neovim ended it by itself
+            }
+            if (when.endsWith("closed before")) {
                 editor[0].close();
             } else {
                 closes[0] = true;

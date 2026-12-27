@@ -236,6 +236,33 @@ class CaretSyncTest {
         caret.assertCaretPosition(2, 2);
     }
 
+    /**
+     * Neovim ended an insert by itself: until the typed text is pushed the caret follows no report, since
+     * Neovim's line 3 may be another line here. If no push was needed, it goes to the last one reported.
+     */
+    @Test
+    void theCaretFollowsNoReportUntilTheTypedTextIsPushed() {
+        caret.userMovesTo(2, 0);
+        sync.holdNeovimCursor();
+        sync.onNeovimCursor(new CursorPos(3, 0));
+        caret.assertCaretPosition(2, 0);
+        sync.pushThenPlaceCursor(() -> { });
+        sync.releaseNeovimCursor(false);
+        caret.assertCaretPosition(2, 0);
+
+        sync.holdNeovimCursor();
+        sync.onNeovimCursor(new CursorPos(1, 1));
+        sync.releaseNeovimCursor(true); // a selection was drawn since
+        caret.assertCaretPosition(2, 0);
+
+        sync.holdNeovimCursor();
+        sync.onNeovimCursor(new CursorPos(1, 1));
+        sync.releaseNeovimCursor(false);
+        caret.assertCaretPosition(1, 1);
+        sync.onNeovimCursor(new CursorPos(3, 0));
+        caret.assertCaretPosition(3, 0);
+    }
+
     /** Eclipse's undo selects the line it brings back; a formatter changes a word in it. */
     @Test
     void aChangeInsideTheSelectionDuringAPushKeepsTheSelectionsLine() {

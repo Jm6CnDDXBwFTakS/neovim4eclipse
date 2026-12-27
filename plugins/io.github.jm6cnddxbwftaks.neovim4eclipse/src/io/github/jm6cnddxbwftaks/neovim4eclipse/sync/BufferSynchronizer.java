@@ -416,6 +416,32 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         session.runAsync("push Eclipse's change", this::runLocalPush);
     }
 
+    /**
+     * Neovim ended an insert Eclipse typed, by itself (a plug-in's {@code stopinsert}), so no Esc handed
+     * the typed text over: queues a push of it, which finds nothing to do if Neovim has the text. Called
+     * as the end is reported, so that the push stands before the keys typed on that text. Not left to
+     * {@link #documentLineOf}, which asks for a push when Neovim's cursor is reported on a line typed in:
+     * Neovim reports only a cursor that moved. Example: "AB", Enter, {@code stopinsert}: the cursor is in
+     * column 0 and stays there, and {@code x} deleted a letter of the line below.
+     *
+     * <p>{@link #localPushGate} is not asked: a plug-in may begin the next insert right away
+     * ({@code <Esc>a}), and Neovim needs the text for that one too. Any thread.
+     *
+     * @param done called on the session's input thread behind the push, also if none was needed or it failed
+     */
+    public void pushTypedText(Runnable done) {
+        session.runAsync("push the text of an insert Neovim ended", () -> {
+            try {
+                if (!Boolean.TRUE.equals(onUi(this::neovimHasEclipsesEdits))) { // null: closed meanwhile (pushAsClosed)
+                    localPushPending.set(false); // this one reads the document now
+                    runPush(this::pushLocalChange);
+                }
+            } finally {
+                done.run();
+            }
+        });
+    }
+
     /** Runs the push {@link #queueLocalPush} queued, unless {@link #pushCopies} was first. Input thread. */
     private void runLocalPush() {
         // Cleared before reading: a change from now on queues another push.

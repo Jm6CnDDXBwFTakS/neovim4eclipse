@@ -1726,8 +1726,8 @@ another mode). A mode that only passes by in the middle of an insert is not repo
 `:normal! zz` from a timer goes from `i` to `n` with a `ModeChanged` and back with none, and Eclipse, told
 of that `n`, gave the next letter to Neovim, which lacked the ones before it. An insert that really ends
 fires `InsertLeavePre` first, a `:normal` does not (`core/lua/setup.lua` counts them). When a plug-in
-ends the insert (`stopinsert`), no Esc hands the typed text over: the cursor's report that follows the
-mode's finds a line Neovim lacks, and asks for the push (`BufferSynchronizer.documentLineOf`). Keys sent before Neovim even reports insert mode
+ends the insert (`stopinsert`), no Esc hands the typed text over: the editor queues a push as it hears of
+the new mode, before the keys that follow (`BufferSynchronizer.pushTypedText`). Keys sent before Neovim even reports insert mode
 simply reach Neovim in order and are inserted there. (People rarely type that fast; `EditorEndToEndTest`
 does.)
 
