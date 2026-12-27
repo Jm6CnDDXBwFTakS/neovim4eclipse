@@ -512,7 +512,8 @@ is open (the line's text is Neovim's; `Ctrl-R` there inserts a register).
 text you are composing is shown at the line's cursor, the input method's list of candidates opens
 there, and the text you commit is typed into Neovim's line (Enter while composing is the input
 method's, not the command's; the next Enter runs the line). A click, or leaving Eclipse while
-composing, ends the composition, and nothing of it reaches the line. On macOS
+composing, ends the composition, and nothing of it reaches the line (on Linux, an input method set
+to commit then, as Korean ones often are, still types its text). On macOS
 the press-and-hold accent menu does not open on the line; dead keys work (`Option+E`, then `E`,
 makes `é`).
 
@@ -593,8 +594,9 @@ config makes after its `:colorscheme` are lost then (make them in a `ColorScheme
 keep them). The left button and the wheel are Neovim's inside it, in the modes `'mouse'` enables: a click puts the
 cursor on a history line, a double click selects a word, dragging selects, and the wheel scrolls
 (your `'mouse'`, `'mousescroll'` and mouse mappings apply; with `'mouse'` empty, a click there
-does nothing). The right and middle buttons do nothing there. An input method's composed text (Japanese, say) does not reach it: the
-`:` line has that.
+does nothing). The right and middle buttons do nothing there. Text an input method commits (Japanese, say) is typed
+into it, but the plug-in does not show the text you are still composing there, as it does on the
+`:` line.
 
 Ex mode (`1q:` or `:exmode`) is Neovim's command-line window too, and opens the same way: Enter
 runs the line in the editor and leaves the window open for the next one, until `:vi` (or a click

@@ -318,12 +318,18 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         compose("ka", "か");
         press("space", "space");
         await("the candidate list", this::listIsAtTheComposition);
+        // Counted, since a character sent by mistake does nothing in Normal mode, so nothing else tells.
+        SessionProbe.lua(session, "vim.g.n4e_sent = 0 vim.on_key(function(key)"
+                + " if key:byte() and key:byte() > 0x80 then vim.g.n4e_sent = vim.g.n4e_sent + 1 end end, "
+                + "vim.api.nvim_create_namespace('n4e_sent'))");
         clickAt(document.get().indexOf("alpha") + 2);
         await("the composition over and its list closed", () -> !composing() && candidateList() == null);
         await("the cursor at the click", () -> cursorLine() == 1);
         inputMethod(DIRECT);
         typeKeys("x");
         expectText("alha\nbeta\ngamma\n");
+        assertEquals(0L, SessionProbe.lua(session, "vim.on_key(nil, vim.api.nvim_create_namespace('n4e_sent'))"
+                + " return vim.g.n4e_sent"), "nothing of the composition was sent");
     }
 
     /**
@@ -347,6 +353,27 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         } finally {
             inputMethod(DIRECT);
             controller.setNeovimModeActive(true);
+        }
+    }
+
+    /** The command-line window ({@code q:}) has the keyboard itself: a commit reaches it as typed keys. */
+    @Test
+    void theCommandLineWindowTakesTheCommit() {
+        SessionProbe.lua(session, "vim.api.nvim_feedkeys('q:i', 'n', false)");
+        waitUntil("an insert in the command-line window", TIMEOUT_MS, () -> ":i".equals(
+                SessionProbe.lua(session, "return vim.fn.getcmdwintype() .. vim.fn.mode()")));
+        try {
+            inputMethod(JAPANESE);
+            typeKeys("ka"); // composed out of the editor's sight: the window has the keyboard
+            press("Return");
+            waitUntil("か typed there", TIMEOUT_MS, () -> "か".equals(
+                    SessionProbe.lua(session, "return vim.api.nvim_get_current_line()")));
+            assertEquals(text, document.get(), "not into the file");
+        } finally {
+            inputMethod(DIRECT);
+            session.closeCommandWindowAsync();
+            waitUntil("the command-line window closed", TIMEOUT_MS, () -> "".equals(
+                    SessionProbe.lua(session, "return vim.fn.getcmdwintype()")));
         }
     }
 

@@ -356,8 +356,8 @@ gets in your way:
    in Neovim only, until one of `:wa`, `:wqa` and `:xa` writes it. While there is one, `:qa` closes
    nothing, and *Restart Neovim* and closing Eclipse name it and ask first.
 2. **Block-visual `I` / `A` / `c` disable Eclipse typing for that insert.** To let Vim repeat the text on
-   every line, all keys go to Neovim until Esc, so content assist and IME composition do not work in that
-   one kind of insert. Plain `i`, `a`, `o` ... are unaffected.
+   every line, all keys go to Neovim until Esc, so content assist does not work in that one kind of insert
+   (an input method does: what it commits is typed into Neovim). Plain `i`, `a`, `o` ... are unaffected.
 3. **Eclipse's commands are a fixed set** (the table in
    [Command line](docs/USER_GUIDE.md#command-line---)). `:w other.txt`, `:5,10w part.txt` and
    `:saveas new.txt` work as in Vim, and `:e` expands wildcards as Vim does (`:e *.txt`: one match
