@@ -1750,6 +1750,8 @@ the plug-in's next command, `u`, works on the text the user sees, as in a Neovim
 - **The cursor goes to Eclipse's caret, unless the plug-in moved it right before the end.**
   `core/lua/typed_caret.lua` keeps a mark where Eclipse's caret was last placed, and compares the cursor with it. A
   line put in above moves cursor and mark alike, which is no move. A selection made in the insert places it too.
+- **A click right before the end counts if nothing was typed.** With text typed, the caret comes with it, and a move
+  still on its way is out of date. With nothing typed no caret comes, so the click is what Eclipse has to say.
 - **Text is never lost.** If Neovim cannot write the text, or did not ask (`'eventignore'`), the editor pushes it as
   it hears of the end, before the keys that follow (`BufferSynchronizer.pushTypedText`). That push waits for
   `SafeState`, so what a handler changed is in the document first; 2 s at most for a handler that waits for a key,

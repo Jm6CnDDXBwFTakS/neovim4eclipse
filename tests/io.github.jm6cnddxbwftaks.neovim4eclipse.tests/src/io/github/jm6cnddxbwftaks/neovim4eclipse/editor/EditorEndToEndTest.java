@@ -317,6 +317,21 @@ class EditorEndToEndTest extends EndToEndTestBase {
         expectText("alpha\nbeta\n");
     }
 
+    /** The plug-in keeps Neovim busy, so the click reaches it when the insert is over. With nothing typed no caret came. */
+    @Test
+    void aClickInAnInsertAPluginEndsCounts() {
+        document.set("alpha\nbeta\ngamma\n");
+        settle();
+        type(widget, "ggi");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        settle();
+        session.evalAsync("luaeval('vim.schedule(function() vim.uv.sleep(200) vim.cmd.stopinsert() end)')", result -> { });
+        widget.setCaretOffset(widget.getOffsetAtLine(2));
+        waitUntil("the end of the insert", TIMEOUT_MS, () -> "n".equals(session.getMode()));
+        type(widget, "x");
+        expectText("alpha\nbeta\namma\n");
+    }
+
     /**
      * Saved in the middle of an insert a plug-in then ends: writing the typed text marks Neovim's buffer changed, and
      * {@code :wa} would write a file Eclipse has as saved.

@@ -131,6 +131,8 @@ final class StateSync {
      * it ({@code SafeState}'s, see the class comment) is not passed on. Guarded by {@code this}.
      */
     private String modeTold;
+    /** The {@link #typingGeneration} the last pause ended, -1 for none yet. Guarded by {@code this}. */
+    private long caretGivenIn = -1;
     /** The generation in which Eclipse may type, -1 for none yet (see {@link #typingGeneration}). */
     private long readyGeneration = -1;
     /**
@@ -220,7 +222,16 @@ final class StateSync {
      * the key.
      */
     synchronized void pauseEclipseTyping() {
+        caretGivenIn = typingGeneration;
         typingGeneration++;
+    }
+
+    /**
+     * Whether Neovim was given the caret of insert {@code insert} (an {@link #insertEclipseTypes()}) with its text, at
+     * the user's key or as a plug-in ended it: both pause Eclipse's typing. A caret move made before that is out of date.
+     */
+    synchronized boolean isCaretGiven(long insert) {
+        return insert <= caretGivenIn;
     }
 
     /**

@@ -24,8 +24,12 @@ local MARK = 1 -- one mark per buffer: placing it again moves it
 
 --- Where the cursor was when moved() found that it had been moved: same_line, col, text.
 local left = nil
---- place() does nothing: Neovim is asking for the caret (insert_end.lua).
+--- place() waits: Neovim is asking for the caret (insert_end.lua).
 local held = false
+--- The last move that came meanwhile, as place()'s arguments.
+local late = nil
+--- Neovim was given the caret as this insert ended, with its text. A move from before that is out of date.
+local given = false
 
 local function text_of(buf, line)
   return vim.api.nvim_buf_get_lines(buf, line - 1, line, false)[1] or ''
@@ -51,11 +55,14 @@ end
 --- A line past the last one means the end of the last: Eclipse may have typed a line break Neovim
 --- does not have yet. Returns the cursor, as { line, col }.
 ---
---- Nothing is done outside Insert and Replace mode, or while the caret is asked for (hold()): the insert
---- ended after Eclipse sent this move. The caret came with the typed text by then, and a plug-in may have
---- moved the cursor on.
+--- Nothing is done if the insert ended after Eclipse sent this move, and the caret came with its text: a plug-in may
+--- have moved the cursor on since. If nothing was typed, no caret came. The move is then a click of the user's, which
+--- counts: Neovim may have been busy for a while as the insert ended.
 function M.place(win, line, col)
-  if held or not vim.api.nvim_get_mode().mode:match('^[iR]') then
+  if held then
+    late = { win, line, col }
+  end
+  if held or (given and not vim.api.nvim_get_mode().mode:match('^[iR]')) then
     return vim.api.nvim_win_get_cursor(win)
   end
   local buf = vim.api.nvim_win_get_buf(win)
@@ -78,13 +85,23 @@ function M.place(win, line, col)
   return { line, col }
 end
 
---- Whether place() is to do nothing from now on.
-function M.hold(on)
-  held = on
+--- place() is to wait: Neovim asks Eclipse for the caret now.
+function M.hold()
+  held, late = true, nil
+end
+
+--- Eclipse has answered: with the caret, or with nothing, since nothing was typed. A move that waited counts only then.
+function M.release(with_caret)
+  local move = late
+  held, late, given = false, nil, with_caret
+  if move and not with_caret then
+    pcall(M.place, unpack(move))
+  end
 end
 
 --- An insert begins: the current buffer's mark is of an earlier one.
 function M.forget()
+  given = false
   vim.api.nvim_buf_del_extmark(0, namespace, MARK)
 end
 

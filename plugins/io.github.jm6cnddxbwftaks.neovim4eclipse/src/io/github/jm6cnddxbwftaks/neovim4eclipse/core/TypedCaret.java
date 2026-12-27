@@ -7,10 +7,10 @@ import java.util.function.BooleanSupplier;
 
 /**
  * Eclipse's caret in an insert Eclipse types, followed by Neovim's cursor. Each move belongs to the insert it was
- * made in: one that reaches the input thread after that insert has ended is dropped. A plug-in that ended it
- * may have moved Neovim's cursor on, and Neovim has had the caret since, with the typed text
- * ({@link TypedText}). Neovim makes the same check for a move on its way as the insert ends, and keeps a mark
- * at the caret, by which it can tell a cursor that a plug-in moved ({@code core/lua/typed_caret.lua}).
+ * made in: one that reaches the input thread after Neovim was given that insert's text is dropped. Neovim has had
+ * the caret since, with the text ({@link TypedText}), and a plug-in that ended the insert may have moved the cursor on.
+ * (Nothing typed, nothing given: a click then counts, though the insert is over.) Neovim makes the same check for a
+ * move on its way as the insert ends, and keeps a mark at the caret, by which it can tell a cursor that a plug-in moved ({@code core/lua/typed_caret.lua}).
  *
  * <p>Example: "AB" typed before "alpha", then a plug-in's {@code <Esc>o}: the caret's move behind the "B"
  * must not take the cursor off the new line.
@@ -51,12 +51,12 @@ final class TypedCaret {
     }
 
     /**
-     * Moves Neovim's cursor to the caret, unless Eclipse's typing in that insert has ended since. Blocking RPC.
+     * Moves Neovim's cursor to the caret, unless Neovim was given that insert's text and caret since. Blocking RPC.
      *
      * @param insert {@link #currentInsert()} as the caret moved, not {@link #NONE}
      */
     void place(int line1Based, int col0Based, long insert) throws Exception {
-        if (insert != state.typingGeneration()) {
+        if (state.isCaretGiven(insert)) {
             return;
         }
         CursorPos cursor = nvim.place(line1Based, col0Based);

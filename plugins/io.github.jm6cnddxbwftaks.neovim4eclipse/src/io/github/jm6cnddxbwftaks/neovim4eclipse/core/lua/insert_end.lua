@@ -36,10 +36,11 @@ function M.hand_over(in_float)
   local moved = caret.moved()
   -- While Neovim waits for the answer it carries out what Eclipse sent before. A caret move among it is older than
   -- the caret in the answer, and would hide where a plug-in put the cursor.
-  caret.hold(true)
+  caret.hold()
   local answered, typed = pcall(vim.rpcrequest, vim.g.neovim4eclipse_channel, 'eclipse_typed_text', win, buf, in_float)
-  caret.hold(false)
-  if not answered or type(typed) ~= 'table' then
+  local given = answered and type(typed) == 'table'
+  caret.release(given)
+  if not given then
     return -- vim.NIL: nothing typed that Neovim lacks
   end
   local lines, line, col, keys, modified = unpack(typed)

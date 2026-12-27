@@ -91,6 +91,16 @@ class TypedCaretTest {
         assertEquals(TypedCaret.NONE, caret.currentInsert());
     }
 
+    /** Nothing was typed, so Neovim asked for no text and has no caret: the click is the last word. */
+    @Test
+    void aClickInAnInsertThatEndedWithNothingTypedCounts() throws Exception {
+        insertBegins();
+        long insert = caret.currentInsert();
+        state.dispatchMode("n");
+        caret.place(3, 0, insert);
+        assertEquals(List.of("3:0"), calls);
+    }
+
     /** The insert's end came with the caret (TypedText), and a plug-in may have moved the cursor on, into its next insert. */
     @Test
     void aMoveMadeInAnInsertThatEndedIsDropped() throws Exception {
