@@ -41,8 +41,9 @@
        ./mvnw verify -PtimeoutReliant runs only them (here and in tests/unit); -PbeforePush has
        them too. Not run in CI.
 
-       Tests tagged "inputMethod" type through a real input method, in a session that
-       releng/input-method-session.sh starts; only -PinputMethod runs them. Not run in CI.
+       Tests tagged "inputMethod" type through a real input method (on Linux in a session that
+       releng/input-method-session.sh starts, on Windows on the desktop); only -PinputMethod runs
+       them. Not run in CI.
 
        ScreenshotCaptureTest and DemoRecordingTest (tagged "screenshots") are not tests: they take
        the Marketplace screenshots and the README demo's pictures. Only ./mvnw verify -Pscreenshots
@@ -376,10 +377,11 @@
       </properties>
     </profile>
     <!-- releng/input-method-session.sh ./mvnw verify -PinputMethod: runs only the UI tests tagged
-         "inputMethod" (InputMethodEndToEndTest), which type Japanese through a real input method. The
-         script gives them a screen, a window manager and an IBus of their own; without it they
-         fail at once. Linux only, not in -Pui, -PbeforePush or CI; LikeCi runs them where the programs
-         are installed. See CONTRIBUTING.md, "The input method tests". -->
+         "inputMethod" (InputMethodEndToEndTest), which type Japanese through a real input method. On
+         Linux the script gives them a screen, a window manager and an IBus of their own; without it they
+         fail at once. On Windows (./mvnw verify -PinputMethod) they use the Microsoft IME on the
+         desktop, and skip where Japanese is not installed. Not in -Pui, -PbeforePush or CI; LikeCi
+         runs them. See CONTRIBUTING.md, "The input method tests". -->
     <profile>
       <id>inputMethod</id>
       <properties>

@@ -66,7 +66,7 @@ Read first: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (design), [docs/LEARNIN
 ## Commands
 
 ```bash
-java releng/tools/ci/LikeCi.java                  # BEFORE A PUSH: the tests, run as the Build workflow runs them (pinned Neovim, xvfb-run), with the groups it leaves out (heavyJava, timeoutReliant: -PbeforePush; on Linux inputMethod, in a run of its own; the unit tests beside the rest on 4 or more processors)
+java releng/tools/ci/LikeCi.java                  # BEFORE A PUSH: the tests, run as the Build workflow runs them (pinned Neovim, xvfb-run), with the groups it leaves out (heavyJava, timeoutReliant: -PbeforePush; on Linux and Windows inputMethod, in a run of its own; the unit tests beside the rest on 4 or more processors)
 java releng/tools/ci/LikeCi.java --clean          # the same from an empty build (not while a runtime Eclipse is open)
 java releng/tools/ci/LikeCi.java --ci-only        # only the test groups the Build workflow runs
 java releng/tools/ci/LikeCi.java --clipboard      # also the tests that use the computer's own clipboard (macOS, Windows; under xvfb-run they always run)
@@ -78,6 +78,7 @@ java releng/tools/ci/LikeCi.java --text-stack     # this machine's fonts and tex
 ./mvnw verify -PuiHeavyJava -Dnvim.path=/usr/bin/nvim   # only the UI tests that need Java tooling (slow; not in CI)
 ./mvnw verify -PtimeoutReliant -Dnvim.path=/usr/bin/nvim   # only the tests tagged timeoutReliant (measure time; not in CI)
 releng/input-method-session.sh ./mvnw verify -PinputMethod -pl '!tests/unit,!tests/text,!tests/swt' -Dnvim.path=<nvim>   # Linux: only the tests that type Japanese through a real input method, on a screen of their own (CONTRIBUTING.md, "The input method tests")
+./mvnw verify -PinputMethod -pl '!tests/unit,!tests/text,!tests/swt' -Dnvim.path=<nvim>   # Windows: the same tests with the Microsoft IME, on your desktop: keyboard and mouse alone for ~10 s
 ./mvnw verify -Pscreenshots                       # take the Marketplace screenshots, uncommitted (target/screenshots; docs/design/MARKETPLACE.md)
 ./mvnw verify -Pgallery -Dnvim.path=/usr/bin/nvim  # draw the dialogs and search highlights (light and dark) the manual checks look at (target/gallery; CONTRIBUTING.md)
 ./mvnw verify -DskipTests                         # build only

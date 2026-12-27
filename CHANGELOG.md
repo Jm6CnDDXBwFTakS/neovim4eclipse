@@ -29,9 +29,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - For contributors: `LikeCi` without options now runs what `--all` ran, and `--ci-only` runs only CI's
   test groups, as `LikeCi` without options did. `--all` is gone, and Maven's profile `-Pall` is now
   `-PbeforePush`: other switches add tests that neither name covered (`--download`, `--clipboard`).
-- For contributors: on Linux, `LikeCi` also types Japanese through a real input method, in a session of
-  its own, where IBus, Anthy and a few more programs are installed (CONTRIBUTING.md, "The input method
-  tests"). The manual checks of the input method are left for macOS and Windows.
+- For contributors: `LikeCi` also types Japanese through a real input method: on Linux in a session of
+  its own, where IBus, Anthy and a few more programs are installed, on Windows with the Microsoft IME
+  where Japanese is installed, on your desktop for about ten seconds (CONTRIBUTING.md, "The input
+  method tests"). The manual checks of the input method are left for macOS.
 - For contributors: a Maven profile that does not exist (`-Pall`, a misspelled `-Pintegraton`) stops the
   build. Maven only warned, and the build passed without that profile's tests.
 

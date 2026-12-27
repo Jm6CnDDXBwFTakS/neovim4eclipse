@@ -1098,8 +1098,8 @@ Cocoa's `discardMarkedText`, both through SWT's internal classes, guarded. Eclip
 while composing, ends it too; what SWT still reports of it afterwards would replace the start of the
 document, so `editor/CompositionLeftover` keeps that from the editor. Tests:
 `LineCompositionTest` (the decisions), `LineInputMethodTest` (`tests/swt`, synthetic events) and, with a
-real input method on Linux, `InputMethodEndToEndTest` (CONTRIBUTING.md, "The input method tests"); on
-macOS and Windows a real one is a manual check (docs/MANUAL_CHECKS.md, `ime-compose`).
+real input method on Linux and Windows, `InputMethodEndToEndTest` (CONTRIBUTING.md, "The input method
+tests"); on macOS a real one is a manual check (docs/MANUAL_CHECKS.md, `ime-compose`).
 
 ### 3.3 Insert mode
 
