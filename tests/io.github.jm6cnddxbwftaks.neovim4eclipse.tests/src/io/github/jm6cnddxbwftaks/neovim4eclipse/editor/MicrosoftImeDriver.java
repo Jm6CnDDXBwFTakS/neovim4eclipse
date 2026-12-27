@@ -54,8 +54,11 @@ final class MicrosoftImeDriver implements InputMethodDriver {
     /** The Microsoft IME's own sentence mode: {@code IME_SMODE_PHRASEPREDICT}. */
     private static final int PHRASE_PREDICT = 0x8;
     private static final int VK_INSERT = 0x2D;
+    private static final int VK_BACK = 0x08;
+    private static final int VK_TAB = 0x09;
     private static final int VK_RETURN = 0x0D;
     private static final int VK_ESCAPE = 0x1B;
+    private static final int VK_DELETE = 0x2E;
 
     /** Another application: a window that takes the keyboard, in a JVM of its own, for 30 s at most. */
     private static final String OTHER_APPLICATION = """
@@ -203,8 +206,16 @@ final class MicrosoftImeDriver implements InputMethodDriver {
      * Presses the key of {@code c} on the current keyboard layout, with Shift where it needs one:
      * SWT's {@code post} keeps only the key of {@code VkKeyScan}'s answer, so a {@code :} would come
      * as {@code ;} on a US keyboard. Asked of the layout, so a Japanese keyboard's keys come right too.
+     * Backspace, Return, Delete, Esc and Tab are SWT's own keys ({@link #swtsOwnKey}), not the
+     * layout's, and go without Shift; a line feed has no key and is refused. A character the layout
+     * types only with Ctrl or Alt (AltGr) would come without them: no test types one.
      */
     private void character(char c) {
+        assertTrue(c != SWT.LF, "no key for a line feed: SWT's post refuses it (press Return)");
+        if (swtsOwnKey(c) != 0) {
+            stroke(0, c); // a key of its own, not the layout's, and with no Shift
+            return;
+        }
         int scan = ((Number) call("VkKeyScan", (short) c)).intValue();
         assertTrue(scan != -1, "no key for " + c + " on this keyboard layout");
         boolean shift = c >= ' ' && (scan & 0x100) != 0;
@@ -228,10 +239,10 @@ final class MicrosoftImeDriver implements InputMethodDriver {
      * flips each time the thread takes a press of that key from its queue.
      */
     private void stroke(int keyCode, char character) {
-        // The virtual key SWT's post sends: its own for Insert, Return and Esc, the layout's for the rest.
+        // The virtual key SWT's post sends, so that the wait watches the key that went out.
+        assertTrue(keyCode == 0 || keyCode == SWT.INSERT, "no virtual key known here for the SWT key " + keyCode);
         int vk = keyCode == SWT.INSERT ? VK_INSERT
-                : character == SWT.CR ? VK_RETURN
-                : character == SWT.ESC ? VK_ESCAPE
+                : swtsOwnKey(character) != 0 ? swtsOwnKey(character)
                 : ((Number) call("VkKeyScan", (short) character)).intValue() & 0xFF;
         int toggle = toggle(vk);
         try {
@@ -241,6 +252,22 @@ final class MicrosoftImeDriver implements InputMethodDriver {
         }
         waitUntil("the key " + vk + " taken by Eclipse", TIMEOUT_MS, () -> toggle(vk) != toggle);
         UiTestSupport.runUntilIdle(TIMEOUT_MS);
+    }
+
+    /**
+     * The virtual key SWT's win32 {@code Display.post} gives a character itself, with no keyCode
+     * ({@code 0} for one it asks {@code VkKeyScan}): Backspace, Return, Delete, Esc and Tab. As in
+     * SWT 3.136; the Delete character asked of {@code VkKeyScan} would be Backspace's key.
+     */
+    private static int swtsOwnKey(char c) {
+        return switch (c) {
+            case SWT.BS -> VK_BACK;
+            case SWT.CR -> VK_RETURN;
+            case SWT.DEL -> VK_DELETE;
+            case SWT.ESC -> VK_ESCAPE;
+            case SWT.TAB -> VK_TAB;
+            default -> 0;
+        };
     }
 
     private static int toggle(int vk) {
