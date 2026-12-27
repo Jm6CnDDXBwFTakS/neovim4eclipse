@@ -19,6 +19,7 @@ import java.util.Map;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.GC;
+import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
@@ -82,6 +83,29 @@ class FloatingWindowsTest {
         GridSnapshot grid = new GridSnapshot(win, 6, 2, Collections.nCopies(12, "x"), new int[12], Map.of(),
                 new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), cursorRow, cursorCol);
         return new FloatWindow(grid, 3, 4, 10, 40, 50, fromBottom);
+    }
+
+    /**
+     * The cell Neovim's cursor is in, where an input method's text and its candidates go: the window's
+     * corner for the first cell, then as far right and down as the cells before it are wide and high.
+     */
+    @Test
+    void theCursorsCellIsWhereNeovimsCursorIsInItsWindow() {
+        floats.show(List.of(withCursor(1003, 0, 0, false)));
+        GridCanvas canvas = floats.canvas(1003);
+        Rectangle first = floats.cursorCell();
+        assertEquals(canvas.getLocation(), new Point(first.x, first.y), "the first cell is the window's corner");
+        assertTrue(first.width > 0 && first.height > 0, "a cell has a size: " + first);
+        assertEquals(canvas.getSize().y, 2 * first.height, "two rows fill the window");
+
+        floats.show(List.of(withCursor(1003, 0, 1, false)));
+        Rectangle second = floats.cursorCell();
+        assertEquals(new Point(first.x + first.width, first.y), new Point(second.x, second.y), "one to the right");
+
+        floats.show(List.of(withCursor(1003, 1, 2, false)));
+        Rectangle third = floats.cursorCell();
+        assertEquals(new Point(second.x + second.width, first.y + first.height), new Point(third.x, third.y),
+                "two to the right, in the second row");
     }
 
     /**

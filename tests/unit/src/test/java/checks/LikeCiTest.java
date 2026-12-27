@@ -30,8 +30,8 @@ import release.LocalTests;
  * workflow runs them on GitHub, which is its whole point: when one changes and the other does not, a
  * local run no longer predicts CI. So the workflow must still contain, word for word, the commands
  * both run: the Maven commands of {@code --ci-only}, the Neovim install, the shell scripts' lint and
- * the text stack's print. Without {@code --ci-only} LikeCi runs two test groups more
- * ({@link LikeCi#BEFORE_PUSH}), which the workflow does not have.
+ * the text stack's print. Without {@code --ci-only} LikeCi runs more test groups
+ * ({@link LikeCi#BEFORE_PUSH}, {@link LikeCi#INPUT_METHOD}), which the workflow does not have.
  */
 class LikeCiTest {
 
@@ -84,13 +84,40 @@ class LikeCiTest {
     void onlyTheDownloadSwitchRunsTheDownload() {
         for (int processors : List.of(1, 10)) {
             for (boolean ciOnly : List.of(false, true)) {
-                List<List<String>> without = new LikeCi.Options(ciOnly, false, false, false).mavenRuns(processors);
+                List<List<String>> without = new LikeCi.Options(ciOnly, false, false, false).mavenRuns(processors, true);
                 assertFalse(without.stream().flatMap(List::stream).anyMatch(LikeCi.DOWNLOAD::equals), "no download in " + without);
                 List<List<String>> with = new ArrayList<>(without);
                 with.add(List.of(LikeCi.DOWNLOAD));
-                assertEquals(with, new LikeCi.Options(ciOnly, false, true, false).mavenRuns(processors));
+                assertEquals(with, new LikeCi.Options(ciOnly, false, true, false).mavenRuns(processors, true));
             }
         }
+    }
+
+    /**
+     * The input method tests come in a run of their own, after CI's groups and before the download, where
+     * their session can start; {@code --ci-only} never has them. The UI tests' other runs leave their
+     * tag out: they would fail there, outside the session.
+     */
+    @Test
+    void theInputMethodTestsRunAloneAndOnlyInTheirSession() throws IOException {
+        for (int processors : List.of(1, 10)) {
+            LikeCi.Options all = new LikeCi.Options(false, false, true, false);
+            List<List<String>> expected = new ArrayList<>(all.mavenRuns(processors, false));
+            expected.add(expected.size() - 1, List.of(LikeCi.INPUT_METHOD));
+            assertEquals(expected, all.mavenRuns(processors, true));
+            LikeCi.Options ciOnly = new LikeCi.Options(true, false, true, false);
+            assertEquals(ciOnly.mavenRuns(processors, false), ciOnly.mavenRuns(processors, true));
+        }
+        assertTrue(Files.isRegularFile(root().resolve(LikeCi.INPUT_METHOD_SESSION)), LikeCi.INPUT_METHOD_SESSION);
+
+        String pom = pom("tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/pom.xml");
+        Matcher lists = Pattern.compile("<ui.excludedGroups>([^<]+)</ui.excludedGroups>").matcher(pom);
+        int seen = 0;
+        while (lists.find()) {
+            seen++;
+            assertTrue(List.of(lists.group(1).split(",")).contains("inputMethod"), "runs the input method tests: " + lists.group());
+        }
+        assertEquals(2, seen, "the lists of -Pui and -PbeforePush; every other profile names the one tag it runs");
     }
 
     /**
@@ -101,9 +128,9 @@ class LikeCiTest {
     @Test
     void theRunsAreSideBySideOnlyWithRoomAndNeverForCiOnly() {
         LikeCi.Options beforePush = new LikeCi.Options(false, false, false, false);
-        assertEquals(List.of(List.of(LikeCi.BEFORE_PUSH_BUT_UNIT, LikeCi.UNIT), List.of(LikeCi.TIMED)), beforePush.mavenRuns(4));
-        assertEquals(List.of(List.of(LikeCi.BEFORE_PUSH)), beforePush.mavenRuns(3));
-        assertEquals(List.of(List.of(LikeCi.UI), List.of(LikeCi.INTEGRATION)), new LikeCi.Options(true, false, false, false).mavenRuns(10));
+        assertEquals(List.of(List.of(LikeCi.BEFORE_PUSH_BUT_UNIT, LikeCi.UNIT), List.of(LikeCi.TIMED)), beforePush.mavenRuns(4, false));
+        assertEquals(List.of(List.of(LikeCi.BEFORE_PUSH)), beforePush.mavenRuns(3, false));
+        assertEquals(List.of(List.of(LikeCi.UI), List.of(LikeCi.INTEGRATION)), new LikeCi.Options(true, false, false, false).mavenRuns(10, false));
     }
 
     /**
@@ -144,7 +171,7 @@ class LikeCiTest {
         String ui = "tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/pom.xml";
         Map<String, List<String>> poms = Map.of(LikeCi.UI, List.of(ui), LikeCi.INTEGRATION, List.of(unit),
                 LikeCi.BEFORE_PUSH, List.of(ui, unit), LikeCi.UNIT, List.of(unit), LikeCi.TIMED, List.of(unit),
-                LikeCi.DOWNLOAD, List.of(unit), LikeCi.CLIPBOARD, List.of("pom.xml"));
+                LikeCi.DOWNLOAD, List.of(unit), LikeCi.INPUT_METHOD, List.of(ui), LikeCi.CLIPBOARD, List.of("pom.xml"));
         for (Map.Entry<String, List<String>> run : poms.entrySet()) {
             Matcher profile = Pattern.compile("-P(\\w+)").matcher(run.getKey());
             assertTrue(profile.find(), "no profile in: " + run.getKey());

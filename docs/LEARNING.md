@@ -1092,8 +1092,9 @@ The user types `:e ` in a text editor, switches the keyboard to Japanese, types 
 A click while composing ends the composition, unsent: the input method does so itself on Linux; on
 Windows the plug-in cancels it with Win32's `ImmNotifyIME` (`CPS_CANCEL`), and on macOS it calls
 Cocoa's `discardMarkedText`, both through SWT's internal classes, guarded. Tests:
-`LineCompositionTest` (the decisions), `LineInputMethodTest` (`tests/swt`, synthetic events); a
-real input method is a manual check (docs/MANUAL_CHECKS.md, `ime-compose`).
+`LineCompositionTest` (the decisions), `LineInputMethodTest` (`tests/swt`, synthetic events) and, with a
+real input method on Linux, `InputMethodEndToEndTest` (CONTRIBUTING.md, "The input method tests"); on
+macOS and Windows a real one is a manual check (docs/MANUAL_CHECKS.md, `ime-compose`).
 
 ### 3.3 Insert mode
 

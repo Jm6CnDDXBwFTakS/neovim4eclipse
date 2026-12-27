@@ -29,8 +29,9 @@ with CI's own command (downloaded once, kept while its files match the pin), fet
 Neovim plug-ins the tests run (`releng/test-plugins.properties`; without a network they
 are left out and those tests skipped), runs the tests with it (on Linux under `xvfb-run`, as CI), and
 lists what each module skipped. A failure that only CI would show shows up here first, a change
-that does not compile included. It runs CI's test groups and two that CI leaves out, the Java editor
-tests and those that measure time (`-PbeforePush`, "Running the tests before a push" below); on a
+that does not compile included. It runs CI's test groups and three that CI leaves out: the Java editor
+tests and those that measure time (`-PbeforePush`, "Running the tests before a push" below), and on
+Linux those that type through a real input method ("[The input method tests](#the-input-method-tests)"); on a
 machine with four processors or more the unit tests run beside the other modules
 ("[What runs at the same time](#what-runs-at-the-same-time)"). `--ci-only` runs CI's groups alone,
 with CI's own Maven commands. `--download` adds the test that downloads the pinned Neovim from GitHub:
@@ -55,7 +56,7 @@ package updates between GitHub's weekly image rebuild and the VM's own. When CI 
 Ubuntu (docs/UPGRADING.md, *GitHub Actions and the runner*), the VM moves too.
 
 ```bash
-java releng/tools/ci/LikeCi.java                # before a push: CI's test groups and two it leaves out, run as CI runs them
+java releng/tools/ci/LikeCi.java                # before a push: CI's test groups and those it leaves out, run as CI runs them
 java releng/tools/ci/LikeCi.java --clean        # the same from an empty build
 java releng/tools/ci/LikeCi.java --ci-only      # only the test groups CI runs
 java releng/tools/ci/LikeCi.java --clipboard    # also the tests that use this computer's clipboard (macOS, Windows)
@@ -73,7 +74,8 @@ xvfb-run -a ./mvnw verify -Pgallery -Dnvim.path=/usr/bin/nvim   # draw the dialo
 ./mvnw test -f tests/unit/pom.xml -Pintegration -Dnvim.path=...   # against a real Neovim
 ./mvnw verify -Pui -Dnvim.path=... -Dtest.wait.seconds=60   # any of these with more time per wait (default 15)
 xvfb-run -a ./mvnw verify -PtimeoutReliant -Dnvim.path=...   # only the tests that depend on the machine's speed
-xvfb-run -a ./mvnw verify -PbeforePush -Dnvim.path=...   # the groups LikeCi runs, in one Maven run (see below)
+xvfb-run -a ./mvnw verify -PbeforePush -Dnvim.path=...   # the groups LikeCi runs, but the input method's, in one Maven run (see below)
+releng/input-method-session.sh ./mvnw verify -PinputMethod -pl '!tests/unit,!tests/text,!tests/swt' -Dnvim.path=...   # Linux: only the input method tests
 taskset -c 0,1 ./mvnw verify -Pui               # any of these on two cores, as a CI runner (Linux; Windows and macOS below)
 ```
 
@@ -92,7 +94,7 @@ Maven, and `UpdateNeovimDownloads.java install` retries Neovim's.
 `-Pui` does, the integration tests (`-Pintegration`), the Java editor tests (`-PuiHeavyJava`, so the
 test Eclipse gets the Java development tools), and the `timeoutReliant` ones. The screenshots
 and the gallery stay out, since they are not tests (the screenshots take the Marketplace images),
-the download test has a run of its own (next paragraph), and those that use the computer's clipboard
+the download test and the input method tests have runs of their own (the next two paragraphs), and those that use the computer's clipboard
 need `-PsystemClipboard` beside it ("[The clipboard in tests](#the-clipboard-in-tests)"). Listing the profiles instead
 (`-Pui,uiHeavyJava,timeoutReliant`) does not add them up: each one sets which tags run, and the last
 one wins. Pass `-Dnvim.path` as for `-Pintegration`. It is the slowest run (a large first download
@@ -110,6 +112,29 @@ that command for the other two. Alone, for example after a change to `util/Neovi
 `JAVA_TOOL_OPTIONS='-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>'`, which reaches the test's
 own JVM. Every other run tests the same code without GitHub: the download against a local server
 and a proxy, the installer with archives of the tests' own.
+
+<a id="the-input-method-tests"></a>
+**The input method tests, on Linux.** `InputMethodEndToEndTest`, tagged `inputMethod`, types Japanese as a
+person does: `kyou`, Space until the list of candidates opens, Enter. It checks that the list opens at
+the cursor of Neovim's `:` line (or of a float's prompt), that the word arrives once, and what Esc, a
+click, Paste, another application and a change of the text do meanwhile. Before it, a person checked
+that on Linux before a release; macOS and Windows still have the cards `ime-quick`, `ime-compose` and
+`ime-keys` ([docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md)), since their input methods are others.
+
+`releng/input-method-session.sh` runs a command in a small desktop session made for it: a screen
+(Xvfb), a message bus (D-Bus), a window manager (metacity) and an input method (IBus with Anthy),
+with a home folder of their own, so the tests neither type on your screen nor teach your own input
+method a word. Outside that session the tests fail at once. They need, on Debian or Ubuntu:
+
+```bash
+sudo apt-get install procps xvfb xauth dbus-daemon metacity ibus ibus-gtk3 ibus-anthy xdotool python3-gi gir1.2-gtk-3.0
+```
+
+`LikeCi` runs them after the other tests (about 12 s), in a Maven run of their own: the session's window
+manager would change what every other UI test sees, and CI has none. Where a program is missing, and on
+the other systems, LikeCi goes on and says at the end "the input method tests did not run" and why.
+GitHub's runner does not have these programs, so CI does not run them. Not covered: Wayland, where GTK
+reaches the input method another way.
 
 The UI tests in `tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests` run only with `-Pui`. They
 start an Eclipse workbench, which opens a window for about 15 seconds, so a plain `./mvnw verify`
@@ -427,7 +452,7 @@ after another, so a test needs no thought for what runs beside it:
 - **The unit module beside the others, in `LikeCi` without `--ci-only`,** with four processors or
   more. LikeCi starts two Maven runs: every module but `tests/unit`, and `tests/unit` alone, whose output goes to
   `.tool-cache/like-ci/beside-1.log` and is printed once both have ended. The `timeoutReliant` tests
-  run after them, with nothing beside. That works because the unit module opens no window and uses no
+  run after them, with nothing beside, and then the input method tests, alone too. That works because the unit module opens no window and uses no
   clipboard; a test that needs either belongs in `tests/swt` or the UI tests. With fewer processors,
   or pinned to fewer as below, LikeCi runs `./mvnw verify -PbeforePush`, one module after another.
 
@@ -661,6 +686,7 @@ then open `plugins/.../META-INF/MANIFEST.MF` and click *Launch an Eclipse applic
 | `releng/marketplace/` | the Eclipse Marketplace listing's fields and description, facts filled in by `tools/marketplace/Marketplace.java` |
 | `releng/update-site.sh` | builds the permanent update site (a composite p2 repository) from the release ZIPs |
 | `releng/smoke-install.sh` | installs the plug-in from an update site into an Eclipse with p2's director, and checks the version (CI's smoke job; `EclipseUpgrade.java smoke` does the same in Java, on every platform) |
+| `releng/input-method-session.sh` | runs a command on Linux with a screen, a window manager and a Japanese input method of its own, for the tests tagged `inputMethod` |
 | `docs/` | learning guide, architecture, keys, packaging, platform notes, upgrading versions |
 | `docs/design/` | design notes: how each larger part works and why ([index](docs/design/README.md)) |
 | `.tool-cache/` | not in Git: what the developer tools write, one folder per tool (see below) |
@@ -810,7 +836,8 @@ text that tests do not always catch.
   preference key, a `plugin.xml` command, an Ex command) goes into that table, or is marked
   internal. `SettingsNamesTest` fails on a promised name gone from the code and on a new one in
   neither list.
-- Something only a person can check (a real download, a system dialog, an input method) gets a
+- Something only a person can check (a real download, a system dialog, an input method on macOS or
+  Windows) gets a
   card in [docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md), in the same commit, with the files it
   depends on; anything a test can check gets the test instead.
 - Add a line to [CHANGELOG.md](CHANGELOG.md), under *Unreleased*, for every change a user of the

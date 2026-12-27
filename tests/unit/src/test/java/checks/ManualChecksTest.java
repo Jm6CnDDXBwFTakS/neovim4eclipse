@@ -236,7 +236,7 @@ class ManualChecksTest {
      * The card fl-prompt's float-prompt.lua, sourced in a headless Neovim, opens a focused floating
      * prompt buffer; Enter closes it and shows the text typed. Example: typing {@code abc} and
      * Enter shows {@code float prompt: abc}. The person checks only what no test sees (an app
-     * switch, an input method).
+     * switch; on macOS and Windows an input method).
      */
     @Test
     @Tag("integration")

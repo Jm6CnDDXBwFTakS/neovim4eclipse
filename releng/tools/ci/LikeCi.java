@@ -17,13 +17,14 @@ import java.util.stream.Stream;
 
 /**
  * Runs the tests the way GitHub's Build workflow ({@code .github/workflows/build.yml}) runs them, on
- * this machine, so a failure that only CI would see shows up before a push. It also runs two test
- * groups CI leaves out (the Java editor's, and those that measure time); {@code --ci-only} does not.
+ * this machine, so a failure that only CI would see shows up before a push. It also runs three test
+ * groups CI leaves out (the Java editor's, those that measure time and, on Linux, those that type
+ * through a real input method); {@code --ci-only} does not.
  * The check to run before pushing (AGENTS.md, CONTRIBUTING.md).
  *
  * <h2>Usage</h2>
  * <pre>
- *   java releng/tools/ci/LikeCi.java              before a push: CI's test groups and two it leaves out (-PbeforePush)
+ *   java releng/tools/ci/LikeCi.java              before a push: CI's test groups and those it leaves out
  *   java releng/tools/ci/LikeCi.java --ci-only    only what CI runs: -Pui, then the integration tests
  *   java releng/tools/ci/LikeCi.java --clean      first deletes the build output
  *   java releng/tools/ci/LikeCi.java --download   also Get Neovim's real download: before a release
@@ -52,6 +53,10 @@ import java.util.stream.Stream;
  * the switch a run on macOS or Windows leaves what you copied alone, and copying something meanwhile
  * fails no test. Under {@code xvfb-run} (Linux) they always run, as in CI: the virtual screen has a
  * clipboard of its own. A release passes the switch on every system.
+ *
+ * <p>The input method tests ({@link #INPUT_METHOD}) need programs of a Linux desktop (IBus, Anthy, a
+ * window manager, ...). Where one is missing, and on macOS and Windows, a line says that they did not
+ * run, and the run can still pass: a machine without them tests everything else.
  *
  * <p>Without {@code --clean} a run builds on the {@code target/} folders already there, which is
  * faster but can test stale code: javac does not recompile a class whose source did not change,
@@ -86,6 +91,9 @@ import java.util.stream.Stream;
  *       {@code xvfb-run -a}, as the Linux job: the UI tests then get CI's virtual screen and no
  *       window manager, and the desktop stays free. The test modules run in folders of their own
  *       under {@code target/} (the root and UI test {@code pom.xml}), as on a runner.</li>
+ *   <li><b>Runs the input method tests</b> ({@link #INPUT_METHOD}) after those, in the session {@link
+ *       #INPUT_METHOD_SESSION} makes: in a run of their own, since the window manager and the input
+ *       method in it would change what every other UI test sees, and CI has neither.</li>
  *   <li><b>Prints what was skipped</b>, per module, from the test reports: a skip hides a test, and
  *       one that is skipped here but not in CI (or the other way round) is a difference to know.</li>
  * </ol>
@@ -161,6 +169,19 @@ public final class LikeCi {
             + " -Dsurefire.reportNameSuffix=timeoutReliant -DfailIfNoTests=true";
 
     /**
+     * The UI tests that type Japanese through a real input method (docs: CONTRIBUTING.md, "The input
+     * method tests"), without the modules that {@link #BEFORE_PUSH} ran already. The plug-in stays in
+     * the build: the UI tests must be built with it (AGENTS.md, "Pitfalls").
+     */
+    public static final String INPUT_METHOD = "-B -ntp verify -PinputMethod -pl !tests/unit,!tests/text,!tests/swt";
+
+    /**
+     * Runs a command on a screen, a message bus and an input method of its own; {@link #INPUT_METHOD}
+     * runs in it. With {@code --check} it only looks for the programs it needs and names the missing.
+     */
+    public static final String INPUT_METHOD_SESSION = "releng/input-method-session.sh";
+
+    /**
      * The fewest processors for running the unit tests beside the UI tests: fewer (a small VM, or a
      * run pinned to one or two cores to imitate one) run {@link #BEFORE_PUSH}, one module after
      * another. The UI tests need about one, and the unit tests start many Neovims.
@@ -217,7 +238,8 @@ public final class LikeCi {
         }
 
         /**
-         * The Maven runs these options ask for on a machine with {@code processors}, step by step;
+         * The Maven runs these options ask for on a machine with {@code processors}, with {@link
+         * #INPUT_METHOD} where {@code inputMethod} says it can run (never with {@code --ci-only}), step by step;
          * the runs of one step go at the same time. Example: {@code --download} gives, with 10
          * processors, {@link #BEFORE_PUSH_BUT_UNIT} beside {@link #UNIT}, then {@link #TIMED}, then {@link
          * #DOWNLOAD}; with 2, {@link #BEFORE_PUSH}, then {@link #DOWNLOAD}. With {@code --ci-only} the runs are
@@ -225,7 +247,7 @@ public final class LikeCi {
          * step runs whatever the one before it did; the download is last because it is the extra
          * one, whose output is then easy to find.
          */
-        public List<List<String>> mavenRuns(int processors) {
+        public List<List<String>> mavenRuns(int processors, boolean inputMethod) {
             List<List<String>> steps = new ArrayList<>();
             if (ciOnly) {
                 steps.add(List.of(UI));
@@ -235,6 +257,9 @@ public final class LikeCi {
             } else {
                 steps.add(List.of(BEFORE_PUSH_BUT_UNIT, UNIT));
                 steps.add(List.of(TIMED));
+            }
+            if (inputMethod && !ciOnly) {
+                steps.add(List.of(INPUT_METHOD));
             }
             if (download) {
                 steps.add(List.of(DOWNLOAD));
@@ -291,13 +316,17 @@ public final class LikeCi {
         if (options.clean() && run(root, CLEAN, nvim, false) != 0) {
             fail("failed: " + CLEAN);
         }
+        Optional<String> noInputMethod = noInputMethodSession(root);
         long started = System.currentTimeMillis();
-        for (List<String> step : options.mavenRuns(Runtime.getRuntime().availableProcessors())) {
+        for (List<String> step : options.mavenRuns(Runtime.getRuntime().availableProcessors(), noInputMethod.isEmpty())) {
             failed.addAll(runTogether(root, step, nvim, options.clipboard()));
         }
         printSkips(root, started);
         if (!runsClipboardTests(options.clipboard())) {
             System.out.println("LikeCi: the tests that use this computer's clipboard did not run (--clipboard adds them)");
+        }
+        if (!options.ciOnly() && noInputMethod.isPresent()) {
+            System.out.println("LikeCi: the input method tests did not run: " + noInputMethod.get());
         }
         if (!failed.isEmpty()) {
             fail("failed: " + String.join("; ", failed));
@@ -366,6 +395,20 @@ public final class LikeCi {
     }
 
     /**
+     * Why {@link #INPUT_METHOD_SESSION} cannot run here, or nothing when it can: not on Linux, or the
+     * script's own list of what is missing. Its error output is not the answer, so it goes to the user.
+     */
+    private static Optional<String> noInputMethodSession(Path root) throws Exception {
+        if (!System.getProperty("os.name").startsWith("Linux")) {
+            return Optional.of("they need Linux");
+        }
+        Process p = new ProcessBuilder("bash", INPUT_METHOD_SESSION, "--check").directory(root.toFile())
+                .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        String out = new String(p.getInputStream().readAllBytes()).strip();
+        return p.waitFor() == 0 ? Optional.empty() : Optional.of(out.isEmpty() ? INPUT_METHOD_SESSION + " --check failed" : out);
+    }
+
+    /**
      * Runs {@code step}'s Maven runs at the same time; those that failed. The first one's output
      * comes as it runs, as for a single run. Each other one's goes to a file and is printed whole
      * once it has ended and the first one too: two outputs mixed line by line could not be read, and
@@ -412,6 +455,9 @@ public final class LikeCi {
             // Code's does). Not root.resolve("mvnw.cmd"): cmd would quote it once the path has a space.
             command.addAll(List.of("cmd", "/c", ".\\mvnw.cmd"));
         } else {
+            if (arguments.equals(INPUT_METHOD)) {
+                command.addAll(List.of("bash", INPUT_METHOD_SESSION)); // with a virtual screen of its own
+            }
             // As the Linux build job: the UI tests (and -PbeforePush, which has them) under xvfb-run.
             if (ui && onVirtualScreen()) {
                 command.addAll(List.of("xvfb-run", "-a", "-s", SCREEN));

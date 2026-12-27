@@ -38,7 +38,8 @@ import org.junit.jupiter.api.condition.OS;
  * {@link LineInputMethod} on a real {@code StyledText}: while Neovim's command line is open, an
  * input method's events do not reach the text widget (the document stays as it was), the committed
  * text goes to Neovim's line once, its echo as a key press is dropped, and the composing text is
- * drawn at the line's cursor. The events are synthetic: a real input method needs a person
+ * drawn at the line's cursor. The events are synthetic: a real input method composes in
+ * {@code InputMethodEndToEndTest} on Linux, and for a person on macOS and Windows
  * (docs/MANUAL_CHECKS.md, the {@code ime-*} cards).
  */
 class LineInputMethodTest {

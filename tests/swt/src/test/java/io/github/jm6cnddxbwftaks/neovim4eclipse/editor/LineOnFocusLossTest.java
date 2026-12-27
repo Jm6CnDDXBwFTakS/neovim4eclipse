@@ -25,7 +25,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
  * {@link LineOnFocusLoss} on real widgets: the keyboard going from the editor's widget to another
  * control of Eclipse abandons an open line, once; with no line open, or the focus back at once,
  * nothing is abandoned. Another application taking the keyboard, which keeps the line, needs a
- * window manager and a person: the {@code ime-keys} card, step 3.
+ * window manager: {@code InputMethodEndToEndTest} on Linux, and on macOS and Windows a person (the
+ * {@code ime-keys} card, step 3).
  */
 class LineOnFocusLossTest {
 
