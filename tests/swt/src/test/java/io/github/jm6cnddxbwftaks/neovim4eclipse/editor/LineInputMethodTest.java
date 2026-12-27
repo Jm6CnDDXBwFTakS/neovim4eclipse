@@ -291,6 +291,7 @@ class LineInputMethodTest {
     void aCompositionNotOverWhenTheLineClosesNeverReachesTheDocument() throws Exception {
         int before = filters();
         line.lineOpen(true);
+        assertEquals(0, asksForItsPlace().start);
         composition("か");
         swtComposes("か", 0, 0);
         line.lineOpen(false);
@@ -307,23 +308,48 @@ class LineInputMethodTest {
     }
 
     /**
-     * The same composition, ended without a last event: SWT asks where the next one goes, and that
-     * question is the widget's to answer already, or the new text would stand at the document's start.
+     * The same composition, emptied: GTK's SWT keeps the place then, so a plain key's commit still says
+     * "the document's start" and is kept away (the key press types it). But a new composition asks for its
+     * place first, and that question is the widget's to answer, or its text would stand at the start.
      */
     @Test
-    void theNextCompositionAfterOneEndedSilentlyIsTheWidgets() throws Exception {
+    void theNextCompositionAfterAnEmptiedOneIsTheWidgets() throws Exception {
         int before = filters();
         line.lineOpen(true);
+        asksForItsPlace();
         composition("か");
-        swtComposes("か", 0, 0);
+        swtComposes("", 0, 0);
         line.lineOpen(false);
+        assertEquals(before + 1, filters(), "the place is still the filter's answer");
+        assertEquals(SWT.None, replacing("", 0, 1).type);
         swtComposes("", -1, 0);
         widget.setCaretOffset(3);
+        assertEquals(3, asksForItsPlace().start, "at the caret");
+        assertEquals(before, filters());
+    }
+
+    /**
+     * The filters on and off again during a composition of the widget's own: it stands at its real
+     * place, which the widget gave, so its next events are the widget's as before.
+     */
+    @Test
+    void aCompositionOfTheWidgetsOwnIsNotKeptFromItAfterwards() throws Exception {
+        int before = filters();
+        widget.setCaretOffset(3);
+        assertEquals(3, asksForItsPlace().start);
+        swtComposes("か", 3, 0);
+        line.lineOpen(true);
+        asksForItsPlace(); // Cocoa asks at any time, not only for a new composition
+        line.lineOpen(false);
+        assertEquals(before, filters());
+    }
+
+    /** SWT asks where a composition goes, as it does before a new one; the answer is the event's. */
+    private Event asksForItsPlace() {
         Event place = new Event();
         place.detail = SWT.COMPOSITION_SELECTION;
         widget.getIME().notifyListeners(SWT.ImeComposition, place);
-        assertEquals(3, place.start, "at the caret");
-        assertEquals(before, filters());
+        return place;
     }
 
     /** SWT's own record of a composition, which only a real input method sets: its fields are written. */

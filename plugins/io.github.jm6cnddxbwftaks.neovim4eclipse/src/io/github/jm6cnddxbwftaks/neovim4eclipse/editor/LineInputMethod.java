@@ -88,7 +88,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * through replaces the document's first characters: か composed in Normal mode, Eclipse mode, one
  * more key, and "alpha" was "かlpha". Nor can the plug-in know when an input method has done what it
  * was asked (it runs in a process of its own). So the input method filter stays on after the others
- * until SWT's own state says the composition is over ({@link #swtStillComposes}).
+ * until SWT has let go of that place ({@link #swtHoldsOurPlace}): on Linux up to the next key. A
+ * composition the widget gave its place, begun while the keys were Eclipse's, is left to the widget.
  *
  * <p>UI thread only.
  */
@@ -123,9 +124,11 @@ final class LineInputMethod {
     private Display keyFiltered;
     /**
      * The display {@link #imeFilter} is on, or {@code null}: on with the others, and kept after them
-     * while SWT still holds a composition that was Neovim's ({@link #swtStillComposes}).
+     * while SWT still holds the place given to a composition of Neovim's ({@link #swtHoldsOurPlace}).
      */
     private Display imeFiltered;
+    /** This filter, not the widget, said where the composition SWT holds stands ({@link #answerNoSelection}). */
+    private boolean placeIsOurs;
     /** Where the editor's caret was before a composition moved it to the line, or {@code null}. */
     private Point caretBefore;
     /** The caret {@link #caretBefore} belongs to: only that one is put back there. */
@@ -244,9 +247,9 @@ final class LineInputMethod {
             if (!display.isDisposed()) {
                 display.removeFilter(SWT.MouseDown, endFilter);
             }
-            if (widget.isDisposed() || !swtStillComposes()) {
+            if (widget.isDisposed() || !swtHoldsOurPlace()) {
                 removeImeFilter();
-            } // else it stays until that composition is over (onLeftover)
+            } // else it stays until SWT has let go of that place (onLeftover)
             if (widget.isDisposed() || !composition.expectsEcho()) {
                 removeKeyFilter();
             } // else it stays until the echo has come (onKey): a committed i began an insert Eclipse types
@@ -258,39 +261,46 @@ final class LineInputMethod {
             imeFiltered.removeFilter(SWT.ImeComposition, imeFilter);
         }
         imeFiltered = null;
+        placeIsOurs = false;
     }
 
     /**
-     * Whether SWT's {@link IME} is in the middle of a composition: it has a place in the text for it
-     * and text there. Both, since each alone is left behind when one is over: the text on Windows
-     * after a cancel, the place on GTK after an emptied one.
+     * Whether SWT's {@link IME} still holds the place this filter gave a composition of Neovim's: the
+     * document's start. The place decides, not the text: when a composition is emptied, SWT on GTK
+     * keeps the place, and hands the next plain key over as a commit there.
      */
-    private boolean swtStillComposes() {
+    private boolean swtHoldsOurPlace() {
         IME ime = widget.getIME();
-        return ime != null && ime.getCompositionOffset() != -1 && !ime.getText().isEmpty();
+        return placeIsOurs && ime != null && ime.getCompositionOffset() != -1;
     }
 
     /**
-     * An event of a composition that was Neovim's and is not over, while the keys are Eclipse's: kept
-     * from the widget, and sent nowhere. A commit is not lost: every system repeats it as key presses,
-     * which nobody drops now, so the text is typed at the caret. The first event after its end is a
-     * composition of the widget's own.
+     * An event at the place this filter gave, while the keys are Eclipse's: kept from the widget, and
+     * sent nowhere. A commit is the last one, and is not lost: every system repeats it as key presses,
+     * which nobody drops now, so the text is typed at the caret. Example, on GTK: か composed in Normal
+     * mode, Eclipse mode, {@code x}: SWT says "x replaces the document's start" (kept away), then
+     * presses {@code x}. A new composition asks for its place first; that one is the widget's.
      */
     private void onLeftover(Event e) {
-        boolean over = !swtStillComposes();
-        if (over && e.detail != SWT.COMPOSITION_CHANGED) {
+        IME ime = widget.getIME();
+        if (e.detail != SWT.COMPOSITION_CHANGED && (!swtHoldsOurPlace() || ime.getText().isEmpty())) {
             removeImeFilter();
-            return; // the widget's: a new composition asks for its place first
+            return; // the widget's
         }
         if (e.detail == SWT.COMPOSITION_SELECTION) {
             answerNoSelection(e);
-        } else if (e.detail == SWT.COMPOSITION_CHANGED && (over || widget.getIME().getCommitCount() > 0)) {
-            removeImeFilter(); // emptied or committed: its last event
+        } else if (e.detail == SWT.COMPOSITION_CHANGED && ime != null && ime.getCommitCount() > 0) {
+            removeImeFilter();
         }
         e.type = SWT.None;
     }
 
-    private static void answerNoSelection(Event e) {
+    /** SWT asks where the composition stands: the document's start, with nothing selected. */
+    private void answerNoSelection(Event e) {
+        IME ime = widget.getIME();
+        if (ime != null && ime.getCompositionOffset() == -1) {
+            placeIsOurs = true; // asked for a new composition; Cocoa also asks during one, which keeps its place
+        }
         e.text = "";
         e.start = 0;
         e.end = 0;

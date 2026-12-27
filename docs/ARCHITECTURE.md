@@ -1291,9 +1291,11 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   chosen with the tool bar's button is neither a click in the text nor a loss of the focus, so there
   the plug-in ends it on Linux too, with GTK's `gtk_im_context_reset`. SWT has a call for none of
   them: all go through SWT's internal classes, by reflection, guarded: a later SWT without them only
-  leaves the composition open. While SWT still holds a composition that was Neovim's (`IME`'s offset
-  and text), the input method filter stays on after the others: the filter told SWT it stands at the
-  document's start, so an event let through would replace the text there. macOS's press-and-hold accent menu needs a text field and does not
+  leaves the composition open. While SWT still holds the place of a composition that was Neovim's
+  (`IME.getCompositionOffset()`), the input method filter stays on after the others: the filter told
+  SWT it stands at the document's start, so an event let through would replace the text there. On GTK
+  the place outlives an emptied composition, up to the next key. A composition the editor gave its place
+  is left to the editor. macOS's press-and-hold accent menu needs a text field and does not
   open on the drawn line; dead keys (Option+E, E) are ordinary key presses and work. SWT's side is
   checked with synthetic events on each system (`LineInputMethodTest`); on Linux the whole way is, with
   a real input method in a session of its own (`InputMethodEndToEndTest`; CONTRIBUTING.md, "The input

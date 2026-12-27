@@ -356,6 +356,53 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * The same switch, then a plain letter: no new composition asks for its place, and GTK hands SWT the
+     * letter as a commit at the old one, the document's start.
+     */
+    @Test
+    void aPlainKeyAfterSwitchingToEclipseModeStandsAtTheCaret() {
+        cursorTo("beta", 2);
+        inputMethod(JAPANESE);
+        compose("ka", "か");
+        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        controller.setNeovimModeActive(false);
+        try {
+            await("the composition over", () -> !composing());
+            inputMethod(DIRECT);
+            typeKeys("xy");
+            expectText("alpha\nbexyta\ngamma\n");
+        } finally {
+            controller.setNeovimModeActive(true);
+        }
+    }
+
+    /**
+     * A composition of Eclipse's own goes on when the mode is switched to Neovim and back meanwhile:
+     * it stands at its real place, so nothing of it is kept from the text, nor typed twice.
+     */
+    @Test
+    void eclipsesOwnCompositionOutlivesTwoSwitches() {
+        cursorTo("beta", 2);
+        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        controller.setNeovimModeActive(false);
+        try {
+            inputMethod(JAPANESE);
+            typeKeys("ka");
+            await("Eclipse's composition", () -> composition().equals("か"));
+            controller.setNeovimModeActive(true);
+            controller.setNeovimModeActive(false);
+            typeKeys("ki");
+            await("it goes on", () -> composition().equals("かき"));
+            press("Return");
+            await("it is committed", () -> composition().isEmpty());
+            expectText("alpha\nbeかきta\ngamma\n");
+        } finally {
+            inputMethod(DIRECT);
+            controller.setNeovimModeActive(true);
+        }
+    }
+
     /** The command-line window ({@code q:}) has the keyboard itself: a commit reaches it as typed keys. */
     @Test
     void theCommandLineWindowTakesTheCommit() {

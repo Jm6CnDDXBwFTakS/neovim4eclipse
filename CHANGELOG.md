@@ -50,7 +50,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   input method is set to commit then, on Linux.
 - On Linux, choosing Eclipse mode with the tool bar's button while an input method was composing for
   Neovim no longer changes the start of the file. The composition went on, and the next key replaced the
-  file's first characters with it. Now the composition is dropped.
+  file's first characters with it. Now the composition is dropped (or typed at the caret, by an input
+  method set to commit then).
 - A change a Neovim plug-in makes in answer to one of Eclipse's (a formatter or a "last changed" stamp
   that runs on `TextChanged`, after Eclipse's *Undo*, say), or to a file being opened, now reaches
   Eclipse. It was missing there, and Eclipse's next change took it out of Neovim too.
