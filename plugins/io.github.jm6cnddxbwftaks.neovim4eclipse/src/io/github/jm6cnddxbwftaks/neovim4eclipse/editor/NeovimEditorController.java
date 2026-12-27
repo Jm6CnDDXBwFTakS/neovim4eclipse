@@ -19,6 +19,8 @@ import org.eclipse.jface.text.ITextViewerExtension;
 import org.eclipse.jface.text.source.projection.ProjectionViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.widgets.Caret;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Listener;
 import org.eclipse.ui.IEditorPart;
@@ -331,13 +333,14 @@ public final class NeovimEditorController implements AutoCloseable {
         // Under Neovim's floats, highest first: the q: panel, then the status line's row.
         commandWindowPanel.lieUnder(floatingWindows);
         floatingWindows.keepUnder(statusLineRow::control, false);
-        this.lineInput = new LineInputMethod(styledText, floatingWindows::cursorCell, this::commitComposition,
-                cursorStyle::composing);
+        this.lineInput = new LineInputMethod(styledText, this::compositionCell, this::commitComposition,
+                cursorStyle::composing, () -> !closed && composesInNeovim(session.commandLineOpen()));
         // A press NeovimMouse takes for Neovim no other display filter sees: it also ends the
         // keyboard watch a closed page editor started (KeyboardHandBack, whose own filter misses it).
         this.mouse = new NeovimMouse(styledText, offsets::toModel, () -> documentOf(editor),
                 this::neovimHandlesMouse, session::mouseAsync, () -> {
                     KeyboardHandBack.userClicked();
+                    lineInput.endComposition(); // before the line goes: the composition is Neovim's either way
                     abandonLineAndFloat();
                 }, this::leaveFloatForEclipse);
         this.wheel = new NeovimWheel(styledText, this::neovimHandlesMouse, viewport::rows,
@@ -1185,11 +1188,12 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /**
      * An input method's committed text ({@link LineInputMethod}): on a command line as a paste, so
-     * that it is text whatever it holds; in a plug-in's float as typed keys, as a terminal sends a
-     * commit, because the float may be in Normal mode, where a paste would change its buffer and
-     * keys are commands, or waiting for the key of {@code r}. One key per character, as
-     * {@code inputAsync} takes them. Example: two characters committed in Telescope's prompt go in
-     * as two typed keys.
+     * that it is text whatever it holds; elsewhere (the text in Normal mode, an insert Neovim types,
+     * a plug-in's float) as typed keys, as a terminal sends a commit, because Neovim may be in
+     * Normal mode, where a paste would change its buffer and keys are commands, or waiting for the
+     * key of {@code r}. One key per character, as {@code inputAsync} takes them. Example: two
+     * characters committed in Telescope's prompt go in as two typed keys; か committed after
+     * {@code r} in the text replaces the character under the cursor.
      */
     private void commitComposition(String text) {
         if (session.commandLineOpen()) {
@@ -1201,8 +1205,24 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /** Whether an input method's composition is Neovim's now ({@link LineComposition#composesInNeovim}). */
     private boolean composesInNeovim(boolean lineOpen) {
-        return neovimModeActive && LineComposition.composesInNeovim(lineOpen, hasFocusedFloat(),
+        return neovimModeActive && LineComposition.composesInNeovim(lineOpen, session.isWaitingForArgument(),
                 VimModes.isTyping(session.getMode()), session.isNeovimDrivenInsert());
+    }
+
+    /**
+     * Where an input method's composition is drawn and its candidates listed
+     * ({@link LineInputMethod}): Neovim's cursor in a window drawn here ({@code FloatingWindows.cursorCell}),
+     * or, while that cursor is in the text itself (Normal mode, no line open, no float entered), the
+     * editor's caret, which stands on it. {@code null} while neither is known. Example: {@code r}
+     * then Japanese in Normal mode; the composing か is drawn over the character it will replace.
+     */
+    private Rectangle compositionCell() {
+        Rectangle drawn = floatingWindows.cursorCell();
+        if (drawn != null || session.commandLineOpen() || hasFocusedFloat()) {
+            return drawn;
+        }
+        Caret caret = styledText.getCaret();
+        return caret == null || caret.isDisposed() ? null : caret.getBounds();
     }
 
     /** The input method's handling, for tests that commit a composition without an input method. */

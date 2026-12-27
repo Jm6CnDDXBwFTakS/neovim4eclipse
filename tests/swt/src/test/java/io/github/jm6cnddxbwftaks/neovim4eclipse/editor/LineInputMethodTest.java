@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyleRange;
@@ -147,16 +148,158 @@ class LineInputMethodTest {
         return (int) java.util.Arrays.stream((int[]) types.get(table)).filter(type -> type != 0).count();
     }
 
-    /** Closed, the line takes nothing: keys and the input method are the editor's again. */
+    /**
+     * Closed, the line takes nothing but the echo of a commit it sent: keys and the input method are
+     * the editor's again. The echo may come after the close: a committed {@code i} in Normal mode
+     * begins an insert Eclipse types before its key press arrives, which would type a second
+     * {@code i}. Once the echo is past, the key filter goes too.
+     */
     @Test
-    void afterTheLineClosedNothingIsTaken() {
+    void afterTheLineClosedNothingIsTakenButTheEchoStillDue() throws Exception {
+        int before = filters();
         line.lineOpen(true);
         line.composed("可", 1);
         line.lineOpen(false);
+        assertEquals(before + 1, filters(), "the key filter, until the echo has come");
         key('可');
-        assertEquals(List.of('可'), keysSeen, "the key reaches the editor");
+        key('可');
+        assertEquals(List.of('可'), keysSeen, "the echo dropped, the next 可 reaches the editor");
+        assertEquals(before, filters());
         Event e = composition("か");
         assertEquals(SWT.ImeComposition, e.type, "the event goes on to the widget");
+    }
+
+    /** Closed with no echo due, every filter goes at once. */
+    @Test
+    void afterTheLineClosedWithNoEchoDueEveryFilterGoes() throws Exception {
+        int before = filters();
+        line.lineOpen(true);
+        line.composed("か", 0);
+        line.lineOpen(false);
+        assertEquals(before, filters());
+    }
+
+    /**
+     * Whose a composition is, is asked again at each event: after {@code r} no report turns the
+     * filters on in time (Neovim reports Replace mode, and only later that it waits), and an insert
+     * Eclipse types may begin before its report. Once taken, the event goes no further, so it is
+     * handled once; and the filters' own count is as before once the line goes.
+     */
+    @Test
+    void whoseTheCompositionIsIsAskedAtEachEvent() throws Exception {
+        boolean[] neovims = { true };
+        int before = filters();
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0]);
+        try {
+            Event e = composition("か");
+            assertEquals(SWT.None, e.type, "taken without lineOpen: the state said Neovim's");
+            assertEquals("the document", widget.getText());
+            asking.composed("可", 1);
+            assertEquals(List.of("可"), pasted, "sent once");
+            key('可'); // its echo, dropped: no key filter is left waiting for it
+            neovims[0] = false;
+            e = composition("か");
+            assertEquals(SWT.ImeComposition, e.type, "the widget's now: the event goes on to it");
+            assertEquals(before + 1, filters(), "only the watch is left on");
+        } finally {
+            asking.dispose();
+        }
+        assertEquals(before, filters());
+    }
+
+    /**
+     * The filters switched off while composing (Eclipse mode turned on, the editor detached, an
+     * insert Eclipse types reported) keep the document as it was. The Microsoft IME answers the
+     * cancel at once with an event of its own, its {@code start} at the document's beginning (the
+     * filter answered {@code COMPOSITION_SELECTION} with 0): let through to the widget, it replaced
+     * the document's first character, and the switch then failed half done. A composition also stays
+     * with its owner while it goes on, whatever the state says meanwhile.
+     */
+    @Test
+    void theFiltersSwitchedOffWhileComposingKeepTheDocument() {
+        boolean[] neovims = { true };
+        boolean[] answering = { false };
+        Consumer<Boolean> cancelAnswered = on -> {
+            if (!on && !answering[0]) { // where the real cancel comes back: inside end()
+                answering[0] = true;
+                Event e = new Event();
+                e.detail = SWT.COMPOSITION_CHANGED;
+                e.text = "";
+                e.start = 0;
+                e.end = 1;
+                e.doit = true;
+                widget.notifyListeners(SWT.ImeComposition, e);
+                answering[0] = false;
+            }
+        };
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, cancelAnswered, () -> neovims[0]);
+        try {
+            assertEquals(SWT.None, composition("か").type, "Neovim's");
+            neovims[0] = false;
+            assertEquals(SWT.None, composition("かな").type, "still Neovim's: a composition stays with its owner");
+            asking.lineOpen(false); // Eclipse mode turned on
+            assertEquals("the document", widget.getText());
+            assertEquals(List.of(), pasted, "nothing sent");
+        } finally {
+            asking.dispose();
+        }
+    }
+
+    /**
+     * The same answer to the cancel when a click ends the composition, the state meanwhile an
+     * insert Eclipse types (its report still on its way to the filters): the filters stay on until
+     * the answer has passed, so it changes nothing.
+     */
+    @Test
+    void aClickEndingTheCompositionKeepsTheDocumentWhateverTheStateSays() {
+        boolean[] neovims = { true };
+        boolean[] answering = { false };
+        Consumer<Boolean> cancelAnswered = on -> {
+            if (!on && !answering[0]) { // the answer's own end asks again: answered once
+                answering[0] = true;
+                Event e = new Event();
+                e.detail = SWT.COMPOSITION_CHANGED;
+                e.text = "";
+                e.start = 0;
+                e.end = 1;
+                e.doit = true;
+                widget.notifyListeners(SWT.ImeComposition, e);
+                answering[0] = false;
+            }
+        };
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, cancelAnswered, () -> neovims[0]);
+        try {
+            composition("か");
+            neovims[0] = false;
+            asking.endComposition(); // as a press Neovim's mouse took
+            assertEquals("the document", widget.getText());
+            assertEquals(List.of(), pasted, "nothing sent");
+        } finally {
+            asking.dispose();
+        }
+    }
+
+    /** Disposed, it leaves nothing on the widget, which outlives it when the editor is attached again. */
+    @Test
+    void disposedItLeavesNoListenerOnTheWidget() {
+        int before = widget.getListeners(SWT.Dispose).length;
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> true);
+        assertEquals(before + 1, widget.getListeners(SWT.Dispose).length);
+        asking.dispose();
+        assertEquals(before, widget.getListeners(SWT.Dispose).length);
+    }
+
+    /** A press Neovim's mouse took ends a composition, unsent; with the filters off it does nothing. */
+    @Test
+    void aPressNeovimTookEndsTheCompositionUnsent() {
+        line.endComposition(); // nothing on, nothing composing: no effect
+        line.lineOpen(true);
+        line.composed("か", 0);
+        line.endComposition();
+        assertFalse(line.boxForTests().getVisible(), "the box goes");
+        line.composed("か", 0);
+        line.composed("可", 1);
+        assertEquals(List.of("可"), pasted, "a new composition is sent at its commit, the old one never");
     }
 
     /** A click while composing ends the composition: nothing is sent, the box goes. */
@@ -273,7 +416,7 @@ class LineInputMethodTest {
     @Test
     void inAFloatTheStandInIsAtTheCursorWhileComposing() {
         CursorStyleController style = new CursorStyleController(widget);
-        LineInputMethod inFloat = new LineInputMethod(widget, () -> CURSOR, pasted::add, style::composing);
+        LineInputMethod inFloat = new LineInputMethod(widget, () -> CURSOR, pasted::add, style::composing, null);
         Caret eclipses = widget.getCaret();
         Point before = eclipses.getLocation();
         style.setHidden(true); // a float has the keys
@@ -300,7 +443,7 @@ class LineInputMethodTest {
     @Test
     void withoutACursorCellAFloatGetsNoStandIn() {
         CursorStyleController style = new CursorStyleController(widget);
-        LineInputMethod noCell = new LineInputMethod(widget, () -> null, pasted::add, style::composing);
+        LineInputMethod noCell = new LineInputMethod(widget, () -> null, pasted::add, style::composing, null);
         style.setHidden(true);
         noCell.lineOpen(true);
         noCell.composed("か", 0);

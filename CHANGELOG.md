@@ -34,6 +34,16 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- An input method (Japanese, Chinese, Korean) used in Normal mode no longer types into the file. Its
+  composing text went into the document and into Neovim's undo history, the file was marked changed,
+  and `u` brought the composing text back as text. Now it is shown at the cursor, and only what you
+  commit reaches Neovim, as typed keys: after `r` or `f`, a committed `か` is the character they wait
+  for. A click in the text while composing moves the cursor there and drops what was being composed.
+  The same goes for Replace mode and an insert recorded into a macro; an insert Eclipse types
+  composes into the text as before.
+- On Windows, switching to another application while composing no longer sends the composition to
+  Neovim. The Microsoft IME commits it as the window loses the focus: on the command line `:abc`
+  became `:abcか`, and in Normal mode it ran as keys. Now it is dropped, as on Linux and macOS.
 - A change a Neovim plug-in makes in answer to one of Eclipse's (a formatter or a "last changed" stamp
   that runs on `TextChanged`, after Eclipse's *Undo*, say), or to a file being opened, now reaches
   Eclipse. It was missing there, and Eclipse's next change took it out of Neovim too.

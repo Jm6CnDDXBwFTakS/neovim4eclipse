@@ -6,15 +6,17 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 import java.util.List;
 
 /**
- * What an input method's composition on Neovim's command line does, as plain decisions:
- * {@code editor/LineInputMethod} feeds it SWT's events and acts on the answers.
+ * What an input method's composition does while it is Neovim's (on its command line, in Normal
+ * mode, in an insert Neovim types; {@link #composesInNeovim}), as plain decisions:
+ * {@code editor/LineInputMethod} feeds it SWT's events and acts on the answers. The name is from
+ * the command line, where it began.
  *
  * <h2>The concept</h2>
  * An input method (Japanese, Chinese, Korean) lets a person compose a character from several keys:
  * {@code k}, {@code a} shows {@code か}, Space offers {@code 可}, Enter commits it. Until the commit
- * the text is the input method's, "composing"; it is shown where it will go (here: at the cursor of
- * Neovim's line, which Neovim draws itself, ui2), but goes nowhere yet. At the commit it becomes
- * text: here, typed into Neovim's line.
+ * the text is the input method's, "composing"; it is shown where it will go (here: at Neovim's
+ * cursor, on the line Neovim draws itself, ui2, or in the text), but goes nowhere yet. At the
+ * commit it becomes text: here, sent to Neovim (pasted into its line, or typed as keys).
  *
  * <p>SWT reports a composition as {@code ImeComposition} events of the kind
  * {@code COMPOSITION_CHANGED}: the input method's whole text ({@code IME.getText()}) and how many of
@@ -39,22 +41,49 @@ import java.util.List;
 public final class LineComposition {
 
     /**
-     * Whether a composition is Neovim's now, rather than the text widget's: on an open command
-     * line, and in a plug-in's float while Neovim types there. Not during an insert Eclipse types,
-     * even with Neovim's cursor in a float (a mapping entered one on the same buffer): Eclipse's
-     * text is ahead of Neovim's until Esc, so text sent to Neovim then could be lost at that sync.
+     * Whether a composition is Neovim's now, rather than the text widget's: everywhere but in an
+     * insert Eclipse types. The text widget composes into the document, so only where Eclipse types
+     * the text may it compose there. Everywhere else the keys are Neovim's, and so is the commit:
+     * on an open command line; in Normal, Visual or Operator-pending mode, in the text as in a
+     * plug-in's float; while Neovim waits for a command's character ({@code r}, {@code f},
+     * {@code m}), which Neovim reports as Replace mode after {@code r}, and a commit is that
+     * character; in an
+     * insert Neovim types (Replace mode, a macro being recorded, a float's prompt). Composed into
+     * the document there, the text would be Eclipse's alone: in Normal mode Neovim's buffer and undo
+     * history took each composing step, and {@code u} brought them back as text. Not during an
+     * insert Eclipse types, even with Neovim's cursor in a float (a mapping entered one on the same
+     * buffer): Eclipse's text is ahead of Neovim's until Esc, so text sent to Neovim then could be
+     * lost at that sync.
      *
      * @param lineOpen     a command line is open
-     * @param inFloat      Neovim's cursor is in a plug-in's float the editor draws
+     * @param waiting      Neovim waits for the character of a command ({@code r}, {@code f})
      * @param typing       Neovim is in Insert or Replace mode
      * @param neovimDrives Neovim, not Eclipse, types that insert
      */
-    public static boolean composesInNeovim(boolean lineOpen, boolean inFloat, boolean typing, boolean neovimDrives) {
-        return lineOpen || (inFloat && (!typing || neovimDrives));
+    public static boolean composesInNeovim(boolean lineOpen, boolean waiting, boolean typing, boolean neovimDrives) {
+        return lineOpen || waiting || !typing || neovimDrives;
     }
 
     /**
-     * Committed text as the keys that type it into a float, one per character, as a terminal sends
+     * Whether a commit is the composition's end, sent nowhere: one Windows makes as the focus
+     * leaves. SWT commits a composition then ({@code CPS_COMPLETE} in its Win32
+     * {@code IME.WM_KILLFOCUS}, before the widget's {@code FocusOut}), when Windows has already
+     * moved the focus; Linux and macOS end it without a commit. Sent, it was Neovim's input like any
+     * other: {@code r}, composing {@code か}, then Alt+Tab replaced the character, and on the line
+     * {@code :abc} became {@code :abcか}. Dropped, leaving Eclipse ends a composition unsent on
+     * every system, as a click does.
+     *
+     * @param committed how many characters the input method committed (0: none, still composing)
+     * @param windows   running on Windows
+     * @param focused   the text widget still has the focus
+     */
+    public static boolean commitIsAnEnd(int committed, boolean windows, boolean focused) {
+        return committed > 0 && windows && !focused;
+    }
+
+    /**
+     * Committed text as the keys that type it into Neovim (in the text outside an insert Eclipse
+     * types, or in a float), one per character, as a terminal sends
      * a commit: {@code <} is escaped, so that text can never be read as key notation. Example:
      * {@code "a<Esc>"} is {@code ["a", "<lt>", "E", "s", "c", ">"]}.
      */
@@ -70,7 +99,7 @@ public final class LineComposition {
      * A change of the composition: the input method's {@code text}, of which the first
      * {@code committed} characters are committed now (0 while still composing).
      *
-     * @return the text to type into Neovim's line now, {@code ""} for none
+     * @return the text to send to Neovim now, {@code ""} for none
      */
     public String changed(String text, int committed) {
         String all = text == null ? "" : text;
@@ -82,7 +111,7 @@ public final class LineComposition {
     }
 
     /**
-     * A key press while the line is open: whether to drop it, because it repeats a committed
+     * A key press while a commit's echo may still come: whether to drop it, because it repeats a committed
      * character already sent. Any other key ends the expectation: the echo, if it was to come, is
      * past. Example: after {@code "可"} was sent, {@code '可'} is dropped, then {@code 'x'} is kept.
      */
@@ -100,9 +129,21 @@ public final class LineComposition {
         return composing;
     }
 
-    /** The composition is over without a commit (the line closed, a click, the focus left): nothing is sent. */
+    /**
+     * Whether key presses that repeat a commit are still to come ({@link #dropKey}). Example: after
+     * {@code "i"} was committed in Normal mode, Neovim's insert can begin before the press of
+     * {@code i} arrives; it must still be dropped, or Eclipse would type a second {@code i}.
+     */
+    public boolean expectsEcho() {
+        return !unechoed.isEmpty();
+    }
+
+    /**
+     * The composition is over without a commit (the line closed, a click, the focus left): nothing
+     * is sent. The echo of a commit already sent is not part of it: its key presses still come, and
+     * are still dropped.
+     */
     public void end() {
         composing = "";
-        unechoed = "";
     }
 }

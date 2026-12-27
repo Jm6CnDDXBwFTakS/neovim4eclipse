@@ -11,17 +11,30 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-/** {@link LineComposition}: an input method's composition on Neovim's command line, as decisions. */
+/** {@link LineComposition}: an input method's composition while it is Neovim's (its line, Normal mode), as decisions. */
 class LineCompositionTest {
 
-    /** Neovim's on a line, and in a float it types; the widget's in an insert Eclipse types. */
+    /**
+     * The widget's only in an insert Eclipse types; Neovim's everywhere else, Normal mode in the
+     * text included: composed into the document there, each step went into Neovim's undo history.
+     */
     @Test
-    void aCompositionIsNeovimsOnALineAndInAFloatNeovimTypes() {
+    void aCompositionIsTheWidgetsOnlyInAnInsertEclipseTypes() {
         assertTrue(LineComposition.composesInNeovim(true, false, false, false), "a : line");
-        assertTrue(LineComposition.composesInNeovim(false, true, false, false), "a float in Normal mode");
-        assertTrue(LineComposition.composesInNeovim(false, true, true, true), "a prompt's insert");
-        assertFalse(LineComposition.composesInNeovim(false, true, true, false), "an insert Eclipse types");
-        assertFalse(LineComposition.composesInNeovim(false, false, true, true), "no float, no line");
+        assertTrue(LineComposition.composesInNeovim(true, false, true, false), "a : line from an insert (Ctrl-O :)");
+        assertTrue(LineComposition.composesInNeovim(false, false, false, false), "Normal mode, in the text or a float");
+        assertTrue(LineComposition.composesInNeovim(false, true, true, false), "r waiting for its character, reported as Replace mode");
+        assertTrue(LineComposition.composesInNeovim(false, false, true, true), "an insert Neovim types: Replace mode, a prompt's insert");
+        assertFalse(LineComposition.composesInNeovim(false, false, true, false), "an insert Eclipse types");
+    }
+
+    /** Only a commit Windows makes as the focus leaves is an end; a commit with the focus here is sent everywhere. */
+    @Test
+    void aCommitAsTheFocusLeavesWindowsIsAnEnd() {
+        assertTrue(LineComposition.commitIsAnEnd(1, true, false), "Windows, the focus gone: SWT's WM_KILLFOCUS commit");
+        assertFalse(LineComposition.commitIsAnEnd(1, true, true), "Windows, a commit typed here");
+        assertFalse(LineComposition.commitIsAnEnd(0, true, false), "Windows, still composing: nothing committed");
+        assertFalse(LineComposition.commitIsAnEnd(1, false, false), "Linux, macOS: their input methods do not commit then");
     }
 
     /** One key per character, a character past U+FFFF too, and {@code <} never starts key notation. */
@@ -86,5 +99,18 @@ class LineCompositionTest {
         assertEquals("", line.composing());
         assertFalse(line.dropKey('か'));
         assertEquals("", line.changed(null, 0), "a missing text is none");
+    }
+
+    /** The echo of a commit outlives the composition's end: its key presses still come, and are dropped once. */
+    @Test
+    void theEchoOfACommitOutlivesTheEnd() {
+        assertFalse(line.expectsEcho());
+        assertEquals("i", line.changed("i", 1));
+        assertTrue(line.expectsEcho());
+        line.end(); // the insert the i began closed the filters
+        assertTrue(line.expectsEcho());
+        assertTrue(line.dropKey('i'), "the echo");
+        assertFalse(line.expectsEcho());
+        assertFalse(line.dropKey('i'), "the next i is typed");
     }
 }

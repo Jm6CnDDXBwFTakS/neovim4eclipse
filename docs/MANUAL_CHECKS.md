@@ -499,7 +499,7 @@ Japanese input method first, as for `ime-compose`.
 
 **Expect:** each step's result, after its ⇒.
 
-### `ime-compose` Japanese typed on the `:` line reaches Neovim once
+### `ime-compose` Japanese typed on the `:` line, and in Normal mode, reaches Neovim once
 
 - **On:** linux, macos, windows
 - **Launch:** normal
@@ -537,6 +537,17 @@ region*.
    ⇒ While the words blink, the candidate list stays at the line's cursor (on Linux and Windows it
    may flick to the text and straight back at a blink), and does not stay over the text. The
    second `:source blink.lua` stops the blinking, with no highlight left.
+6. <kbd>Esc</kbd> to close any line and save `notes.txt` (`:w`). In Normal mode, with the cursor on
+   a letter, switch to Japanese, type `kyou`, press <kbd>Space</kbd>, then <kbd>Enter</kbd> to keep
+   it; switch to direct input and press `u`.
+   ⇒ The text being composed shows at the cursor, the candidate list opens there, and the
+   document's text does not change at any point. After <kbd>Enter</kbd> the editor's title shows
+   no unsaved mark (`*`), and the cursor has not moved (the Enter that kept the text is the input
+   method's). `u` changes nothing: Neovim says it is already at the oldest change.
+7. Still in Normal mode: `r`, switch to Japanese, type `ka`, <kbd>Enter</kbd>; switch to direct
+   input, `u`.
+   ⇒ After <kbd>Enter</kbd> the letter under the cursor is `か`, and the cursor stays on it. `u`
+   brings the letter back, and nothing else changes.
 
 **Expect:** each step's result, after its ⇒.
 
@@ -558,11 +569,14 @@ region*.
    ending the composition is the plug-in's call to Cocoa's `discardMarkedText`, on Windows its
    call to `ImmNotifyIME` with `CPS_CANCEL`.)
 3. `:` `abc`, Japanese, type `ka`, switch to another application and back to Eclipse.
-   ⇒ The line stays open and has not run (another application taking the keyboard keeps it). On
-   Linux and macOS the composition ended unsent: in
-   direct input, type `d` and the line shows `:abcd`. On Windows the Microsoft IME commits the
-   composing text when the window loses the focus, as in Windows' own applications, so the line
-   shows `:abcか`, once.
+   ⇒ The line stays open and has not run (another application taking the keyboard keeps it). The
+   composition ended unsent: in direct input, type `d` and the line shows `:abcd`. (On Windows
+   the Microsoft IME commits the composing text as the window loses the focus; the plug-in drops
+   that commit.) <kbd>Esc</kbd> to close the line.
+   Then in Normal mode, on `notes.txt`'s first line: `r`, Japanese, type `ka`, switch to another
+   application and back.
+   ⇒ Nothing changed: in direct input, type `x` and it replaces the character under the cursor
+   (`r` still waited); `u` undoes it.
 4. Copy `src` to the clipboard. <kbd>Esc</kbd> to close any line; `:`, Japanese, type `kaka`,
    <kbd>Enter</kbd> to keep it, then Eclipse's Paste (<kbd>Cmd+V</kbd> on macOS,
    <kbd>Shift+Insert</kbd> on Linux and Windows, or *Edit › Paste* chosen with the mouse or the

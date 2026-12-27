@@ -1248,9 +1248,15 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
 - **The input method** (Japanese, Chinese, Korean) would compose into the `StyledText`, the widget
   with the keyboard, and so into the document. `editor/LineInputMethod` takes the widget's
   `ImeComposition` events first, with a display filter, while a line is open (a filter runs before
-  any listener, and an event whose type it clears goes no further): the composing text is drawn in
+  any listener, and an event whose type it clears goes no further). The same filter is on whenever
+  the keys are Neovim's and not Eclipse's (`LineComposition.composesInNeovim`: everywhere but in an
+  insert Eclipse types): in Normal mode in the text, the widget composed into the document too,
+  each step went into Neovim's buffer and undo history, and `u` brought the composing text back as
+  text. There the commit goes to Neovim as typed keys (`r` then か replaces a character), and the
+  box stands at the editor's caret, which is on Neovim's cursor (`NeovimEditorController.compositionCell`).
+  On the line the composing text is drawn in
   a small box at the line's cursor (`FloatingWindows.cursorCell`, from Neovim's cursor in ui2's
-  grid), the editor's `Caret` is moved there while composing and put back when the line closes
+  grid), the editor's `Caret` is moved there while composing and put back when the composition ends
   (every system opens the candidate list at the widget's caret, whatever `COMPOSITION_OFFSET`
   answers; in a plug-in's float, where Eclipse's caret is hidden and the widget has none,
   `CursorStyleController.composing` gives it a thin stand-in for the composition, under the
@@ -1273,10 +1279,11 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   key 'x'                              kept: an ordinary key
   ```
 
-  A click or the focus leaving ends a composition, unsent (except on Windows when the focus
-  leaves, below). On Linux the input method ends it itself. On Windows SWT commits it when the
-  focus leaves (its `IME.WM_KILLFOCUS`, before
-  `FocusOut`: the commit reaches the line), but hands a click in the text to the input method,
+  A click or the focus leaving ends a composition, unsent. On Linux the input method ends it
+  itself. On Windows SWT commits it when the focus leaves (its `IME.WM_KILLFOCUS`, before
+  `FocusOut`, the focus already elsewhere), and the plug-in drops that commit
+  (`LineComposition.commitIsAnEnd`): sent, it was Neovim's input, so `r`, composing `か`, then
+  Alt+Tab replaced the character. SWT also hands a click in the text to the input method,
   which kept its candidate list open; so the plug-in cancels the composition there with Win32's
   `ImmNotifyIME(..., CPS_CANCEL, ...)` (cancel, never complete: nothing composed reaches the line).
   On macOS the input method never ends it, so Cocoa's `discardMarkedText` is called. SWT has a call

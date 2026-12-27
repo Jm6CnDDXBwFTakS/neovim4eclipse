@@ -516,6 +516,12 @@ composing, ends the composition, and nothing of it reaches the line. On macOS
 the press-and-hold accent menu does not open on the line; dead keys work (`Option+E`, then `E`,
 makes `é`).
 
+In the text, outside an insert, the same holds: in Normal mode what you compose is shown at the
+cursor and stays out of the file, and the text you commit is typed into Neovim as keys. After `r`
+or `f`, a committed `か` is the character they wait for. In Replace mode (`R`) the commit replaces
+characters, as typed letters do. In an insert Eclipse types, the input method composes into the
+text as in Eclipse's own editors.
+
 The line opens for every command line Neovim opens: a mapping in your `init.lua`
 (`vim.keymap.set('n', ';', ':')`, `vim.keymap.set('n', '<Space>s', ':%s/')`; in Vimscript
 `nnoremap ; :`), a count before `:` (`2:` gives `:.,.+1`), `!` with a motion (`!!` gives `:.!`), a
@@ -1253,8 +1259,9 @@ page that `:vimgrep` matched first therefore opens without help's filetype and h
 the plugin makes sure everything you do is seen by Neovim as keys:
 
 - **Insert mode while recording** is driven by Neovim (every key is forwarded, as for block `I`/`A`), so the
-  macro contains exactly what you typed, including arrow keys and Backspace. Eclipse's content assist and
-  IME composition are therefore unavailable *while recording*.
+  macro contains exactly what you typed, including arrow keys and Backspace. Eclipse's content assist is
+  therefore unavailable *while recording*; an input method still works, and what you commit is typed into
+  Neovim, so the macro holds it.
 - **`:` commands and `/` searches** from the command line are typed into Neovim (`:<cmd><CR>`), so they are
   recorded and `@:` works, `:w`, `:q` and the other commands Eclipse carries out too. The editor gets the
   macro's changes before such a command: `dd:w` in a macro saves the file without the line, and `dd:q` asks

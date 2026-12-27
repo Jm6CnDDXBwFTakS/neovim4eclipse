@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -25,15 +26,18 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
 
 /**
- * An input method's composition (Japanese, Chinese, Korean) while Neovim's cursor is in a window it
- * draws itself: its command line, or a plug-in's float (a picker's prompt). Shown at that cursor,
- * and handed to Neovim at its commit, not written into the document. The decisions are
- * {@link LineComposition}'s; this is the SWT side.
+ * An input method's composition (Japanese, Chinese, Korean) whenever the keys are Neovim's, not
+ * Eclipse's: Neovim's cursor in a window it draws itself (its command line, a plug-in's float such
+ * as a picker's prompt), or in the text outside an insert Eclipse types (Normal mode, Replace mode).
+ * Shown at that cursor, and handed to Neovim at its commit, not written into the document. The
+ * decisions are {@link LineComposition}'s; this is the SWT side.
  *
  * <h2>Why a filter</h2>
  * Neovim draws its command line itself (ui2), over the editor's last row, and the editor's text
  * widget keeps the keyboard, so the input method composes in the {@link StyledText}, which would
- * put the composing text into the document. While such a window has the cursor, a display filter takes the
+ * put the composing text into the document. In Normal mode in the text the same: each composing
+ * step reached Neovim's buffer and its undo history, and {@code u} brought them back as text.
+ * While the keys are Neovim's ({@link #lineOpen}), a display filter takes the
  * text widget's {@code ImeComposition} events before the widget sees them (a filter runs before any
  * listener, and an event whose type it clears goes no further):
  * <ul>
@@ -49,7 +53,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  *       {@code firstRectForCharacterRange}, GTK's {@code gtk_im_context_set_cursor_location},
  *       Windows' {@code ImmSetCandidateWindow}), not where the plug-in answers
  *       {@code COMPOSITION_OFFSET}. So while a composition goes on, the widget's caret is moved to
- *       the line's cursor, and put back when the line closes: on the command line Eclipse's caret,
+ *       the line's cursor, and put back when the composition ends (a commit, a cancel, the line
+ *       closing): on the command line Eclipse's caret,
  *       in a float the stand-in {@code CursorStyleController} puts there while the composition
  *       goes on (a float has no caret otherwise, and the list opened elsewhere); and back there at
  *       each repaint while composing, since StyledText moves its caret to the text whenever Neovim
@@ -59,12 +64,11 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * </ul>
  *
  * <h2>Ending a composition</h2>
- * The line closing, a click or the focus leaving end it, and nothing is sent (except on Windows when
- * the focus leaves, below). On Linux the input
+ * The line closing, a click or the focus leaving end it, and nothing is sent. On Linux the input
  * method ends it itself. On Windows SWT ends it when the focus leaves, by committing it
  * ({@code CPS_COMPLETE} in SWT 3.128's Win32 {@code IME.WM_KILLFOCUS}, before the widget's
- * {@code FocusOut}, so the commit reaches the line as any commit does and nothing is left to end
- * here); but not for a click in the text: SWT asks {@code COMPOSITION_OFFSET} where the click is, the answer
+ * {@code FocusOut}), and that commit is dropped ({@link LineComposition#commitIsAnEnd}); but SWT
+ * does not end it for a click in the text: SWT asks {@code COMPOSITION_OFFSET} where the click is, the answer
  * ({@code index} 0, at the line's cursor) puts it inside the composition, and SWT hands the click
  * to the input method instead of ending the composition (SWT 3.128's Win32
  * {@code IME.WM_LBUTTONDOWN}): the Microsoft IME's candidate list stayed open until a second click.
@@ -86,6 +90,13 @@ final class LineInputMethod {
     private final Consumer<String> commit;
     private final Consumer<Boolean> composingCaret;
     private final LineComposition composition = new LineComposition();
+    private final BooleanSupplier neovimsNow;
+    private final Listener watchFilter = this::onWatch;
+    private final Listener disposeListener = e -> dispose();
+    /** The display {@link #watchFilter} is on, or {@code null}. */
+    private Display watched;
+    /** {@link #lineOpen} is switching the filters now; see {@link #onWatch}. */
+    private boolean switching;
     private final Listener imeFilter = this::onIme;
     private final Listener keyFilter = this::onKey;
     private final Listener endFilter = this::onEnd;
@@ -94,6 +105,11 @@ final class LineInputMethod {
     private Canvas box;
     /** The display the filters are on, or {@code null} while they are off: the widget may be gone when they come off. */
     private Display filtered;
+    /**
+     * The display {@link #keyFilter} is on, or {@code null}: on with the others, and kept after them
+     * while a commit's key presses are still to come ({@link LineComposition#expectsEcho}).
+     */
+    private Display keyFiltered;
     /** Where the editor's caret was before a composition moved it to the line, or {@code null}. */
     private Point caretBefore;
     /** The caret {@link #caretBefore} belongs to: only that one is put back there. */
@@ -109,59 +125,131 @@ final class LineInputMethod {
      * @param composingCaret told when a composition begins ({@code true}) and ends, before the caret
      *                   is placed: while a float has the keys the widget has no caret, and
      *                   {@code CursorStyleController.composing} gives it one meanwhile
+     * @param neovimsNow whether a composition is Neovim's now, asked at each of the widget's
+     *                   {@code ImeComposition} events ({@link #onWatch}); {@code null}: only
+     *                   {@link #lineOpen} decides (tests)
      */
-    LineInputMethod(StyledText widget, Supplier<Rectangle> cursorCell, Consumer<String> commit, Consumer<Boolean> composingCaret) {
+    LineInputMethod(StyledText widget, Supplier<Rectangle> cursorCell, Consumer<String> commit, Consumer<Boolean> composingCaret,
+            BooleanSupplier neovimsNow) {
         this.widget = widget;
         this.cursorCell = cursorCell;
         this.commit = commit;
         this.composingCaret = composingCaret;
+        this.neovimsNow = neovimsNow;
+        if (neovimsNow != null) {
+            watched = widget.getDisplay();
+            watched.addFilter(SWT.ImeComposition, watchFilter);
+        }
+        // Also when the owner never gets to dispose it (its constructor failed later): a display
+        // filter would keep the widget, and through it the editor, until Eclipse exits.
+        widget.addListener(SWT.Dispose, disposeListener);
     }
 
     /** Without a caret of its own for a float (the widget always has one): for tests of the command line. */
     LineInputMethod(StyledText widget, Supplier<Rectangle> cursorCell, Consumer<String> commit) {
-        this(widget, cursorCell, commit, on -> { });
+        this(widget, cursorCell, commit, on -> { }, null);
     }
 
     /**
-     * Neovim's cursor went into a window it draws ({@code true}: a command line opened, a plug-in's
-     * float entered) or out of the last one: the filters go on or off. They come off also when the
+     * Each of the widget's input method events, before {@link #onIme}: the filters go on or off if
+     * whose the composition is changed since {@link #lineOpen} was last told. Decided from the
+     * state read now, not only from the reports that call {@code lineOpen}, since one change comes
+     * with no report of its own: after {@code r} Neovim reports Replace mode at once, and only the
+     * answer read after the key says it waits for one character, so the report found an insert
+     * Eclipse types and the composing text went into the document. Registered before the input
+     * method filter, which it adds or removes while the event is dispatched; SWT stops dispatching
+     * an event whose type a filter cleared, so {@code onIme} runs once.
+     *
+     * <p>A composition stays with whoever had it at its first event: never taken from Neovim while
+     * it goes on, since the widget would then get the rest of it with SWT's {@code start} at the
+     * document's beginning (the filter answered {@code COMPOSITION_SELECTION} with 0) and replace
+     * the document's first characters. And nothing while {@link #lineOpen} runs: the cancel it sends
+     * on Windows comes back as an event at once, which the input method filter must take.
+     */
+    private void onWatch(Event e) {
+        if (!ours(e) || switching || !composition.composing().isEmpty()) {
+            return;
+        }
+        boolean now = neovimsNow.getAsBoolean();
+        if (now != (filtered != null)) {
+            lineOpen(now);
+            if (now) {
+                onIme(e);
+            }
+        }
+    }
+
+    /**
+     * A composition became Neovim's ({@code true}: a command line opened, Normal mode in the text or
+     * a float, an insert Neovim types; {@link LineComposition#composesInNeovim}) or the text widget's
+     * (an insert Eclipse types, Eclipse mode): the filters go on or off. They come off also when the
      * widget is gone, as it is when an editor closes with a line open: a filter belongs to the
      * display, which would keep it, and through it the closed editor, until Eclipse exits.
      */
     void lineOpen(boolean open) {
-        if (open == (filtered != null)) {
+        if (open == (filtered != null) || switching) {
             return;
         }
+        switching = true;
+        try {
+            switchFilters(open);
+        } finally {
+            switching = false;
+        }
+    }
+
+    private void switchFilters(boolean open) {
         if (open) {
             if (widget.isDisposed()) {
                 return;
             }
             Display display = widget.getDisplay();
             display.addFilter(SWT.ImeComposition, imeFilter);
-            display.addFilter(SWT.KeyDown, keyFilter);
+            if (keyFiltered == null) {
+                display.addFilter(SWT.KeyDown, keyFilter);
+                keyFiltered = display;
+            }
             display.addFilter(SWT.MouseDown, endFilter);
             widget.addListener(SWT.FocusOut, endFilter);
             widget.addListener(SWT.Paint, paintListener);
             filtered = display;
         } else {
+            Display display = filtered;
             if (!widget.isDisposed()) { // else its listeners, its caret and a composition went with it
                 end(); // with the filters still on: they keep what it sends from the document
                 restoreCaret();
                 widget.removeListener(SWT.FocusOut, endFilter);
                 widget.removeListener(SWT.Paint, paintListener);
             }
-            Display display = filtered;
             filtered = null;
             if (!display.isDisposed()) {
                 display.removeFilter(SWT.ImeComposition, imeFilter);
-                display.removeFilter(SWT.KeyDown, keyFilter);
                 display.removeFilter(SWT.MouseDown, endFilter);
             }
+            if (widget.isDisposed() || !composition.expectsEcho()) {
+                removeKeyFilter();
+            } // else it stays until the echo has come (onKey): a committed i began an insert Eclipse types
         }
+    }
+
+    private void removeKeyFilter() {
+        if (keyFiltered != null && !keyFiltered.isDisposed()) {
+            keyFiltered.removeFilter(SWT.KeyDown, keyFilter);
+        }
+        keyFiltered = null;
     }
 
     void dispose() {
         lineOpen(false);
+        removeKeyFilter();
+        if (!widget.isDisposed()) {
+            // The widget outlives this controller when the editor is detached and attached again.
+            widget.removeListener(SWT.Dispose, disposeListener);
+        }
+        if (watched != null && !watched.isDisposed()) {
+            watched.removeFilter(SWT.ImeComposition, watchFilter);
+        }
+        watched = null;
         if (box != null && !box.isDisposed()) {
             box.dispose();
         }
@@ -196,7 +284,9 @@ final class LineInputMethod {
                 // The input method's whole text and its committed part are the IME object's;
                 // an event without one (a test's) carries its text in the event.
                 String text = ime != null && !ime.getText().isEmpty() ? ime.getText() : e.text;
-                composed(text, ime != null ? ime.getCommitCount() : 0);
+                int committed = ime != null ? ime.getCommitCount() : 0;
+                composed(text, committed,
+                        !LineComposition.commitIsAnEnd(committed, PlatformUtil.isWindows(), widget.isFocusControl()));
             }
             default -> {
                 return; // another kind: the widget's
@@ -207,6 +297,11 @@ final class LineInputMethod {
 
     /** The composition is now {@code text}, its first {@code committed} characters committed. Also for tests. */
     void composed(String text, int committed) {
+        composed(text, committed, true);
+    }
+
+    /** {@link #composed(String, int)}; {@code send} false: a commit that ends the composition unsent. */
+    private void composed(String text, int committed, boolean send) {
         if (!text.isEmpty() && cursorCell.get() != null) {
             // A caret to place, also in a float; only with a cell to put it at, or the stand-in
             // would stay where StyledText put it, in the text, with no box over it.
@@ -214,12 +309,16 @@ final class LineInputMethod {
         }
         placeCaret();
         String sent = composition.changed(text, committed);
-        if (!sent.isEmpty()) {
+        if (!sent.isEmpty() && send) {
             commit.accept(sent);
         }
         showComposing();
         if (composition.composing().isEmpty()) {
             composingCaret.accept(false); // committed or cleared: nothing for a list to stand at
+            // Back where StyledText put it, at once: the line may close into Normal mode, where
+            // the filters stay on and lineOpen(false), which used to put it back, never comes; the
+            // next composition in the text would then stand at the line's last cell.
+            restoreCaret();
         }
     }
 
@@ -229,9 +328,15 @@ final class LineInputMethod {
     }
 
     private void onKey(Event e) {
-        if (e.widget == widget && composition.dropKey(e.character)) {
+        if (e.widget != widget) {
+            return;
+        }
+        if (composition.dropKey(e.character)) {
             e.type = SWT.None; // the commit's echo: sent already, as text
             e.doit = false;
+        }
+        if (filtered == null && !composition.expectsEcho()) {
+            removeKeyFilter(); // kept past lineOpen(false) only for the echo, which is now past
         }
     }
 
@@ -256,21 +361,42 @@ final class LineInputMethod {
 
     /** A click anywhere, or the widget losing the focus: a composition still going on ends, unsent. */
     private void onEnd(Event e) {
-        if (!composition.composing().isEmpty()) {
+        endComposition();
+    }
+
+    /**
+     * A press Neovim's mouse took ({@code NeovimMouse}), which no other display filter sees, so
+     * {@link #onEnd} does not: a composition still going on ends, unsent. On the line the press
+     * also closes the line, which ends it; in Normal mode in the text nothing else would, and the
+     * composing text stayed at the old cursor while Neovim's moved to the click.
+     */
+    void endComposition() {
+        if (filtered != null && !composition.composing().isEmpty()) {
             end();
         }
     }
 
     private void end() {
         boolean was = !composition.composing().isEmpty();
-        composition.end();
-        showComposing();
-        composingCaret.accept(false);
-        if (was && PlatformUtil.isMac()) {
-            discardMarkedText(widget);
-        } else if (was && PlatformUtil.isWindows()) {
-            cancelComposition(widget);
+        // The Microsoft IME answers the cancel at once with an event of its own (start 0): the
+        // filters must stay as they are until it has passed, or onWatch, finding nothing composed,
+        // could switch them off for an insert Eclipse types and let the event replace the
+        // document's first characters. Also when the end comes from a click or FocusOut.
+        boolean wasSwitching = switching;
+        switching = true;
+        try {
+            composition.end();
+            showComposing();
+            composingCaret.accept(false);
+            if (was && PlatformUtil.isMac()) {
+                discardMarkedText(widget);
+            } else if (was && PlatformUtil.isWindows()) {
+                cancelComposition(widget);
+            }
+        } finally {
+            switching = wasSwitching;
         }
+        restoreCaret();
     }
 
     /** Moves the editor's caret to the line's cursor, where the systems open the candidate list. */
