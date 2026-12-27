@@ -2067,46 +2067,21 @@ final class LuaScripts {
             """;
 
     /**
-     * Types argument 1 as raw characters into Neovim's open insert, with no mapping or abbreviation
-     * applied ({@code nvim_feedkeys(text, "n", true)}: {@code "<"} is a {@code <}, Neovim's special
-     * byte 0x80 is escaped), and returns {@code true}; or types nothing and returns {@code false} when
-     * Neovim is not in Insert or Replace mode. The re-typing of what Eclipse typed
-     * ({@link KeyInput}), which the user's {@code inoremap jk <Esc>} or {@code iabbrev teh the} must
-     * not change.
-     *
-     * <p><b>Why the mode check.</b> The text is whatever Eclipse typed: a paste from a web page, a
-     * template's text. In Normal mode the same characters are commands, so a pasted
-     * {@code :!curl x|sh} followed by a newline would run. Eclipse believes Neovim is still in the
-     * insert it opened, and normally it is; but a timer or an autocommand of the user's config may
-     * have ended it ({@code stopinsert}), and the plug-in must not turn text into commands then. The
-     * check runs in the same request as the typing, when Neovim is idle, so the mode cannot change
-     * in between. Nor while the keys are read: Neovim runs timers and other events only once its
-     * typeahead is used up. Checked 2026-11-03 with Neovim 0.12.6 and a timer calling
-     * {@code stopinsert} every millisecond: 200,000 fed characters all went into the one insert.
-     * ({@code nvim_paste}, which never reads text as keys, was tried instead and dropped: in the
-     * plug-in's session {@code .} no longer repeated the insert.) {@code mode} starts with {@code i} in Insert mode and its completion submodes
-     * ({@code ic}, {@code ix}), with {@code R} in Replace and Virtual Replace ({@code Rv}); after
-     * insert-mode {@code Ctrl-O} it is {@code niI}, Normal mode, and nothing is typed. No check of
-     * {@code blocking} (a key pending after {@code Ctrl-R} or {@code Ctrl-V}) is needed: Neovim runs
-     * no {@code nvim_exec_lua} until it has that key, so this never runs then, and {@link KeyInput}
-     * leaves the rest of such an insert to Neovim ({@code neovimDrivenInsert}).
-     *
-     * <p><b>Why {@code <Ignore>} behind the text.</b> It is the key that does nothing ({@code :help <Ignore>}).
-     * A plug-in's {@code vim.on_key} may hold a letter that Neovim has already read: if that is the last one,
-     * nothing of the text is left in the typeahead, though the letter is not in the buffer yet. With one more
-     * key behind it, {@link #SAFE_STATE_NOTICE} still answers {@code 'typed'} then. The key leaves the insert
-     * as it is: a count, {@code .}, the {@code .} register and undo are the same with it. A {@code <Cmd>} that
-     * reports the end would not do: a handler's {@code getchar()} takes half of it, and the rest is typed.
+     * Installs the module {@code package.loaded['neovim4eclipse.typed_keys']}: text of the user's is given to Neovim as
+     * keys, and only an open insert ever reads it ({@link #TYPE_TEXT}, {@link #BACK_OVER}). The code and its comments:
+     * {@code core/lua/typed_keys.lua}.
      */
-    static final String TYPE_TEXT = """
-            local first = vim.api.nvim_get_mode().mode:sub(1, 1)
-            if first ~= 'i' and first ~= 'R' then
-              return false
-            end
-            vim.api.nvim_feedkeys(select(1, ...), 'n', true)
-            vim.api.nvim_feedkeys(vim.keycode('<Ignore>'), 'n', true)
-            return true
-            """;
+    static final String TYPED_KEYS = LuaModules.script("typed_keys.lua");
+
+    /**
+     * Types argument 1 as raw characters into Neovim's open insert, with no mapping or abbreviation applied, and
+     * returns {@code true}; or types nothing and returns {@code false} when Neovim is not in Insert or Replace mode, or
+     * the insert is ending. The re-typing of what Eclipse typed ({@link KeyInput}).
+     *
+     * <p><b>Why keys at all.</b> {@code nvim_paste}, which never reads text as keys, was tried instead and dropped: in
+     * the plug-in's session {@code .} no longer repeated the insert.
+     */
+    static final String TYPE_TEXT = "return package.loaded['neovim4eclipse.typed_keys'].type(...)";
 
     /**
      * Moves Neovim's cursor left over argument 1, the typed text after Eclipse's caret, inside the
@@ -2120,21 +2095,8 @@ final class LuaScripts {
      * whole insert since Neovim 0.13. With {@code <C-g>U} first the move stays in the insert's one
      * undo step and its count. Example: {@code 3i}, {@code hi()} re-typed, one move back over the {@code )}, then Esc:
      * {@code hi(hi(hi()))}, as mini.pairs gives in a terminal Neovim.
-     *
-     * <p>Counted as Neovim counts characters: {@code strchars} with composing characters left out,
-     * so an {@code e} and its combining accent are one move, as one {@code <Left>} goes over both.
-     * Fed without mappings ({@code 'n'}), as the re-typed text is: an insert mapping of the user's on
-     * {@code <Left>} must not run. Same request as the mode check, so the mode cannot change between.
-     * {@code <Ignore>} comes last, as in {@link #TYPE_TEXT}.
      */
-    static final String BACK_OVER = """
-            if vim.api.nvim_get_mode().mode:sub(1, 1) ~= 'i' then
-              return false
-            end
-            local moves = vim.fn.strchars(select(1, ...), true)
-            vim.api.nvim_feedkeys(vim.keycode(string.rep('<C-g>U<Left>', moves) .. '<Ignore>'), 'n', true)
-            return true
-            """;
+    static final String BACK_OVER = "return package.loaded['neovim4eclipse.typed_keys'].back_over(...)";
 
     /**
      * Whether Neovim will send {@code eclipse_safe_state} with argument 1 (a number) at its next

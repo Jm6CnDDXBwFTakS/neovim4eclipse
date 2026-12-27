@@ -227,6 +227,9 @@ function t.script(name)
   return assert(generated.scripts[name], name)
 end
 
+--- The autocommand Neovim is started with for an insert's end (util/NvimExecutable), for a t.typing_neovim().
+t.insert_end_hook = generated.insert_end_hook
+
 --- Runs SETUP with the test channel, as the session does first (g:neovim4eclipse_channel included),
 --- then IDE_KEYS with core/IdeKeys's table (gd, K, the gr* keys), as the session does next. Before them the
 --- autocommand for an insert's end, which --cmd makes in the plug-in's Neovim (util/NvimExecutable).

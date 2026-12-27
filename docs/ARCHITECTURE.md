@@ -1810,9 +1810,9 @@ controller for the sync point:
    Neovim that is about a millisecond. One that blocks Neovim (a loop, `system()`) lets it answer nothing. For
    both it is asked again, for 25 seconds. A handler that takes longer still doubles the text.
    Once Neovim has no fed text left (`state('m')` is empty) it waits two seconds at most, since a handler that
-   asks for a key itself (`getchar()`) lets no `SafeState` come; whether text is left is asked every second. An
-   `<Ignore>`, the key that does nothing, is fed behind the text (`LuaScripts.TYPE_TEXT`): while a `vim.on_key`
-   holds the last letter, that key is still left, so the push waits for the letter too.
+   asks for a key itself (`getchar()`) lets no `SafeState` come; whether text is left is asked every second. A key
+   that does nothing is fed behind the text (`core/lua/typed_keys.lua`): while a `vim.on_key` holds the last letter,
+   that key is still left, so the push waits for the letter too.
 4. While re-typing and pushing, Neovim's own buffer events are suppressed (`suppressBufferEvents`) because
    the document already contains the text, also when its editor has let go of it meanwhile
    (`NeovimSession.isTypedText`). Then they are on again, and `<Esc>` is sent: Neovim does all
@@ -1823,11 +1823,12 @@ controller for the sync point:
    copies would have gone there. The editor takes
    Neovim's final cursor once the Esc is handled. `<Esc>` is sent even when a step before it failed,
    or Neovim would stay in insert mode with Eclipse's typing paused.
-5. Each chunk goes through `LuaScripts.TYPE_TEXT`, which types it only while Neovim is in Insert or Replace
-   mode, checked in the same request. The text is whatever Eclipse typed (a paste from a web page, say),
-   and in Normal mode it would be commands: a pasted `:!cmd` and a line break would run. If a timer or
-   autocommand of the user's config ended the insert meanwhile (`stopinsert`), nothing more is typed:
-   the push still makes the text right, and `.` misses it. At a `Ctrl` key's sync point the key is not
+5. Each chunk goes through `core/lua/typed_keys.lua`, which types it only into an open insert. The text is whatever
+   Eclipse typed (a paste from a web page, say), and in Normal mode it would be commands: a pasted `:!cmd` and a
+   line break would run. The mode alone does not say it: it is still `i` right after a plug-in's `stopinsert`, and
+   while Neovim waits for an answer in `InsertLeavePre`. So as an insert ends, text not read yet is taken out of
+   Neovim's typeahead, and none is taken until the next one begins. If a timer or autocommand of the user's config
+   ended the insert meanwhile, the push still makes the text right, and `.` misses it. At a `Ctrl` key's sync point the key is not
    sent either.
 
 An insert a plug-in ends (`stopinsert`) has no sync point: it is over before anything could be typed into it, and
@@ -2346,6 +2347,7 @@ reason is gone.
 | Whether a change of Neovim's goes to the attached editor or to its document, also as the editor lets go | `core/ChangeRoute` | `ChangeRouteTest` |
 | A macro's line events, held back until Neovim answers with the lines, and which lines they changed | `core/HeldPlaybacks`, `core/HeldChanges` | `HeldPlaybacksTest`, `HeldChangesTest` |
 | Eclipse's caret in an insert it types; whether a plug-in that ends the insert moved the cursor | `core/TypedCaret` (Neovim seen through `TypedCaret.Neovim`), `core/lua/typed_caret.lua` | `TypedCaretTest`, `typed_caret_spec.lua`, `EditorEndToEndTest` |
+| Typed text given to Neovim as keys, read by an open insert only | `core/lua/typed_keys.lua` | `type_text_spec.lua`, `KeyInputTest` |
 | `.` after an insert a plug-in ended | `core/lua/dot_repeat.lua`, `util/InsertReplay.Plan.keys` | `dot_repeat_spec.lua`, `InsertReplayTest`, `EditorEndToEndTest` |
 | The typed text, given to Neovim as a plug-in ends an insert | `core/TypedText`, `core/lua/insert_end.lua`, `sync/BufferSynchronizer.takeTypedText` | `insert_end_spec.lua`, `setup_spec.lua`, `BufferSynchronizerTest`, `NeovimSessionIntegrationTest`, `EditorEndToEndTest` |
 | Mode, cursor and typing state; reading it from Neovim and publishing it | `core/StateSync` (Neovim seen through `StateSync.Neovim`, listeners through `StateSync.Listeners`) | `StateSyncTest` (fake: blocked gate, unattached buffer, visual selection, when Eclipse may type, suppressed events) |

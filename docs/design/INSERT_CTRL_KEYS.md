@@ -151,8 +151,8 @@ letter), and only within the typed text's last line. Where it stops matching min
 Re-typed text would trigger the user's insert mappings and abbreviations if it were typed as keys
 (`nvim_input`): with `inoremap jk <Esc>`, re-typed `jk` would end the insert half way. So the
 re-typing, at a sync point and at `Esc`, is `nvim_feedkeys(text, "n", true)`, which does not remap.
-It goes through `LuaScripts.TYPE_TEXT`, which types only while Neovim is in Insert or Replace mode,
-so the text can never run as Normal-mode commands.
+It goes through `core/lua/typed_keys.lua`, which types only into an open insert, and takes back what
+is not read yet when a plug-in ends it, so the text can never run as Normal-mode commands.
 
 This is why the start-up script does not run `imapclear` and `iabclear`: the user's insert mappings
 and abbreviations stay, and so do Neovim's own defaults (`Ctrl-W` and `Ctrl-U` start a new undo
@@ -298,7 +298,7 @@ back, `anInsertFromBlockwiseVisual…`, `anInsertWhileRecording…`).
   The hand-over itself waits for the same notice, at `Esc` and every `Ctrl` key, between the re-typing and
   the push (`KeyInput.awaitTextTaken`): text that a handler holds up until after the push would be there
   twice. It waits up to five times 5 s, asking every second, while the text is still in Neovim's typeahead
-  (`state('m')` is not empty; an `<Ignore>` fed behind the text keeps it so until the last letter is in the
+  (`state('m')` is not empty; a key that does nothing, fed behind the text, keeps it so until the last letter is in the
   buffer). Once it is not, a handler may still run (`TextChangedI`), and the push and the key would come in
   its middle, so the notice is waited for then too, but 2 s at most. That limit is for a handler that calls
   `getchar()` at every cursor move: Neovim never comes to wait for a key itself, and each `Esc` takes those

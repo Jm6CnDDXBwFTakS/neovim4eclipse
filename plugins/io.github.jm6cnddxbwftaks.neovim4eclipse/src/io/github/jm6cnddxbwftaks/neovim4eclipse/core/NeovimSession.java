@@ -642,9 +642,10 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             LOG.info(() -> "Eclipse's problems " + (session.problemsEnabled ? "sent to Neovim" : "off (g:neovim4eclipse_problems)"));
             // Neovim's window follows the editor: its size, scrolling and word wrap (docs/design/VIEWPORT.md).
             await(api.execLua(LuaScripts.VIEWPORT, List.of()));
+            await(api.execLua(LuaScripts.TYPED_KEYS, List.of()));
             await(api.execLua(LuaScripts.TYPED_CARET, List.of()));
             await(api.execLua(LuaScripts.DOT_REPEAT, List.of()));
-            // Last: it uses the two above.
+            // Last: it uses the caret and the dot.
             await(api.execLua(LuaScripts.INSERT_END, List.of(LuaScripts.SET_LINES_MARKED)));
             // And for search highlighting (docs/design/SEARCH_HIGHLIGHTING.md, "Turning it off").
             session.searchEnabled = Boolean.TRUE.equals(await(api.execLua(LuaScripts.SEARCH, List.of())));
