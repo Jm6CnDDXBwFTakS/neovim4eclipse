@@ -258,7 +258,7 @@ class BufferSynchronizerTest {
         neovim.runQueued();
         assertEquals(before + 1, neovim.pushed.size());
         assertEquals("typed alpha", neovim.pushed.get(before).get(0));
-        assertEquals(3, done[0]);
+        assertEquals(2, done[0], "the one in the queue stands for both ends");
     }
 
     /**

@@ -86,9 +86,9 @@ t.test('registers, clipboard, options and autocommands see nothing of it', funct
     vim.fn.setreg('x', 'ex') vim.fn.setreg('/', 'slash') ]]
   local see = [[
     local seen = {}
-    for name in ('123456789-x"./'):gmatch('.') do seen[#seen + 1] = name .. vim.fn.getreg(name) end
+    for name in ('0123456789-x"./'):gmatch('.') do seen[#seen + 1] = name .. vim.fn.getreg(name) end
     return { seen, vim.o.eventignore, vim.o.clipboard, vim.g.events or '', #vim.fn.getbufinfo({ buflisted = 1 }), vim.g.copied or '' } ]]
-  for _, entry in ipairs({ 'cc', 'ciw', '"xciw', '"Xciw' }) do
+  for _, entry in ipairs({ 'cc', 'ciw', '"xciw', '"Xciw', '"0cc' }) do
     local child = neovim(nil)
     child.lua(setup)
     child.type(entry .. 'AB<Esc>')
@@ -118,12 +118,52 @@ t.test('what comes after the insert is what `.` repeats', function()
     "vim.api.nvim_feedkeys(vim.keycode('<Esc>'), 'nt', false) vim.schedule(function() vim.cmd('normal! A;') end)",
     "vim.cmd.stopinsert() vim.schedule(function() vim.cmd('normal! x') end)",
     "vim.api.nvim_create_autocmd('InsertLeave', { once = true, callback = function() vim.cmd('normal! A;') end }) vim.cmd.stopinsert()",
+    -- Changes that come between the end and its CmdAtom, and have none of their own.
+    "vim.api.nvim_create_autocmd('InsertLeave', { once = true, callback = function() vim.schedule(function() vim.cmd('normal! x') end) end }) vim.cmd.stopinsert()",
+    "vim.api.nvim_create_autocmd('ModeChanged', { once = true, callback = function() vim.schedule(function() vim.cmd('normal! x') end) end }) vim.cmd.stopinsert()",
+    "vim.api.nvim_create_autocmd('SafeState', { once = true, callback = function() vim.schedule(function() vim.cmd('normal! x') end) end }) vim.cmd.stopinsert()",
     "vim.api.nvim_feedkeys(vim.keycode('<Esc>j'), 'nt', false)", -- no change: `.` is the insert
   }) do
     local result, child = lines_after('AB', 'i', '3G05l.', stop)
     t.eq(plain('AB', 'i', '3G05l.', stop)[3], result.lines[3], stop)
     child.stop()
   end
+end)
+
+-- It has no CmdAtom, so the text must not go to the next command's.
+t.test('an insert a plug-in began by itself does not give its text to the next one', function()
+  for _, entry in ipairs({ 'O', 'A', 'ciw' }) do
+    local result, child = lines_after('AB', '', entry .. '<Esc>3G05l.',
+      'vim.cmd.startinsert() vim.schedule(function() vim.cmd.stopinsert() end)')
+    t.eq(0, vim.iter(result.lines):skip(1):filter(function(line) return line:find('AB') end):fold(0, function(n) return n + 1 end), entry)
+    child.stop()
+  end
+end)
+
+t.test('a text yanked to the clipboard is not copied there again', function()
+  for _, entry in ipairs({ '"+ywA', '"*yyo', '"+yw"_ciw' }) do
+    local result, child = lines_after('AB', entry, '', nil, [[
+      vim.g.copies = 0
+      local function copy() vim.g.copies = vim.g.copies + 1 end
+      local function paste() return { { 'c' }, 'v' } end
+      vim.g.clipboard = { name = 'test', copy = { ['+'] = copy, ['*'] = copy }, paste = { ['+'] = paste, ['*'] = paste } } ]])
+    t.eq(1, result.lua('return vim.g.copies'), entry)
+    t.eq('AB', result.lua("return vim.fn.getreg('.')"), entry)
+    child.stop()
+  end
+end)
+
+t.test('`;` looks for what it did', function()
+  local result, child = lines_after('AB', 'cfx', '', "vim.api.nvim_feedkeys(vim.keycode('<Esc>fe'), 'nt', false)")
+  t.eq('AB', result.lua("return vim.fn.getreg('.')"))
+  t.eq('e', result.lua('return vim.fn.getcharsearch().char'))
+  child.stop()
+end)
+
+t.test("a user's global 'nomodifiable' is no error", function()
+  local result, child = lines_after('AB', 'A', '', nil, 'vim.go.modifiable = false')
+  t.eq('AB', result.lua("return vim.fn.getreg('.')"))
+  child.stop()
 end)
 
 -- `.` without the text, as before: what these do cannot be done twice, or not on other text.

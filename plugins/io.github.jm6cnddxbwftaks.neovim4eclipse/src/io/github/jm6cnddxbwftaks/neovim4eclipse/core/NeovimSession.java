@@ -290,9 +290,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /** Pushes the attached editor's document before an insert ends; read only by {@link #handingOver}. */
     private volatile EditorPush leaveInsertPush;
     /** Sends the attached editor's view as an insert ends, or {@code null}; read only by {@link #handingOver}. */
+    private volatile Runnable leaveInsertView;
     /** See {@link #setTypedTextSource}. */
     private volatile TypedText.Source typedTextSource;
-    private volatile Runnable leaveInsertView;
     /** Answers a command Neovim waits for; see {@link #setCommandWaitHandler}. */
     private volatile CommandWaitHandler commandWaitHandler;
     /** Saves a document when Neovim writes its buffer; see {@link #setWriteHandler}. */
@@ -3295,6 +3295,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private final class EventSink implements NotificationBridge.Sink {
         /** What Neovim was given and has not said it wrote ({@link #onTypedTextWritten}). Reader thread. */
         private TypedText typedText;
+        /** The buffer it is for. Reader thread. */
+        private int typedTextBufnr;
 
         @Override
         public void onMode(String mode, boolean inFocusedFloat) {
@@ -3322,6 +3324,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         public List<Object> onTypedText(int winid, int bufnr, boolean inFocusedFloat) {
             TypedText.Source source = typedTextSource;
             typedText = null;
+            typedTextBufnr = bufnr;
             try {
                 if (source != null && buffers.isAttached(winid, bufnr)) {
                     deliverHeldChanges();
@@ -3330,7 +3333,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             } finally {
                 onInsertEnding(inFocusedFloat);
             }
-            return typedText == null ? null : typedText.toRpc();
+            DocumentBuffer document = buffers.documentOf(bufnr);
+            return typedText == null ? null : typedText.toRpc(document == null || document.eclipseDirty);
         }
 
         @Override
@@ -3340,7 +3344,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             if (written != null) {
                 written.written().accept(problem);
                 if (problem.isEmpty()) {
-                    events.linesPushed(buffers.attachedBufnr());
+                    events.linesPushed(typedTextBufnr); // another one may be attached by now
                 }
             }
         }

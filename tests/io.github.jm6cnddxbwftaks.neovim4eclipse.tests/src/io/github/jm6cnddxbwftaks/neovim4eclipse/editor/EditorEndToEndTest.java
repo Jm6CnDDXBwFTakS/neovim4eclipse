@@ -288,6 +288,28 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * Saved in the middle of an insert a plug-in then ends: writing the typed text marks Neovim's buffer changed, and
+     * {@code :wa} would write a file Eclipse has as saved.
+     */
+    @Test
+    void aFileSavedInAnInsertAPluginEndsIsNotModified() {
+        document.set("alpha\nbeta\n");
+        settle();
+        type(widget, "ggi");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "AB");
+        editor.doSave(new NullProgressMonitor());
+        waitUntil("saved", TIMEOUT_MS, () -> !editor.isDirty());
+        SessionProbe.lua(session, "vim.api.nvim_create_autocmd('InsertLeave', { once = true, callback = function() "
+                + "vim.g.at_leave = { vim.api.nvim_get_current_line(), vim.bo.modified } end }) "
+                + "vim.schedule(function() vim.cmd.stopinsert() end) return true");
+        waitUntil("the end of the insert", TIMEOUT_MS, () -> !session.isTypingMode());
+        settle();
+        assertEquals(List.of("ABalpha", false), SessionProbe.lua(session, "return vim.g.at_leave"));
+        assertEquals(false, SessionProbe.lua(session, "return vim.bo.modified"));
+    }
+
+    /**
      * {@code .} after an insert a plug-in ended repeats what Eclipse typed ({@code dot_repeat.lua}; its spec has every
      * way into an insert). Each expectation is plain Neovim's.
      */

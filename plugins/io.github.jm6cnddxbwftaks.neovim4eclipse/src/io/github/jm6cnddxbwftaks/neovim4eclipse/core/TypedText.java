@@ -35,8 +35,13 @@ public record TypedText(List<String> lines, CursorPos caret, String keys, Consum
         TypedText take();
     }
 
-    /** The answer to Neovim's request, as {@code core/lua/insert_end.lua} reads it. */
-    List<Object> toRpc() {
-        return List.of(lines, caret.line1Based(), caret.col0Based(), keys);
+    /**
+     * The answer to Neovim's request, as {@code core/lua/insert_end.lua} reads it.
+     *
+     * @param dirty Eclipse's dirty flag, which {@code 'modified'} follows: writing lines sets that, and the
+     *              document can be a saved one (Ctrl+S in the middle of the insert)
+     */
+    List<Object> toRpc(boolean dirty) {
+        return List.of(lines, caret.line1Based(), caret.col0Based(), keys, dirty);
     }
 }

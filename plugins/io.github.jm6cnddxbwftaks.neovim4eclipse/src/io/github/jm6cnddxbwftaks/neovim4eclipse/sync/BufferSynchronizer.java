@@ -130,6 +130,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     private volatile Consumer<Runnable> localPushRunner = Runnable::run;
     /** A push of Eclipse's own changes is queued and has not read the document yet. */
     private final AtomicBoolean localPushPending = new AtomicBoolean(false);
+    /** A push of {@link #pushTypedText} is queued and has not begun. */
+    private final AtomicBoolean typedPushPending = new AtomicBoolean(false);
     private final IDocumentListener localChangeListener = new IDocumentListener() {
         @Override
         public void documentAboutToBeChanged(DocumentEvent event) {
@@ -466,13 +468,21 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * <p>{@link #localPushGate} is not asked: a plug-in may begin the next insert right away
      * ({@code <Esc>a}), and Neovim needs the text for that one too. The plug-in's handlers run first
      * ({@link BufferPort#awaitInsertLeaveHandlers}): the push writes the document's lines over Neovim's, and
-     * a change they made in between would be lost. Any thread.
+     * a change they made in between would be lost.
+     *
+     * <p>One in the queue stands for every end until it begins, since it reads the document then: {@code :%normal A;}
+     * ends an insert on each line, and thousands of them queued would keep the next key waiting. Any thread.
      *
      * @param runner given the push to run once, there and then, as {@link #pushLocalChanges}' is
-     * @param done called on the session's input thread behind the push, also if none was needed or it failed
+     * @param done called on the session's input thread behind the push, also if none was needed or it failed; not
+     *             for a call the push in the queue stands for, whose own {@code done} is still to come
      */
     public void pushTypedText(Consumer<Runnable> runner, Runnable done) {
+        if (!typedPushPending.compareAndSet(false, true)) {
+            return;
+        }
         session.runAsync("push the text of an insert Neovim ended", () -> {
+            typedPushPending.set(false); // an end from now on queues another
             try {
                 if (hasTypedText()) {
                     return;

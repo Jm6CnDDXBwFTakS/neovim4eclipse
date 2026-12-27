@@ -1742,6 +1742,7 @@ the plug-in's next command, `u`, works on the text the user sees, as in a Neovim
 - **Only for an insert Eclipse may have typed**: one in which Neovim has waited for a key. A macro's inserts never
   do, and ten thousand of them must not wait for ten thousand answers. Their end is a notification,
   `eclipse_insert_ending`.
+- **`'modified'` is Eclipse's dirty flag**, sent with the text: the file can have been saved in the middle of the insert.
 - **Never at the user's own Esc.** That Esc hands the text over itself, and Neovim's question is answered at once,
   without the UI thread (`NeovimEditorController.takeTypedText`).
 - **One step on the UI thread.** The text is read, and Eclipse stops typing, in the same `syncExec`: a letter
@@ -1839,11 +1840,15 @@ command it was, its mappings resolved, Neovim tells in its `CmdAtom` event (`:he
   search or a mapping's function, which would then have run twice;
 - the text is typed only where a trial without it was in Insert mode; elsewhere it would be commands;
 - it is done only with Neovim at rest in Normal mode, and nothing changed since the insert: `.` then belongs to
-  that change (a mapping's `<Esc>x`).
+  that change (a mapping's `<Esc>x`, or a plug-in's scheduled `normal! x`, seen from `b:changedtick`). A formatter
+  that changes the buffer that soon therefore leaves `.` without the text too; one that answers later does not;
+- it is given up as the next insert begins. Every command on the list begins one, so the text never goes to a later
+  command's `.`.
 
-What is not on the list stays as it was, `.` repeats the command without the text: a Visual `c` (`.` repeats it on as
-much text as was selected, and the hidden buffer has other text), `c/word<CR>`, `cgn`, an operator's motion made by a
-plug-in, `"+c` (the clipboard would see the hidden buffer's text), and an insert in which a `Ctrl` key went to Neovim.
+What is not on the list stays as it was, `.` repeats the command without the text: a Visual `c`, `c/word<CR>`, `cgn`,
+an operator's motion made by a plug-in, `"+c` (the clipboard would see the hidden buffer's text), an insert whose
+first letters or a `Ctrl` key went to Neovim, and an insert a plug-in began by itself (a scheduled `startinsert` has no
+`CmdAtom`).
 
 The move back over the text after the caret is done with `<C-g>U<Left>` (`:help i_CTRL-G_U`)
 specifically to match mini.pairs as closely as is reasonable: mini.pairs closes a bracket with the same

@@ -1300,8 +1300,9 @@ own arrow keys, which `.` repeats with the text too (`:help ins-repeat`), but wh
 and split the undo: `3ihi`, `<Left>`, `x`, `Esc` in a terminal gives `hxi` once.
 
 A plug-in that ends your insert by itself (`stopinsert`, auto-save plug-ins do it) leaves you the same: Neovim
-has the text before the plug-in goes on, and `.` repeats it. Not after a Visual-mode `c`, `c/word` or `cgn`: there
-`.` repeats the command without the text. (A count, `3A`, copies nothing then, as in a terminal.)
+has the text before the plug-in goes on, and `.` repeats it. Not after a Visual-mode `c`, `c/word` or `cgn`, nor
+when a plug-in changes the text again right after the insert (a formatter): there `.` repeats the command without
+the text. (A count, `3A`, copies nothing then, as in a terminal.)
 
 This applies when the insert was a plain insertion at one spot. It is **not** recorded (the text stays
 correct, but `.` repeats only the command without the text, and a count copies none of it) when you
