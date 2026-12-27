@@ -70,8 +70,48 @@ t.test('`.` repeats the text with every way into an insert', function()
   end
 end)
 
+-- Each `.` on other text than the insert's: `viw` selects a longer word there, `V` an indented line.
+t.test('a Visual change is repeated by its keys', function()
+  for _, entry in ipairs({ 'viwc', 'v2lc', 'vec', 'v$c', 'vjc', 'v2jhc', 'vfec', 'vawoc', 'vi(c', 'vapc', 'Vc', 'Vjc', 'vC', 'vS', 'vR',
+    'viw"xc', '"xviwc', 'v<Right>c', 'viw"_c' }) do
+    local result, child = lines_after('AB', entry, 'j09l.')
+    t.eq(plain('AB', entry, 'j09l.'), result.lines, entry)
+    child.stop()
+  end
+end)
+
+t.test('a change up to a match, or of one, is repeated by its search', function()
+  for _, entry in ipairs({ 'c/fi<CR>', 'c/fi/e<CR>', 'c?on<CR>', '2c/e<CR>', 'c/[xs]<CR>', '"xc/pq<CR>', '/fi<CR>ggcn', '/fi<CR>gg$cN',
+    '/five<CR>ggcgn', '/five<CR>GcgN', '/s.x<CR>gg"xcgn', '/five<CR>:nohlsearch<CR>ggcgn' }) do
+    local result, child = lines_after('AB', entry, 'j0.')
+    t.eq(plain('AB', entry, 'j0.'), result.lines, entry)
+    child.stop()
+  end
+end)
+
+t.test('the last search stays', function()
+  local see = "return { vim.fn.getreg('/'), vim.v.searchforward, vim.v.hlsearch, vim.fn.histnr('/'), vim.fn.histget('/', -1) }"
+  for _, entry in ipairs({ 'c/fi<CR>', 'c?on<CR>', '/five<CR>ggcgn', '/two<CR>:nohlsearch<CR>viwc' }) do
+    for _, stop in ipairs({ 'vim.cmd.stopinsert()', "vim.api.nvim_feedkeys(vim.keycode('<Esc>?last<CR>'), 'nt', false)" }) do
+      local child = neovim(nil)
+      child.type(entry .. 'AB')
+      child.lua(('vim.schedule(function() %s end)'):format(stop))
+      child.settle()
+      local want = child.lua(see)
+      child.stop()
+      local result
+      result, child = lines_after('AB', entry, '', stop)
+      t.eq(want, result.lua(see), entry .. ' ' .. stop)
+      if not (entry:match('gn$') and stop:match('last')) then -- `cgn` is of the new pattern then, and has no match to try
+        t.eq('AB', result.lua("return vim.fn.getreg('.')"), entry)
+      end
+      child.stop()
+    end
+  end
+end)
+
 t.test('the text never runs as commands', function()
-  for _, entry in ipairs({ 'A', 'ci(' }) do
+  for _, entry in ipairs({ 'A', 'ci(', 'viwc', 'c/fi<CR>', '/five<CR>ggcgn' }) do
     local result, child = lines_after(':q! ddx', entry, 'j05l.')
     t.eq(plain(':q! ddx', entry, 'j05l.'), result.lines, entry)
     child.stop()
@@ -168,7 +208,8 @@ end)
 
 -- `.` without the text, as before: what these do cannot be done twice, or not on other text.
 t.test('an entry that is not known is not run again', function()
-  for entry, count in pairs({ ['c:let g:ran = get(g:, "ran", 0) + 1 | normal! w<CR>'] = 1, ['vlc'] = 0, ['c/five<CR>'] = 0 }) do
+  for entry, count in pairs({ ['c:let g:ran = get(g:, "ran", 0) + 1 | normal! w<CR>'] = 1, ['v/fi<CR>c'] = 0,
+    ['viwy2vc'] = 0, ['viw:<C-u>let g:ran = 1 | normal! gv<CR>c'] = 1 }) do
     local result, child = lines_after('AB', entry, '')
     t.eq(count, result.lua('return vim.g.ran or 0'), entry)
     t.eq('', result.lua("return vim.fn.getreg('.')"), entry)

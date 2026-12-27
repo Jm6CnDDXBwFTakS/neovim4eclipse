@@ -17,7 +17,8 @@
 -- When not. `.` then stays what Neovim made of it, the command without the text. Each rule is one check:
 --   * only a command in known_entry() is run: one that begins an insert and does nothing else. Never an Ex command
 --     (`c:call Pay()<CR>`), a search or a mapping's function, which would then run twice;
---   * not a Visual `c`, `c/word` or `cgn`: their keys are not among the known ones;
+--   * not a selection made with a search, `gv` or the mouse: `.` repeats those on an area of the same size
+--     (`:help visual-repeat`), which would be that of the hidden buffer's text;
 --   * not if anything changed the text after the insert (a mapping's `<Esc>x`, a plug-in's scheduled `normal! x`):
 --     `.` repeats that. Seen from `b:changedtick`, since only typed keys tell of themselves in a CmdAtom;
 --   * not if another insert began (InsertEnter): `.` is that one's. An insert a plug-in began by itself (a scheduled
@@ -28,9 +29,46 @@
 local M = {}
 local group = vim.api.nvim_create_augroup('neovim4eclipse_dot_repeat', {})
 local scratch = nil
+local MOST_LINES = 1000 -- of deleted text worth copying: a larger change goes by a motion that needs no text of its own
 
---- `keys` without the <Esc> that ended the insert, if they are a command that only begins an insert, and the register
---- named in it: '"aciw<Esc>' gives '"aciw', 'a'. Else nil. The keys are as typed without mappings.
+-- Neovim gathers the keys of `cgn` for a CmdAtom only if one was listened for as the command began. For the others
+-- listening from the insert's end on is enough. It costs about 0.002 ms a key.
+vim.api.nvim_create_autocmd('CmdAtom', { group = vim.api.nvim_create_augroup('neovim4eclipse_dot_repeat_keys', {}),
+  callback = function() end })
+
+--- The rest of `keys` behind the one motion or text object they begin with: 'wc' for '2wwc'. Nil if they begin with
+--- something else. A mark's motion is none of them: the hidden buffer has no marks.
+local function behind_motion(keys)
+  keys = keys:gsub('^[1-9]%d*', '')
+  local rest = keys:match('^[wWeEbBhljkGHLM0^$%%{}()+_|;,-](.*)$') or keys:match('^g[geE0^$mM_jk](.*)$')
+      or keys:match('^[ia][%w"\'`()%[%]{}<>](.*)$') or keys:match('^[fFtT][^\128-\255%c](.*)$')
+      or keys:match('^\128k[lrud](.*)$') -- the arrow keys
+  if rest then
+    return rest
+  end
+  local char -- one character of several bytes
+  char, rest = keys:match('^[fFtT][\194-\244]([\128-\191]+)(.*)$')
+  return char and rest
+end
+
+--- The rest of `keys` behind a search, the pattern typed (`/two<NL>`) or the last one (`n`, `gn`). No control
+--- character in it: `<C-r>=` evaluates an expression.
+local function behind_search(keys)
+  keys = keys:gsub('^[1-9]%d*', '')
+  return keys:match('^[nN](.*)$') or keys:match('^g[nN](.*)$') or keys:match('^[/?][^%c\128]*\n(.*)$')
+end
+
+--- The rest of a Visual command's keys at its `c`, the selection before it: '"ac' for 'viw"ac'.
+local function behind_selection(keys)
+  while keys and not keys:match('^c') and not keys:match('^"') do
+    keys = keys:match('^[oOvV](.*)$') or behind_motion(keys)
+  end
+  return keys
+end
+
+--- `keys` without the <Esc> that ended the insert, if they are a command that only begins an insert, the register
+--- it writes to, and whether it is a change (it deletes text first): '"aciw<Esc>' gives '"aciw', 'a', true. Else
+--- nil. The keys are as typed without mappings.
 local function known_entry(keys)
   local entry = keys:match('^(.*)\27$')
   if not entry then
@@ -38,37 +76,64 @@ local function known_entry(keys)
   end
   -- Not the clipboard's registers, + and *: the hidden buffer's text would be in the clipboard for a moment.
   local register, command = entry:match('^"([%w_%-"])(.*)$')
-  command = (command or entry):gsub('^%d+', '')
-  if command:match('^[iIaAoOsSC]$') or command:match('^g[iI]$') then
-    return entry, register
+  command = command or entry
+  if command:match('^[vV]') then -- not `2v`, an area twice as large as the last one selected
+    local change = behind_selection(command:sub(2)) or ''
+    local named, operator = change:match('^"([%w_%-"])(.*)$')
+    if (operator or change) == 'c' then
+      return entry, named or register, true
+    end
+    return nil
   end
-  local motion = command:match('^c%d*(.+)$')
-  if motion and (motion:match('^[cwWeEbBhljkGHLM0^$%%{}()+_|-]$') or motion:match('^g[geE0^$mM_jk]$')
-      or motion:match('^[ia][%w"\'`()%[%]{}<>]$')
-      or motion:match('^[fFtT][^\128-\255%c]$') or motion:match('^[fFtT][\194-\244][\128-\191]+$')) then
-    return entry, register
+  command = command:gsub('^[1-9]%d*', '')
+  if command:match('^[iIaAoO]$') or command:match('^g[iI]$') then
+    return entry, register, false
+  end
+  if command:match('^[sSC]$') or command == 'cc' then
+    return entry, register, true
+  end
+  local motion = command:match('^c(.+)$')
+  if motion and (behind_motion(motion) == '' or behind_search(motion) == '') then
+    return entry, register, true
   end
   return nil
 end
 
---- Texts to run the command on, until one lets it begin its insert: `ci(` needs a pair of parentheses, `cfx` an `x`
---- behind the cursor, `c10j` ten lines. The cursor goes to the middle.
-local function samples(entry)
-  local char = entry:match('[fFtT]([^\128-\255])$') or entry:match('[fFtT]([\194-\244][\128-\191]+)$') or 'x'
+--- Texts to run the command on, until one lets it begin its insert, each { lines, cursor }: `ci(` needs a pair of
+--- parentheses, `cfx` an `x` behind the cursor, `c10j` ten lines.
+---
+--- `deleted`, for a change: the lines it deleted, with the rest of the last one, `behind`. The surest text, and the
+--- only one a search finds its pattern in; the cursor is at its start, then at its end for a command that goes
+--- back (`cb`, `c?two`). It can lack what the command needs to see around it (the parentheses of `ci(`).
+local function samples(entry, deleted, behind)
+  local tries = {}
+  if deleted then
+    local lines = vim.list_slice(deleted)
+    local at_end = { #lines, #lines[#lines] }
+    lines[#lines] = lines[#lines] .. behind .. ' '
+    tries = { { lines, { 1, 0 } }, { lines, at_end } }
+  end
+  local char = entry:match('[fFtT]([^\128-\255])c?$') or entry:match('[fFtT]([\194-\244][\128-\191]+)c?$') or 'x'
   local wide, tall = ('x '):rep(200), {}
   for i = 1, 41 do
     tall[i] = wide
   end
-  return { { '' }, { char:rep(9) .. ' ' .. char:rep(9) }, { '"x"' }, { "'x'" }, { '`x`' }, { '(x)' }, { '[x]' },
-    { '{x}' }, { '<x>' }, { '<a>x</a>' }, tall }
+  for _, lines in ipairs({ { '' }, { char:rep(9) .. ' ' .. char:rep(9) }, { '"x"' }, { "'x'" }, { '`x`' }, { '(x)' },
+    { '[x]' }, { '{x}' }, { '<x>' }, { '<a>x</a>' }, tall }) do
+    tries[#tries + 1] = { lines, { math.ceil(#lines / 2), math.floor(#lines[1] / 2) } } -- the middle
+  end
+  return tries
 end
 
---- Runs `entry`, `typed`, <Esc> in the hidden buffer, which has the lines `sample`. Mappings and abbreviations do not
+--- Runs `entry`, `typed`, <Esc> in the hidden buffer, which has the text `sample`. Mappings and abbreviations do not
 --- count (`normal!`).
 local function run(sample, entry, typed)
-  vim.api.nvim_buf_set_lines(0, 0, -1, false, sample)
-  vim.api.nvim_win_set_cursor(0, { math.ceil(#sample / 2), math.floor(#sample[1] / 2) })
-  pcall(vim.cmd, { cmd = 'normal', bang = true, args = { entry .. typed .. '\27' } })
+  if vim.fn.mode():match('^[vV]') then
+    vim.cmd('normal! \27') -- a selection whose motion failed is still there
+  end
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, sample[1])
+  vim.api.nvim_win_set_cursor(0, sample[2])
+  pcall(vim.cmd, { cmd = 'normal', bang = true, args = { entry .. typed .. '\27' }, mods = { keeppatterns = true } })
 end
 
 -- Typed in place of the text, to see where it would go; <Cmd> runs in any mode and types nothing.
@@ -76,8 +141,8 @@ local ASK_MODE = vim.keycode("<Cmd>lua package.loaded['neovim4eclipse.dot_repeat
 
 --- Fills the redo buffer: runs `entry` with `typed` where it begins an insert. A command that fails ends there, and
 --- the text after it would run as commands ("dd" typed), so it is tried without the text first.
-local function type_again(entry, typed)
-  for _, sample in ipairs(samples(entry)) do
+local function type_again(entry, typed, tries)
+  for _, sample in ipairs(tries) do
     M.mode = nil
     run(sample, entry, ASK_MODE)
     if M.mode == 'i' then
@@ -89,10 +154,11 @@ local function type_again(entry, typed)
 end
 
 --- Runs `f` in the hidden buffer and leaves no trace of it: the clipboard is not touched (`'clipboard'` "unnamedplus"
---- sends a `c`'s text there), and the registers a `c` writes and the character `;` looks for are put back.
+--- sends a `c`'s text there), and the registers a `c` writes, the character `;` looks for and how the last search
+--- went are put back. (Its pattern and history stay by themselves: `:keeppatterns` in run().)
 local function untraced(register, f)
   local clipboard, registers = vim.o.clipboard, {}
-  local char = vim.fn.getcharsearch()
+  local char, forward, highlighted = vim.fn.getcharsearch(), vim.v.searchforward, vim.v.hlsearch
   local names = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '-' }
   if register and register:match('%a') then
     names[#names + 1] = register:lower() -- "A appends to a
@@ -124,6 +190,7 @@ local function untraced(register, f)
     vim.fn.setreg(name, registers[i])
   end
   vim.fn.setcharsearch(char)
+  vim.v.searchforward, vim.v.hlsearch = forward, highlighted
   vim.o.clipboard = clipboard
   if not ok then
     error(problem, 0)
@@ -138,8 +205,8 @@ local function unheard(f)
     mods = { noautocmd = true, silent = true } }, {})
 end
 
---- `atoms`: the commands that are over since the insert's end, its own first. `after`: the buffer and its
---- `b:changedtick` as the insert's handlers were done.
+--- `atoms`: the commands that are over since the insert's end, its own first. `after`: the buffer, its
+--- `b:changedtick` as the insert's handlers were done, and the line's text `behind` the insert.
 local function record(atoms, typed, after)
   local mode = vim.api.nvim_get_mode()
   if mode.mode ~= 'n' or mode.blocking then
@@ -157,10 +224,13 @@ local function record(atoms, typed, after)
   if insert.atoms and #insert.atoms > 0 then
     insert = insert.atoms[#insert.atoms] -- a mapping's last command
   end
-  local entry, register = known_entry(insert.keys or '')
+  local entry, register, change = known_entry(insert.keys or '')
   if entry then
+    -- What the command deleted is in its register (not with "_).
+    local deleted = change and vim.fn.getreginfo(register or '"').regcontents
+    local tries = samples(entry, deleted and #deleted > 0 and #deleted <= MOST_LINES and deleted, after.behind)
     unheard(function()
-      untraced(register, function() type_again(entry, typed) end)
+      untraced(register, function() type_again(entry, typed, tries) end)
     end)
   end
 end
@@ -170,7 +240,8 @@ end
 --- behind it, all at once.
 function M.expect(typed)
   local atoms, over = {}, false
-  local after = { buf = vim.api.nvim_get_current_buf() }
+  local after = { buf = vim.api.nvim_get_current_buf(),
+    behind = vim.api.nvim_get_current_line():sub(vim.api.nvim_win_get_cursor(0)[2] + 1) }
   local function forget()
     over = true
     vim.api.nvim_clear_autocmds({ group = group })
