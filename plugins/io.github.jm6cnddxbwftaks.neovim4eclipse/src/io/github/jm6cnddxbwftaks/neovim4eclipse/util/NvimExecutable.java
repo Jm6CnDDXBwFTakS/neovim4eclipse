@@ -217,20 +217,33 @@ public final class NvimExecutable {
             "loaded_nvim_dir_plugin");
 
     /**
-     * What {@code --cmd} runs before any config: {@link #GUARD_VARIABLE} set, and
-     * {@link #READERS_OFF}. Example: {@code let g:neovim4eclipse=1 | let g:loaded_netrw=1 | ...}.
+     * The autocommand for the end of an insert, which runs {@code core/lua/setup.lua}'s
+     * {@code neovim4eclipse.insert_ending} once that is installed. Made before any config, since Neovim runs an
+     * event's autocommands in the order they were made: the text Eclipse typed must be in Neovim before the user's own
+     * {@code InsertLeavePre} handlers look at it. In a group, so that an {@code autocmd!} in the config, which clears
+     * those without one, leaves it.
+     *
+     * <p>No double quote in it: a program's arguments lose them on Windows.
+     */
+    public static final String INSERT_END_HOOK = "lua vim.api.nvim_create_autocmd('InsertLeavePre', {"
+            + " group = vim.api.nvim_create_augroup('neovim4eclipse_insert', {}), callback = function()"
+            + " local ending = package.loaded['neovim4eclipse.insert_ending'] if ending then ending() end end })";
+
+    /**
+     * What {@code --cmd} runs before any config: {@link #GUARD_VARIABLE} set, {@link #READERS_OFF}, and
+     * {@link #INSERT_END_HOOK}. Example: {@code let g:neovim4eclipse=1 | let g:loaded_netrw=1 | ... | lua ...}.
      */
     public static String startCommand() {
         StringBuilder command = new StringBuilder("let g:" + GUARD_VARIABLE + "=1");
         for (String variable : READERS_OFF) {
             command.append(" | let g:").append(variable).append("=1");
         }
-        return command.toString();
+        return command.append(" | ").append(INSERT_END_HOOK).toString(); // last: ":lua" takes the rest of the line
     }
 
     /**
      * Builds {@code <nvim> --embed --cmd <startCommand> [extraArgs...]} ({@link #startCommand()}:
-     * {@code let g:neovim4eclipse=1} and the readers turned off). Null/blank extra args are skipped.
+     * {@code let g:neovim4eclipse=1}, the readers turned off, the insert's end). Null/blank extra args are skipped.
      *
      * <h2>Why {@code --cmd}</h2>
      * The user's {@code init.lua} needs a way to skip what does not belong in Eclipse (UI plug-ins,

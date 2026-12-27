@@ -159,7 +159,7 @@ class BufferDeleteEndToEndTest extends EndToEndTestBase {
         try (ExpectedLog log = ExpectedLog.of(SessionProbe.documentBuffers())) {
             // The notice is read, and the editor's close queued for the UI thread, before this
             // returns: Neovim sends it during the wipe, before its answer.
-            SessionProbe.lua(session, "vim.cmd.bwipeout(" + bufnr + ")");
+            SessionProbe.luaWithEventLoopHeld(session, "vim.cmd.bwipeout(" + bufnr + ")");
             EditorAttachManager.getInstance().attach(other, false);
             // The new buffer gets a higher number (Neovim never reuses one), and the show attaches it.
             holdEventLoopUntil("other.txt's buffer to be made anew", () -> session.getAttachedBufnr() > bufnr);

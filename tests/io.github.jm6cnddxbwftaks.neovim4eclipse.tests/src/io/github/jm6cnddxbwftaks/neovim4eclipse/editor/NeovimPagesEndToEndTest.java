@@ -695,6 +695,7 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
 
         SessionProbe.lua(session, "vim.cmd.echomsg(\"'after help'\") return 0");
         page().activate(editor);
+        waitForAttach(editor, "test.txt"); // the attach, queued by the activation, would end a line opened before it
         waitUntil("the editor has the keyboard", TIMEOUT_MS, widget::isFocusControl);
         colon("messages");
         view = pageShowing("after help");

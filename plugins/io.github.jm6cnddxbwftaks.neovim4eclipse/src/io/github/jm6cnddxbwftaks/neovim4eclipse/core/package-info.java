@@ -32,8 +32,8 @@
  *         <li>{@code StateSync}: mode, cursor and whether Eclipse may type; reads them from
  *             Neovim and passes them to the listeners, through its small {@code Neovim} and
  *             {@code Listeners} interfaces;</li>
- *         <li>{@code TypedCaret}: Eclipse's caret in an insert it types, and whether a plug-in that
- *             ended the insert moved the cursor;</li>
+ *         <li>{@code TypedCaret}: Eclipse's caret in an insert it types, which Neovim's cursor follows;</li>
+ *         <li>{@code TypedText}: what Neovim is given of such an insert as a plug-in ends it;</li>
  *         <li>{@code StateSnapshot}: reading the per-key state answer;</li>
  *         <li>{@code SessionEvents}: the mode, buffer change, cursor, selection and IDE action
  *             listeners (the session's {@code add...Listener} methods pass through to it);</li>

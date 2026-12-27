@@ -417,8 +417,47 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     }
 
     /**
+     * What an insert Eclipse typed gives Neovim as it ends without the user's Esc ({@code TypedText}): all the
+     * document's lines, or {@code null} if Neovim lacks nothing, or a push that is on its way or failed must come
+     * first ({@link #pushTypedText} makes it right then). As for a push, from here to {@code written}
+     * Neovim's changes are dropped: they are in these lines, or from before their write. UI thread.
+     */
+    public TypedLines takeTypedText() {
+        if (closed || !pushedOnce || unpushed.isEmpty() || isPushUnsettled()) {
+            return null;
+        }
+        List<String> lines = FinalNewlines.linesToPush(document);
+        changedLines.clear();
+        splitLines.clear();
+        Unsent unsent = takeUnsent();
+        undoSteps.close(); // what a handler of the insert's end changes is a step of its own
+        Object write = new Object();
+        awaitedWrite = write;
+        return new TypedLines(lines, problem -> {
+            if (problem.isEmpty()) {
+                written(write);
+            } else {
+                pushFailed("the text of an insert that ended", unsent, new IllegalStateException(problem));
+            }
+            droppedForWrite = false;
+        });
+    }
+
+    /**
+     * {@link #takeTypedText}'s answer.
+     *
+     * @param written to be told once, on the thread that delivers Neovim's changes and in order with them: {@code ""}
+     *                once Neovim has the lines, or why it could not take them
+     */
+    public record TypedLines(List<String> lines, Consumer<String> written) {
+    }
+
+    /**
      * Neovim ended an insert Eclipse typed, by itself (a plug-in's {@code stopinsert}), so no Esc handed
-     * the typed text over: queues a push of it, which finds nothing to do if Neovim has the text. Called
+     * the typed text over. Neovim asks for it there ({@link #takeTypedText}), and this finds nothing to do then. It is
+     * for the ends where Neovim did not ask or could not write: its {@code InsertLeavePre} event was
+     * ignored ({@code 'eventignore'}), or a plug-in opened a prompt in the middle of the insert, which gets
+     * the keys. Queues a push of the text. Called
      * as the end is reported, so that the push stands before the keys typed on that text. Not left to
      * {@link #documentLineOf}, which asks for a push when Neovim's cursor is reported on a line typed in:
      * Neovim reports only a cursor that moved. Example: "AB", Enter, {@code stopinsert}: the cursor is in
@@ -435,8 +474,11 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     public void pushTypedText(Consumer<Runnable> runner, Runnable done) {
         session.runAsync("push the text of an insert Neovim ended", () -> {
             try {
-                if (!Boolean.TRUE.equals(onUi(this::neovimHasEclipsesEdits))) { // null: closed meanwhile (pushAsClosed)
-                    session.awaitInsertLeaveHandlers();
+                if (hasTypedText()) {
+                    return;
+                }
+                session.awaitInsertLeaveHandlers();
+                if (!hasTypedText()) { // Neovim asked for it meanwhile
                     localPushPending.set(false); // this one reads the document now
                     if (closed) {
                         pushAsClosed();
@@ -448,6 +490,11 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 done.run();
             }
         });
+    }
+
+    /** Whether Neovim has what Eclipse typed; {@code false} also if this closed meanwhile ({@link #pushAsClosed}). */
+    private boolean hasTypedText() {
+        return Boolean.TRUE.equals(onUi(this::neovimHasEclipsesEdits));
     }
 
     /** Runs the push {@link #queueLocalPush} queued, unless {@link #pushCopies} was first. Input thread. */
@@ -764,8 +811,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         return true;
     }
 
-    /** The last push failed ({@link #pushFailed}). Input thread. */
-    private boolean failedBefore;
+    /** The last push failed ({@link #pushFailed}). */
+    private volatile boolean failedBefore;
     /** A push of the whole document succeeded: Neovim's lines are the document's, but for what is recorded. */
     private volatile boolean pushedOnce;
 

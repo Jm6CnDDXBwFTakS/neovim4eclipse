@@ -707,10 +707,16 @@ each have their own (`folds/init.lua` lists them). Two uses:
   apart. Setup also makes Eclipse
   Neovim's clipboard provider (`g:clipboard`, see `:help clipboard`), whose functions are Lua
   closures that notify or ask Eclipse.
+- **A question instead of a notification**: `vim.rpcnotify` tells Eclipse something and goes on;
+  `vim.rpcrequest` waits for an answer, and Neovim does nothing else meanwhile. That makes it right where what
+  comes next depends on the answer. When a plug-in ends an insert Eclipse types, the user's `InsertLeave` handlers
+  must find the typed text, so `core/lua/insert_end.lua` asks for it in `InsertLeavePre` and writes it before it
+  returns. The price is that Eclipse must always answer, and soon: the handler
+  (`NotificationBridge.onTypedText`) never throws, and the UI thread, which it needs, never waits for Neovim.
 - **Extmarks as a memory of a place**: to find out later whether something moved the cursor, a line number is
   no help, since a line put in above changes it. An extmark (`nvim_buf_set_extmark`) stays on its
   character through every edit. `core/lua/typed_caret.lua` puts one where Eclipse's caret is in an insert, and
-  a cursor that is elsewhere when a plug-in ends the insert was moved by the plug-in.
+  a cursor that is elsewhere as a plug-in ends the insert was moved by the plug-in.
 - **Snapshots**: `STATE_SNAPSHOT` returns cursor, visual selection, mode, recording register and
   the current window's status line in one round trip, instead of many separate requests per key. (Messages and the pending
   command are not in it: they arrive as UI events, see 2.4.)

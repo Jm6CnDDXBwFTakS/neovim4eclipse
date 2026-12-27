@@ -28,6 +28,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.Mode;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.RpcChannel;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BlockSelection;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
@@ -2092,6 +2093,41 @@ class NeovimSessionIntegrationTest {
             keys(s, "g", "g", "0", "@", "q");
             assertEquals("n", s.getMode(), "the macro's jk ends its insert too");
             assertEquals(List.of("yxaa", "xbb", "ycc"), s.getBufferLines(), "the macro recorded iyjk, as typed");
+        }
+    }
+
+    /**
+     * Neovim asks for the typed text as an insert ends, before the user's own handlers run, those of {@code init.lua}
+     * included ({@link NvimExecutable#INSERT_END_HOOK}), and takes it for the attached editor's window only.
+     */
+    @Test
+    void theTypedTextIsThereBeforeTheHandlersOfInitLua() throws Exception {
+        String handler = "lua vim.api.nvim_create_autocmd('InsertLeavePre', { callback = function() "
+                + "vim.g.seen = vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] end })";
+        try (NeovimSession s = start(List.of("--clean", "--cmd", handler))) {
+            s.setBufferLines(List.of("alpha", "beta"));
+            List<String> written = new CopyOnWriteArrayList<>();
+            keys(s, "i");
+            waitFor(s::isTypingMode, "the insert");
+            NeovimBarrier.pass(s);
+            s.setTypedTextSource(() -> new TypedText(List.of("ABalpha", "beta"), new CursorPos(1, 2), written::add));
+            s.lua("vim.schedule(function() vim.cmd.stopinsert() end)");
+            waitFor(() -> !s.isTypingMode(), "the end of the insert");
+            NeovimBarrier.pass(s);
+            assertEquals("ABalpha", s.lua("return vim.g.seen"));
+            assertEquals(List.of("ABalpha", "beta"), s.getBufferLines());
+            assertEquals(List.of(""), written);
+
+            s.lua("vim.api.nvim_open_win(vim.api.nvim_create_buf(true, false), true, "
+                    + "{ relative = 'editor', row = 1, col = 1, width = 20, height = 3 })"); // a plug-in's prompt
+            keys(s, "i");
+            waitFor(s::isTypingMode, "the insert");
+            NeovimBarrier.pass(s);
+            s.lua("vim.schedule(function() vim.cmd.stopinsert() end)");
+            waitFor(() -> !s.isTypingMode(), "the end of the insert");
+            NeovimBarrier.pass(s);
+            assertEquals("", s.lua("return vim.api.nvim_get_current_line()"));
+            assertEquals(1, written.size());
         }
     }
 

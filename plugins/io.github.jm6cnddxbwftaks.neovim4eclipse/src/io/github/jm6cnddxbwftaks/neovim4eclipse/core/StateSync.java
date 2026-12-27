@@ -124,10 +124,6 @@ final class StateSync {
      * and the key goes to Neovim meanwhile ({@code KeyRouter}).
      */
     private long typingGeneration;
-    /** The {@link #typingGeneration} the newest insert began with (a pause starts another). Guarded by {@code this}. */
-    private long insertBegan;
-    /** The same of the insert that ended last ({@link #endedInsert}). Guarded by {@code this}. */
-    private long endedInsertBegan;
     /** How many mode reports Neovim has sent ({@link #dispatchMode}). Guarded by {@code this}. */
     private long modeReports;
     /**
@@ -228,11 +224,6 @@ final class StateSync {
         boolean typing = VimModes.isTyping(newMode);
         if (typing != VimModes.isTyping(mode)) {
             typingGeneration++;
-            if (typing) {
-                insertBegan = typingGeneration;
-            } else {
-                endedInsertBegan = insertBegan;
-            }
         }
         mode = newMode;
     }
@@ -270,14 +261,6 @@ final class StateSync {
     /** The current {@link #typingGeneration}: what a full sync remembers when it is read. */
     synchronized long typingGeneration() {
         return typingGeneration;
-    }
-
-    /**
-     * The {@link #typingGeneration} the insert that ended last began with: a generation before it is of an
-     * earlier insert. To be read as the end is reported, since a plug-in may begin and end another at once.
-     */
-    synchronized long endedInsert() {
-        return endedInsertBegan;
     }
 
     /** Whether Neovim is waiting for the argument character of a command ({@code f}, {@code @}, ...). */

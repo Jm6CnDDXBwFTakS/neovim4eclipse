@@ -9,7 +9,8 @@
 -- - `showmode=false`: Eclipse shows the mode in its own status line.
 -- - Autocmds emit `eclipse_mode` (the mode, and whether the current window is a plug-in's focused
 --   floating window: LuaScripts.WINDOWS' `focused_float`), `eclipse_insert_ending` (an insert is about
---   to end; the same second value), `eclipse_cursor` (with the buffer
+--   to end; the same second value; `eclipse_typed_text` instead where Eclipse may have typed it:
+--   core/lua/insert_end.lua), `eclipse_cursor` (with the buffer
 --   number, the window's top line, `line('w0')`, the window id, and its leftcol), `eclipse_buf_enter` (the
 --   buffer and the window id: with a window per editor, docs/design/WINDOWS.md, the window tells
 --   two editors on one file apart; whether the move is in the jump history; and the file of a
@@ -103,7 +104,13 @@ vim.opt.showmode = false
 -- Neovim has the keys of that one, and n would end it for Ctrl-O too, before its niI is known.
 -- SafeState sets the count right where an event was missed ('eventignore', :noautocmd). Terminal
 -- mode has no SafeState, and no `:normal` passes through it: it is reported, and ends the count.
+--
+-- An insert in which Neovim has waited for a key (`waited`, set by SafeState) may be one Eclipse types: its end
+-- goes to core/lua/insert_end.lua, which tells of it and asks for the typed text at once. Eclipse begins to type
+-- only once Neovim is at rest in the insert, so a macro's inserts and a `:normal`'s, which never wait, need no
+-- question: ten thousand of them would wait for ten thousand answers.
 local open_inserts = 0
+local waited = false
 
 local function in_focused_float()
   local windows = package.loaded['neovim4eclipse.windows']
@@ -120,16 +127,31 @@ local function is_typing(mode)
 end
 
 vim.api.nvim_create_autocmd('InsertEnter', {
-  callback = function() open_inserts = open_inserts + 1 end
-})
-vim.api.nvim_create_autocmd('InsertLeavePre', {
   callback = function()
-    open_inserts = open_inserts - 1
-    if open_inserts <= 0 then
-      vim.rpcnotify(0, 'eclipse_insert_ending', in_focused_float())
+    open_inserts = open_inserts + 1
+    if open_inserts == 1 then
+      waited = false
+      local caret = package.loaded['neovim4eclipse.typed_caret']
+      if caret then
+        caret.forget() -- the mark is of an earlier insert
+      end
     end
   end
 })
+-- Run at InsertLeavePre by an autocommand made before the user's init.lua (util/NvimExecutable.INSERT_END_HOOK):
+-- autocommands run in the order they were made, and the typed text must be there for the user's handlers too.
+package.loaded['neovim4eclipse.insert_ending'] = function()
+  open_inserts = open_inserts - 1
+  if open_inserts > 0 then
+    return
+  end
+  local insert_end = package.loaded['neovim4eclipse.insert_end']
+  if waited and insert_end then
+    insert_end.hand_over(in_focused_float())
+  else
+    vim.rpcnotify(0, 'eclipse_insert_ending', in_focused_float())
+  end
+end
 vim.api.nvim_create_autocmd('ModeChanged', {
   callback = function()
     local mode = vim.api.nvim_get_mode().mode
@@ -139,6 +161,15 @@ vim.api.nvim_create_autocmd('ModeChanged', {
     local passes_by = open_inserts > 1 or (open_inserts == 1 and not is_typing(mode))
     if not passes_by then
       report_mode(mode)
+    elseif not is_typing(mode) then
+      -- A prompt a timer opens in the insert (`input()`, a hit-enter prompt) does not pass by: it is there until
+      -- it is answered, and the keys are for it. A `:normal` is over by the time this runs.
+      vim.schedule(function()
+        local now = vim.api.nvim_get_mode().mode
+        if now:match('^[cr]') then
+          report_mode(now)
+        end
+      end)
     end
   end
 })
@@ -146,6 +177,7 @@ vim.api.nvim_create_autocmd('SafeState', {
   callback = function()
     local mode = vim.api.nvim_get_mode().mode
     open_inserts = is_typing(mode) and 1 or 0
+    waited = waited or is_typing(mode)
     report_mode(mode)
   end
 })

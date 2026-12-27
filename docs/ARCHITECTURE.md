@@ -1731,24 +1731,35 @@ Neovim fires no `ModeChanged` for it. Keys sent before Neovim even reports inser
 simply reach Neovim in order and are inserted there. (People rarely type that fast; `EditorEndToEndTest`
 does.)
 
-When a plug-in ends the insert (`stopinsert`), no Esc hands the typed text over: the editor queues a push
-as it hears of the end, before the keys that follow (`BufferSynchronizer.pushTypedText`). Three rules:
+When a plug-in ends the insert (`stopinsert`, a fed `<Esc>`), no Esc hands the typed text over, so Neovim asks for
+it. `InsertLeavePre` is the first event of an insert's end; an autocommand on it sends the request
+`eclipse_typed_text` (`core/lua/insert_end.lua`) and waits for the answer: the document's lines and the caret
+(`core/TypedText`). Neovim writes them and only then goes on. So everything after it, the user's `InsertLeave` handlers,
+the plug-in's next command, `u`, works on the text the user sees, as in a Neovim that typed it itself. The rules:
 
-- **The plug-in's handlers run first.** The push waits for `SafeState`, so an edit an `InsertLeave` handler
-  makes is in the document before Eclipse's text is written over Neovim's. Not for a prompt; 2 s at most for a
-  handler that waits for a key, and as long as any request (`Rpc.TIMEOUT_SEC`) while keys it fed are not all taken.
-- **The cursor goes to Eclipse's caret, unless the plug-in moved it.** `core/lua/typed_caret.lua` keeps a
-  mark where Eclipse's caret was last placed, and compares the cursor with it. After `<Esc>o` the cursor is on
-  the new line and stays there; a line put in above moves cursor and mark alike, which is no move.
-- **On the line typed on, only if it is still the caret's line.** After "AB", Enter, Neovim takes the line below
-  for the one typed on, since it lacks the line break: a plug-in's `<Esc>A` goes to the end of a wrong line, and
-  the cursor belongs at the caret.
+- **Before any handler.** The autocommand is made by `--cmd`, before `init.lua` is read
+  (`NvimExecutable.INSERT_END_HOOK`), since Neovim runs an event's autocommands in the order they were made.
+- **Only for an insert Eclipse may have typed**: one in which Neovim has waited for a key. A macro's inserts never
+  do, and ten thousand of them must not wait for ten thousand answers. Their end is a notification,
+  `eclipse_insert_ending`.
+- **Never at the user's own Esc.** That Esc hands the text over itself, and Neovim's question is answered at once,
+  without the UI thread (`NeovimEditorController.takeTypedText`).
+- **One step on the UI thread.** The text is read, and Eclipse stops typing, in the same `syncExec`: a letter
+  typed after it goes to Neovim, behind the end. Neovim waits for Eclipse here, never the other way round.
+- **The cursor goes to Eclipse's caret, unless the plug-in moved it right before the end.**
+  `core/lua/typed_caret.lua` keeps a mark where Eclipse's caret was last placed, and compares the cursor with it. A
+  line put in above moves cursor and mark alike, which is no move.
+- **Text is never lost.** If Neovim cannot write the text, or did not ask (`'eventignore'`), the editor pushes it as
+  it hears of the end, before the keys that follow (`BufferSynchronizer.pushTypedText`). That push waits for
+  `SafeState`, so what a handler changed is in the document first; 2 s at most for a handler that waits for a key,
+  and as long as any request (`Rpc.TIMEOUT_SEC`) while keys it fed are not all taken.
 
-Known limits: a change the plug-in makes to the very line being typed on is lost, as Eclipse's text for that
-line replaces it, and with it all of a change that covers other lines too (a formatter that writes the whole
-buffer anew; the cursor then goes to the caret). An insert begun one character to the left (`<Esc>i`) goes on at the caret, as after `<Esc>a`.
-And a plug-in that begins the next insert elsewhere within milliseconds of the insert's first letters, before
-Neovim has heard of any caret in it, finds the caret put back to where the user types.
+A prompt a plug-in opens in the middle of an insert (`input()` from a timer) ends no insert, but gets the keys:
+`setup.lua` looks at such a mode again a moment later, when a `:normal!` is over and a prompt is not.
+
+Known limit: code that moves the cursor before the insert has ended meets Neovim's text from before the insert. After
+"AB", Enter, Neovim lacks the line break, so `nvim_win_set_cursor(0, { 3, 0 })` right before a `stopinsert` goes to
+the line that is line 4 by then. (After the `stopinsert`, in a `vim.schedule`, line 3 is line 3.)
 
 ## Dot-repeat of text typed in insert mode
 
@@ -2301,7 +2312,8 @@ reason is gone.
 | Typed `:` commands and searches, `:normal!` | `core/CommandRunner` (Neovim seen through `CommandRunner.Neovim`) | `CommandRunnerTest` (fake: order of calls, timeout) |
 | Whether a change of Neovim's goes to the attached editor or to its document, also as the editor lets go | `core/ChangeRoute` | `ChangeRouteTest` |
 | A macro's line events, held back until Neovim answers with the lines, and which lines they changed | `core/HeldPlaybacks`, `core/HeldChanges` | `HeldPlaybacksTest`, `HeldChangesTest` |
-| Eclipse's caret in an insert it types; whether a plug-in that ended the insert moved the cursor | `core/TypedCaret` (Neovim seen through `TypedCaret.Neovim`), `core/lua/typed_caret.lua` | `TypedCaretTest`, `typed_caret_spec.lua`, `CaretSyncTest`, `EditorEndToEndTest` |
+| Eclipse's caret in an insert it types; whether a plug-in that ends the insert moved the cursor | `core/TypedCaret` (Neovim seen through `TypedCaret.Neovim`), `core/lua/typed_caret.lua` | `TypedCaretTest`, `typed_caret_spec.lua`, `EditorEndToEndTest` |
+| The typed text, given to Neovim as a plug-in ends an insert | `core/TypedText`, `core/lua/insert_end.lua`, `sync/BufferSynchronizer.takeTypedText` | `insert_end_spec.lua`, `setup_spec.lua`, `BufferSynchronizerTest`, `NeovimSessionIntegrationTest`, `EditorEndToEndTest` |
 | Mode, cursor and typing state; reading it from Neovim and publishing it | `core/StateSync` (Neovim seen through `StateSync.Neovim`, listeners through `StateSync.Listeners`) | `StateSyncTest` (fake: blocked gate, unattached buffer, visual selection, when Eclipse may type, suppressed events) |
 | Session listeners (mode, buffer change, cursor, selection, IDE action) | `core/SessionEvents` (on `core/ListenerList`) | `SessionEventsTest`, `ListenerListTest` |
 | Session facade | `core/NeovimSession` | `NeovimSessionIntegrationTest` (needs nvim) |

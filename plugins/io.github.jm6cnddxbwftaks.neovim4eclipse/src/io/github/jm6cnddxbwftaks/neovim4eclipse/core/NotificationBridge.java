@@ -43,7 +43,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
  * it is used only where Neovim needs a value back: {@code eclipse_clipboard_paste}, asked when
  * Neovim pastes from the system clipboard, and {@code eclipse_write}, asked when Neovim writes a
  * document buffer (Neovim must know whether the save worked), and {@code eclipse_attached_window},
- * asked once as Neovim's start ends (where the keys typed meanwhile go). The return value of
+ * asked once as Neovim's start ends (where the keys typed meanwhile go), and {@code eclipse_typed_text},
+ * asked as an insert ends for the text Eclipse typed in it. The return value of
  * {@link #request} is the answer.
  */
 final class NotificationBridge implements Incoming {
@@ -66,11 +67,24 @@ final class NotificationBridge implements Incoming {
         /**
          * An insert is about to end: before its {@code InsertLeave} handlers run, which may ask for
          * something, and also where Neovim fires no {@code ModeChanged} for the end
-         * ({@code core/lua/setup.lua}). The mode that follows comes as {@link #onMode}.
+         * ({@code core/lua/setup.lua}). The mode that follows comes as {@link #onMode}. Told so only where
+         * Eclipse cannot have typed the insert; else {@link #onTypedText} tells of the end.
          *
          * @param inFocusedFloat as in {@link #onMode}
          */
         void onInsertEnding(boolean inFocusedFloat);
+
+        /**
+         * An insert is about to end, as for {@link #onInsertEnding}, and Neovim waits for the text Eclipse
+         * typed in it ({@code core/lua/insert_end.lua}). Answered on the reader thread.
+         *
+         * @param winid the window Neovim is in, @param bufnr its buffer
+         * @return {@link TypedText#toRpc()}, or {@code null} if Neovim has the text
+         */
+        List<Object> onTypedText(int winid, int bufnr, boolean inFocusedFloat);
+
+        /** Neovim has written the text {@link #onTypedText} gave, or not: {@code problem} says why, {@code ""} if it has. */
+        void onTypedTextWritten(String problem);
 
         /**
          * @param line1 1-based line; @param col0 0-based UTF-8 byte column (Neovim's convention)
@@ -363,6 +377,7 @@ final class NotificationBridge implements Incoming {
         switch (method) {
             case "eclipse_mode" -> onMode(args);
             case "eclipse_insert_ending" -> sink.onInsertEnding(!args.isEmpty() && Boolean.TRUE.equals(args.get(0)));
+            case "eclipse_typed_text_written" -> sink.onTypedTextWritten(problem(args));
             case "eclipse_cursor" -> onCursor(args);
             case "eclipse_buf_enter" -> onBufEnter(args);
             case "eclipse_buffer_closed" -> onBufferClosed(args);
@@ -703,6 +718,7 @@ final class NotificationBridge implements Incoming {
             case "eclipse_clipboard_paste" -> onClipboardPaste(args);
             case "eclipse_write" -> onWrite(args);
             case "eclipse_attached_window" -> sink.attachedWindow();
+            case "eclipse_typed_text" -> onTypedText(args);
             default -> throw new UnsupportedOperationException("Unknown request: " + method);
         };
     }
@@ -742,6 +758,30 @@ final class NotificationBridge implements Incoming {
             LOG.log(Level.WARNING, "Saving buffer " + buf + " for Neovim failed", e);
             return DocumentWrite.Result.failed("Eclipse could not save the file: " + e.getMessage()).toRpc();
         }
+    }
+
+    /**
+     * Payload: {@code [window, buffer, inFocusedFloat]}. Never throws, for the same reason as
+     * {@link #onClipboardPaste}; without an answer Neovim's insert ends without the text, which then follows as
+     * Eclipse's push.
+     */
+    private Object onTypedText(List<?> args) {
+        Integer win = args.isEmpty() ? null : toInt(args.get(0));
+        Integer buf = args.size() < 2 ? null : toInt(args.get(1));
+        try {
+            return sink.onTypedText(win == null ? EditorWindow.UNKNOWN : win, buf == null ? UNKNOWN_BUFFER : buf,
+                    args.size() > 2 && Boolean.TRUE.equals(args.get(2)));
+        } catch (RuntimeException e) {
+            LOG.log(Level.WARNING, "The text of an insert was not given to Neovim as it ended", e);
+            return null;
+        }
+    }
+
+    /** Payload: {@code [ok, problem]}. */
+    private static String problem(List<?> args) {
+        boolean ok = !args.isEmpty() && Boolean.TRUE.equals(args.get(0));
+        String problem = args.size() > 1 ? String.valueOf(args.get(1)) : "";
+        return ok ? "" : problem.isEmpty() ? "no reason given" : problem;
     }
 
     /** Payload: {@code [name, count]}, or {@code [name, count, step]} for Back and Forward (see {@link IdeAction}). */

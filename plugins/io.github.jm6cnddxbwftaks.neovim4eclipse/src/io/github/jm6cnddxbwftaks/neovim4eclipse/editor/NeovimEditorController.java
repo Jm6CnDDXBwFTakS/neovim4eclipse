@@ -43,6 +43,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.KeyRouter;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SearchPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.TypedText;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.VisualSelection;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ViewportPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.BufferSynchronizer;
@@ -404,6 +405,8 @@ public final class NeovimEditorController implements AutoCloseable {
             }
         });
 
+        session.setTypedTextSource(this::takeTypedText);
+
         session.focus(focusTarget);
         styledText.addListener(SWT.Paint, themeFollower);
         followTheme();
@@ -667,6 +670,37 @@ public final class NeovimEditorController implements AutoCloseable {
     /** Whether Eclipse types in insert mode now (Neovim gets the text at Esc). */
     private boolean eclipseTyping() {
         return session.isEclipseTypingReady() && !session.isNeovimDrivenInsert();
+    }
+
+    /**
+     * {@link TypedText.Source}: an insert ends in Neovim, which waits for the text Eclipse typed in it. Not at the
+     * user's own Esc or {@code Ctrl} key ({@code isLeavingInsertMode}), which hands the text over itself: asked
+     * first, so that an Esc does not wait for the UI thread, and again there, where the key is routed.
+     */
+    private TypedText takeTypedText() {
+        if (!isTypedByEclipse()) {
+            return null;
+        }
+        TypedText[] taken = new TypedText[1];
+        SwtUiExecutor.INSTANCE.syncExec(() -> {
+            if (!isTypedByEclipse() || styledText.isDisposed()) {
+                return;
+            }
+            BufferSynchronizer.TypedLines typed = synchronizer.takeTypedText();
+            if (typed != null) {
+                // In this order: Neovim's cursor reports are followed again once Eclipse types no more.
+                caretSync.holdNeovimCursor();
+                session.stopEclipseTyping();
+                taken[0] = new TypedText(typed.lines(), caretSync.caretForNeovim(), typed.written());
+            }
+        });
+        return taken[0];
+    }
+
+    /** Whether Eclipse types an insert in this editor now, which no key of the user's is ending. */
+    private boolean isTypedByEclipse() {
+        return !closed && neovimModeActive && eclipseTyping() && !session.isLeavingInsertMode()
+                && !session.isOtherDocumentAttached(buffer);
     }
 
     /** {@link ViewportFollower}'s way to the session, for this editor's buffer. */
@@ -1522,11 +1556,15 @@ public final class NeovimEditorController implements AutoCloseable {
             if (!typing) {
                 if (!session.isLeavingInsertMode()) { // an Esc of the user's hands the text over itself
                     caretSync.holdNeovimCursor();
-                    long ended = session.endedInsert(); // now: the plug-in may type an insert of its own next
                     synchronizer.pushTypedText(push -> {
-                        caretSync.pushTypedText(push, ended);
+                        caretSync.pushThenPlaceCursor(push);
                         endCompletionAfterPush();
-                    }, () -> caretSync.releaseNeovimCursor(VimModes.isVisual(session.getMode())));
+                    }, () -> {
+                        // Neovim reports only a cursor that moved since its last report, which was dropped if it
+                        // came while Eclipse typed: "AB" typed fast, and the last one says column 1 as well.
+                        session.syncModeAndCursorFromNeovim();
+                        caretSync.releaseNeovimCursor(VimModes.isVisual(session.getMode()));
+                    });
                 }
                 resendSkippedSearch(); // the insert ended: Neovim has Eclipse's typing now
             }
@@ -1607,6 +1645,7 @@ public final class NeovimEditorController implements AutoCloseable {
             session.removeSearchListener(searchListener);
             session.removeHighlightsListener(highlightsListener);
             session.setLeaveInsertView(null); // the next editor's attach sets its own
+            session.setTypedTextSource(null);
         } catch (Exception e) {
             LOG.log(Level.FINE, "remove listeners", e);
         }

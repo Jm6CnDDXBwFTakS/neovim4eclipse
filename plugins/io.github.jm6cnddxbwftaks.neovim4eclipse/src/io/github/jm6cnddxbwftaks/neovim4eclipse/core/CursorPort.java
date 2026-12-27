@@ -35,28 +35,4 @@ public interface CursorPort {
     default void followSelectionAsync(EclipseSelection selection) {
         setCursorAsync(selection.first().line1Based(), selection.first().col0Based());
     }
-
-    /**
-     * Whether a plug-in moved Neovim's cursor as it ended the insert Eclipse typed, so that it is no
-     * longer where Eclipse's caret was last placed. Example: {@code <Esc>o} from a mapping's Lua
-     * function: the cursor is on the new line. Asked before the typed text goes to Neovim.
-     * Blocking RPC: call on the session's input thread only. False if Neovim does not answer.
-     *
-     * @param endedInsert which insert: {@link NeovimSession#endedInsert} as its end was reported
-     */
-    default boolean hasNeovimMovedCursor(long endedInsert) {
-        return false;
-    }
-
-    /**
-     * Leaves Neovim's cursor where {@link #hasNeovimMovedCursor} found it, now that Neovim has the typed text,
-     * and reports it as after a key, so that the caret goes there. Blocking RPC: call on the session's
-     * input thread only.
-     *
-     * @param caretLine1Based the line of Eclipse's caret
-     * @return whether it was left there; {@code false}: it belongs at the caret, and nothing was done
-     */
-    default boolean keepNeovimCursor(int caretLine1Based) {
-        return false;
-    }
 }

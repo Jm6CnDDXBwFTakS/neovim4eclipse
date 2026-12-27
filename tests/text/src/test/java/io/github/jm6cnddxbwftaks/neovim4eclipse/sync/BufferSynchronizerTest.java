@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -258,6 +259,53 @@ class BufferSynchronizerTest {
         assertEquals(before + 1, neovim.pushed.size());
         assertEquals("typed alpha", neovim.pushed.get(before).get(0));
         assertEquals(3, done[0]);
+    }
+
+    /**
+     * Neovim asks for the typed text as the insert ends ({@code TypedText}): all lines, once. A change of Neovim's from
+     * before it wrote them is in them; one of the handlers after it is applied. The push queued behind then
+     * has nothing to do.
+     */
+    @Test
+    void neovimTakesTheTypedTextAsTheInsertEnds() throws Exception {
+        startComparedWhole("alpha\nbeta\n");
+        sync.pushLocalChanges(() -> false, null);
+        int before = neovim.pushed.size();
+        assertNull(sync.takeTypedText(), "nothing was typed");
+        document.replace(0, 0, "typed ");
+        BufferSynchronizer.TypedLines typed = sync.takeTypedText();
+        assertEquals(List.of("typed alpha", "beta"), typed.lines());
+        assertNull(sync.takeTypedText(), "it is on its way");
+        assertFalse(sync.neovimHasEclipsesEdits());
+        neovim.listeners.forEach(each -> each.accept(new BufferChange(0, 1, List.of("ALPHA"))));
+        typed.written().accept("");
+        assertTrue(sync.neovimHasEclipsesEdits());
+        neovim.listeners.forEach(each -> each.accept(new BufferChange(1, 2, List.of("BETA"))));
+        assertEquals("typed alpha\nBETA\n", document.get());
+        neovim.insertLeaveHandlers = () -> fail("nothing to wait for: Neovim has the text");
+        sync.pushTypedText(Runnable::run, () -> { });
+        neovim.runQueued();
+        assertEquals(before, neovim.pushed.size());
+    }
+
+    /** Neovim could not write the typed text: the push behind the insert's end brings it, with what was typed since. */
+    @Test
+    void typedTextNeovimCouldNotWriteIsPushed() throws Exception {
+        startComparedWhole("alpha\nbeta\n");
+        sync.pushLocalChanges(() -> false, null);
+        int before = neovim.pushed.size();
+        document.replace(0, 0, "typed ");
+        BufferSynchronizer.TypedLines typed = sync.takeTypedText();
+        document.replace(0, 0, "2 ");
+        try (ExpectedLog log = ExpectedLog.of(BufferSynchronizer.class)) {
+            typed.written().accept("on_lines failed");
+            log.assertLogged(Level.SEVERE, "Failed to push the text of an insert that ended");
+        }
+        assertNull(sync.takeTypedText(), "the push writes everything");
+        sync.pushTypedText(Runnable::run, () -> { });
+        neovim.runQueued();
+        assertEquals(List.of("2 typed alpha", "beta"), neovim.pushed.get(before));
+        assertTrue(sync.neovimHasEclipsesEdits());
     }
 
     /** What a plug-in's {@code InsertLeave} handler changes is in the document before the push reads it. */

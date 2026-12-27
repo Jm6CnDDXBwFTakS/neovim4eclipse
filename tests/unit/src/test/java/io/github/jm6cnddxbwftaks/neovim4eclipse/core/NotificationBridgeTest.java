@@ -4,6 +4,8 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -44,6 +46,14 @@ class NotificationBridgeTest {
     void setUp() {
         bridge = new NotificationBridge(new NotificationBridge.Sink() {
             @Override public void onMode(String mode, boolean inFocusedFloat) { events.add("mode:" + mode + (inFocusedFloat ? " in a float" : "")); }
+            @Override public List<Object> onTypedText(int winid, int bufnr, boolean inFocusedFloat) {
+                events.add("typed text of " + winid + "/" + bufnr + (inFocusedFloat ? " in a float" : ""));
+                if (bufnr == 13) {
+                    throw new IllegalStateException("no text");
+                }
+                return List.of(List.of("ABalpha"), 1, 2);
+            }
+            @Override public void onTypedTextWritten(String problem) { events.add("written:" + problem); }
             @Override public void onInsertEnding(boolean inFocusedFloat) { events.add("insert ending" + (inFocusedFloat ? " in a float" : "")); }
             @Override public void onCursor(int line1, int col0, int bufnr, int winid) {
                 events.add("cursor:" + line1 + ":" + col0 + (bufnr == NotificationBridge.UNKNOWN_BUFFER ? "" : "@" + bufnr)
@@ -478,6 +488,20 @@ class NotificationBridgeTest {
         notify("eclipse_mode", "i", true);
         notify("eclipse_mode", "n", false);
         assertEquals(List.of("mode:i in a float", "mode:n"), events);
+    }
+
+    /** Neovim waits for the answer in the middle of ending the insert: an error would show there as a stack trace. */
+    @Test
+    void theTypedTextIsAnsweredAndNeverThrows() {
+        assertEquals(List.of(List.of("ABalpha"), 1, 2), bridge.request("eclipse_typed_text", List.of(1000, 5, true)));
+        assertNull(bridge.request("eclipse_typed_text", List.of(1000, 13, false)));
+        assertNotNull(bridge.request("eclipse_typed_text", List.of()));
+        notify("eclipse_typed_text_written", true, "");
+        notify("eclipse_typed_text_written", false, "E21");
+        notify("eclipse_typed_text_written");
+        assertEquals(List.of("typed text of 1000/5 in a float", "typed text of 1000/13",
+                "typed text of " + EditorWindow.UNKNOWN + "/" + NotificationBridge.UNKNOWN_BUFFER,
+                "written:", "written:E21", "written:no reason given"), events);
     }
 
     @Test

@@ -221,9 +221,16 @@ function t.run(name, ...)
   return assert(load(code, '=LuaScripts.' .. name))(...)
 end
 
+--- The text of LuaScripts' script `name`, for a script that takes another as its argument.
+function t.script(name)
+  return assert(generated.scripts[name], name)
+end
+
 --- Runs SETUP with the test channel, as the session does first (g:neovim4eclipse_channel included),
---- then IDE_KEYS with core/IdeKeys's table (gd, K, the gr* keys), as the session does next.
+--- then IDE_KEYS with core/IdeKeys's table (gd, K, the gr* keys), as the session does next. Before them the
+--- autocommand for an insert's end, which --cmd makes in the plug-in's Neovim (util/NvimExecutable).
 function t.setup()
+  vim.cmd(generated.insert_end_hook)
   local result = t.run('SETUP', tostring(t.channel))
   t.run('IDE_KEYS', unpack(generated.ide_keys))
   return result

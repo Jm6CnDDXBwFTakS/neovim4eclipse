@@ -4,9 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,25 +19,10 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.Mode;
  */
 class TypedCaretTest {
 
-    /** Records the calls; says that a plug-in moved the cursor. */
     private final List<String> calls = new ArrayList<>();
-    private final TypedCaret.Neovim nvim = new TypedCaret.Neovim() {
-        @Override
-        public CursorPos place(int line1Based, int col0Based, boolean again, boolean ended) {
-            calls.add(line1Based + ":" + col0Based + (again ? " again" : "") + (ended ? " ended" : ""));
-            return new CursorPos(line1Based, col0Based);
-        }
-
-        @Override
-        public boolean moved() {
-            calls.add("moved?");
-            return true;
-        }
-
-        @Override
-        public boolean keep(int caretLine1Based) {
-            return true;
-        }
+    private final TypedCaret.Neovim nvim = (line1Based, col0Based) -> {
+        calls.add(line1Based + ":" + col0Based);
+        return new CursorPos(line1Based, col0Based);
     };
     private final StateSync state = new StateSync(new StateSync.Neovim() {
         @Override
@@ -90,58 +73,21 @@ class TypedCaretTest {
         assertEquals(TypedCaret.NONE, caret.currentInsert());
     }
 
+    /** The insert's end came with the caret (TypedText), and a plug-in may have moved the cursor on, into its next insert. */
     @Test
-    void aMoveSentInAnInsertThatEndedSaysSo() throws Exception {
+    void aMoveMadeInAnInsertThatEndedIsDropped() throws Exception {
         state.dispatchMode("i");
         long insert = caret.currentInsert();
         caret.place(1, 1, insert);
+        state.pauseEclipseTyping(); // Neovim has the text, but the end is not told yet
         caret.place(1, 2, insert);
         state.dispatchMode("n");
-        state.dispatchMode("i"); // the plug-in began the next one at once
         caret.place(1, 3, insert);
-        caret.place(1, 4, caret.currentInsert());
-        assertEquals(List.of("1:1", "1:2 again", "1:3 again ended", "1:4"), calls);
-        assertEquals(new CursorPos(1, 4), state.lastCursor());
-    }
-
-    @Test
-    void neovimIsAskedOnlyIfTheCaretWasPlacedInTheInsertThatEnded() throws Exception {
         state.dispatchMode("i");
-        assertFalse(caret.movedByNeovim(end()), "nothing was placed");
-
-        state.dispatchMode("i");
-        caret.place(1, 1, caret.currentInsert());
-        long ended = end();
-        assertTrue(caret.movedByNeovim(ended));
-        assertFalse(caret.movedByNeovim(ended), "asked once per insert");
-
-        state.dispatchMode("i");
-        caret.place(1, 1, caret.currentInsert());
-        caret.forget(); // a click
-        assertFalse(caret.movedByNeovim(end()), "the cursor was placed for another reason since");
-
-        state.dispatchMode("i");
-        caret.place(1, 1, caret.currentInsert());
-        end();
-        state.dispatchMode("i");
-        assertFalse(caret.movedByNeovim(end()), "the mark is of the insert before");
-        assertEquals(List.of("1:1", "moved?", "1:1", "1:1"), calls);
-    }
-
-    /** A plug-in's {@code <Esc>ofoo<Esc>}: its own insert has ended too by the time the typed text is pushed. */
-    @Test
-    void anInsertThePluginTypedSinceChangesNothing() throws Exception {
-        state.dispatchMode("i");
-        caret.place(1, 1, caret.currentInsert());
-        long ended = end();
-        state.dispatchMode("i");
-        end();
-        assertTrue(caret.movedByNeovim(ended));
-    }
-
-    /** Neovim reports the end of the insert; which one it was, as the editor reads it then. */
-    private long end() {
-        state.dispatchMode("n");
-        return state.endedInsert();
+        caret.place(1, 4, insert);
+        assertEquals(new CursorPos(1, 1), state.lastCursor());
+        caret.place(2, 0, caret.currentInsert());
+        assertEquals(List.of("1:1", "2:0"), calls);
+        assertEquals(new CursorPos(2, 0), state.lastCursor());
     }
 }

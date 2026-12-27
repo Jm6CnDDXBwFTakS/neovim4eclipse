@@ -549,6 +549,36 @@ t.test('an insert right after another is told as a new one', function()
   end
 end)
 
+-- Eclipse types only once Neovim is at rest in the insert. A macro of ten thousand inserts must not wait for as many
+-- answers; and an insert inside the insert (a plug-in's `:normal`) does not end it.
+t.test('Eclipse is asked for its text only at the end of an insert in which Neovim waited for a key', function()
+  t.setup()
+  local ends = {}
+  package.loaded['neovim4eclipse.insert_end'] = { hand_over = function(float) ends[#ends + 1] = float end }
+  t.type('iab<Esc>')
+  t.eq({ {}, 1 }, { ends, endings_told() })
+  t.during('i', function()
+    vim.api.nvim_exec_autocmds('SafeState', {})
+    vim.cmd('normal! ix')
+    t.eq({}, ends)
+    vim.cmd.stopinsert()
+  end)
+  t.eq({ { false }, 1 }, { ends, endings_told() })
+  t.type('iab<Esc>')
+  t.eq({ 1, 2 }, { #ends, endings_told() }, 'the next insert starts over')
+end)
+
+-- A prompt does not pass by, as a `:normal` does: its keys are typed while the insert goes on behind it.
+t.test('a prompt opened in an insert is told', function()
+  t.setup()
+  t.during('i', function()
+    t.forget()
+    vim.schedule(function() vim.g.told_in_prompt = modes_told() vim.api.nvim_input('<Esc>') end)
+    vim.fn.input('Name: ')
+  end)
+  t.eq({ 'c' }, vim.g.told_in_prompt)
+end)
+
 -- An insert's begin or end that fired no event ('eventignore') must not leave every later mode unreported.
 t.test('SafeState sets a missed begin or end of an insert right', function()
   t.setup()

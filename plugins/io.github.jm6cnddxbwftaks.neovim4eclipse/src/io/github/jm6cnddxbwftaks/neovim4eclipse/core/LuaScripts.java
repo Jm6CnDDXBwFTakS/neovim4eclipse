@@ -1314,24 +1314,24 @@ final class LuaScripts {
     static final String VIEWPORT = LuaModules.script("viewport.lua");
 
     /**
-     * Installs the module {@code package.loaded['neovim4eclipse.typed_caret']}: whether a plug-in moved
-     * the cursor as it ended an insert Eclipse types ({@link TypedCaret}). The code and its comments:
+     * Installs the module {@code package.loaded['neovim4eclipse.typed_caret']}: Neovim's cursor in an insert
+     * Eclipse types ({@link TypedCaret}), and whether a plug-in moved it. The code and its comments:
      * {@code core/lua/typed_caret.lua}.
      */
     static final String TYPED_CARET = LuaModules.script("typed_caret.lua");
 
     /**
-     * Puts the cursor at Eclipse's caret in an insert Eclipse types. Arguments: the window, line
-     * (1-based), byte column, whether the last placing was in the same insert, and whether that
-     * insert has ended. Returns the cursor.
+     * Puts the cursor at Eclipse's caret in an insert Eclipse types, while that insert goes on. Arguments: the
+     * window, line (1-based), byte column. Returns the cursor.
      */
     static final String PLACE_TYPED_CARET = "return package.loaded['neovim4eclipse.typed_caret'].place(...)";
 
-    /** Whether the cursor of the window (argument 1) was moved since {@link #PLACE_TYPED_CARET}. */
-    static final String TYPED_CARET_MOVED = "return package.loaded['neovim4eclipse.typed_caret'].moved(...)";
-
-    /** Leaves the cursor where {@link #TYPED_CARET_MOVED} found it; argument 1: the line of Eclipse's caret. */
-    static final String KEEP_MOVED_CURSOR = "return package.loaded['neovim4eclipse.typed_caret'].keep(...)";
+    /**
+     * Installs the module {@code package.loaded['neovim4eclipse.insert_end']}: as an insert ends, Neovim asks
+     * for the text Eclipse typed in it ({@link TypedText}) and has it before any handler runs. The argument:
+     * {@link #SET_LINES_MARKED}. The code and its comments: {@code core/lua/insert_end.lua}.
+     */
+    static final String INSERT_END = LuaModules.script("insert_end.lua");
 
     /**
      * Search highlighting (docs/design/SEARCH_HIGHLIGHTING.md): the matches of Neovim's search that

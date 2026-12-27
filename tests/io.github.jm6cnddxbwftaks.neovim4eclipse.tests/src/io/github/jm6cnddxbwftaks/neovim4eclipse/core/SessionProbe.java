@@ -3,18 +3,19 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
+import java.util.concurrent.FutureTask;
+
+import org.eclipse.swt.widgets.Display;
+
 /**
  * Lets the UI tests ask Neovim directly, for checks the editor cannot show: an error message
  * ({@code v:errmsg}), the buffer list. {@link NeovimSession#lua} is package-private; this class is
  * in the same package, and the test fragment shares the plug-in's class loader, so it may call it.
  *
- * <p>Blocks until Neovim answers. Fine on the UI thread for these small reads; not for anything
- * that makes Neovim ask Eclipse something back (such as the clipboard), nor right after a key
- * that changes the text: the session reads Neovim's messages on one thread, which hands a buffer
- * change to the UI thread and waits for it ({@code BufferSynchronizer}), so while this call holds
- * the UI thread, Neovim's answer waits behind that change until the call times out. Example:
- * {@code x} typed on the editor, then at once {@code lua(session, "require('oil').open_float(...)")}.
- * Wait for the change to reach the document first ({@code UiTestSupport.waitUntil}). The
+ * <p>Waits until Neovim answers. On the UI thread it keeps the display running meanwhile, as Eclipse's own
+ * loop would: Neovim may ask Eclipse something back that needs that thread before it can answer (the text
+ * Eclipse typed, as {@code stopinsert} ends an insert), and the session hands Neovim's buffer changes to it, in
+ * order, and waits for it ({@code BufferSynchronizer}). So the document may change during the call. The
  * plug-in's own code blocks the UI thread on Neovim only in the two bounded waits AGENTS.md names
  * ("Rules the code depends on"): {@code ProjectFolderExit}, which can meet the same jam and gives
  * up after 1 s (the change then goes in), and {@code BusyStart}, before any buffer is attached.
@@ -24,10 +25,37 @@ public final class SessionProbe {
     private SessionProbe() {
     }
 
-    /** Runs {@code code} in Neovim and returns its result as Neovim sends it. */
-    public static Object lua(NeovimSession session, String code) {
+    /**
+     * {@link #lua} without running the event loop, for a test in which what Neovim sends meanwhile must stay queued for
+     * the UI thread. Only for code that makes Neovim ask or change nothing that needs that thread: the answer
+     * would wait behind it until the call times out.
+     */
+    public static Object luaWithEventLoopHeld(NeovimSession session, String code) {
         try {
             return session.lua(code);
+        } catch (Exception e) {
+            throw new AssertionError("Lua failed: " + code, e);
+        }
+    }
+
+    /** Runs {@code code} in Neovim and returns its result as Neovim sends it. */
+    public static Object lua(NeovimSession session, String code) {
+        Display display = Display.getCurrent();
+        try {
+            if (display == null) {
+                return session.lua(code);
+            }
+            FutureTask<Object> answer = new FutureTask<>(() -> session.lua(code));
+            new Thread(() -> {
+                answer.run();
+                display.wake(); // else the sleep below lasts until something else happens
+            }, "SessionProbe").start();
+            while (!answer.isDone()) {
+                if (!display.readAndDispatch()) {
+                    display.sleep();
+                }
+            }
+            return answer.get();
         } catch (Exception e) {
             throw new AssertionError("Neovim did not run: " + code, e);
         }

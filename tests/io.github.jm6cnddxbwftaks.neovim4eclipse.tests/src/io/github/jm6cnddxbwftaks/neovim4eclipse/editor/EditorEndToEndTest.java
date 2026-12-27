@@ -203,9 +203,9 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * A plug-in ends the insert Eclipse types and moves the cursor, or begins an insert elsewhere. The
-     * cursor stays where the plug-in put it, and the letters that follow go there. An edit its
-     * {@code InsertLeave} handler makes stays too, though Eclipse writes the typed text after it.
+     * A plug-in ends the insert Eclipse types and moves the cursor, or begins an insert elsewhere. Neovim has the
+     * typed text before anything the plug-in does next ({@code insert_end.lua}), so all of it goes as in a Neovim that
+     * typed the text itself: each expectation is plain Neovim's, but for the one that says so.
      */
     @Test
     void aPluginThatEndsAnInsertDecidesWhereTheCursorGoes() {
@@ -222,16 +222,26 @@ class EditorEndToEndTest extends EndToEndTestBase {
                 new Case("AB", feed("<Esc>$"), "x", "ABalph\nbeta\ngamma\n"),
                 new Case("AB", "vim.cmd.stopinsert() vim.schedule(function() vim.api.nvim_win_set_cursor(0, { 3, 0 }) end)",
                         "x", "ABalpha\nbeta\namma\n"),
-                // Neovim does not have the line break yet: its line 3 is still "gamma".
+                // Not Neovim's: the function runs before the insert has ended, so Neovim's line 3 is still "gamma".
                 new Case("AB\r", "vim.cmd.stopinsert() vim.schedule(function() vim.api.nvim_win_set_cursor(0, { 3, 0 }) end)",
                         "x", "AB\nalpha\nbeta\namma\n"),
-                // ... and its line 2, where Eclipse's caret is, "beta": the cursor belongs on "alpha".
-                new Case("AB\r", feed("<Esc>A"), "CD", "AB\nCDalpha\nbeta\ngamma\n"),
-                // A line above moves cursor and caret alike: that is no move of the plug-in's.
+                new Case("AB\r", feed("<Esc>A"), "CD", "AB\nalphaCD\nbeta\ngamma\n"),
+                new Case("AB", feed("<Esc>i"), "CD", "ACDBalpha\nbeta\ngamma\n"),
+                new Case("AB", feed("<Esc>dd"), "x", "bta\ngamma\n"),
+                new Case("AB", "vim.cmd.stopinsert()", "u", "alpha\nbeta\ngamma\n"),
+                // In the insert, right before its end.
+                new Case("AB", "vim.api.nvim_win_set_cursor(0, { 3, 2 }) vim.cmd.stopinsert()", "x", "ABalpha\nbeta\ngmma\n"),
+                // The handlers see the typed text, and may change its line.
+                new Case("AB", onLeave.formatted("vim.api.nvim_set_current_line(vim.api.nvim_get_current_line() .. ';')"),
+                        "", "ABalpha;\nbeta\ngamma\n"),
+                new Case("AB  \r", onLeave.formatted("vim.cmd([[silent! %s/\\s\\+$//e]])"), "", "AB\nalpha\nbeta\ngamma\n"),
+                new Case("AB", onLeave.formatted("local all = vim.api.nvim_buf_get_lines(0, 0, -1, false) "
+                        + "for i = 1, #all do all[i] = all[i]:upper() end vim.api.nvim_buf_set_lines(0, 0, -1, false, all)"),
+                        "", "ABALPHA\nBETA\nGAMMA\n"),
                 new Case("AB", onLeave.formatted("vim.api.nvim_buf_set_lines(0, 0, 0, false, { 'top' })"),
-                        "x", "top\nABlpha\nbeta\ngamma\n"),
+                        "x", "top\nAalpha\nbeta\ngamma\n"),
                 new Case("AB", onLeave.formatted("vim.wait(2) vim.api.nvim_buf_set_lines(0, 2, 3, false, { 'GAMMA' })"),
-                        "x", "ABlpha\nbeta\nGAMMA\n") }) {
+                        "x", "Aalpha\nbeta\nGAMMA\n") }) {
             document.set("alpha\nbeta\ngamma\n");
             settle();
             type(widget, "ggi");
@@ -273,6 +283,51 @@ class EditorEndToEndTest extends EndToEndTestBase {
                     () -> "pw".equals(SessionProbe.lua(session, "return vim.g.answer")));
             expectText("ABalpha\nbeta\n");
             escape(widget);
+            settle();
+        }
+    }
+
+    /**
+     * A plug-in asks for a password in the middle of an insert, which goes on behind the prompt. The keys are for the
+     * prompt, and the letters after it for the insert again.
+     */
+    @Test
+    void aPasswordAskedForInAnInsertGoesToThePrompt() {
+        document.set("alpha\nbeta\n");
+        settle();
+        type(widget, "ggi");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "AB");
+        SessionProbe.lua(session, "vim.schedule(function() vim.g.answer = vim.fn.inputsecret('Password: ') end) return true");
+        waitUntil("the prompt", TIMEOUT_MS, () -> !session.isTypingMode());
+        type(widget, "pw\r");
+        waitUntil("the prompt answered", TIMEOUT_MS, () -> "pw".equals(SessionProbe.lua(session, "return vim.g.answer")));
+        waitUntil("Eclipse typing again", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "CD");
+        expectText("ABCDalpha\nbeta\n");
+        escape(widget);
+        settle();
+        expectText("ABCDalpha\nbeta\n");
+    }
+
+    /**
+     * The ends Neovim does not ask for the typed text at: its event is ignored. The text is pushed as the end is
+     * heard of, before the next key.
+     */
+    @Test
+    void anInsertThatEndsUnseenHandsTheTypedTextOverToo() {
+        for (String ignored : new String[] { "InsertLeavePre", "all" }) {
+            document.set("alpha\nbeta\n");
+            settle();
+            type(widget, "ggi");
+            waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+            type(widget, "AB");
+            SessionProbe.lua(session, "vim.o.eventignore = '" + ignored + "' vim.cmd.stopinsert() vim.defer_fn(function() "
+                    + "vim.o.eventignore = '' vim.api.nvim_exec_autocmds('SafeState', {}) end, 1) return true");
+            waitUntil("the end of the insert", TIMEOUT_MS, () -> !session.isTypingMode());
+            settle();
+            type(widget, "0x");
+            expectText("Balpha\nbeta\n");
             settle();
         }
     }

@@ -290,6 +290,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /** Pushes the attached editor's document before an insert ends; read only by {@link #handingOver}. */
     private volatile EditorPush leaveInsertPush;
     /** Sends the attached editor's view as an insert ends, or {@code null}; read only by {@link #handingOver}. */
+    /** See {@link #setTypedTextSource}. */
+    private volatile TypedText.Source typedTextSource;
     private volatile Runnable leaveInsertView;
     /** Answers a command Neovim waits for; see {@link #setCommandWaitHandler}. */
     private volatile CommandWaitHandler commandWaitHandler;
@@ -640,6 +642,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             // Neovim's window follows the editor: its size, scrolling and word wrap (docs/design/VIEWPORT.md).
             await(api.execLua(LuaScripts.VIEWPORT, List.of()));
             await(api.execLua(LuaScripts.TYPED_CARET, List.of()));
+            await(api.execLua(LuaScripts.INSERT_END, List.of(LuaScripts.SET_LINES_MARKED))); // asks TYPED_CARET
             // And for search highlighting (docs/design/SEARCH_HIGHLIGHTING.md, "Turning it off").
             session.searchEnabled = Boolean.TRUE.equals(await(api.execLua(LuaScripts.SEARCH, List.of())));
             LOG.info(() -> "search matches " + (session.searchEnabled ? "highlighted in the editor" : "off (g:neovim4eclipse_search_highlight)"));
@@ -883,9 +886,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         return keyInput.isLeavingInsertMode();
     }
 
-    /** The insert that ended last, for {@link #hasNeovimMovedCursor}: read as its end is reported. Any thread. */
-    public long endedInsert() {
-        return state.endedInsert();
+    /**
+     * Eclipse types no more in the insert that goes on: keys go to Neovim from now on, behind what Neovim is at.
+     * For {@link TypedText.Source#take}, in the same step as the text is read, so that no letter comes after
+     * it. (An Esc and a {@code Ctrl} key do the same in {@code KeyInput#handOver}.) UI thread.
+     */
+    public void stopEclipseTyping() {
+        state.pauseEclipseTyping();
     }
 
     /** Whether Eclipse may type in the current insert mode. See {@link StateSync#isEclipseTypingReady()}. */
@@ -926,6 +933,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      */
     public void setLeaveInsertView(Runnable view) {
         this.leaveInsertView = view;
+    }
+
+    /**
+     * Where Neovim gets the text Eclipse typed as an insert ends without the user's Esc ({@link TypedText}): the
+     * attached editor. {@code null} for none; the end is then only told.
+     */
+    public void setTypedTextSource(TypedText.Source source) {
+        this.typedTextSource = source;
     }
 
     /** Register being recorded into, or "" when not recording. */
@@ -2439,7 +2454,6 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /** @param line1Based 1-based line; @param col0Based 0-based UTF-8 byte column */
     public void setCursor(int line1Based, int col0Based) throws Exception {
-        typedCaret.forget();
         WinCursor placed = new WinCursor(line1Based, col0Based);
         try {
             await(api.winSetCursor(attachedWindow(), placed));
@@ -2458,7 +2472,6 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      */
     @Override
     public void followSelection(EclipseSelection selection) throws Exception {
-        typedCaret.forget();
         CursorPos first = selection.first();
         if (!VimModes.isVisual(state.mode())) {
             setCursor(first.line1Based(), first.col0Based());
@@ -2649,37 +2662,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * click is then in the editor that work attaches. Example: {@code r} in one editor, a click into
      * another: once {@code r} is finished, the cursor is where the user clicked.
      *
-     * <p>In an insert Eclipse types the move belongs to that insert ({@link TypedCaret}): it does not
-     * undo a plug-in's, made as it ended the insert.
+     * <p>In an insert Eclipse types the move belongs to that insert ({@link TypedCaret}), and is dropped once the
+     * insert has ended: it would undo a plug-in's.
      */
     public void setCursorAsync(int line1Based, int col0Based) {
         long insert = typedCaret.currentInsert();
         placeCursorAsync(insert == TypedCaret.NONE ? () -> setCursor(line1Based, col0Based)
                 : () -> typedCaret.place(line1Based, col0Based, insert));
-    }
-
-    @Override
-    public boolean hasNeovimMovedCursor(long endedInsert) {
-        try {
-            return typedCaret.movedByNeovim(endedInsert);
-        } catch (Exception e) {
-            LOG.log(Level.FINE, "Could not ask whether a plug-in moved the cursor", e);
-            return false;
-        }
-    }
-
-    @Override
-    public boolean keepNeovimCursor(int caretLine1Based) {
-        try {
-            if (!typedCaret.keepCursor(caretLine1Based)) {
-                return false;
-            }
-        } catch (Exception e) {
-            LOG.log(Level.FINE, "Could not leave the cursor where a plug-in put it", e);
-            return false;
-        }
-        state.syncModeAndCursor();
-        return true;
     }
 
     @Override
@@ -3302,6 +3291,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /** Routes {@link NotificationBridge} events into this session. */
     private final class EventSink implements NotificationBridge.Sink {
+        /** What Neovim was given and has not said it wrote ({@link #onTypedTextWritten}). Reader thread. */
+        private TypedText typedText;
+
         @Override
         public void onMode(String mode, boolean inFocusedFloat) {
             // On this reader thread, in the order Neovim reported, with the mode: where an insert began.
@@ -3317,6 +3309,37 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         public void onInsertEnding(boolean inFocusedFloat) {
             if (!keyInput.isNeovimOwnedInsert()) {
                 onMode("n", inFocusedFloat);
+            }
+        }
+
+        /**
+         * The text first, while the insert is still Eclipse's to type; then the end, as {@link #onInsertEnding}. What
+         * a macro has changed before goes to the document before it is read ({@link #deliverHeldChanges}).
+         */
+        @Override
+        public List<Object> onTypedText(int winid, int bufnr, boolean inFocusedFloat) {
+            TypedText.Source source = typedTextSource;
+            typedText = null;
+            try {
+                if (source != null && buffers.isAttached(winid, bufnr)) {
+                    deliverHeldChanges();
+                    typedText = source.take();
+                }
+            } finally {
+                onInsertEnding(inFocusedFloat);
+            }
+            return typedText == null ? null : typedText.toRpc();
+        }
+
+        @Override
+        public void onTypedTextWritten(String problem) {
+            TypedText written = typedText;
+            typedText = null;
+            if (written != null) {
+                written.written().accept(problem);
+                if (problem.isEmpty()) {
+                    events.linesPushed(buffers.attachedBufnr());
+                }
             }
         }
 
@@ -3770,24 +3793,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
     }
 
-    /** Gives {@link TypedCaret} the calls to its Lua module. */
+    /** Gives {@link TypedCaret} the call to its Lua module. */
     private final class TypedCaretNeovim implements TypedCaret.Neovim {
         @Override
-        public CursorPos place(int line1Based, int col0Based, boolean again, boolean ended) throws Exception {
+        public CursorPos place(int line1Based, int col0Based) throws Exception {
             Object cursor = await(api.execLua(LuaScripts.PLACE_TYPED_CARET,
-                    List.of(attachedWindow().id(), line1Based, col0Based, again, ended)));
+                    List.of(attachedWindow().id(), line1Based, col0Based)));
             return cursor instanceof List<?> at && at.size() == 2 && at.get(0) instanceof Number line
                     && at.get(1) instanceof Number col ? new CursorPos(line.intValue(), col.intValue()) : null;
-        }
-
-        @Override
-        public boolean moved() throws Exception {
-            return Boolean.TRUE.equals(await(api.execLua(LuaScripts.TYPED_CARET_MOVED, List.of(attachedWindow().id()))));
-        }
-
-        @Override
-        public boolean keep(int caretLine1Based) throws Exception {
-            return Boolean.TRUE.equals(await(api.execLua(LuaScripts.KEEP_MOVED_CURSOR, List.of(caretLine1Based))));
         }
     }
 
