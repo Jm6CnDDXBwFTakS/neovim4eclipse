@@ -316,6 +316,11 @@ final class KeyInput {
         return neovimDrivenInsert;
     }
 
+    /** Whether Neovim types the current insert to its end ({@link #neovimOwnsInsert}). Any thread. */
+    boolean isNeovimOwnedInsert() {
+        return neovimOwnsInsert;
+    }
+
     /**
      * Makes the current insert Neovim-driven until Neovim has the keys typed meanwhile (see
      * {@link NeovimSession#driveInsertFromNeovim()} and {@link #handBackPending}). Any thread.

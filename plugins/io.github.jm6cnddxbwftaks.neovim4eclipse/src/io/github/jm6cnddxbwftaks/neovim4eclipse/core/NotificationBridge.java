@@ -64,6 +64,15 @@ final class NotificationBridge implements Incoming {
         void onMode(String mode, boolean inFocusedFloat);
 
         /**
+         * An insert is about to end: before its {@code InsertLeave} handlers run, which may ask for
+         * something, and also where Neovim fires no {@code ModeChanged} for the end
+         * ({@code core/lua/setup.lua}). The mode that follows comes as {@link #onMode}.
+         *
+         * @param inFocusedFloat as in {@link #onMode}
+         */
+        void onInsertEnding(boolean inFocusedFloat);
+
+        /**
          * @param line1 1-based line; @param col0 0-based UTF-8 byte column (Neovim's convention)
          * @param bufnr the buffer the cursor is in, or {@link #UNKNOWN_BUFFER}
          * @param winid the window it is in, or {@link EditorWindow#UNKNOWN}
@@ -353,6 +362,7 @@ final class NotificationBridge implements Incoming {
     public void notification(String method, List<?> args) {
         switch (method) {
             case "eclipse_mode" -> onMode(args);
+            case "eclipse_insert_ending" -> sink.onInsertEnding(!args.isEmpty() && Boolean.TRUE.equals(args.get(0)));
             case "eclipse_cursor" -> onCursor(args);
             case "eclipse_buf_enter" -> onBufEnter(args);
             case "eclipse_buffer_closed" -> onBufferClosed(args);

@@ -1797,20 +1797,25 @@ class NeovimSessionIntegrationTest {
      */
     @Test
     void theEndOfAnInsertIsKnownWhileItsInsertLeaveHandlerAsks() throws Exception {
-        try (NeovimSession s = start()) {
-            s.setBufferLines(List.of("one", "two"));
-            keys(s, "i");
-            waitFor(() -> "i".equals(s.getMode()), "the insert");
-            s.lua("""
-                    vim.api.nvim_create_autocmd('InsertLeave', { once = true, callback = function()
-                      vim.g.answer = vim.fn.input('Password: ')
-                    end })
-                    vim.schedule(function() vim.cmd.stopinsert() end)""");
-            waitFor(() -> !s.isTypingMode(), "the end of the insert");
-            for (String key : List.of("a", "b", "<CR>")) {
-                s.inputAsync(key);
+        for (boolean typedByNeovim : new boolean[] { false, true }) { // for a moment, before it goes back to Eclipse
+            try (NeovimSession s = start()) {
+                s.setBufferLines(List.of("one", "two"));
+                keys(s, "i");
+                waitFor(() -> "i".equals(s.getMode()), "the insert");
+                if (typedByNeovim) {
+                    s.driveInsertFromNeovim();
+                }
+                s.lua("""
+                        vim.api.nvim_create_autocmd('InsertLeave', { once = true, callback = function()
+                          vim.g.answer = vim.fn.input('Password: ')
+                        end })
+                        vim.schedule(function() vim.cmd('noautocmd normal! zz') vim.cmd.stopinsert() end)""");
+                waitFor(() -> !s.isTypingMode(), "the end of the insert");
+                for (String key : List.of("a", "b", "<CR>")) {
+                    s.inputAsync(key);
+                }
+                waitFor(() -> "ab".equals(uncheckedLua(s, "return vim.g.answer")), "the prompt answered");
             }
-            waitFor(() -> "ab".equals(uncheckedLua(s, "return vim.g.answer")), "the prompt answered");
         }
     }
 
@@ -2088,6 +2093,27 @@ class NeovimSessionIntegrationTest {
             assertEquals("n", s.getMode(), "the macro's jk ends its insert too");
             assertEquals(List.of("yxaa", "xbb", "ycc"), s.getBufferLines(), "the macro recorded iyjk, as typed");
         }
+    }
+
+    /**
+     * {@code Ctrl-O} in an insert Neovim drives to its end goes through Normal mode and back: the insert stays
+     * Neovim's, though InsertLeavePre tells of an end first.
+     */
+    @Test
+    void oneCommandInAnInsertNeovimDrivesLeavesItNeovims() throws Exception {
+        try (NeovimSession s = start()) {
+            s.setBufferLines(List.of("abc"));
+            keys(s, "q", "q", "i");
+            assertTrue(s.isNeovimDrivenInsert(), "an insert while recording is Neovim's");
+            s.lua("vim.api.nvim_feedkeys(vim.keycode('<C-o>l'), 'nt', false)");
+            waitFor(() -> Integer.valueOf(1).equals(asInt(uncheckedLua(s, "return vim.api.nvim_win_get_cursor(0)[2]"))), "the command run");
+            NeovimBarrier.pass(s);
+            assertTrue(s.isNeovimDrivenInsert());
+        }
+    }
+
+    private static Integer asInt(Object number) {
+        return number instanceof Number n ? n.intValue() : null;
     }
 
     /**

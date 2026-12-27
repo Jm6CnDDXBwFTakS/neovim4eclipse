@@ -85,6 +85,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `:normal! zz`) no longer costs you the next letters, and `.` repeats all you typed.
 - When a Neovim plug-in ends your insert by itself (`stopinsert`), Neovim gets the text you typed before
   your next key, which so acts on the text you see.
+- A prompt a plug-in opens in an `InsertLeave` handler (for a password, say) gets your keys. With some plug-ins
+  the first of them went into the file.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
 - A macro that saves or closes (`ddZZ`, `dd:wq`, `dd:q`) no longer loses the change it made before. Eclipse

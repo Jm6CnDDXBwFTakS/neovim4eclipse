@@ -8,7 +8,8 @@
 --   as it does in plain Neovim when the pause is longer than the wait.
 -- - `showmode=false`: Eclipse shows the mode in its own status line.
 -- - Autocmds emit `eclipse_mode` (the mode, and whether the current window is a plug-in's focused
---   floating window: LuaScripts.WINDOWS' `focused_float`), `eclipse_cursor` (with the buffer
+--   floating window: LuaScripts.WINDOWS' `focused_float`), `eclipse_insert_ending` (an insert is about
+--   to end; the same second value), `eclipse_cursor` (with the buffer
 --   number, the window's top line, `line('w0')`, the window id, and its leftcol), `eclipse_buf_enter` (the
 --   buffer and the window id: with a window per editor, docs/design/WINDOWS.md, the window tells
 --   two editors on one file apart; whether the move is in the jump history; and the file of a
@@ -95,17 +96,22 @@ vim.opt.showmode = false
 -- At once, since an InsertLeave handler may ask for something (input(), a password): no
 -- ModeChanged or SafeState comes from inside it, and the keys must go to Neovim by then.
 -- Neovim fires ModeChanged only for a mode other than the last it fired one for. After a timer's
--- `:normal! zz` that is n, so the insert's real end fires none: InsertLeavePre reports it then.
--- (If the end is Ctrl-O's, its niI follows that n.) Not after a `:noautocmd normal!`, which moves
--- Neovim's last mode unseen: SafeState tells that insert's end, once its InsertLeave handlers ran.
+-- `:normal! zz` that is n, so the insert's real end fires none. A `:noautocmd normal! zz` moves that
+-- last mode without any event. So InsertLeavePre tells of every end itself, as a notification of its
+-- own (`eclipse_insert_ending`), whatever ModeChanged says after it. Eclipse takes it as the mode n.
+-- An insert Neovim types to its end is left alone (NeovimSession's onInsertEnding):
+-- Neovim has the keys of that one, and n would end it for Ctrl-O too, before its niI is known.
 -- SafeState sets the count right where an event was missed ('eventignore', :noautocmd). Terminal
 -- mode has no SafeState, and no `:normal` passes through it: it is reported, and ends the count.
 local open_inserts = 0
-local last_fired = vim.api.nvim_get_mode().mode -- the mode of the last ModeChanged
+
+local function in_focused_float()
+  local windows = package.loaded['neovim4eclipse.windows']
+  return windows ~= nil and windows.focused_float(0)
+end
 
 local function report_mode(mode)
-  local windows = package.loaded['neovim4eclipse.windows']
-  vim.rpcnotify(0, 'eclipse_mode', mode, windows ~= nil and windows.focused_float(0))
+  vim.rpcnotify(0, 'eclipse_mode', mode, in_focused_float())
 end
 
 --- Insert or Replace mode (util/VimModes.isTyping in Java).
@@ -119,15 +125,14 @@ vim.api.nvim_create_autocmd('InsertEnter', {
 vim.api.nvim_create_autocmd('InsertLeavePre', {
   callback = function()
     open_inserts = open_inserts - 1
-    if open_inserts <= 0 and not is_typing(last_fired) then
-      report_mode('n')
+    if open_inserts <= 0 then
+      vim.rpcnotify(0, 'eclipse_insert_ending', in_focused_float())
     end
   end
 })
 vim.api.nvim_create_autocmd('ModeChanged', {
   callback = function()
     local mode = vim.api.nvim_get_mode().mode
-    last_fired = mode
     if mode == 't' then
       open_inserts = 0
     end

@@ -3257,6 +3257,18 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             state.dispatchMode(mode, () -> keyInput.onModeReport(mode, inFocusedFloat));
         }
 
+        /**
+         * As the mode {@code n}, unless Neovim types the insert to its end: it has the keys then, and {@code n}
+         * would end that for {@code Ctrl-O}'s one command too ({@link KeyInput#isNeovimOwnedInsert}). Not
+         * so for an insert Neovim types for a moment: Eclipse could take it back while a prompt is open.
+         */
+        @Override
+        public void onInsertEnding(boolean inFocusedFloat) {
+            if (!keyInput.isNeovimOwnedInsert()) {
+                onMode("n", inFocusedFloat);
+            }
+        }
+
         @Override
         public void onCursor(int line1, int col0, int bufnr, int winid) {
             if (buffers.isAttached(winid, bufnr)) {

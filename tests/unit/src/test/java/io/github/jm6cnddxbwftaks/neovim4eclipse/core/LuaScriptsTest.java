@@ -203,7 +203,7 @@ class LuaScriptsTest {
 
     @Test
     void setupScriptRegistersTheNotificationsTheBridgeHandles() {
-        for (String name : new String[] { "eclipse_mode", "eclipse_cursor", "eclipse_buf_enter", "eclipse_yank",
+        for (String name : new String[] { "eclipse_mode", "eclipse_insert_ending", "eclipse_cursor", "eclipse_buf_enter", "eclipse_yank",
                 "eclipse_clipboard_copy", "eclipse_clipboard_paste" }) {
             assertTrue(code(LuaScripts.SETUP).contains("'" + name + "'"), name);
         }

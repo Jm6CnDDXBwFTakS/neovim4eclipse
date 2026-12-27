@@ -203,6 +203,32 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * An {@code InsertLeave} handler asks for a password after a plug-in ended the insert. The answer goes to the
+     * prompt, never into the document, also when a {@code :noautocmd normal!} before it hid the last mode.
+     */
+    @Test
+    void aPasswordAskedForAsAnInsertEndsGoesToThePrompt() {
+        for (String before : new String[] { "", "vim.cmd('normal! zz') ", "vim.cmd('noautocmd normal! zz') " }) {
+            document.set("alpha\nbeta\n");
+            settle();
+            type(widget, "ggi");
+            waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+            type(widget, "AB");
+            settle();
+            SessionProbe.lua(session, "vim.g.answer = nil vim.api.nvim_create_autocmd('InsertLeave', { once = true, "
+                    + "callback = function() vim.g.answer = vim.fn.inputsecret('Password: ') end }) "
+                    + "vim.schedule(function() " + before + "vim.cmd.stopinsert() end) return true");
+            waitUntil("the end of the insert", TIMEOUT_MS, () -> !session.isTypingMode());
+            type(widget, "pw\r");
+            waitUntil("the prompt answered: " + before, TIMEOUT_MS,
+                    () -> "pw".equals(SessionProbe.lua(session, "return vim.g.answer")));
+            expectText("ABalpha\nbeta\n");
+            escape(widget);
+            settle();
+        }
+    }
+
+    /**
      * A plug-in ends the insert Eclipse types ({@code stopinsert}, as in an autocommand on
      * {@code CursorHoldI}): with no Esc to hand the typed text over, Neovim gets it all the same, and
      * the next key acts on it.

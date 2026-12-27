@@ -44,6 +44,7 @@ class NotificationBridgeTest {
     void setUp() {
         bridge = new NotificationBridge(new NotificationBridge.Sink() {
             @Override public void onMode(String mode, boolean inFocusedFloat) { events.add("mode:" + mode + (inFocusedFloat ? " in a float" : "")); }
+            @Override public void onInsertEnding(boolean inFocusedFloat) { events.add("insert ending" + (inFocusedFloat ? " in a float" : "")); }
             @Override public void onCursor(int line1, int col0, int bufnr, int winid) {
                 events.add("cursor:" + line1 + ":" + col0 + (bufnr == NotificationBridge.UNKNOWN_BUFFER ? "" : "@" + bufnr)
                         + (winid == EditorWindow.UNKNOWN ? "" : "#" + winid));
@@ -477,6 +478,14 @@ class NotificationBridgeTest {
         notify("eclipse_mode", "i", true);
         notify("eclipse_mode", "n", false);
         assertEquals(List.of("mode:i in a float", "mode:n"), events);
+    }
+
+    @Test
+    void theEndOfAnInsertIsANotificationOfItsOwn() {
+        notify("eclipse_insert_ending", false);
+        notify("eclipse_insert_ending", true);
+        notify("eclipse_insert_ending");
+        assertEquals(List.of("insert ending", "insert ending in a float", "insert ending"), events);
     }
 
     @Test

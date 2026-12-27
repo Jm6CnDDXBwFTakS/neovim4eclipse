@@ -480,6 +480,11 @@ local function modes_told()
   return vim.tbl_map(function(report) return report[1] end, t.sent('eclipse_mode'))
 end
 
+--- How many inserts were said to be ending since the last t.forget().
+local function endings_told()
+  return #t.sent('eclipse_insert_ending')
+end
+
 -- `:normal` in an insert passes through other modes, and Neovim comes back with no ModeChanged of
 -- its own. The last commands are inserts inside the insert; `cw` changes the mode to n and i again.
 t.test("the modes a plug-in's :normal passes through in an insert are not told", function()
@@ -491,6 +496,7 @@ t.test("the modes a plug-in's :normal passes through in an insert are not told",
       vim.cmd('normal! ' .. command)
       t.eq('i', vim.api.nvim_get_mode().mode)
       t.eq({}, modes_told(), command)
+      t.eq(0, endings_told(), command)
       vim.api.nvim_exec_autocmds('SafeState', {})
       t.eq({ 'i' }, modes_told(), command)
     end)
@@ -510,22 +516,27 @@ t.test('the end of an insert is told at once, before InsertLeave', function()
     if keys ~= '<C-c>' then -- it fires no InsertLeave
       t.eq({ 'i', left }, at_leave, keys)
     end
+    t.eq({ { false } }, vim.list_slice(t.sent('eclipse_insert_ending'), 1, 1), keys)
   end
 end)
 
--- Neovim's last ModeChanged said n by then, so it fires none for the real end.
+-- Neovim's last mode is n by then, so it fires no ModeChanged for the real end; with :noautocmd none
+-- told of that n either. An InsertLeave handler that asks for a password must find the end told.
 t.test("the end of an insert is told also after a plug-in's :normal in it", function()
   t.setup()
   local at_leave
-  vim.api.nvim_create_autocmd('InsertLeave', { callback = function() at_leave = modes_told() end })
-  t.during('i', function()
-    vim.cmd('normal! zz')
-    vim.api.nvim_exec_autocmds('SafeState', {})
-    t.forget()
-    vim.cmd.stopinsert()
-  end)
-  t.eq({ 'n' }, at_leave)
-  t.eq({ 'n' }, modes_told())
+  vim.api.nvim_create_autocmd('InsertLeave', { callback = function() at_leave = endings_told() end })
+  for _, command in ipairs({ 'normal! zz', 'noautocmd normal! zz' }) do
+    at_leave = nil
+    t.during('i', function()
+      vim.cmd(command)
+      vim.api.nvim_exec_autocmds('SafeState', {})
+      t.forget()
+      vim.cmd.stopinsert()
+    end)
+    t.eq(1, at_leave, command)
+    t.eq(1, endings_told(), command)
+  end
 end)
 
 t.test('an insert right after another is told as a new one', function()
