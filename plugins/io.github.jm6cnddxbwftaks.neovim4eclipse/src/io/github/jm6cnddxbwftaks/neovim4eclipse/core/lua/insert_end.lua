@@ -42,11 +42,14 @@ function M.hand_over(in_float)
   if not answered or type(typed) ~= 'table' then
     return -- vim.NIL: nothing typed that Neovim lacks
   end
-  local lines, line, col = unpack(typed)
+  local lines, line, col, keys = unpack(typed)
   local ok, problem = pcall(set_lines, buf, 0, 0, lines, false)
   vim.rpcnotify(vim.g.neovim4eclipse_channel, 'eclipse_typed_text_written', ok, ok and '' or tostring(problem))
   if ok and not (moved and caret.keep(line)) then
     pcall(vim.api.nvim_win_set_cursor, win, { line, col }) -- not on a line another plug-in just took away
+  end
+  if ok and keys ~= '' then
+    package.loaded['neovim4eclipse.dot_repeat'].expect(keys) -- Neovim has the text, but did not see it typed
   end
 end
 

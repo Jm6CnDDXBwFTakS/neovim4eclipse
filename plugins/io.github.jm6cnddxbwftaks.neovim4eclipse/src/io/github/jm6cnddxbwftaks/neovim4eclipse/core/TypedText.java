@@ -6,6 +6,8 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 import java.util.List;
 import java.util.function.Consumer;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
+
 /**
  * What Eclipse gives Neovim as an insert it typed ends without the user's Esc: a plug-in ended it
  * ({@code stopinsert}), and Neovim asks for the text before any handler runs ({@code core/lua/insert_end.lua}).
@@ -15,9 +17,12 @@ import java.util.function.Consumer;
  *
  * @param lines   all the document's lines; Neovim changes only those that differ
  * @param caret   Eclipse's caret, where Neovim's cursor goes
+ * @param keys    the typed text as {@code normal!} types it, for {@code .} and the {@code .} register
+ *                ({@code core/lua/dot_repeat.lua}); {@code ""} if they cannot have it
+ *                ({@link InsertReplay.Plan#keys})
  * @param written told once how writing the lines went: {@code ""}, or what failed
  */
-public record TypedText(List<String> lines, CursorPos caret, Consumer<String> written) {
+public record TypedText(List<String> lines, CursorPos caret, String keys, Consumer<String> written) {
 
     /** Gives the text, for the attached editor ({@link NeovimSession#setTypedTextSource}). */
     @FunctionalInterface
@@ -32,6 +37,6 @@ public record TypedText(List<String> lines, CursorPos caret, Consumer<String> wr
 
     /** The answer to Neovim's request, as {@code core/lua/insert_end.lua} reads it. */
     List<Object> toRpc() {
-        return List.of(lines, caret.line1Based(), caret.col0Based());
+        return List.of(lines, caret.line1Based(), caret.col0Based(), keys);
     }
 }

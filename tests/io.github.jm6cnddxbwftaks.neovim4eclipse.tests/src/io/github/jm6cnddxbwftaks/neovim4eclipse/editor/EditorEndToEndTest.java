@@ -288,6 +288,36 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code .} after an insert a plug-in ended repeats what Eclipse typed ({@code dot_repeat.lua}; its spec has every
+     * way into an insert). Each expectation is plain Neovim's.
+     */
+    @Test
+    void dotRepeatsAnInsertAPluginEnded() {
+        record Case(String entry, String typed, String after, String expected) { }
+        for (Case each : new Case[] {
+                new Case("A", "AB", "j.", "one twoAB\nthree fourAB\nfive\n"),
+                new Case("A", "AB", "j3.", "one twoAB\nthree fourABABAB\nfive\n"),
+                new Case("ciw", "AB", "j.", "AB two\nAB four\nfive\n"),
+                new Case("cw", "AB", "u", "one two\nthree four\nfive\n"),
+                new Case("A", ":q! dd", "j.", "one two:q! dd\nthree four:q! dd\nfive\n"),
+                new Case("A", "AB\r", "jj.", "one twoAB\n\nthree four\nfiveAB\n\n"),
+                new Case("i", "AB", "jx.", "ABone two\ntee four\nfive\n"),
+                new Case("i", "", "j.", "one two\nthree four\nfive\n") }) {
+            document.set("one two\nthree four\nfive\n");
+            settle();
+            type(widget, "gg0" + each.entry);
+            waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+            type(widget, each.typed);
+            SessionProbe.lua(session, "vim.schedule(function() vim.cmd.stopinsert() end) return true");
+            waitUntil("the end of the insert", TIMEOUT_MS, () -> !session.isTypingMode());
+            settle();
+            type(widget, each.after);
+            expectText(each.expected);
+            settle();
+        }
+    }
+
+    /**
      * A plug-in asks for a password in the middle of an insert, which goes on behind the prompt. The keys are for the
      * prompt, and the letters after it for the insert again.
      */

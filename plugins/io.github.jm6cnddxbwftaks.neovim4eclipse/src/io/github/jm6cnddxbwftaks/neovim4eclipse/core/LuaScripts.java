@@ -1334,6 +1334,13 @@ final class LuaScripts {
     static final String INSERT_END = LuaModules.script("insert_end.lua");
 
     /**
+     * Installs the module {@code package.loaded['neovim4eclipse.dot_repeat']}, which {@link #INSERT_END} uses:
+     * {@code .} and the {@code .} register know the text of such an insert. The code and its comments:
+     * {@code core/lua/dot_repeat.lua}.
+     */
+    static final String DOT_REPEAT = LuaModules.script("dot_repeat.lua");
+
+    /**
      * Search highlighting (docs/design/SEARCH_HIGHLIGHTING.md): the matches of Neovim's search that
      * the current window shows, sent to Eclipse, which paints them behind the editor's text. The
      * code and its comments: {@code core/lua/search.lua}.

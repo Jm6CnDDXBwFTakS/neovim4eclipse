@@ -16,6 +16,13 @@ import org.junit.jupiter.api.Test;
 
 class InsertReplayTest {
 
+    @Test
+    void theKeysOfAPlanAreItsTextInOnePiece() {
+        assertEquals("ab" + InsertReplay.ENTER + "c",
+                new InsertReplay.Plan(List.of("ab", InsertReplay.ENTER, "c"), 1, 0).keys());
+        assertEquals("", new InsertReplay.Plan(List.of("ab)"), 1, 0, ")").keys(), "the cursor is inside the text");
+    }
+
     /** A re-typed line break: Enter, then 0 Ctrl-D, which deletes Neovim's own indent of the line. */
     private static final String ENTER = InsertReplay.ENTER;
 

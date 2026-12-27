@@ -183,6 +183,7 @@ do
   end
 end
 
+local rpcrequest = vim.rpcrequest -- the real one, to a Neovim a test starts (t.typing_neovim)
 vim.rpcrequest = function(_, name, ...)
   local answer = answers[name]
   if not answer then
@@ -387,6 +388,35 @@ function t.child_neovim(code)
     error(done.code == 124 and 'the child Neovim hung'
       or ('the child Neovim failed (exit %d, signal %d): %s'):format(done.code, done.signal, done.stderr), 2)
   end
+end
+
+--- A Neovim of its own that waits for keys, as the plug-in's does (`--embed`): for what happens only at its main
+--- loop, such as CmdAtom. A table with
+---   type(keys)  types them, and waits until Neovim is at rest; `<` begins a key name (`<Esc>`, `<lt>`)
+---   lua(code)   runs Lua there and returns its result
+---   settle()    waits until Neovim is at rest: what was scheduled has run, and what that scheduled
+---   stop()      ends it
+--- Example: local child = t.typing_neovim() child.type('ihi<Esc>') child.stop()
+function t.typing_neovim()
+  local channel = vim.fn.jobstart({ vim.v.progpath, '--clean', '--embed', '--headless', '-n' }, { rpc = true })
+  local child = {}
+  function child.lua(code)
+    return rpcrequest(channel, 'nvim_exec_lua', code, {})
+  end
+  function child.settle()
+    for _ = 1, 3 do -- each turn: the queue has been emptied once
+      child.lua('vim.g.settled = nil vim.schedule(function() vim.g.settled = 1 end)')
+      t.wait_for('the child Neovim to be at rest', function() return child.lua('return vim.g.settled') == 1 end)
+    end
+  end
+  function child.type(keys)
+    rpcrequest(channel, 'nvim_input', keys)
+    child.settle()
+  end
+  function child.stop()
+    vim.fn.jobstop(channel)
+  end
+  return child
 end
 
 --- The check that ends every test: a document buffer that was unloaded is loaded again only with

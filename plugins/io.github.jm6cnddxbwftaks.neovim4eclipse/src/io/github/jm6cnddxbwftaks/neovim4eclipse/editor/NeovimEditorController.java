@@ -691,7 +691,9 @@ public final class NeovimEditorController implements AutoCloseable {
                 // In this order: Neovim's cursor reports are followed again once Eclipse types no more.
                 caretSync.holdNeovimCursor();
                 session.stopEclipseTyping();
-                taken[0] = new TypedText(typed.lines(), caretSync.caretForNeovim(), typed.written());
+                InsertReplay.Plan plan = consumeSyncPoint().typed();
+                taken[0] = new TypedText(typed.lines(), caretSync.caretForNeovim(), plan == null ? "" : plan.keys(),
+                        typed.written());
             }
         });
         return taken[0];
@@ -1461,7 +1463,7 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /**
      * Called by the key listener at a sync point (Esc, or a Ctrl key Neovim handles while Eclipse
-     * types), on the UI thread.
+     * types), and where Neovim asks for the text of an insert that ends ({@link #takeTypedText}). UI thread.
      */
     private InsertReplay.SyncPoint consumeSyncPoint() {
         return styledText.isDisposed() ? null : insertTracker.consumeSyncPoint(offsets.caretModelOffset());

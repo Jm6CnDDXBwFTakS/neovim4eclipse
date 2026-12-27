@@ -1829,6 +1829,22 @@ controller for the sync point:
    the push still makes the text right, and `.` misses it. At a `Ctrl` key's sync point the key is not
    sent either.
 
+An insert a plug-in ends (`stopinsert`) has no sync point: it is over before anything could be typed into it, and
+Neovim has the text as written lines ("When a plug-in ends the insert", above). No API sets the redo buffer, but
+every command run fills it. So `core/lua/dot_repeat.lua` runs the same command again with the text, `ciwAB<Esc>`,
+in a hidden buffer of its own, with no autocommand running and the registers and the clipboard as before. Which
+command it was, its mappings resolved, Neovim tells in its `CmdAtom` event (`:help CmdAtom`). Safe because:
+
+- only commands on a list are run, those that begin an insert and do nothing else: never `c:call Pay()<CR>`, a
+  search or a mapping's function, which would then have run twice;
+- the text is typed only where a trial without it was in Insert mode; elsewhere it would be commands;
+- it is done only with Neovim at rest in Normal mode, and nothing changed since the insert: `.` then belongs to
+  that change (a mapping's `<Esc>x`).
+
+What is not on the list stays as it was, `.` repeats the command without the text: a Visual `c` (`.` repeats it on as
+much text as was selected, and the hidden buffer has other text), `c/word<CR>`, `cgn`, an operator's motion made by a
+plug-in, `"+c` (the clipboard would see the hidden buffer's text), and an insert in which a `Ctrl` key went to Neovim.
+
 The move back over the text after the caret is done with `<C-g>U<Left>` (`:help i_CTRL-G_U`)
 specifically to match mini.pairs as closely as is reasonable: mini.pairs closes a bracket with the same
 move, which stays inside the insert, so a count and `.` repeat it. Example: `3i`, `hi(` typed in Eclipse
@@ -2313,6 +2329,7 @@ reason is gone.
 | Whether a change of Neovim's goes to the attached editor or to its document, also as the editor lets go | `core/ChangeRoute` | `ChangeRouteTest` |
 | A macro's line events, held back until Neovim answers with the lines, and which lines they changed | `core/HeldPlaybacks`, `core/HeldChanges` | `HeldPlaybacksTest`, `HeldChangesTest` |
 | Eclipse's caret in an insert it types; whether a plug-in that ends the insert moved the cursor | `core/TypedCaret` (Neovim seen through `TypedCaret.Neovim`), `core/lua/typed_caret.lua` | `TypedCaretTest`, `typed_caret_spec.lua`, `EditorEndToEndTest` |
+| `.` after an insert a plug-in ended | `core/lua/dot_repeat.lua`, `util/InsertReplay.Plan.keys` | `dot_repeat_spec.lua`, `InsertReplayTest`, `EditorEndToEndTest` |
 | The typed text, given to Neovim as a plug-in ends an insert | `core/TypedText`, `core/lua/insert_end.lua`, `sync/BufferSynchronizer.takeTypedText` | `insert_end_spec.lua`, `setup_spec.lua`, `BufferSynchronizerTest`, `NeovimSessionIntegrationTest`, `EditorEndToEndTest` |
 | Mode, cursor and typing state; reading it from Neovim and publishing it | `core/StateSync` (Neovim seen through `StateSync.Neovim`, listeners through `StateSync.Listeners`) | `StateSyncTest` (fake: blocked gate, unattached buffer, visual selection, when Eclipse may type, suppressed events) |
 | Session listeners (mode, buffer change, cursor, selection, IDE action) | `core/SessionEvents` (on `core/ListenerList`) | `SessionEventsTest`, `ListenerListTest` |

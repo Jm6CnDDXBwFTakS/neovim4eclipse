@@ -1,0 +1,143 @@
+-- SPDX-FileCopyrightText: 2026 Jm6CnDDXBwFTakS
+-- SPDX-License-Identifier: EPL-2.0
+
+-- LuaScripts.DOT_REPEAT (core/lua/dot_repeat.lua): `.` after an insert Eclipse typed and a plug-in ended. In a
+-- Neovim of its own (t.typing_neovim), since CmdAtom comes only for keys typed at the main loop. EditorEndToEndTest
+-- runs it with Eclipse's text.
+local t = ...
+
+local LINE = 'one (two "pq" five) xe six'
+
+--- A Neovim with four equal lines, the cursor on the `t` of `two`, in which `typed` is what the next insert's
+--- end brings, as insert_end.lua does it: written as lines, and told to the module.
+local function neovim(typed)
+  local child = t.typing_neovim()
+  child.lua(([[
+    assert(load(%s))()
+    local typed = %s
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { %q, %q, %q, 'last' })
+    vim.api.nvim_win_set_cursor(0, { 1, 5 })
+    vim.g.seen = {}
+    vim.api.nvim_create_autocmd('InsertLeavePre', { callback = function()
+      if typed then
+        local at = vim.api.nvim_win_get_cursor(0)
+        vim.api.nvim_buf_set_text(0, at[1] - 1, at[2], at[1] - 1, at[2], { typed })
+        package.loaded['neovim4eclipse.dot_repeat'].expect(typed)
+        typed = nil
+      end
+    end })
+  ]]):format(vim.inspect(t.script('DOT_REPEAT')), vim.inspect(typed), LINE, LINE, LINE))
+  return child
+end
+
+--- `entry` typed, the insert ended by `stop`, then `after` typed. Returns the lines.
+local function lines_after(typed, entry, after, stop, before)
+  local child = neovim(typed)
+  if before then
+    child.lua(before)
+  end
+  child.type(entry)
+  child.lua(('vim.schedule(function() %s end)'):format(stop or 'vim.cmd.stopinsert()'))
+  child.settle()
+  child.type(after)
+  local lines = child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)')
+  local result = { lines = lines, lua = child.lua }
+  return result, child
+end
+
+--- What the same keys do in a Neovim that types the text itself. `stop`: as for lines_after(), or the user's Esc.
+local function plain(typed, entry, after, stop)
+  local child = neovim(nil)
+  if stop then
+    child.type(entry .. typed)
+    child.lua(('vim.schedule(function() %s end)'):format(stop))
+    child.settle()
+    child.type(after)
+  else
+    child.type(entry .. typed .. '<Esc>' .. after)
+  end
+  local lines = child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)')
+  child.stop()
+  return lines
+end
+
+t.test('`.` repeats the text with every way into an insert', function()
+  for _, entry in ipairs({ 'i', 'I', 'a', 'A', 'o', 'O', 'gI', 's', '3s', 'S', 'C', 'cw', '2cw', 'c2w', 'cc', 'ciw', 'ct ',
+    'cfe', 'cF(', 'ci(', 'ci"', 'cis', 'cip', 'cb', 'c$', 'cj', '"xcw', '"_cw' }) do
+    local result, child = lines_after('AB', entry, 'j05l.')
+    t.eq(plain('AB', entry, 'j05l.'), result.lines, entry)
+    child.stop()
+  end
+end)
+
+t.test('the text never runs as commands', function()
+  for _, entry in ipairs({ 'A', 'ci(' }) do
+    local result, child = lines_after(':q! ddx', entry, 'j05l.')
+    t.eq(plain(':q! ddx', entry, 'j05l.'), result.lines, entry)
+    child.stop()
+  end
+end)
+
+t.test('registers, clipboard, options and autocommands see nothing of it', function()
+  local setup = [[
+    vim.g.clipboard = { name = 'test', copy = { ['+'] = function(l) vim.g.copied = l end, ['*'] = function() end },
+      paste = { ['+'] = function() return { { 'c' }, 'v' } end, ['*'] = function() return { { 'c' }, 'v' } end } }
+    for i = 1, 9 do vim.fn.setreg(tostring(i), 'reg' .. i) end
+    vim.fn.setreg('x', 'ex') vim.fn.setreg('/', 'slash') ]]
+  local see = [[
+    local seen = {}
+    for name in ('123456789-x"./'):gmatch('.') do seen[#seen + 1] = name .. vim.fn.getreg(name) end
+    return { seen, vim.o.eventignore, vim.o.clipboard, vim.g.events or '', #vim.fn.getbufinfo({ buflisted = 1 }), vim.g.copied or '' } ]]
+  for _, entry in ipairs({ 'cc', 'ciw', '"xciw', '"Xciw' }) do
+    local child = neovim(nil)
+    child.lua(setup)
+    child.type(entry .. 'AB<Esc>')
+    local want = child.lua(see)
+    child.stop()
+    local result
+    result, child = lines_after('AB', entry, '', [[vim.api.nvim_create_autocmd(
+      { 'TextYankPost', 'BufNew', 'WinEnter', 'BufEnter', 'ModeChanged', 'OptionSet', 'TextChanged' },
+      { callback = function(e) vim.g.events = (vim.g.events or '') .. e.event .. e.buf .. e.match .. ' ' end })
+      vim.cmd.stopinsert()]], setup)
+    local got = result.lua(see)
+    t.eq('ModeChanged1i:n TextChanged1 ', got[4], entry) -- the insert's own, in the user's buffer
+    got[4] = want[4]
+    t.eq(want, got, entry)
+    child.stop()
+  end
+  local result, child = lines_after('AB', 'ciw', '', nil, setup .. "vim.o.clipboard = 'unnamedplus'")
+  t.eq({ 'two' }, result.lua('return vim.g.copied'))
+  t.eq('unnamedplus', result.lua('return vim.o.clipboard'))
+  child.stop()
+end)
+
+t.test('what comes after the insert is what `.` repeats', function()
+  for _, stop in ipairs({
+    "vim.api.nvim_feedkeys(vim.keycode('<Esc>x'), 'nt', false)",
+    "vim.api.nvim_feedkeys(vim.keycode('<Esc>A;<Esc>'), 'nt', false)",
+    "vim.api.nvim_feedkeys(vim.keycode('<Esc>'), 'nt', false) vim.schedule(function() vim.cmd('normal! A;') end)",
+    "vim.cmd.stopinsert() vim.schedule(function() vim.cmd('normal! x') end)",
+    "vim.api.nvim_create_autocmd('InsertLeave', { once = true, callback = function() vim.cmd('normal! A;') end }) vim.cmd.stopinsert()",
+    "vim.api.nvim_feedkeys(vim.keycode('<Esc>j'), 'nt', false)", -- no change: `.` is the insert
+  }) do
+    local result, child = lines_after('AB', 'i', '3G05l.', stop)
+    t.eq(plain('AB', 'i', '3G05l.', stop)[3], result.lines[3], stop)
+    child.stop()
+  end
+end)
+
+-- `.` without the text, as before: what these do cannot be done twice, or not on other text.
+t.test('an entry that is not known is not run again', function()
+  for entry, count in pairs({ ['c:let g:ran = get(g:, "ran", 0) + 1 | normal! w<CR>'] = 1, ['vlc'] = 0, ['c/five<CR>'] = 0 }) do
+    local result, child = lines_after('AB', entry, '')
+    t.eq(count, result.lua('return vim.g.ran or 0'), entry)
+    t.eq('', result.lua("return vim.fn.getreg('.')"), entry)
+    child.stop()
+  end
+end)
+
+t.test('an insert begun meanwhile keeps its own repeat', function()
+  local result, child = lines_after('AB', 'i', 'CD<Esc>3G05l.', "vim.api.nvim_feedkeys(vim.keycode('<Esc>A'), 'nt', false)")
+  t.eq(LINE .. 'CD', result.lines[3])
+  child.stop()
+end)

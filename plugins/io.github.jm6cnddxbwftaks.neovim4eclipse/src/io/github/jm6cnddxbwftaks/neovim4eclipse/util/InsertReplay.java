@@ -65,6 +65,15 @@ public final class InsertReplay {
      */
     public record Plan(List<String> textChunks, int baseLine1Based, int baseCol0Based, String backOver) {
 
+        /**
+         * The text in one piece, for an insert that is over ({@code core/lua/dot_repeat.lua}). {@code ""} with text to
+         * move {@link #backOver}: the cursor would be in the middle of the text, which {@code .} cannot
+         * repeat.
+         */
+        public String keys() {
+            return backOver.isEmpty() ? String.join("", textChunks) : "";
+        }
+
         /** A plan whose cursor stays at the end of the re-typed text. */
         public Plan(List<String> textChunks, int baseLine1Based, int baseCol0Based) {
             this(textChunks, baseLine1Based, baseCol0Based, "");

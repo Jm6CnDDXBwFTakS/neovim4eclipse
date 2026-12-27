@@ -2110,13 +2110,15 @@ class NeovimSessionIntegrationTest {
             keys(s, "i");
             waitFor(s::isTypingMode, "the insert");
             NeovimBarrier.pass(s);
-            s.setTypedTextSource(() -> new TypedText(List.of("ABalpha", "beta"), new CursorPos(1, 2), written::add));
+            s.setTypedTextSource(() -> new TypedText(List.of("ABalpha", "beta"), new CursorPos(1, 2), "AB", written::add));
             s.lua("vim.schedule(function() vim.cmd.stopinsert() end)");
             waitFor(() -> !s.isTypingMode(), "the end of the insert");
             NeovimBarrier.pass(s);
             assertEquals("ABalpha", s.lua("return vim.g.seen"));
             assertEquals(List.of("ABalpha", "beta"), s.getBufferLines());
             assertEquals(List.of(""), written);
+            keys(s, "j.");
+            waitFor(() -> List.of("ABalpha", "bABeta").equals(uncheckedLines(s)), "`.` to repeat the text");
 
             s.lua("vim.api.nvim_open_win(vim.api.nvim_create_buf(true, false), true, "
                     + "{ relative = 'editor', row = 1, col = 1, width = 20, height = 3 })"); // a plug-in's prompt
