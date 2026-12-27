@@ -117,7 +117,9 @@ and a proxy, the installer with archives of the tests' own.
 **The input method tests, on Linux.** `InputMethodEndToEndTest`, tagged `inputMethod`, types Japanese as a
 person does: `kyou`, Space until the list of candidates opens, Enter. It checks that the list opens at
 the cursor of Neovim's `:` line (or of a float's prompt), that the word arrives once, and what Esc, a
-click, Paste, another application and a change of the text do meanwhile. Before it, a person checked
+click, Paste, another application and a change of the text do meanwhile; and in Normal mode, that the
+file and its undo history stay as they were, that `r` takes the committed character, and that switching
+to Eclipse mode drops the composition. Before it, a person checked
 that on Linux before a release; macOS and Windows still have the cards `ime-quick`, `ime-compose` and
 `ime-keys` ([docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md)), since their input methods are others.
 

@@ -68,10 +68,11 @@ public final class LineComposition {
      * Whether a commit is the composition's end, sent nowhere: one Windows makes as the focus
      * leaves. SWT commits a composition then ({@code CPS_COMPLETE} in its Win32
      * {@code IME.WM_KILLFOCUS}, before the widget's {@code FocusOut}), when Windows has already
-     * moved the focus; Linux and macOS end it without a commit. Sent, it was Neovim's input like any
-     * other: {@code r}, composing {@code か}, then Alt+Tab replaced the character, and on the line
-     * {@code :abc} became {@code :abcか}. Dropped, leaving Eclipse ends a composition unsent on
-     * every system, as a click does.
+     * moved the focus; macOS ends it without a commit, and so does Linux, unless the input method is
+     * set to commit then (its user's choice, so that text is sent). Sent, it was Neovim's input like
+     * any other: {@code r}, composing {@code か}, then Alt+Tab replaced the character, and on the line
+     * {@code :abc} became {@code :abcか}. Dropped, leaving Eclipse ends a composition unsent, as a
+     * click does.
      *
      * @param committed how many characters the input method committed (0: none, still composing)
      * @param windows   running on Windows

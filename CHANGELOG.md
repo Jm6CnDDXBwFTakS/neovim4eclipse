@@ -46,7 +46,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   composes into the text as before.
 - On Windows, switching to another application while composing no longer sends the composition to
   Neovim. The Microsoft IME commits it as the window loses the focus: on the command line `:abc`
-  became `:abcか`, and in Normal mode it ran as keys. Now it is dropped, as on Linux and macOS.
+  became `:abcか`, and in Normal mode it ran as keys. Now it is dropped, as on macOS and, unless the
+  input method is set to commit then, on Linux.
+- On Linux, choosing Eclipse mode with the tool bar's button while an input method was composing for
+  Neovim no longer changes the start of the file. The composition went on, and the next key replaced the
+  file's first characters with it. Now the composition is dropped.
 - A change a Neovim plug-in makes in answer to one of Eclipse's (a formatter or a "last changed" stamp
   that runs on `TextChanged`, after Eclipse's *Undo*, say), or to a file being opened, now reaches
   Eclipse. It was missing there, and Eclipse's next change took it out of Neovim too.

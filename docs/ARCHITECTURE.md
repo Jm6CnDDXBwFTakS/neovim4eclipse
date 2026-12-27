@@ -1280,15 +1280,20 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   ```
 
   A click or the focus leaving ends a composition, unsent. On Linux the input method ends it
-  itself. On Windows SWT commits it when the focus leaves (its `IME.WM_KILLFOCUS`, before
+  itself; one set to commit then (IBus's "commit" mode, usual for Korean) has its text sent, since GTK
+  delivers that commit before the click and like any other. On Windows SWT commits it when the focus leaves (its `IME.WM_KILLFOCUS`, before
   `FocusOut`, the focus already elsewhere), and the plug-in drops that commit
   (`LineComposition.commitIsAnEnd`): sent, it was Neovim's input, so `r`, composing `か`, then
   Alt+Tab replaced the character. SWT also hands a click in the text to the input method,
   which kept its candidate list open; so the plug-in cancels the composition there with Win32's
   `ImmNotifyIME(..., CPS_CANCEL, ...)` (cancel, never complete: nothing composed reaches the line).
-  On macOS the input method never ends it, so Cocoa's `discardMarkedText` is called. SWT has a call
-  for neither: both go through SWT's internal classes, by reflection, guarded: a later SWT without
-  them only leaves the composition open. macOS's press-and-hold accent menu needs a text field and does not
+  On macOS the input method never ends it, so Cocoa's `discardMarkedText` is called. Eclipse mode
+  chosen with the tool bar's button is neither a click in the text nor a loss of the focus, so there
+  the plug-in ends it on Linux too, with GTK's `gtk_im_context_reset`. SWT has a call for none of
+  them: all go through SWT's internal classes, by reflection, guarded: a later SWT without them only
+  leaves the composition open. While SWT still holds a composition that was Neovim's (`IME`'s offset
+  and text), the input method filter stays on after the others: the filter told SWT it stands at the
+  document's start, so an event let through would replace the text there. macOS's press-and-hold accent menu needs a text field and does not
   open on the drawn line; dead keys (Option+E, E) are ordinary key presses and work. SWT's side is
   checked with synthetic events on each system (`LineInputMethodTest`); on Linux the whole way is, with
   a real input method in a session of its own (`InputMethodEndToEndTest`; CONTRIBUTING.md, "The input

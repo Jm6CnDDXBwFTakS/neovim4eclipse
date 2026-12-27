@@ -326,6 +326,30 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         expectText("alha\nbeta\ngamma\n");
     }
 
+    /**
+     * Eclipse mode, switched on while something is composed (the tool bar's button takes no focus): the
+     * keys are Eclipse's from now on, and the composition does not follow them into the text. Its
+     * events say "replace the document's start", so いま typed next would stand there.
+     */
+    @Test
+    void switchingToEclipseModeDropsTheComposition() {
+        cursorTo("beta", 2);
+        inputMethod(JAPANESE);
+        compose("ka", "か");
+        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        controller.setNeovimModeActive(false);
+        try {
+            await("the composition over", () -> !composing());
+            typeKeys("ima");
+            await("Eclipse's own composition", () -> composition().equals("いま"));
+            press("Return");
+            expectText("alpha\nbeいまta\ngamma\n");
+        } finally {
+            inputMethod(DIRECT);
+            controller.setNeovimModeActive(true);
+        }
+    }
+
     // --- the keyboard and the input method -----------------------------------------------------
 
     /** Puts Neovim's cursor, and with it the editor's caret, on a character of {@code word}, counted from 0. */

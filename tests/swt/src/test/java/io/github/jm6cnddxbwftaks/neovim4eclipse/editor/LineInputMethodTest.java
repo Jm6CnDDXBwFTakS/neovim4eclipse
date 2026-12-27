@@ -26,6 +26,7 @@ import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Caret;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.IME;
 import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
 import org.junit.jupiter.api.AfterEach;
@@ -278,6 +279,84 @@ class LineInputMethodTest {
         } finally {
             asking.dispose();
         }
+    }
+
+    /**
+     * The keys are Eclipse's again (Eclipse mode, from the tool bar) while the input method has not
+     * ended its composition yet: SWT still says where it stands, at the document's start, since the
+     * filter answered so. Its events stay away from the widget up to the last one, the commit; the
+     * next composition is the widget's own.
+     */
+    @Test
+    void aCompositionNotOverWhenTheLineClosesNeverReachesTheDocument() throws Exception {
+        int before = filters();
+        line.lineOpen(true);
+        composition("か");
+        swtComposes("か", 0, 0);
+        line.lineOpen(false);
+        assertEquals(before + 1, filters(), "the input method's filter alone");
+        assertEquals(SWT.None, replacing("かk", 0, 1).type);
+        swtComposes("かき", 0, 2);
+        assertEquals(SWT.None, replacing("かき", 0, 1).type, "nor its commit: the key presses that repeat it type it");
+        assertEquals("the document", widget.getText());
+        assertEquals(List.of(), pasted, "nor Neovim");
+        assertEquals(before, filters());
+        swtComposes("い", 3, 0);
+        assertEquals(SWT.ImeComposition, replacing("い", 3, 3).type, "the widget's own");
+        assertEquals("theい document", widget.getText());
+    }
+
+    /**
+     * The same composition, ended without a last event: SWT asks where the next one goes, and that
+     * question is the widget's to answer already, or the new text would stand at the document's start.
+     */
+    @Test
+    void theNextCompositionAfterOneEndedSilentlyIsTheWidgets() throws Exception {
+        int before = filters();
+        line.lineOpen(true);
+        composition("か");
+        swtComposes("か", 0, 0);
+        line.lineOpen(false);
+        swtComposes("", -1, 0);
+        widget.setCaretOffset(3);
+        Event place = new Event();
+        place.detail = SWT.COMPOSITION_SELECTION;
+        widget.getIME().notifyListeners(SWT.ImeComposition, place);
+        assertEquals(3, place.start, "at the caret");
+        assertEquals(before, filters());
+    }
+
+    /** SWT's own record of a composition, which only a real input method sets: its fields are written. */
+    private void swtComposes(String text, int start, int committed) throws Exception {
+        IME ime = widget.getIME();
+        for (var value : java.util.Map.<String, Object>of("text", text, "startOffset", start, "commitCount", committed).entrySet()) {
+            var field = IME.class.getDeclaredField(value.getKey());
+            field.setAccessible(true);
+            field.set(ime, value.getValue());
+        }
+    }
+
+    /**
+     * An event of a composition that stands for the document's text from {@code start} to {@code end},
+     * sent as SWT sends it: to the widget's {@code IME}, where {@code StyledText} listens, so that one
+     * let through changes the document.
+     */
+    private Event replacing(String text, int start, int end) {
+        Event e = new Event();
+        e.detail = SWT.COMPOSITION_CHANGED;
+        e.text = text;
+        e.start = start;
+        e.end = end;
+        e.doit = true;
+        widget.getIME().notifyListeners(SWT.ImeComposition, e);
+        return e;
+    }
+
+    /** Linux: GTK's call that ends the input method's composition is found by reflection on this SWT. */
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void onLinuxSwtsGtkCallToEndACompositionIsFound() {
+        assertTrue(LineInputMethod.resetInputMethod(widget), "Composite.imHandle and gtk_im_context_reset found");
     }
 
     /** Disposed, it leaves nothing on the widget, which outlives it when the editor is attached again. */

@@ -16,6 +16,7 @@ import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Caret;
+import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
@@ -65,7 +66,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  *
  * <h2>Ending a composition</h2>
  * The line closing, a click or the focus leaving end it, and nothing is sent. On Linux the input
- * method ends it itself. On Windows SWT ends it when the focus leaves, by committing it
+ * method ends it itself (one set to commit then sends its text first). On Windows SWT ends it when the focus leaves, by committing it
  * ({@code CPS_COMPLETE} in SWT 3.128's Win32 {@code IME.WM_KILLFOCUS}, before the widget's
  * {@code FocusOut}), and that commit is dropped ({@link LineComposition#commitIsAnEnd}); but SWT
  * does not end it for a click in the text: SWT asks {@code COMPOSITION_OFFSET} where the click is, the answer
@@ -73,11 +74,21 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * to the input method instead of ending the composition (SWT 3.128's Win32
  * {@code IME.WM_LBUTTONDOWN}): the Microsoft IME's candidate list stayed open until a second click.
  * On macOS it would not end it at all (measured: a click or the focus leaving never ends a
- * composition). SWT has a call for neither: Cocoa's {@code discardMarkedText}, and Win32's
+ * composition). And no system ends it when only the owner changes: Eclipse mode chosen with the
+ * tool bar's button, which takes no focus. SWT has a call for none of these: GTK's
+ * {@code gtk_im_context_reset}, Cocoa's {@code discardMarkedText}, and Win32's
  * {@code ImmNotifyIME} with {@code CPS_CANCEL} (which throws the composition away, where
  * {@code CPS_COMPLETE} would commit it), are called through SWT's internal classes, by reflection,
  * so a later SWT without them only leaves the composition open, as before. Until SWT has a public
  * call for it.
+ *
+ * <h2>What SWT still holds of an ended composition</h2>
+ * SWT's {@link IME} remembers where the composition stands in the text, and its events mean "replace
+ * that part". While it was Neovim's, the filter answered 0 for that place, so one such event let
+ * through replaces the document's first characters: か composed in Normal mode, Eclipse mode, one
+ * more key, and "alpha" was "かlpha". Nor can the plug-in know when an input method has done what it
+ * was asked (it runs in a process of its own). So the input method filter stays on after the others
+ * until SWT's own state says the composition is over ({@link #swtStillComposes}).
  *
  * <p>UI thread only.
  */
@@ -95,7 +106,7 @@ final class LineInputMethod {
     private final Listener disposeListener = e -> dispose();
     /** The display {@link #watchFilter} is on, or {@code null}. */
     private Display watched;
-    /** {@link #lineOpen} is switching the filters now; see {@link #onWatch}. */
+    /** {@link #lineOpen} is switching the filters, or {@link #end} ending a composition, now; see {@link #onWatch}. */
     private boolean switching;
     private final Listener imeFilter = this::onIme;
     private final Listener keyFilter = this::onKey;
@@ -110,6 +121,11 @@ final class LineInputMethod {
      * while a commit's key presses are still to come ({@link LineComposition#expectsEcho}).
      */
     private Display keyFiltered;
+    /**
+     * The display {@link #imeFilter} is on, or {@code null}: on with the others, and kept after them
+     * while SWT still holds a composition that was Neovim's ({@link #swtStillComposes}).
+     */
+    private Display imeFiltered;
     /** Where the editor's caret was before a composition moved it to the line, or {@code null}. */
     private Point caretBefore;
     /** The caret {@link #caretBefore} belongs to: only that one is put back there. */
@@ -204,7 +220,10 @@ final class LineInputMethod {
                 return;
             }
             Display display = widget.getDisplay();
-            display.addFilter(SWT.ImeComposition, imeFilter);
+            if (imeFiltered == null) {
+                display.addFilter(SWT.ImeComposition, imeFilter);
+                imeFiltered = display;
+            }
             if (keyFiltered == null) {
                 display.addFilter(SWT.KeyDown, keyFilter);
                 keyFiltered = display;
@@ -223,13 +242,58 @@ final class LineInputMethod {
             }
             filtered = null;
             if (!display.isDisposed()) {
-                display.removeFilter(SWT.ImeComposition, imeFilter);
                 display.removeFilter(SWT.MouseDown, endFilter);
             }
+            if (widget.isDisposed() || !swtStillComposes()) {
+                removeImeFilter();
+            } // else it stays until that composition is over (onLeftover)
             if (widget.isDisposed() || !composition.expectsEcho()) {
                 removeKeyFilter();
             } // else it stays until the echo has come (onKey): a committed i began an insert Eclipse types
         }
+    }
+
+    private void removeImeFilter() {
+        if (imeFiltered != null && !imeFiltered.isDisposed()) {
+            imeFiltered.removeFilter(SWT.ImeComposition, imeFilter);
+        }
+        imeFiltered = null;
+    }
+
+    /**
+     * Whether SWT's {@link IME} is in the middle of a composition: it has a place in the text for it
+     * and text there. Both, since each alone is left behind when one is over: the text on Windows
+     * after a cancel, the place on GTK after an emptied one.
+     */
+    private boolean swtStillComposes() {
+        IME ime = widget.getIME();
+        return ime != null && ime.getCompositionOffset() != -1 && !ime.getText().isEmpty();
+    }
+
+    /**
+     * An event of a composition that was Neovim's and is not over, while the keys are Eclipse's: kept
+     * from the widget, and sent nowhere. A commit is not lost: every system repeats it as key presses,
+     * which nobody drops now, so the text is typed at the caret. The first event after its end is a
+     * composition of the widget's own.
+     */
+    private void onLeftover(Event e) {
+        boolean over = !swtStillComposes();
+        if (over && e.detail != SWT.COMPOSITION_CHANGED) {
+            removeImeFilter();
+            return; // the widget's: a new composition asks for its place first
+        }
+        if (e.detail == SWT.COMPOSITION_SELECTION) {
+            answerNoSelection(e);
+        } else if (e.detail == SWT.COMPOSITION_CHANGED && (over || widget.getIME().getCommitCount() > 0)) {
+            removeImeFilter(); // emptied or committed: its last event
+        }
+        e.type = SWT.None;
+    }
+
+    private static void answerNoSelection(Event e) {
+        e.text = "";
+        e.start = 0;
+        e.end = 0;
     }
 
     private void removeKeyFilter() {
@@ -241,6 +305,7 @@ final class LineInputMethod {
 
     void dispose() {
         lineOpen(false);
+        removeImeFilter();
         removeKeyFilter();
         if (!widget.isDisposed()) {
             // The widget outlives this controller when the editor is detached and attached again.
@@ -263,12 +328,12 @@ final class LineInputMethod {
         if (!ours(e)) {
             return;
         }
+        if (filtered == null) {
+            onLeftover(e);
+            return;
+        }
         switch (e.detail) {
-            case SWT.COMPOSITION_SELECTION -> {
-                e.text = "";
-                e.start = 0;
-                e.end = 0;
-            }
+            case SWT.COMPOSITION_SELECTION -> answerNoSelection(e);
             case SWT.COMPOSITION_OFFSET -> {
                 Rectangle cell = cursorCell.get();
                 if (cell != null) {
@@ -285,8 +350,9 @@ final class LineInputMethod {
                 // an event without one (a test's) carries its text in the event.
                 String text = ime != null && !ime.getText().isEmpty() ? ime.getText() : e.text;
                 int committed = ime != null ? ime.getCommitCount() : 0;
-                composed(text, committed,
-                        !LineComposition.commitIsAnEnd(committed, PlatformUtil.isWindows(), widget.isFocusControl()));
+                // Nor a commit an input method answers a cancel with (IBus can be set so).
+                composed(text, committed, !switching
+                        && !LineComposition.commitIsAnEnd(committed, PlatformUtil.isWindows(), widget.isFocusControl()));
             }
             default -> {
                 return; // another kind: the widget's
@@ -392,6 +458,8 @@ final class LineInputMethod {
                 discardMarkedText(widget);
             } else if (was && PlatformUtil.isWindows()) {
                 cancelComposition(widget);
+            } else if (was) {
+                resetInputMethod(widget);
             }
         } finally {
             switching = wasSwitching;
@@ -487,6 +555,28 @@ final class LineInputMethod {
         e.gc.drawString(text, 1, 0, true);
         int baseline = area.height - 1;
         e.gc.drawLine(1, baseline, area.width - 1, baseline);
+    }
+
+    /**
+     * Linux: ends the input method's composition on {@code control} through GTK's
+     * {@code gtk_im_context_reset}, as SWT itself does for a click in the text, by reflection on
+     * SWT's internals (see the class comment). Does nothing, and logs at FINE, when they are not there.
+     *
+     * @return whether the calls were found and made
+     */
+    static boolean resetInputMethod(Control control) {
+        try {
+            java.lang.reflect.Method imHandle = Composite.class.getDeclaredMethod("imHandle");
+            imHandle.setAccessible(true);
+            long handle = (long) imHandle.invoke(control);
+            if (handle != 0) {
+                Class.forName("org.eclipse.swt.internal.gtk.GTK").getMethod("gtk_im_context_reset", long.class).invoke(null, handle);
+            }
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            LOG.log(Level.FINE, "the input method's composition could not be ended (GTK's gtk_im_context_reset)", e);
+            return false;
+        }
     }
 
     /**

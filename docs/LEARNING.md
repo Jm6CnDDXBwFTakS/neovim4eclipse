@@ -1075,7 +1075,8 @@ The user types `:e ` in a text editor, switches the keyboard to Japanese, types 
 1. `:`, `e` and Space go to Neovim like any key; ui2 draws `:e ` in its `cmd` window, and the
    editor draws that float on its command line row (2.4a). `LuaScripts.UI2`'s `CmdlineEnter` autocommand
    sends `eclipse_cmdline(":")`; on the UI thread `NeovimEditorController.onCmdlineType` turns on
-   Eclipse's Paste for the line (`editor/CommandLineEditHandlers`) and `editor/LineInputMethod`.
+   Eclipse's Paste for the line (`editor/CommandLineEditHandlers`). `editor/LineInputMethod` is on
+   already: in Normal mode, too, what is composed is Neovim's.
 2. The editor's `StyledText` still has the keyboard, so the input method composes in it. A display
    filter (SWT runs filters before any listener) takes its `ImeComposition` events first:
    `COMPOSITION_CHANGED` with the text `か`, nothing committed. `util/LineComposition.changed("か", 0)`
@@ -1087,9 +1088,11 @@ The user types `:e ` in a text editor, switches the keyboard to Japanese, types 
    (on macOS with Enter's key code); `LineComposition.dropKey('可')` drops it, so it is neither
    typed twice nor taken for Enter.
 4. The second Enter is an ordinary key: Neovim runs `:e 可`, `CmdlineLeave` sends
-   `eclipse_cmdline("")`, and the filters and handlers go off.
+   `eclipse_cmdline("")`, and Eclipse's Paste is the text's again. The input method's filters stay on
+   in Normal mode and go off when an insert Eclipse types begins.
 
-A click while composing ends the composition, unsent: the input method does so itself on Linux; on
+A click while composing ends the composition, unsent: the input method does so itself on Linux
+(one set to commit instead, as Korean ones often are, sends its text first); on
 Windows the plug-in cancels it with Win32's `ImmNotifyIME` (`CPS_CANCEL`), and on macOS it calls
 Cocoa's `discardMarkedText`, both through SWT's internal classes, guarded. Tests:
 `LineCompositionTest` (the decisions), `LineInputMethodTest` (`tests/swt`, synthetic events) and, with a
