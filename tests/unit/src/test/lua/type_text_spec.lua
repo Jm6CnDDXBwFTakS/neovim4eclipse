@@ -241,24 +241,27 @@ end
 
 local COMMAND = ':let g:ran=1\rdd'
 
--- The mode is still `i` in both, but the insert is over before the next key is read.
+-- The mode is still `i` as the text is given, but the insert is over when Neovim reads it.
 t.test('text given as a plug-in ends the insert never runs as commands', function()
   for name, code in pairs({
-    ['in the same turn'] = 'vim.cmd.stopinsert() vim.g.given = give()',
-    ['given first'] = 'vim.g.given = give() vim.cmd.stopinsert()',
+    ['in the same turn'] = 'vim.cmd.stopinsert() give()',
+    ['given first'] = 'give() vim.cmd.stopinsert()',
     ['in the middle of the end'] = [[
-      vim.api.nvim_create_autocmd('InsertLeavePre', { once = true, callback = function() vim.g.given = give() end })
+      vim.api.nvim_create_autocmd('InsertLeavePre', { once = true, callback = give })
       vim.cmd.stopinsert()]],
+    ['read at once, in Normal mode'] = "give() vim.api.nvim_feedkeys(vim.keycode('<Esc>'), 'nx', false)",
+    ["a prompt"] = "give() vim.schedule(vim.cmd.stopinsert) vim.fn.input('')",
   }) do
     for _, text in ipairs({ COMMAND, 'a\0b\3\27' .. COMMAND, 'é’' .. COMMAND }) do
       local child = in_an_insert()
       child.lua(([[
-        local function give() return (function(...) %s end)(%s) end
-        vim.schedule(function() %s vim.api.nvim_input('Az') end)
+        local function give() (function(...) %s end)(%s) end
+        vim.schedule(function() vim.schedule(function() vim.g.done = 1 end) %s end)
       ]]):format(t.script('TYPE_TEXT'), vim.inspect(text), code))
-      child.settle()
-      t.eq({ 0, { 'keepz' }, name ~= 'in the middle of the end' }, child.lua(
-        'return { vim.g.ran, vim.api.nvim_buf_get_lines(0, 0, -1, false), vim.g.given }'), name)
+      t.wait_for('the plug-in', function() return child.lua('return vim.g.done') == 1 end)
+      child.type(name == 'a prompt' and '<CR>' or '<Esc>')
+      child.type('Az')
+      t.eq({ 0, { 'keepz' } }, child.lua('return { vim.g.ran, vim.api.nvim_buf_get_lines(0, 0, -1, false) }'), name)
       -- The next insert takes text again.
       child.type('<Esc>A')
       child.lua(("(function(...) %s end)('yes')"):format(t.script('TYPE_TEXT')))
@@ -269,17 +272,44 @@ t.test('text given as a plug-in ends the insert never runs as commands', functio
   end
 end)
 
--- A plug-in's keys behind the text are its own, also when the text was read to its end in the insert: `<Esc>o` begins an
--- insert of the plug-in's.
-t.test('only the text given is taken back, no key behind it', function()
+-- `ab` is the text, all else a plug-in's keys, which do what they do without the text.
+t.test("a plug-in's keys around the text stay", function()
+  for code, want in pairs({
+    -- the text is read in the insert
+    ["give() keys('<Esc>oxy')"] = { 'abkeep', 'xy', 'two' },
+    -- it is not
+    ["give() keys('jx') vim.cmd.stopinsert()"] = { 'keep', 'wo' },
+    ["keys('<Esc>jx') give()"] = { 'keep', 'wo' },
+    ["keys('<Esc>onew<Esc>') give() keys('jx')"] = { 'keep', 'new', 'tw' },
+    -- a part of it is
+    ["vim.api.nvim_create_autocmd('InsertCharPre', { callback = function() vim.cmd.stopinsert() keys('jx') end }) give('a\\rb')"]
+      = { 'akeep', 'wo' },
+  }) do
+    local child = in_an_insert()
+    child.lua(([[
+      vim.api.nvim_buf_set_lines(0, 1, -1, false, { 'two' })
+      local function give(text) (function(...) %s end)(text or 'ab') end
+      local function keys(k) vim.api.nvim_feedkeys(vim.keycode(k), 'n', true) end
+      vim.schedule(function() %s end)
+    ]]):format(t.script('TYPE_TEXT'), code))
+    child.settle()
+    t.eq(want, child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'), code)
+    child.stop()
+  end
+end)
+
+-- A handler that asks for a key itself can take the one behind the text. The user's next keys are not thrown away for it.
+t.test("a handler's getchar() behind the text costs no key", function()
   local child = in_an_insert()
   child.lua(([[
-    vim.schedule(function()
-      local given = (function(...) %s end)('ab')
-      vim.api.nvim_feedkeys(vim.keycode('<Esc>oxy'), 'n', true)
-    end)
+    vim.o.eventignore = 'SafeState'
+    vim.api.nvim_create_autocmd('InsertCharPre', { callback = function()
+      if vim.v.char == 'b' then vim.fn.getchar(0) end
+    end })
+    vim.schedule(function() (function(...) %s end)('ab') end)
   ]]):format(t.script('TYPE_TEXT')))
   child.settle()
-  t.eq({ 'abkeep', 'xy' }, child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'))
+  child.type('<Esc>x')
+  t.eq({ 'akeep' }, child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'))
   child.stop()
 end)

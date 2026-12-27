@@ -1061,6 +1061,9 @@ final class KeyInput {
         handOverStarted();
         try {
             inInsert = handOverTypedText(sync, true, editor);
+            // Asked again now: the insert can have ended while Neovim took the text (typed_keys.lua).
+            Mode now = state.readMode();
+            inInsert &= now == null || now.blocking() || VimModes.isTyping(now.mode());
         } finally {
             leavingInsert = false;
         }
@@ -1068,8 +1071,8 @@ final class KeyInput {
             // Neovim left the insert behind Eclipse's back (a timer's stopinsert): the key is not sent
             // either, since in Normal mode Ctrl-W or Ctrl-R is another command. The editor hears the
             // real mode and ends its insert; the document is already pushed.
-            LOG.warning("Neovim was no longer in insert mode, so the typed text was not re-typed "
-                    + "(it would have run as commands) and the key was not sent");
+            LOG.warning("Neovim was no longer in insert mode, so the typed text was not re-typed, or not all of it "
+                    + "(it would have run as commands), and the key was not sent");
             state.publishState();
             return;
         }

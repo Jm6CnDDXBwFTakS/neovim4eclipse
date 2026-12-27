@@ -749,6 +749,23 @@ class KeyInputTest {
         }
     }
 
+    /** Neovim took the text, but a handler of its typing ended the insert ({@code stopinsert} at {@code TextChangedI}). */
+    @Test
+    void aSyncPointWhoseInsertEndsAsTheTextIsTypedSendsNoKey() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(KeyInput.class)) {
+            nvim.mode = new Mode("i", false);
+            nvim.after.put("foo bar", new Mode("n", false));
+            InsertReplay.Plan typed = new InsertReplay.Plan(List.of("foo bar"), 1, 2);
+
+            syncInsertThenInput(new InsertReplay.SyncPoint(typed, 1, 9), "<C-w>");
+
+            assertFalse(nvim.calls.contains("type <C-w>"), nvim.calls.toString());
+            assertTrue(nvim.calls.contains("push document"), nvim.calls.toString());
+            assertTrue(heard.contains("mode n"), "the editor hears Normal mode: " + heard);
+            log.assertLogged(Level.WARNING, "the key was not sent");
+        }
+    }
+
     /** In a long document the key's line events are enough: Eclipse types once they are applied, without a full sync. */
     @Test
     void aSyncPointInALongDocumentWaitsOnlyForTheKeysEvents() throws Exception {

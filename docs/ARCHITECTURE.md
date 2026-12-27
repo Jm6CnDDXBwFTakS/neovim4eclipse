@@ -1826,10 +1826,10 @@ controller for the sync point:
 5. Each chunk goes through `core/lua/typed_keys.lua`, which types it only into an open insert. The text is whatever
    Eclipse typed (a paste from a web page, say), and in Normal mode it would be commands: a pasted `:!cmd` and a
    line break would run. The mode alone does not say it: it is still `i` right after a plug-in's `stopinsert`, and
-   while Neovim waits for an answer in `InsertLeavePre`. So as an insert ends, text not read yet is taken out of
-   Neovim's typeahead, and none is taken until the next one begins. If a timer or autocommand of the user's config
-   ended the insert meanwhile, the push still makes the text right, and `.` misses it. At a `Ctrl` key's sync point the key is not
-   sent either.
+   while Neovim waits for an answer in `InsertLeavePre`. So each key is looked at again as Neovim reads it
+   (`vim.on_key`), and one of the text that is read outside an insert is thrown away. If a timer or autocommand of
+   the user's config ended the insert meanwhile, the push still makes the text right, and `.` misses it. At a `Ctrl`
+   key's sync point the mode is asked again before the key, which is not sent then.
 
 An insert a plug-in ends (`stopinsert`) has no sync point: it is over before anything could be typed into it, and
 Neovim has the text as written lines ("When a plug-in ends the insert", above). No API sets the redo buffer, but

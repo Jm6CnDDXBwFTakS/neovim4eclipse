@@ -136,10 +136,6 @@ vim.api.nvim_create_autocmd('InsertEnter', {
         caret.forget() -- the mark is of an earlier insert
       end
     end
-    local typed_keys = package.loaded['neovim4eclipse.typed_keys']
-    if typed_keys then
-      typed_keys.insert_began()
-    end
   end
 })
 -- Run at InsertLeavePre by an autocommand made before the user's init.lua (util/NvimExecutable.INSERT_END_HOOK):
@@ -148,10 +144,6 @@ package.loaded['neovim4eclipse.insert_ending'] = function()
   open_inserts = open_inserts - 1
   if open_inserts > 0 then
     return
-  end
-  local typed_keys = package.loaded['neovim4eclipse.typed_keys']
-  if typed_keys then
-    typed_keys.insert_over() -- before anything here waits: Neovim answers requests then
   end
   local insert_end = package.loaded['neovim4eclipse.insert_end']
   if waited and insert_end then
@@ -188,7 +180,7 @@ vim.api.nvim_create_autocmd('SafeState', {
     waited = waited or is_typing(mode)
     local typed_keys = package.loaded['neovim4eclipse.typed_keys']
     if typed_keys then
-      typed_keys.at_rest(is_typing(mode))
+      typed_keys.at_rest()
     end
     report_mode(mode)
   end

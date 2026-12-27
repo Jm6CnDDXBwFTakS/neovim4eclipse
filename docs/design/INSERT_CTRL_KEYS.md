@@ -151,8 +151,9 @@ letter), and only within the typed text's last line. Where it stops matching min
 Re-typed text would trigger the user's insert mappings and abbreviations if it were typed as keys
 (`nvim_input`): with `inoremap jk <Esc>`, re-typed `jk` would end the insert half way. So the
 re-typing, at a sync point and at `Esc`, is `nvim_feedkeys(text, "n", true)`, which does not remap.
-It goes through `core/lua/typed_keys.lua`, which types only into an open insert, and takes back what
-is not read yet when a plug-in ends it, so the text can never run as Normal-mode commands.
+It goes through `core/lua/typed_keys.lua`, which types only into an open insert, and throws away
+what is read once a plug-in has ended it, so the text does not run as Normal-mode commands. The mode is asked
+again before the `Ctrl` key: if the insert ended meanwhile, the key is not sent.
 
 This is why the start-up script does not run `imapclear` and `iabclear`: the user's insert mappings
 and abbreviations stay, and so do Neovim's own defaults (`Ctrl-W` and `Ctrl-U` start a new undo

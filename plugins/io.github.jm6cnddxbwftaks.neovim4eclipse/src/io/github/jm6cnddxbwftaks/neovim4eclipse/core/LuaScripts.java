@@ -2068,15 +2068,15 @@ final class LuaScripts {
 
     /**
      * Installs the module {@code package.loaded['neovim4eclipse.typed_keys']}: text of the user's is given to Neovim as
-     * keys, and only an open insert ever reads it ({@link #TYPE_TEXT}, {@link #BACK_OVER}). The code and its comments:
+     * keys, and only an open insert takes it ({@link #TYPE_TEXT}, {@link #BACK_OVER}). The code and its comments:
      * {@code core/lua/typed_keys.lua}.
      */
     static final String TYPED_KEYS = LuaModules.script("typed_keys.lua");
 
     /**
      * Types argument 1 as raw characters into Neovim's open insert, with no mapping or abbreviation applied, and
-     * returns {@code true}; or types nothing and returns {@code false} when Neovim is not in Insert or Replace mode, or
-     * the insert is ending. The re-typing of what Eclipse typed ({@link KeyInput}).
+     * returns {@code true}; or types nothing and returns {@code false} when Neovim is not in Insert or Replace mode. If the
+     * insert ends before Neovim has read it all, the rest is thrown away. The re-typing of what Eclipse typed ({@link KeyInput}).
      *
      * <p><b>Why keys at all.</b> {@code nvim_paste}, which never reads text as keys, was tried instead and dropped: in
      * the plug-in's session {@code .} no longer repeated the insert.

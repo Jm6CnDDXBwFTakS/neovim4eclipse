@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: EPL-2.0
 
 -- Installs the module `package.loaded['neovim4eclipse.typed_keys']`: text of the user's is given to Neovim as keys, and
--- only an open insert ever reads it.
+-- only an open insert takes it.
 --
 -- What it is for. At Esc, and at a `Ctrl` key in an insert, Eclipse types what the user typed again into Neovim's
 -- insert (core/KeyInput), so that a count and `.` have it. The text is whatever Eclipse has there: a paste from a
@@ -10,53 +10,69 @@
 -- break would run. Eclipse believes that the insert it opened is still open, and nearly always it is. But a plug-in
 -- can end it at any moment (`stopinsert` in a timer or an autocommand).
 --
--- Why asking for the mode is not enough. It says `i` in two cases in which the insert is over before Neovim reads
--- the next key:
---   * `stopinsert` has run in the same turn of Neovim's event loop: the insert ends once that turn is over;
+-- Why asking for the mode first is not enough. Fed keys only wait to be read, and by then the insert can be over:
+--   * `stopinsert` ran in the same turn of Neovim's event loop: the mode is `i` until that turn is over;
 --   * the insert is ending: Neovim answers requests in the middle of InsertLeavePre while it asks Eclipse for the
---     typed text (insert_end.lua), or while a handler of the user's waits (`vim.wait`).
+--     typed text (insert_end.lua), or while a handler of the user's waits (`vim.wait`);
+--   * a plug-in has all waiting keys read at once, in Normal mode: `feedkeys('<Esc>', 'nx')`.
 --
--- So two steps at InsertLeavePre, which every end of an insert passes, before any other handler:
---   * text given before it and not read yet is taken out of Neovim's typeahead (insert_over());
---   * text that comes after it is refused, until an insert begins (feed()).
--- Nothing is lost: Eclipse writes the document's lines to Neovim behind the text in any case (KeyInput), and `.` lacks
--- it then. If 'eventignore' hides InsertLeavePre, the mode alone decides, as said above.
+-- So each key is looked at as Neovim reads it (`vim.on_key`), the one place all of them pass: a key of the text that is
+-- read outside an insert is thrown away. A key in front of the text and one behind both ends tell which are the text's;
+-- all others are the user's or a plug-in's, and stay. Nothing is lost: Eclipse writes the document's lines to
+-- Neovim behind the text in any case (KeyInput), and `.` lacks the text then.
+--
+-- Known limit: a handler's own getchar() takes a key without vim.on_key hearing of it. If it takes the one in front, the
+-- rest of that text is not looked at.
 local M = {}
---- How many of the texts given are not read to their end.
-local unread = 0
---- The insert is over, and no other has begun.
-local over = false
-local watch = vim.api.nvim_create_namespace('neovim4eclipse_typed_keys')
+local on_key = vim.api.nvim_create_namespace('neovim4eclipse_typed_keys')
 
--- The key behind every text: the release of a mouse button nobody pressed (the "back" button), which does nothing. An
--- insert is the same with it: its count, `.`, the `.` register and undo. What it is for:
---   * a plug-in's `vim.on_key` may hold a letter that Neovim has already read: if that is the last one, nothing of the text
---     is left in the typeahead, though the letter is not in the buffer yet. With one more key behind it,
---     LuaScripts.SAFE_STATE_NOTICE still answers 'typed' then;
---   * it tells where the text ends: a key behind it is the user's or another plug-in's, and must stay.
--- Not `<Ignore>`, which does nothing too (`:help <Ignore>`): getchar() skips it and takes the key behind it. Nor a
--- `<Cmd>` that reports the end: a handler's getchar() takes half of it, and the rest is typed.
-local END = vim.keycode('<X1Release>')
+-- In front of the text: the release of a mouse button nobody pressed (the "back" button), which nothing else feeds. It is
+-- never handled: heard, and thrown away.
+local BEGIN = vim.keycode('<X1Release>')
+-- Behind it: the key that does nothing (`:help <Ignore>`). It has a second use. A plug-in's `vim.on_key` may hold a letter
+-- that Neovim has already read: if that is the last one, nothing of the text is left in the typeahead, though the letter
+-- is not in the buffer yet. With one more key behind it, LuaScripts.SAFE_STATE_NOTICE still answers 'typed' then. An
+-- insert is the same with it: a count, `.`, the `.` register and undo. A `<Cmd>` that reports the end would not do: a
+-- handler's `getchar()` takes half of it, and the rest is typed.
+local END = vim.keycode('<Ignore>')
 
---- Sets `unread`, and hears each key only while it is not 0.
-local function set_unread(count)
-  unread = count
-  vim.on_key(count > 0 and function(key)
-    if key == END then
-      set_unread(unread - 1)
-    end
-  end or nil, watch)
+--- Whether the keys being read are the text's.
+local inside = false
+
+local function is_typing(modes)
+  return modes:find(vim.api.nvim_get_mode().mode:sub(1, 1), 1, true) ~= nil
+end
+
+--- vim.on_key's callback; '' throws the key away. `typed` is not empty for a key of the user's (nvim_input). Neovim takes
+--- one only when no fed key waits, so the text is over then, even if a handler's getchar() took END.
+local function hear(key, typed)
+  if key == BEGIN then
+    inside = true
+    return ''
+  end
+  if inside and typed ~= '' and vim.fn.state('m') == '' then
+    inside = false
+  end
+  if not inside or typed ~= '' then
+    return nil
+  end
+  if key == END then
+    inside = false
+  elseif not is_typing('iR') then
+    return ''
+  end
 end
 
 --- Gives Neovim `keys` to read in the open insert, with no mapping or abbreviation applied; false, and gives nothing,
---- where they would not be read there. `modes`: the first letters of the modes they are for, 'iR' or 'i'. After an
---- insert's Ctrl-O the mode is `niI`, Normal mode. (No check of `blocking`, a key pending after Ctrl-R: Neovim runs no
---- nvim_exec_lua until it has that key.)
+--- outside of one. `modes`: the first letters of the modes they are for, 'iR' or 'i'. After an insert's Ctrl-O the mode
+--- is `niI`, Normal mode. (No check of `blocking`, a key pending after Ctrl-R: Neovim runs no nvim_exec_lua until it has
+--- that key.)
 local function feed(keys, modes)
-  if over or not modes:find(vim.api.nvim_get_mode().mode:sub(1, 1), 1, true) then
+  if not is_typing(modes) then
     return false
   end
-  set_unread(unread + 1)
+  vim.on_key(hear, on_key) -- only while text is on its way: it costs time at every key
+  vim.api.nvim_feedkeys(BEGIN, 'n', false)
   vim.api.nvim_feedkeys(keys, 'n', true) -- raw: `<` is a `<`, Neovim's special byte 0x80 is escaped
   vim.api.nvim_feedkeys(END, 'n', false)
   return true
@@ -74,27 +90,10 @@ function M.back_over(text)
   return feed(vim.keycode(('<C-g>U<Left>'):rep(vim.fn.strchars(text, true))), 'i')
 end
 
---- The insert ends: nothing it was given is read any more. ('m' in state(): the typeahead holds keys that were fed. Not
---- so if a handler did away with them, END included.)
-function M.insert_over()
-  over = true
-  while unread > 0 and vim.fn.state('m') ~= '' do
-    vim.fn.getchar(0)
-  end
-  set_unread(0)
-end
-
---- An insert begins.
-function M.insert_began()
-  over = false
-end
-
---- Neovim is about to wait for a key, so it has read all it was given; `typing`: in an insert.
-function M.at_rest(typing)
-  if unread > 0 then
-    set_unread(0)
-  end
-  over = over and not typing -- begun unseen ('eventignore')
+--- Neovim is about to wait for a key, so it has read all it was given.
+function M.at_rest()
+  inside = false
+  vim.on_key(nil, on_key)
 end
 
 package.loaded['neovim4eclipse.typed_keys'] = M
