@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.requireKeyboardFocus;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -32,8 +33,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 
 /**
- * Japanese typed through a real input method, on Neovim's {@code :} line and in a plug-in's float:
- * real keys, a real candidate list, a real Neovim. {@code LineInputMethodTest} sends the same
+ * Japanese typed through a real input method, on Neovim's {@code :} line, in a plug-in's float and in
+ * Normal mode in the text: real keys, a real candidate list, a real Neovim. {@code LineInputMethodTest} sends the same
  * widget events of its own making; only an input method shows which events come, in which order,
  * and where the list opens.
  *
@@ -93,7 +94,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     @AfterEach
     void closeTheLine() {
         output("ibus", "engine", DIRECT); // not waited for: the rest runs also when it did not switch
-        for (int i = 0; i < 5 && (composing() || !commandLine().isEmpty()); i++) {
+        for (int i = 0; i < 5 && (composing() || !commandLine().isEmpty() || session.isWaitingForArgument()); i++) {
             press("Escape");
             settle();
         }
@@ -210,21 +211,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         openLine(":abc");
         inputMethod(JAPANESE);
         compose("ka", "か");
-        Process other = new ProcessBuilder("python3", "-I", "-c", OTHER_APPLICATION)
-                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-        try {
-            List<String> windows = new ArrayList<>();
-            await("the other application's window", () -> {
-                windows.clear();
-                windows.addAll(windowsNamed(OTHER_TITLE));
-                return !windows.isEmpty();
-            });
-            run("xdotool", "windowactivate", windows.get(0));
-            await("Eclipse without the keyboard", () -> widget.getDisplay().getActiveShell() == null);
-        } finally {
-            other.destroy();
-        }
-        requireKeyboardFocus(widget, TIMEOUT_MS);
+        toAnotherApplicationAndBack();
         await("the composition over", () -> !composing());
         inputMethod(DIRECT);
         typeKeys("d");
@@ -243,9 +230,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         compose("ka", "か");
         press("space", "space");
         await("the candidate list", this::listIsAtTheComposition);
-        Point third = widget.getLocationAtOffset(document.get().indexOf("gamma") + 2);
-        Point at = widget.toDisplay(third.x + 1, third.y + widget.getLineHeight() / 2);
-        run("xdotool", "mousemove", String.valueOf(at.x), String.valueOf(at.y), "click", "1");
+        clickAt(document.get().indexOf("gamma") + 2);
         expectCommandLine("");
         await("the composition over and its list closed", () -> !composing() && candidateList() == null);
         await("the cursor at the click", () -> cursorLine() == 3);
@@ -270,7 +255,117 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         assertEquals(text, document.get());
     }
 
+    /**
+     * In Normal mode a composition is no edit: neither text changes, the file is not marked changed,
+     * and {@code u} finds nothing to undo (it once brought きょう back as text). The {@code x} at the
+     * end is the proof: it is the first change Neovim knows of, at the cursor's old place.
+     */
+    @Test
+    void inNormalModeAWordLeavesFileAndUndoAlone() {
+        cursorTo("beta", 2);
+        inputMethod(JAPANESE);
+        compose("kyou", "きょう");
+        assertEquals(widget.getLocationAtOffset(widget.getCaretOffset()), box().getLocation(), "drawn at the cursor");
+        press("space", "space");
+        await("the candidate list at the cursor", this::listIsAtTheComposition);
+        anotherWordThan("きょう");
+        assertEquals(text, document.get(), "nor does converting change the text");
+        press("Return");
+        await("the composition over", () -> !composing());
+        assertEquals(text, document.get());
+        assertFalse(editor.isDirty(), "not marked changed");
+
+        inputMethod(DIRECT);
+        typeKeys("ux");
+        expectText("alpha\nbea\ngamma\n");
+        assertEquals(1L, SessionProbe.lua(session, "return vim.fn.undotree().seq_last"), "the x alone is an undo step");
+    }
+
+    /** After {@code r} the committed character is the one it waits for: one change, which {@code u} takes back. */
+    @Test
+    void aCommittedCharacterIsTheOneRWaitsFor() {
+        cursorTo("beta", 2);
+        waitForACharacter();
+        inputMethod(JAPANESE);
+        compose("ka", "か");
+        press("Return");
+        expectText("alpha\nbeかa\ngamma\n");
+        inputMethod(DIRECT);
+        typeKeys("u");
+        expectText(text);
+    }
+
+    /** Another application takes the keyboard while {@code r} waits: nothing is sent, and {@code r} waits on. */
+    @Test
+    void anotherApplicationEndsTheCompositionNotTheWait() throws IOException {
+        cursorTo("beta", 2);
+        waitForACharacter();
+        inputMethod(JAPANESE);
+        compose("ka", "か");
+        toAnotherApplicationAndBack();
+        await("the composition over", () -> !composing());
+        assertEquals(text, document.get());
+        inputMethod(DIRECT);
+        typeKeys("x");
+        expectText("alpha\nbexa\ngamma\n");
+    }
+
+    /** A click in the text drops the composition and moves the cursor; the next key is a command there. */
+    @Test
+    void aClickInNormalModeDropsTheComposition() {
+        cursorTo("beta", 2);
+        inputMethod(JAPANESE);
+        compose("ka", "か");
+        press("space", "space");
+        await("the candidate list", this::listIsAtTheComposition);
+        clickAt(document.get().indexOf("alpha") + 2);
+        await("the composition over and its list closed", () -> !composing() && candidateList() == null);
+        await("the cursor at the click", () -> cursorLine() == 1);
+        inputMethod(DIRECT);
+        typeKeys("x");
+        expectText("alha\nbeta\ngamma\n");
+    }
+
     // --- the keyboard and the input method -----------------------------------------------------
+
+    /** Puts Neovim's cursor, and with it the editor's caret, on a character of {@code word}, counted from 0. */
+    private void cursorTo(String word, int character) {
+        int offset = text.indexOf(word) + character;
+        SessionProbe.lua(session, "vim.fn.search('" + word + "', 'cw') vim.cmd('normal! 0" + character + "l')");
+        await("the caret on " + word, () -> widget.getCaretOffset() == offset);
+    }
+
+    /** Types {@code r}: Neovim now waits for the character to put in place of the cursor's. */
+    private void waitForACharacter() {
+        typeKeys("r");
+        await("Neovim waiting for r's character", session::isWaitingForArgument);
+    }
+
+    /** Clicks on the character at {@code offset} of the text. */
+    private void clickAt(int offset) {
+        Point place = widget.getLocationAtOffset(offset);
+        Point at = widget.toDisplay(place.x + 1, place.y + widget.getLineHeight() / 2);
+        run("xdotool", "mousemove", String.valueOf(at.x), String.valueOf(at.y), "click", "1");
+    }
+
+    /** Another application's window comes to the front with the keyboard, then the editor again. */
+    private void toAnotherApplicationAndBack() throws IOException {
+        Process other = new ProcessBuilder("python3", "-I", "-c", OTHER_APPLICATION)
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+        try {
+            List<String> windows = new ArrayList<>();
+            await("the other application's window", () -> {
+                windows.clear();
+                windows.addAll(windowsNamed(OTHER_TITLE));
+                return !windows.isEmpty();
+            });
+            run("xdotool", "windowactivate", windows.get(0));
+            await("Eclipse without the keyboard", () -> widget.getDisplay().getActiveShell() == null);
+        } finally {
+            other.destroy();
+        }
+        requireKeyboardFocus(widget, TIMEOUT_MS);
+    }
 
     /** Opens a line by typing it, with the input method on direct input: {@code :abc}. */
     private void openLine(String line) {
