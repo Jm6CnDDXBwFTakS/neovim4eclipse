@@ -368,7 +368,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         this.state = new StateSync(new StateSyncNeovim(), events, status, buffers::isAttached,
                 this::modeChanged);
         this.keyInput = new KeyInput(neovimKeys, state, status);
-        this.typedCaret = new TypedCaret(new TypedCaretNeovim(), state, keyInput::isNeovimDrivenInsert);
+        this.typedCaret = new TypedCaret(new TypedCaretNeovim(), state,
+                () -> keyInput.isNeovimDrivenInsert() || keyInput.isLeavingInsertMode());
         this.clipboard = new ClipboardRegisters(clipboard, System.lineSeparator());
         focus.setCommandRule((c, target) -> CommandOrigin.belongsToFocus(c.origin(), target.pageWindow(),
                 buffers.isPageWindow(c.origin())));
@@ -2665,7 +2666,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * another: once {@code r} is finished, the cursor is where the user clicked.
      *
      * <p>In an insert Eclipse types the move belongs to that insert ({@link TypedCaret}), and is dropped once the
-     * insert has ended: it would undo a plug-in's.
+     * insert has ended: it would undo a plug-in's. Not once the user's Esc is on its way: a move made then is for
+     * behind it. Example: a fast Esc and a click.
      */
     public void setCursorAsync(int line1Based, int col0Based) {
         long insert = typedCaret.currentInsert();

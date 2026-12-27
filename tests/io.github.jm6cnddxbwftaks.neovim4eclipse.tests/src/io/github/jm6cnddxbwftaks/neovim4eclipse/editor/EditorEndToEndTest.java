@@ -287,6 +287,20 @@ class EditorEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /** A click right behind Esc, before Neovim has said that the insert is over: the next command acts there. */
+    @Test
+    void aCaretMovedRightAfterEscapeTakesNeovimsCursorWithIt() {
+        document.set("alpha\nbeta\ngamma\n");
+        settle();
+        type(widget, "ggi");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "AB");
+        escape(widget);
+        widget.setCaretOffset(widget.getOffsetAtLine(2));
+        type(widget, "x");
+        expectText("ABalpha\nbeta\namma\n");
+    }
+
     /**
      * Saved in the middle of an insert a plug-in then ends: writing the typed text marks Neovim's buffer changed, and
      * {@code :wa} would write a file Eclipse has as saved.

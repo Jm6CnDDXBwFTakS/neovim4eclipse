@@ -61,15 +61,15 @@ class TypedCaretTest {
             return true;
         }
     }, new StatusTracker(), (winid, bufnr) -> true, mode -> { });
-    private boolean neovimTypes;
-    private final TypedCaret caret = new TypedCaret(nvim, state, () -> neovimTypes);
+    private boolean handedOver;
+    private final TypedCaret caret = new TypedCaret(nvim, state, () -> handedOver);
 
     @Test
     void onlyAnInsertEclipseTypesHasACaret() {
         assertEquals(TypedCaret.NONE, caret.currentInsert());
         state.dispatchMode("i");
         assertNotEquals(TypedCaret.NONE, caret.currentInsert());
-        neovimTypes = true;
+        handedOver = true;
         assertEquals(TypedCaret.NONE, caret.currentInsert());
     }
 
