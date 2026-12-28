@@ -25,7 +25,9 @@
 -- Eclipse writes the document's lines to Neovim behind the text in any case (KeyInput), and `.` lacks the text then.
 --
 -- Known limit: a handler's own getchar() takes a key without vim.on_key hearing of it. So the key in front is there
--- twice: a handler that asks for one key takes one of them. If it takes just the two, the text is not looked at.
+-- twice: a handler that asks for one key takes one of them. If it takes just the two, the text is not looked at. Nor is
+-- it if a plug-in puts the text aside (inputsave()) and brings it back only once Neovim has waited for a key outside a
+-- question (inputrestore() in a timer): the text is taken to be over then (`at_rest`).
 local M = {}
 local on_key = vim.api.nvim_create_namespace('neovim4eclipse_typed_keys')
 
@@ -39,8 +41,9 @@ local BEGIN = vim.keycode('<X1Release>')
 -- handler's `getchar()` takes half of it, and the rest is typed.
 local END = vim.keycode('<Ignore>')
 
--- The keys that end input(): Enter (Neovim hears the keypad's as the same key), Esc and Ctrl-C.
-local ENDS_INPUT = { ['\r'] = true, ['\n'] = true, ['\27'] = true, ['\3'] = true }
+-- The keys that end input(), inputsecret() and inputlist(): Enter (Neovim hears the keypad's as the same key), Esc and
+-- Ctrl-C.
+local ENDS_QUESTION = { ['\r'] = true, ['\n'] = true, ['\27'] = true, ['\3'] = true }
 -- What Neovim puts in front of a key with a modifier it did not work into the key: Shift+Enter is this and `\r`.
 local MODIFIER = '^\128\252.'
 
@@ -64,24 +67,26 @@ local function asking()
   return is_typing('cr')
 end
 
---- Whether `key` ends input(). Not the Enter behind the expression of a `<C-r>=`, a line of its own (getcmdtype() is
---- `=`), which a mapping such as `cnoremap %% <C-r>=expand('%:h')<CR>/` holds: more of the answer follows it. Besides
---- the keys above there is `<C-\><C-n>` (`:help c_CTRL-\_CTRL-N`).
-local function ends_input(key)
+--- Whether `key` ends the question. Not the Enter behind the expression of a `<C-r>=`, a line of its own (getcmdtype() is
+--- `=`; it is `@` in input(), `-` in inputsecret() and inputlist()), which a mapping such as
+--- `cnoremap %% <C-r>=expand('%:h')<CR>/` holds: more of the answer follows it. Besides the keys above there is
+--- `<C-\><C-n>` (`:help c_CTRL-\_CTRL-N`).
+local function ends_question(key)
   key = key:gsub(MODIFIER, '')
   local gives_up = before == '\28' and key == '\14'
   before = key
-  return vim.fn.getcmdtype() == '@' and (gives_up or ENDS_INPUT[key] == true)
+  return vim.fn.getcmdtype() ~= '=' and (gives_up or ENDS_QUESTION[key] == true)
 end
 
 --- vim.on_key's callback; '' throws the key away. `typed` is not empty for a key of the user's (nvim_input). Neovim takes
 --- one only when no fed key waits, so the text is over then, even if a handler's getchar() took END. In a question it
 --- means that the text is put aside. In input() all keys then pass, not only the user's: with a completion plug-in's
 --- `<CR>` mapping, which feeds a `<CR>` of its own, that one is the answer. (confirm() applies no mappings.) They pass up
---- to a key that ends input() (`ends_input`), and not longer than Neovim is in one. The key is needed, since the plug-in
---- may ask again at once, without inputsave(), and the text would answer that. The mode is needed for an end this module
---- does not know (`<C-\><C-g>`, say): the text would run as commands. The user's next key begins it again if the question
---- is still open.
+--- to a key that ends the question (`ends_question`), and not longer than Neovim is in one. The key is needed, since the
+--- plug-in may ask again at once, without inputsave(), and the text would answer that. The mode is needed for an end this
+--- module does not know (`<C-\><C-g>`, say): the text would run as commands. The user's next key begins it again if the
+--- question is still open. (Known limit: what a mapping types after a `:normal!` or a confirm() of its own is lost to
+--- the answer, since Neovim is not in the question's line meanwhile.)
 local function hear(key, typed)
   if key == BEGIN then
     inside = true
@@ -96,7 +101,7 @@ local function hear(key, typed)
     end
   end
   if aside then
-    aside = not ends_input(key)
+    aside = not ends_question(key)
     return nil
   end
   if not inside or typed ~= '' then

@@ -350,6 +350,8 @@ t.test("the text does not answer a plug-in's second question", function()
     { "vim.fn.input('')", 'yes<S-CR>' },
     { "vim.fn.input('')", 'yes<kEnter>' },
     { "vim.fn.input('')", 'yes<C-Bslash><C-n>' },
+    { "vim.fn.inputsecret('')", 'yes<CR>' },
+    { "vim.fn.inputlist({ 'Which?', '1. one', '2. two' })", '1<CR>' },
     { "vim.fn.confirm('Sure?', '&yes\\n&no')", 'n' },
   }) do
     for _, asked in ipairs({ { "vim.fn.input('')", 'n<CR>', 'n' }, { "vim.fn.confirm('Delete?', '&yes\\n&no', 0)", 'n', 2 } }) do
