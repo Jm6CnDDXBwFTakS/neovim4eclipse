@@ -1287,11 +1287,16 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   Alt+Tab replaced the character. SWT also hands a click in the text to the input method,
   which kept its candidate list open; so the plug-in cancels the composition there with Win32's
   `ImmNotifyIME(..., CPS_CANCEL, ...)` (cancel, never complete: nothing composed reaches the line).
-  On macOS the input method never ends it, so Cocoa's `discardMarkedText` is called. Eclipse mode
+  On macOS the input method never ends it, so Cocoa's `discardMarkedText` is called, and then an
+  empty composing text is set on the widget's view (`[view setMarkedText:@"" selectedRange:{0,
+  0}]`), whose event the filter takes: `discardMarkedText` ends the composition for the input
+  method alone, and SWT's `IME` kept its text and where it began (offset 0, the filter's answer to
+  `COMPOSITION_SELECTION`), so the next commit to reach the text widget deleted that many characters
+  at the start of the file. Eclipse mode
   chosen with the tool bar's button is neither a click in the text nor a loss of the focus, so there
   the plug-in ends it on Linux too, with GTK's `gtk_im_context_reset`. SWT has a call for none of
-  them: all go through SWT's internal classes, by reflection, guarded: a later SWT without them only
-  leaves the composition open.
+  them: all go through SWT's internal classes, by reflection, guarded, each looked up before the first
+  is called: a later SWT without them only leaves the composition open.
 
   A composition has one owner: when the keys change hands (Eclipse mode chosen in Normal mode or
   left again, an insert that begins or ends by itself, Neovim detached, another editor activated) it
@@ -1319,7 +1324,9 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
 
   macOS's press-and-hold accent menu needs a text field and does not
   open on the drawn line; dead keys (Option+E, E) are ordinary key presses and work. SWT's side is
-  checked with synthetic events on each system (`LineInputMethodTest`); on Linux and Windows the whole
+  checked with synthetic events on each system (`LineInputMethodTest`; on macOS also through Cocoa's
+  own `setMarkedText:selectedRange:` and `insertText:` on the widget's view, as an input method calls
+  them); on Linux and Windows the whole
   way is, with a real input method (`InputMethodEndToEndTest`: IBus in a session of its own, the
   Microsoft IME on the desktop; CONTRIBUTING.md, "The input method tests"); on macOS a person checks
   it (docs/MANUAL_CHECKS.md, `ime-compose`, `ime-keys`).

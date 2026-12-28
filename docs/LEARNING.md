@@ -1094,7 +1094,9 @@ The user types `:e ` in a text editor, switches the keyboard to Japanese, types 
 A click while composing ends the composition, unsent: the input method does so itself on Linux
 (one set to commit instead, as Korean ones often are, sends its text first); on
 Windows the plug-in cancels it with Win32's `ImmNotifyIME` (`CPS_CANCEL`), and on macOS it calls
-Cocoa's `discardMarkedText`, both through SWT's internal classes, guarded. Eclipse mode, chosen
+Cocoa's `discardMarkedText` and then sets an empty composing text, so that SWT's own record of the
+composition ends too (else the next key to reach the text deleted the composed length at the start
+of the file), all through SWT's internal classes, guarded. Eclipse mode, chosen
 while composing, ends it too; what SWT still reports of it afterwards would replace the start of the
 document, so `editor/CompositionLeftover` keeps that from the editor. Tests:
 `LineCompositionTest` (the decisions), `LineInputMethodTest` (`tests/swt`, synthetic events) and, with a

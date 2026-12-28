@@ -38,6 +38,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- On macOS, a click in the text or a switch to another window or application while an input method's
+  text (Japanese, Chinese, Korean) was being composed on Neovim's `:` line no longer deletes the first
+  characters of the file when typing goes on. Example: `:abc`, Japanese, `kyou` (今日), a click in
+  the text, then typing: the file's first two characters were gone, as many as had been composed.
 - An input method (Japanese, Chinese, Korean) used in Normal mode no longer types into the file. Its
   composing text went into the document and into Neovim's undo history, the file was marked changed,
   and `u` brought the composing text back as text. Now it is shown at the cursor, and only what you

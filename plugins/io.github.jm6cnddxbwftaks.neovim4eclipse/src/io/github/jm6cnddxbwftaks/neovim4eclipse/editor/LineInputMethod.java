@@ -82,6 +82,17 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * so a later SWT without them only leaves the composition open, as before. Until SWT has a public
  * call for it.
  *
+ * <p>On macOS {@code discardMarkedText} ends the composition for the input method alone: SWT's own
+ * {@code IME} keeps the composing text and where it began, offset 0 (the answer to
+ * {@code COMPOSITION_SELECTION}, above), and the next commit to reach the text widget would delete
+ * that range of the document (the filters take one while they are on: the next key in Eclipse mode,
+ * say). Example: {@code :abc}, Japanese, {@code kyou} (今日, with Live Conversion), a click in the
+ * text, then Eclipse mode and {@code x}: the file's first two characters were gone (as many as were
+ * composed).
+ * So an empty composing text follows ({@code [view setMarkedText:@"" selectedRange:{0, 0}]}), which
+ * ends SWT's composition too; its event has no text and nothing committed, and the filter takes it,
+ * so it reaches neither the line nor the document. The filter must therefore still be on: {@link #dropComposition} runs only so.
+ *
  * <h2>When the keys change hands</h2>
  * A composition has one owner. When the keys change hands it ends, and the other side never gets the
  * rest of it:
@@ -452,7 +463,13 @@ final class LineInputMethod {
         restoreCaret();
     }
 
-    /** Has the input method drop what it composes in the widget (the class comment, "Ending a composition"). */
+    /**
+     * Has the input method drop what it composes in the widget (the class comment, "Ending a composition").
+     * Only with the filters on and {@link #switching} set: Windows and macOS answer at once, with an event
+     * that says "put nothing in place of the composing text", counted from where SWT holds it (Neovim's:
+     * the document's start). {@link #onIme} takes it, and sends nothing for it; the widget would delete
+     * the user's own characters there.
+     */
     private void dropComposition() {
         if (PlatformUtil.isMac()) {
             discardMarkedText(widget);
@@ -577,21 +594,38 @@ final class LineInputMethod {
 
     /**
      * macOS: ends the input method's composition on {@code control} through Cocoa's
-     * {@code [[view inputContext] discardMarkedText]}, by reflection on SWT's internal classes (see
-     * the class comment). Does nothing, and logs at FINE, when they are not there.
+     * {@code [[view inputContext] discardMarkedText]}, then SWT's own with an empty composing text,
+     * {@code [view setMarkedText:@"" selectedRange:{0, 0}]} (the class comment says why), by
+     * reflection on SWT's internal classes. SWT's {@code IME} ends its composition on an empty
+     * text, after an {@code ImeComposition} event ({@code COMPOSITION_CHANGED}) that a filter must
+     * take ({@link #dropComposition}); the view answers the call itself, so it sends no
+     * key event and goes up no responder chain (an {@code insertText:} would, when another view has
+     * the keyboard). Every class, method and selector is looked up before the first call: does
+     * nothing, and logs at FINE, when one is not there, so that a later SWT never ends the input
+     * method's composition and leaves SWT's.
      */
     static void discardMarkedText(Control control) {
         try {
             Object view = Control.class.getField("view").get(control);
             long id = view.getClass().getField("id").getLong(view);
             Class<?> os = Class.forName("org.eclipse.swt.internal.cocoa.OS");
-            long inputContext = (long) os.getMethod("sel_registerName", String.class).invoke(null, "inputContext");
-            long discard = (long) os.getMethod("sel_registerName", String.class).invoke(null, "discardMarkedText");
+            java.lang.reflect.Method selector = os.getMethod("sel_registerName", String.class);
+            long inputContext = (long) selector.invoke(null, "inputContext");
+            long discard = (long) selector.invoke(null, "discardMarkedText");
+            long setMarked = (long) selector.invoke(null, "setMarkedText:selectedRange:");
+            Class<?> nsString = Class.forName("org.eclipse.swt.internal.cocoa.NSString");
+            Class<?> nsRange = Class.forName("org.eclipse.swt.internal.cocoa.NSRange");
             java.lang.reflect.Method send = os.getMethod("objc_msgSend", long.class, long.class);
+            java.lang.reflect.Method sendText =
+                    os.getMethod("objc_msgSend", long.class, long.class, long.class, nsRange);
+            Object empty = nsString.getMethod("stringWith", String.class).invoke(null, "");
+            long emptyId = nsString.getField("id").getLong(empty);
+            Object atStart = nsRange.getConstructor().newInstance(); // {0, 0}
             long context = (long) send.invoke(null, id, inputContext);
             if (context != 0) {
                 send.invoke(null, context, discard);
             }
+            sendText.invoke(null, id, setMarked, emptyId, atStart);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             LOG.log(Level.FINE, "the input method's composition could not be ended (Cocoa's discardMarkedText)", e);
         }

@@ -566,10 +566,19 @@ Japanese input method first: *Japanese – Romaji* in *System Settings → Keybo
    `notes.txt`; switch to direct input and type `:`: the new line is empty, no `か` comes back.
    The input method's candidate list, if one opened, closes with the first click. (Ending the
    composition is the plug-in's call to Cocoa's `discardMarkedText`.)
+   Then <kbd>Esc</kbd>, do it again up to the click, then switch to direct input,
+   press <kbd>Cmd+Shift+F2</kbd> (Eclipse mode: the next key goes to the text itself) and type
+   `x`.
+   ⇒ `x` appears at the caret, and `notes.txt`'s first line still begins `alphabet` (a
+   composition left behind in SWT would delete that many characters there). <kbd>Cmd+Z</kbd>
+   takes the `x` out, <kbd>Cmd+Shift+F2</kbd> goes back to Neovim.
 3. `:` `abc`, Japanese, type `ka`, switch to another application and back to Eclipse.
    ⇒ The line stays open and has not run (another application taking the keyboard keeps it). The
    composition ended unsent: in direct input, type `d` and the line shows `:abcd`. <kbd>Esc</kbd>
-   to close the line.
+   to close the line. Do it again up to the switch back, then <kbd>Esc</kbd> to close the line, switch to
+   direct input, <kbd>Cmd+Shift+F2</kbd> and type `x`.
+   ⇒ As in step 2: `x` at the caret, the first line still begins `alphabet`; <kbd>Cmd+Z</kbd>,
+   <kbd>Cmd+Shift+F2</kbd>.
    Then in Normal mode, on `notes.txt`'s first line: `r`, Japanese, type `ka`, switch to another
    application and back.
    ⇒ Nothing changed: in direct input, type `x` and it replaces the character under the cursor

@@ -606,6 +606,76 @@ class LineInputMethodTest {
     }
 
     /**
+     * macOS: a composition the plug-in ended (by a click, or the focus leaving) is over for SWT
+     * too, so the next key's commit deletes nothing in the document. Cocoa's calls on the widget's
+     * own view stand in for the input method: {@code setMarkedText:selectedRange:} composes
+     * {@code 今日} as it would (through SWT's {@code IME}, into the filter, which answers that the
+     * composition begins at offset 0), and {@code insertText:} after the line has closed is the next
+     * key. Without the empty composing text that ends SWT's composition, that key deleted the
+     * document's first two characters: {@code "e document"}.
+     */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacAClickEndsSwtsCompositionToo() throws Exception {
+        assertTheNextKeyDeletesNothingAfter(() -> {
+            Event click = new Event();
+            click.button = 1;
+            widget.notifyListeners(SWT.MouseDown, click);
+        });
+    }
+
+    /** macOS: as {@link #onMacAClickEndsSwtsCompositionToo}, for the focus leaving. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacTheFocusLeavingEndsSwtsCompositionToo() throws Exception {
+        assertTheNextKeyDeletesNothingAfter(() -> widget.notifyListeners(SWT.FocusOut, new Event()));
+    }
+
+    private void assertTheNextKeyDeletesNothingAfter(Runnable ending) throws Exception {
+        line.lineOpen(true);
+        cocoa("setMarkedText:selectedRange:", "今日", 2);
+        assertEquals(1, cocoa("hasMarkedText"), "SWT composes, as with an input method");
+        assertTrue(line.boxForTests().getVisible(), "the composing text is shown at the line");
+        ending.run();
+        assertFalse(line.boxForTests().getVisible(), "the plug-in's composition ended");
+        assertEquals(0, cocoa("hasMarkedText"), "SWT's composition ended with the plug-in's");
+        assertEquals("", widget.getIME().getText());
+        line.lineOpen(false);
+        cocoa("insertText:", "x", -1);
+        assertEquals("the document", widget.getText(), "the next key's commit deleted no text");
+        assertEquals(List.of(), pasted, "nothing reached the line");
+    }
+
+    /** {@code [view selector]} on the widget's Cocoa view (see the next method). */
+    private long cocoa(String selector) throws ReflectiveOperationException {
+        return cocoa(selector, null, -1);
+    }
+
+    /**
+     * {@code [view selector]}, or {@code [view selector string]} (with the selected range
+     * {@code (selected, 0)} when {@code selected} is not -1), on the widget's Cocoa view, through
+     * SWT's internal classes: by reflection, since this module compiles on every system.
+     */
+    private long cocoa(String selector, String string, int selected) throws ReflectiveOperationException {
+        Object view = org.eclipse.swt.widgets.Control.class.getField("view").get(widget);
+        long id = view.getClass().getField("id").getLong(view);
+        Class<?> os = Class.forName("org.eclipse.swt.internal.cocoa.OS");
+        long sel = (long) os.getMethod("sel_registerName", String.class).invoke(null, selector);
+        if (string == null) {
+            return (long) os.getMethod("objc_msgSend", long.class, long.class).invoke(null, id, sel);
+        }
+        Class<?> nsString = Class.forName("org.eclipse.swt.internal.cocoa.NSString");
+        long text = nsString.getField("id").getLong(nsString.getMethod("stringWith", String.class).invoke(null, string));
+        if (selected == -1) {
+            return (long) os.getMethod("objc_msgSend", long.class, long.class, long.class).invoke(null, id, sel, text);
+        }
+        Class<?> nsRange = Class.forName("org.eclipse.swt.internal.cocoa.NSRange");
+        Object range = nsRange.getConstructor().newInstance();
+        nsRange.getField("location").setLong(range, selected);
+        return (long) os.getMethod("objc_msgSend", long.class, long.class, long.class, nsRange).invoke(null, id, sel, text, range);
+    }
+
+    /**
      * The systems open the candidate list at the widget's caret: while composing, the caret sits at
      * the line's cursor; when the line closes it is back where it was.
      */
