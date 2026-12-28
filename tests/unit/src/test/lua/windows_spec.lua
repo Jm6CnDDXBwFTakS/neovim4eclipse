@@ -1768,7 +1768,6 @@ t.test("the document's insert goes on when Eclipse leaves a prompt a plug-in ope
       vim.api.nvim_buf_set_lines(prompt, 0, -1, false, { '% one', 'two' })
       vim.api.nvim_buf_set_mark(prompt, ':', 1, 2, {})
       start = vim.api.nvim_buf_get_mark(prompt, ':')
-      vim.bo[prompt].modified = true
       flush()
       case.leave(win, buf)
       vim.api.nvim_feedkeys(vim.keycode('CD<Esc>'), 'n', false) -- now: the net's message drops the keys that wait
@@ -1814,6 +1813,37 @@ t.test('a prompt left that way takes text when the user enters it later, once', 
   t.eq({ float }, { vim.api.nvim_get_current_win(), answer })
   t.eq({}, vim.api.nvim_get_autocmds({ group = 'neovim4eclipse_prompt_entered' }))
   vim.api.nvim_buf_delete(prompt, { force = true })
+end)
+
+-- A plug-in sets 'modified' on its prompt "to prevent the buffer from being easily closed" (`:help prompt-buffer`).
+t.test('a prompt its plug-in marked as changed is not closed by leaving, and the insert goes on', function()
+  for _, bufhidden in ipairs({ 'wipe', 'unload' }) do
+    for _, leave in ipairs({ 'leave_float', 'close_undrawn' }) do
+      local name = bufhidden .. ' ' .. leave
+      local win = commands()
+      local buf, prompt = vim.api.nvim_win_get_buf(win), vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'alpha' })
+      vim.api.nvim_win_set_cursor(win, { 1, 0 })
+      vim.bo[prompt].buftype = 'prompt'
+      vim.bo[prompt].bufhidden = bufhidden
+      vim.api.nvim_buf_set_lines(prompt, 0, -1, false, { '% draft' })
+      vim.bo[prompt].modified = true
+      local float
+      vim.keymap.set('i', '<F5>', function()
+        float = vim.api.nvim_open_win(prompt, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 1,
+          hide = leave == 'close_undrawn' })
+        package.loaded['neovim4eclipse.windows'][leave]()
+        vim.api.nvim_feedkeys(vim.keycode('CD<Esc>'), 'n', false)
+      end)
+      vim.api.nvim_feedkeys(vim.keycode('iAB<F5>'), 'mx', false)
+      vim.keymap.del('i', '<F5>')
+      t.eq({ '% draft' }, vim.api.nvim_buf_is_valid(prompt) and vim.api.nvim_buf_get_lines(prompt, 0, -1, false), name)
+      t.eq({ 'prompt', true, true }, { vim.bo[prompt].buftype, vim.bo[prompt].modified,
+        vim.api.nvim_win_is_valid(float) }, name)
+      t.eq({ 'ABCDalpha' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false), name)
+      vim.api.nvim_buf_delete(prompt, { force = true })
+    end
+  end
 end)
 
 t.test('a buffer left that way that is no open prompt any more is entered in Normal mode', function()

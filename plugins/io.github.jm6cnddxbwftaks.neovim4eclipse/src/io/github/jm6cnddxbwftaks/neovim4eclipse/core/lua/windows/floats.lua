@@ -138,8 +138,9 @@ end
 --- Closes win, a plug-in's float, as leaving it does: not by force, so that a buffer of
 --- the user's with unsaved changes is not lost. With 'hidden' (Neovim's default) the
 --- window closes and the buffer stays, hidden and changed (:ls lists it); Neovim refuses
---- only when closing would unload or wipe it ('bufhidden', 'nohidden'). A prompt, a
---- scratch or terminal buffer never counts as changed: Telescope's and lazy.nvim's close.
+--- only when closing would unload or wipe it ('bufhidden', 'nohidden'). A scratch or
+--- terminal buffer never counts as changed, and a prompt only if its plug-in has set
+--- 'modified': Telescope's and lazy.nvim's close.
 --- Refused, Neovim leaves the float for the editor's window of its tab, and the float
 --- stays, drawn without the focus. Whether it closed.
 local function close_float(win)

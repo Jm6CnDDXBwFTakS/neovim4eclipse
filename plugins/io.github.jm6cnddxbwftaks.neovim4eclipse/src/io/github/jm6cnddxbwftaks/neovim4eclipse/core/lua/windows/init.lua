@@ -461,9 +461,11 @@ local prompt_entered = vim.api.nvim_create_augroup('neovim4eclipse_prompt_entere
 --- What it is for: a plug-in opens a float with the focus while the user types, and Eclipse goes back to the
 --- document, where the insert goes on. But when Neovim leaves a buffer with 'buftype' "prompt" (`:help prompt-buffer`), it
 --- ends the insert, whichever it is, and the letters typed next were commands: `CD` deleted a line's text. Neovim
---- has no switch for it, so the buffer is no prompt while it is left, but "nofile": as in a prompt, its text never counts
---- as unsaved, for Neovim (which would refuse to close the window) and for a plug-in that saves on BufLeave. An insert
---- begun in the float itself is to end (S.insert_float). Returns what leave returns; its error goes on.
+--- has no switch for it, so the buffer is no prompt while it is left, but "nofile": as in a prompt, its text does not count
+--- as unsaved, for Neovim (which would refuse to close the window) and for a plug-in that saves on BufLeave. Unless the
+--- prompt's plug-in has set 'modified', which is how it keeps the text (`:help prompt-buffer`): then "acwrite", with
+--- which Neovim refuses to unload the buffer and writes no file. (Known limit: prompt_getinput() has no answer for a
+--- BufLeave handler meanwhile.) An insert begun in the float itself is to end (S.insert_float). Returns what leave returns; its error goes on.
 ---
 --- The rest is what Neovim does besides. Making a buffer a prompt empties its 'comments' and moves the start of its input
 --- (the mark `:`) to the last line: both are put back, the mark where an extmark has gone with its line, since a BufLeave
@@ -476,7 +478,7 @@ local function insert_goes_on(leave, ...)
   end
   local comments, start = vim.bo[buf].comments, vim.api.nvim_buf_get_mark(buf, ':')
   local _, line = pcall(vim.api.nvim_buf_set_extmark, buf, prompt_start, start[1] - 1, 0, {})
-  quietly(function() vim.bo[buf].buftype = 'nofile' end) -- quietly: no OptionSet
+  quietly(function() vim.bo[buf].buftype = vim.bo[buf].modified and 'acwrite' or 'nofile' end) -- quietly: no OptionSet
   local ok, result = pcall(leave, ...)
   if vim.api.nvim_buf_is_loaded(buf) then -- a prompt's buffer may be unloaded or wiped with its window
     quietly(function()
