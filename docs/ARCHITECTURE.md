@@ -360,7 +360,10 @@ followed the same way; a switch to any other buffer (`:help`, a scratch buffer) 
 (`returnToAttachedBufferAsync`), except in a plug-in's float with the cursor, as a picker's prompt
 (`LuaScripts.WINDOWS`' `entered_float`, sent with the `BufEnter` report: a plug-in's float
 entered outside an insert, or in one begun in a float or in `q:`, showing no document or project file), where
-Neovim is left, so that the insert the picker starts begins there. Leaving the editor moves Neovim
+Neovim is left, so that the insert the picker starts begins there. A float entered in the middle of an
+insert Eclipse types is left again, and the insert goes on in the document. Neovim would end it on
+leaving a prompt buffer, and the letters typed next would be commands (`WINDOWS`'
+`insert_goes_on`). Leaving the editor moves Neovim
 out of the float, which stays open unless its plug-in closes it on `BufLeave`, as in a terminal
 (`WINDOWS`' `move_out_of_float`). The leave comes from the two places every leave passes:
 `editor/LineOnFocusLoss` as the keyboard goes to another part (also because its editor closed, so an

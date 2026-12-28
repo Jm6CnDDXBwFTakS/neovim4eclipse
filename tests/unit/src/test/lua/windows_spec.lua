@@ -1726,6 +1726,37 @@ t.test('leaving closes the float the cursor is in, and the next one it lands in,
   t.ok(vim.api.nvim_win_is_valid(panel), 'a float without the cursor stays')
 end)
 
+-- Neovim ends an insert when it leaves a prompt buffer, also one begun in the document (`insert_goes_on`).
+t.test("the document's insert goes on when Eclipse leaves a prompt a plug-in opened in it", function()
+  for name, open in pairs({
+    float = function(buf) vim.api.nvim_open_win(buf, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 1 }) end,
+    split = function(buf) vim.cmd('sbuffer ' .. buf) end, -- one the net closes
+  }) do
+    local win = commands()
+    local buf, prompt = vim.api.nvim_win_get_buf(win), vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'alpha' })
+    vim.api.nvim_win_set_cursor(win, { 1, 0 })
+    vim.bo[prompt].buftype = 'prompt'
+    local heard = {}
+    local listener = vim.api.nvim_create_autocmd('OptionSet', { pattern = 'buftype', callback = function()
+      heard[#heard + 1] = vim.v.option_new
+    end })
+    vim.keymap.set('i', '<F5>', function()
+      open(prompt)
+      t.eq(prompt, vim.api.nvim_get_current_buf(), name)
+      flush()
+      package.loaded['neovim4eclipse.windows'].show(win, buf)
+      vim.api.nvim_feedkeys(vim.keycode('CD<Esc>'), 'n', false) -- now: the net's message drops the keys that wait
+    end)
+    vim.api.nvim_feedkeys(vim.keycode('2iAB<F5>'), 'mx', false)
+    vim.keymap.del('i', '<F5>')
+    vim.api.nvim_del_autocmd(listener)
+    t.eq({ 'ABCDABCDalpha' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false), name)
+    t.eq({ 'prompt', {} }, { vim.bo[prompt].buftype, heard }, name)
+    vim.api.nvim_buf_delete(prompt, { force = true })
+  end
+end)
+
 t.test('a float on a buffer with unsaved changes is not closed by leaving: Neovim leaves it', function()
   local win = commands()
   local buf = vim.api.nvim_create_buf(true, false)

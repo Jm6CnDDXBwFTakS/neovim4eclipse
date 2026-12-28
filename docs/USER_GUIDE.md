@@ -964,7 +964,8 @@ It draws them all, one that takes the keyboard (a picker's prompt) with Neovim's
   `R` are its commands, and `q` closes it). If the editor does not draw it (hidden, or in another
   tab page) it is closed with a message, and those keys go to your file. One too large to draw (past
   the *Limits* below) is closed, with a message; if Neovim refuses to close it, as for unsaved
-  changes it would discard, the message says so and the window stays open. When a plug-in moves
+  changes it would discard, the message says so and the window stays open. A window that takes the
+  keyboard while you insert in the file is drawn without it: your Insert goes on in the file. When a plug-in moves
   Neovim out of its own window during an Insert, the Insert goes on in the window Neovim lands in,
   as in a terminal, until you end it there or Eclipse does: as you switch to another file's editor
   (not a page) or close the one it goes on in, as the plug-in opens a file in a split or tab, or as

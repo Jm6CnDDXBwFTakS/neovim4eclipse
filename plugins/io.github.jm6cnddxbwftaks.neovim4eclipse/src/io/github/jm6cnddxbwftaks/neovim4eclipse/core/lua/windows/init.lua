@@ -454,6 +454,32 @@ local function stop_insert_in_place()
 end
 S.stop_insert_in_place = stop_insert_in_place
 
+--- Runs leave(...), which takes Neovim out of the current window, so that an insert begun in the document goes on in it.
+--- What it is for: a plug-in opens a float with the focus while the user types, and Eclipse goes back to the
+--- document, where the insert goes on. But when Neovim leaves a buffer with 'buftype' "prompt" (`:help prompt-buffer`), it
+--- ends the insert, whichever it is, and the letters typed next were commands: `CD` deleted a line's text. Neovim
+--- has no switch for it, so the buffer is no prompt while it is left. An insert begun in the float itself is to end
+--- (S.insert_float). Returns what leave returns; its error goes on.
+local function insert_goes_on(leave, ...)
+  local buf = vim.api.nvim_get_current_buf()
+  if S.insert_float ~= nil or vim.bo[buf].buftype ~= 'prompt' or not in_insert() then
+    return leave(...)
+  end
+  local function set(buftype)
+    if vim.api.nvim_buf_is_valid(buf) then -- a prompt's buffer may be wiped with its window
+      vim.bo[buf].buftype = buftype
+    end
+  end
+  quietly(set, '') -- no OptionSet
+  local ok, result = pcall(leave, ...)
+  quietly(set, 'prompt')
+  if not ok then
+    error(result, 0)
+  end
+  return result
+end
+S.insert_goes_on = insert_goes_on
+
 --- Whether M.show enters a window for win and buf: buf still there (a plug-in's :bwipeout
 --- wipes it), and win the home window (-1) or a window still there.
 local function shows(win, buf)
@@ -473,7 +499,8 @@ function M.show(win, buf)
   local current = vim.api.nvim_get_current_win()
   set_buf(win, buf)
   if win ~= current then
-    local ok, err = pcall(vim.api.nvim_set_current_win, win) -- BufEnter, with the buffer Eclipse expects
+    -- BufEnter, with the buffer Eclipse expects
+    local ok, err = pcall(insert_goes_on, vim.api.nvim_set_current_win, win)
     if not ok and vim.api.nvim_get_current_win() ~= win then
       error(err, 0)
     elseif not ok then
@@ -545,7 +572,7 @@ end
 --- goes on and closes the window itself.
 function S.close_stray(win)
   local noted = forget_quit(win)
-  local closed = pcall(vim.api.nvim_win_close, win, true)
+  local closed = pcall(insert_goes_on, vim.api.nvim_win_close, win, true)
   if noted and vim.api.nvim_win_is_valid(win) then
     package.loaded['neovim4eclipse.host_commands'].keep_quit(win, noted)
   end

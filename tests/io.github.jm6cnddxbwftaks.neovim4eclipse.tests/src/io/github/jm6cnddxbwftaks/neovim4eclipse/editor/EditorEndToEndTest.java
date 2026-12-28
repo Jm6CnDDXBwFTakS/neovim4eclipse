@@ -3,7 +3,6 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
-import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.ctrlKey;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.escape;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.type;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
@@ -315,6 +314,35 @@ class EditorEndToEndTest extends EndToEndTestBase {
         waitUntil("the end of the insert", TIMEOUT_MS, () -> "n".equals(session.getMode()));
         type(widget, "dd");
         expectText("alpha\nbeta\n");
+    }
+
+    /** Opens a plug-in's prompt with the focus, {@code busyMs} from now; {@code vim.g.answer} is what is entered there. */
+    private void openPromptFloat(int busyMs) {
+        session.evalAsync("luaeval('(function() vim.g.answer = nil vim.schedule(function() vim.uv.sleep(" + busyMs + ") "
+                + "local b = vim.api.nvim_create_buf(false, true) vim.bo[b].buftype = \"prompt\" "
+                + "vim.fn.prompt_setcallback(b, function(text) vim.g.answer = text end) "
+                + "vim.g.prompt = vim.api.nvim_open_win(b, true, { relative = \"editor\", row = 3, col = 3, width = 30, height = 3 }) "
+                + "end) return 1 end)()')", result -> { });
+    }
+
+    /** Neovim ends an insert as it leaves a prompt: {@code CD} would be a command, and delete "alpha". */
+    @Test
+    void typingGoesOnInTheTextWhenAPluginOpensAPrompt() {
+        document.set("alpha\nbeta\n");
+        settle();
+        type(widget, "ggi");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "AB\r");
+        settle();
+        openPromptFloat(0);
+        waitUntil("the prompt", TIMEOUT_MS, () -> SessionProbe.lua(session, "return vim.g.prompt") != null);
+        settle();
+        type(widget, "CD\r");
+        escape(widget);
+        expectText("AB\nCD\nalpha\nbeta\n");
+        type(widget, "j.");
+        expectText("AB\nCD\nalpha\nAB\nCD\nbeta\n");
+        SessionProbe.lua(session, "vim.api.nvim_win_close(vim.g.prompt, true) vim.g.prompt = nil return true");
     }
 
     /** The plug-in keeps Neovim busy, so the click reaches it when the insert is over. With nothing typed no caret came. */

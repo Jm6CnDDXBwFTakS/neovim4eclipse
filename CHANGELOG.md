@@ -88,6 +88,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   work on the text you see, and `.` repeats what you typed. Before, that text was lost.
 - Text you typed or pasted can no longer run as commands when a Neovim plug-in ends your insert (`stopinsert`) in
   the same moment as you press Esc or a `Ctrl` key. A pasted `:!command` and its line break could.
+- When a Neovim plug-in opens a prompt window while you insert, your insert goes on in the file. The letters you
+  typed next were commands: `CD` deleted the rest of a line.
 - A prompt a plug-in opens while you insert, or in an `InsertLeave` handler (for a password, say), gets your keys.
   The first of them, or all, went into the file.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
