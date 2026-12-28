@@ -547,10 +547,12 @@ class LineInputMethodTest {
      * GTK keeps the place of a composition the user emptied in the widget: nothing is composed there any
      * more, so a key that comes after Neovim took over, and before the report of it, is Neovim's.
      *
-     * <p>Not on macOS: SWT keeps no such place there, and a plain key sends no {@code ImeComposition} event.
+     * <p>Only on Linux: on macOS and Windows SWT keeps no such place. A plain key sends no
+     * {@code ImeComposition} event on macOS, and on Windows a commit without the focus, as in this test, counts
+     * as the end of a composition ({@link LineComposition#commitIsAnEnd}).
      */
     @Test
-    @DisabledOnOs(OS.MAC)
+    @EnabledOnOs(OS.LINUX)
     void aPlaceLeftByAnEmptiedCompositionKeepsNoKeyFromNeovim() throws Exception {
         boolean[] neovims = { false };
         LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0]);

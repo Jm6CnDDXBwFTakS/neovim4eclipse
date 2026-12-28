@@ -20,6 +20,7 @@ import org.eclipse.jface.text.link.LinkedPosition;
 import org.eclipse.jface.text.link.LinkedPositionGroup;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Canvas;
+import org.eclipse.swt.widgets.IME;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -883,9 +884,14 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         return composition();
     }
 
-    /** The text being composed, as SWT got it from the input method; {@code ""} when there is none. */
+    /**
+     * The text being composed, as SWT got it from the input method; {@code ""} when there is none. Whether there
+     * is one, SWT says with the place it holds: on Windows its {@code IME} keeps the text of a composition that
+     * the input method ended without emptying it first, as the Microsoft IME does when told to drop one.
+     */
     private String composition() {
-        return widget.getIME() == null ? "" : widget.getIME().getText();
+        IME ime = widget.getIME();
+        return ime == null || ime.getCompositionOffset() == -1 ? "" : ime.getText();
     }
 
     /**
