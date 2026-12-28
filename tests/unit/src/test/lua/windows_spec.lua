@@ -1187,6 +1187,38 @@ t.test("a changed buffer outlives the net's close, whatever its 'bufhidden'", fu
   end
 end)
 
+-- Its plug-in set 'modified' to keep its text (`:help prompt-buffer`). Neovim itself protects it only from a close
+-- without force, and the net closes with force. With an insert in the document and without.
+t.test("a prompt its plug-in marked as changed outlives the net's close, a scratch buffer does not", function()
+  for _, bufhidden in ipairs({ 'wipe', 'delete', 'unload' }) do
+    for _, keys in ipairs({ '<F5>', 'i<F5><Esc>' }) do
+      for buftype, lives in pairs({ prompt = true, nofile = false }) do
+        local name = table.concat({ bufhidden, keys, buftype }, ' ')
+        commands()
+        local buf = vim.api.nvim_create_buf(false, true)
+        vim.bo[buf].buftype = buftype
+        vim.bo[buf].bufhidden = 'hide'
+        vim.api.nvim_buf_set_lines(buf, 0, -1, false, { '% draft' })
+        vim.bo[buf].modified = true
+        vim.keymap.set({ 'n', 'i' }, '<F5>', function()
+          vim.cmd('sbuffer ' .. buf)
+          vim.bo[buf].bufhidden = bufhidden
+          flush()
+        end)
+        vim.api.nvim_feedkeys(vim.keycode(keys), 'mx', false)
+        vim.keymap.del({ 'n', 'i' }, '<F5>')
+        t.wait_for('the stray window to close', function() return windows_in_tab() == 1 end)
+        t.eq(lives, vim.api.nvim_buf_is_loaded(buf), name)
+        if lives then
+          t.eq({ { '% draft' }, true, 'prompt' }, { vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+            vim.bo[buf].modified, vim.bo[buf].buftype }, name)
+        end
+        pcall(vim.api.nvim_buf_delete, buf, { force = true })
+      end
+    end
+  end
+end)
+
 -- A plug-in may wait for the end of the buffer it split on: vim-fugitive's :Git commit opens
 -- .git/COMMIT_EDITMSG with 'bufhidden' wipe and commits once that buffer is deleted. The net's
 -- close must not end it: the new editor's attach takes the buffer over by its name.
@@ -2011,6 +2043,38 @@ t.test("closing an editor keeps the changes of a float leaving could not close, 
   vim.o.hidden = true
   vim.api.nvim_buf_delete(buf, { force = true })
 end)
+
+-- 'acwrite': a file manager's list (oil.nvim), whose changes are renames not written yet.
+t.test("closing an editor keeps a prompt's and an acwrite buffer's changes too, and no document's 'bufhidden' changes",
+  function()
+    for _, buftype in ipairs({ 'prompt', 'acwrite' }) do
+      local win, _, home_buf = commands()
+      local buf = vim.api.nvim_create_buf(false, true)
+      vim.bo[buf].buftype = buftype
+      vim.bo[buf].bufhidden = 'wipe'
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { '% draft' })
+      vim.bo[buf].modified = true
+      local float = vim.api.nvim_open_win(buf, false, { relative = 'editor', row = 1, col = 1, width = 9, height = 1 })
+      t.run('CLOSE_WINDOW', tostring(win), tostring(home_buf))
+      t.ok(not vim.api.nvim_win_is_valid(float), buftype .. ': gone with the tab page')
+      t.eq({ true, buftype }, { vim.api.nvim_buf_is_loaded(buf), vim.api.nvim_buf_is_loaded(buf)
+        and vim.bo[buf].buftype }, buftype)
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end
+    -- A document's changes are its editor's: a float on it (a peek) leaves the buffer as it is.
+    local win, _, home_buf = commands()
+    local document = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_name(document, vim.fn.tempname())
+    t.run('DOCUMENT_BUFFER', tostring(document))
+    vim.api.nvim_buf_set_lines(document, 0, -1, false, { 'changed' })
+    vim.bo[document].modified = true
+    local before = vim.bo[document].bufhidden
+    local float = vim.api.nvim_open_win(document, false, { relative = 'editor', row = 1, col = 1, width = 9, height = 1 })
+    t.run('CLOSE_WINDOW', tostring(win), tostring(home_buf))
+    t.ok(not vim.api.nvim_win_is_valid(float))
+    t.eq({ before, true }, { vim.bo[document].bufhidden, vim.bo[document].modified })
+    vim.api.nvim_buf_delete(document, { force = true })
+  end)
 
 t.test("closing an editor leaves its tab's float first, as leaving does, so its plug-in cleans up", function()
   local win, home, home_buf = commands()

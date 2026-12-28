@@ -425,8 +425,8 @@ keeps their buffers hidden; `:tabonly` asks about them), and the splits that jum
 shows a file. Its buffer becomes that editor's, whatever its `'bufhidden'`: Neovim's window
 closes, the buffer does not end, so a plug-in that waits for the buffer to end (vim-fugitive's
 `:Git commit`, below) finishes when the editor closes. On anything else it is closed again, with
-a message: Eclipse would not show it. So is a file window left behind a plug-in's floating window
-that has the keyboard, so that your keys stay in the float. An Insert begun in a float ends when
+a message: Eclipse would not show it (unsaved changes stay, in a hidden buffer, which `:ls!` lists).
+So is a file window left behind a plug-in's floating window that has the keyboard, so that your keys stay in the float. An Insert begun in a float ends when
 its file opens as an editor. On
 Linux and macOS, no editor opens on a device, whether from `:e`, `:split`, a jump or a plug-in:
 Eclipse would try to read all of it, and `/dev/zero` would stall it until its memory ran out. On
@@ -946,7 +946,7 @@ It draws them all, one that takes the keyboard (a picker's prompt) with Neovim's
   goes on to Eclipse). The plug-in decides whether its window survives that: Telescope closes
   itself, fzf-lua's list stays, drawn without the cursor, until you click it or close it. **Eclipse mode
   and closing the editor close it**, since its keys are gone. While Neovim waits for the rest of a command (`Ctrl-W`, `f`), a click or leaving the editor changes nothing, as losing focus changes nothing in a terminal, and your next key finishes the command. Switching to another application keeps it. A
-  window on a file with unsaved changes closes and the changes stay, in a hidden buffer (`:ls`);
+  window with unsaved changes closes and the changes stay, in a hidden buffer (`:ls!`);
   if closing would unload or wipe that buffer (`'bufhidden'`, `'nohidden'`), the window stays,
   drawn, and Neovim leaves it; closing the editor then closes it, the buffer kept hidden.
   While it has the keyboard **every `Ctrl` letter is Neovim's**, whatever the *Ctrl Keys*

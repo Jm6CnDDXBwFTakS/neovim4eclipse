@@ -58,7 +58,7 @@ end
 --- ends and its plug-in cleans up (Telescope's BufLeave). Closing the tab quietly would
 --- close the float with it, and Neovim would go on in insert mode in another window.
 --- Example: Telescope's prompt open in editor A, the user closes A; the next keys are
---- normal-mode keys in editor B. And a float on a file with unsaved changes that the tab's
+--- normal-mode keys in editor B. And a float with unsaved changes that the tab's
 --- close takes along keeps its buffer, hidden, whatever 'hidden' and 'bufhidden' say.
 local function leave_float_of(win)
   local tab = vim.api.nvim_win_get_tabpage(win)
@@ -66,13 +66,11 @@ local function leave_float_of(win)
     M.leave_float()
   end
   -- A float leaving could not close (close_float: Neovim refused, closing would unload
-  -- or wipe a file's unsaved changes) closes with the tab page now: its buffer is kept,
-  -- hidden ('bufhidden' hide), so that the changes stay (:ls), as leaving promised.
+  -- or wipe unsaved changes) closes with the tab page now: its buffer is kept, hidden
+  -- (S.keep_changes), so that the changes stay (:ls), as leaving promised.
   for _, w in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
-    local buf = vim.api.nvim_win_get_buf(w)
-    if not own[w] and vim.api.nvim_win_get_config(w).relative ~= ''
-        and vim.bo[buf].buftype == '' and vim.bo[buf].modified then
-      vim.bo[buf].bufhidden = 'hide'
+    if not own[w] and vim.api.nvim_win_get_config(w).relative ~= '' then
+      S.keep_changes(vim.api.nvim_win_get_buf(w))
     end
   end
 end

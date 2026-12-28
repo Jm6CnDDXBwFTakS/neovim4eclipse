@@ -584,6 +584,17 @@ local function leave(win, fallback)
   end
 end
 
+--- Before a window on buf, not an editor's, closes with force or with its tab page: a changed buffer stays, hidden
+--- (`:ls!` lists it). Without this its 'bufhidden' (wipe, delete, unload) would discard the changes with its last
+--- window. Neovim's own answer decides, the one by which it refuses a close without force: 'modified' is always off in a
+--- scratch buffer, and on in a prompt only if its plug-in set it, to keep the text (`:help prompt-buffer`). A document's
+--- buffer stays as it is: its editor has its text.
+function S.keep_changes(buf)
+  if vim.bo[buf].modified and not M.is_document(buf) then
+    vim.bo[buf].bufhidden = 'hide'
+  end
+end
+
 --- Drops the note of a quit of win (host_commands.lua): the plug-in closes it itself, or Eclipse
 --- does through it, which is no quit. Every close of a plain window in windows/ comes here first:
 --- M.close, M.release and S.close_stray (net.lua).

@@ -145,17 +145,6 @@ local function take_help(win)
   end
   return true
 end
---- Before win closes with force: a changed buffer stays, hidden. Without this its
---- 'bufhidden' (wipe, delete, unload) would discard the changes with its last window.
---- Only a buffer that can be written: a scratch buffer's 'modified' protects nothing.
-local function keep_changes(win)
-  local buf = vim.api.nvim_win_get_buf(win)
-  local buftype = vim.bo[buf].buftype
-  if vim.bo[buf].modified and (buftype == '' or buftype == 'acwrite')
-      and #vim.fn.win_findbuf(buf) == 1 then
-    vim.bo[buf].bufhidden = 'hide'
-  end
-end
 --- The file of buf if a plug-in's window on it can become an Eclipse editor: an open
 --- document, or a plain buffer of a readable file without unsaved changes. Nothing else
 --- (a scratch or terminal buffer, a name like fugitive://, an untitled editor's), so
@@ -301,8 +290,9 @@ local function check_new_windows()
     local taken = new and not own[win] and (take_health_report(win) or take_help(win)
       or take_file_window(win))
     local reason = not taken and not own[win] and why_closed[wintype]
-    if reason and vim.api.nvim_win_is_valid(win) then
-      keep_changes(win)
+    local buf = reason and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win)
+    if buf and #vim.fn.win_findbuf(buf) == 1 then -- its last window, and S.close_stray closes with force
+      S.keep_changes(buf)
     end
     if reason and vim.api.nvim_win_is_valid(win) and S.close_stray(win) then
       if quickfix and (wintype == 'quickfix' or wintype == 'loclist') then
