@@ -24,7 +24,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * after a failure; nothing of the system's own settings changes.
  *
  * <p>Key names are X11's, as {@code xdotool} takes them: {@code space}, {@code Return}, {@code
- * Escape}, {@code shift+Insert}. Each driver knows those, and no more.
+ * Escape}, {@code BackSpace}, {@code shift+Insert}. Each driver knows those, and no more.
  */
 interface InputMethodDriver {
 

@@ -182,6 +182,7 @@ final class MicrosoftImeDriver implements InputMethodDriver {
                 case "space" -> character(' ');
                 case "Return" -> character(SWT.CR);
                 case "Escape" -> character(SWT.ESC);
+                case "BackSpace" -> character(SWT.BS);
                 case "shift+Insert" -> {
                     post(SWT.KeyDown, SWT.SHIFT, '\0');
                     try {
