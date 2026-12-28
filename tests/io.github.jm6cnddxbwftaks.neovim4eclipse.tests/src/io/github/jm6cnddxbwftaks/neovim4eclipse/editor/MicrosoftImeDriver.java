@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
-import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -21,16 +20,32 @@ import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.swt.widgets.Shell;
 import org.junit.jupiter.api.Assumptions;
+
+import com.sun.jna.Native;
+import com.sun.jna.Pointer;
+import com.sun.jna.platform.win32.User32;
+import com.sun.jna.platform.win32.WinDef.HKL;
+import com.sun.jna.platform.win32.WinDef.HWND;
+import com.sun.jna.platform.win32.WinDef.POINT;
+import com.sun.jna.platform.win32.WinDef.RECT;
+import com.sun.jna.ptr.IntByReference;
+import com.sun.jna.win32.StdCallLibrary;
 
 /**
  * Windows' {@link InputMethodDriver}: the Microsoft IME, which Windows has as the input method of
  * its Japanese language. Keys and clicks by SWT's {@link Display#post}, which hands them to Windows'
- * {@code SendInput}: they come as a keyboard's do, through the input method. Win32 calls SWT has no
- * public API for (the keyboard layout, the input method's state, the window at a point) go through
- * SWT's internal {@code org.eclipse.swt.internal.win32.OS}, by reflection, since the tests are
- * compiled on every system; the plug-in calls {@code ImmNotifyIME} the same way ({@code
- * LineInputMethod.cancelComposition}).
+ * {@code SendInput}: they come as a keyboard's do, through the input method. SWT's public API where
+ * it does the same: {@link Shell#setImeInputMode} to turn the input method on in hiragana and off.
+ * The Win32 calls SWT has no public API for (the window in front, the keyboard layout, the input
+ * method's exact state, the window at a point) go through JNA 5 ({@code com.sun.jna}), which
+ * Eclipse ships (5.15 in the release the build uses); the module compiles on every system, and JNA
+ * is loaded only when this driver runs, on Windows. The test fragment's {@code MANIFEST.MF} imports
+ * JNA's packages for this class alone (a manifest holds no comments): no other class of the tests
+ * names a JNA type, so Linux and macOS never load it. The editor's window is found by {@code
+ * GetFocus} while it has the focus, not by SWT's {@code Control.handle}, which only some systems'
+ * SWT have.
  *
  * <p><b>What it may touch.</b> Only the test's own window: the keyboard layout of its thread
  * ({@code ActivateKeyboardLayout}) and the input method's state on its editor ({@code
@@ -50,12 +65,13 @@ final class MicrosoftImeDriver implements InputMethodDriver {
 
     /** Windows' language id of Japanese, the low word of its keyboard layout's handle ({@code HKL}). */
     private static final int JAPANESE = 0x0411;
-    /** {@code GetAncestor}'s {@code GA_ROOT}: the top-level window. */
-    private static final int GA_ROOT = 2;
     /** Hiragana, full width: {@code IME_CMODE_NATIVE | IME_CMODE_FULLSHAPE}; romaji, the Microsoft IME's default input. */
     private static final int HIRAGANA = 0x1 | 0x8;
-    /** The Microsoft IME's own sentence mode: {@code IME_SMODE_PHRASEPREDICT}. */
-    private static final int PHRASE_PREDICT = 0x8;
+    /**
+     * {@link #HIRAGANA} in SWT's words, as {@link Shell#setImeInputMode} maps them for a Japanese
+     * input method (measured: conversion {@code 0x9}); {@link SWT#PHONETIC} with them would be katakana.
+     */
+    private static final int SWT_HIRAGANA = SWT.DBCS | SWT.NATIVE;
     private static final int VK_INSERT = 0x2D;
     private static final int VK_BACK = 0x08;
     private static final int VK_TAB = 0x09;
@@ -85,6 +101,8 @@ final class MicrosoftImeDriver implements InputMethodDriver {
 
     private final StyledText widget;
     private final Display display;
+    /** The editor's window, for the input method's calls: {@code GetFocus} while it had the focus. */
+    private final HWND editor;
 
     /** An input method's state on the editor: on or off, and its modes ({@code ImmGetConversionStatus}). */
     private record ImeState(boolean open, int conversion, int sentence) {
@@ -104,11 +122,15 @@ final class MicrosoftImeDriver implements InputMethodDriver {
      */
     private static ImeState japaneseBefore;
 
+    /** Made while {@code widget} has the keyboard focus (the test checks it first): its window is the focus window. */
     MicrosoftImeDriver(StyledText widget) {
         this.widget = widget;
         this.display = widget.getDisplay();
+        assertTrue(widget.isFocusControl(), "the editor has the keyboard focus, so that GetFocus is its window");
+        this.editor = Win32.INSTANCE.GetFocus();
+        assertTrue(editor != null, "Windows has a focus window for the editor");
         if (stateBefore == null) {
-            layoutBefore = number(call("GetKeyboardLayout", 0));
+            layoutBefore = currentLayout();
             stateBefore = state();
         }
     }
@@ -120,11 +142,11 @@ final class MicrosoftImeDriver implements InputMethodDriver {
 
     /** The installed Japanese keyboard layout, {@code 0} for none. Asked of Windows each time, not kept. */
     private static long japaneseLayout() {
-        long[] layouts = new long[64];
-        int count = ((Number) call("GetKeyboardLayoutList", layouts.length, layouts)).intValue();
+        HKL[] layouts = new HKL[64];
+        int count = User32.INSTANCE.GetKeyboardLayoutList(layouts.length, layouts);
         for (int i = 0; i < count; i++) {
-            if ((layouts[i] & 0xFFFF) == JAPANESE) {
-                return layouts[i];
+            if ((value(layouts[i]) & 0xFFFF) == JAPANESE) {
+                return value(layouts[i]);
             }
         }
         return 0;
@@ -134,8 +156,8 @@ final class MicrosoftImeDriver implements InputMethodDriver {
     public void japanese() {
         requireInFront("the Japanese input method");
         long japanese = japaneseLayout();
-        call("ActivateKeyboardLayout", japanese, 0);
-        waitUntil("the Japanese keyboard layout", TIMEOUT_MS, () -> number(call("GetKeyboardLayout", 0)) == japanese);
+        activate(japanese);
+        waitUntil("the Japanese keyboard layout", TIMEOUT_MS, () -> currentLayout() == japanese);
         // The layout's own messages first (WM_INPUTLANGCHANGE): the Microsoft IME starts closed on
         // them, and an input method opened before stayed closed for the keys (measured).
         UiTestSupport.runUntilIdle(TIMEOUT_MS);
@@ -151,19 +173,21 @@ final class MicrosoftImeDriver implements InputMethodDriver {
             });
             japaneseBefore = last[0];
         }
-        setOpen(true, HIRAGANA, PHRASE_PREDICT);
+        widget.getShell().setImeInputMode(SWT_HIRAGANA);
         // The layout may finish its start after the queue was idle, and close the input method again
         // (measured: about one run in two, then every key went in uncomposed): open it until it is
-        // still open over an idle queue.
+        // still open over an idle queue. SWT's setImeInputMode acts only where Windows has IMM
+        // (OS.IsDBLocale), which a Japanese input method needs: else this wait fails, nothing typed.
         waitUntil("the Microsoft IME on, in hiragana", TIMEOUT_MS, () -> {
             if (!inHiragana()) {
-                setOpen(true, HIRAGANA, PHRASE_PREDICT);
+                widget.getShell().setImeInputMode(SWT_HIRAGANA);
             }
             UiTestSupport.runUntilIdle(TIMEOUT_MS);
             return inHiragana();
         });
     }
 
+    /** On, in hiragana: read on the editor's own input context, not as SWT maps it back. */
     private boolean inHiragana() {
         ImeState now = state();
         return now.open() && (now.conversion() & HIRAGANA) == HIRAGANA;
@@ -172,10 +196,10 @@ final class MicrosoftImeDriver implements InputMethodDriver {
     @Override
     public void direct() {
         requireInFront("direct input");
-        if (isOpen()) {
-            setOpen(false, -1, -1);
+        if (state().open()) {
+            widget.getShell().setImeInputMode(SWT.NONE);
         }
-        waitUntil("the input method off", TIMEOUT_MS, () -> !isOpen());
+        waitUntil("the input method off", TIMEOUT_MS, () -> !state().open());
     }
 
     @Override
@@ -213,7 +237,7 @@ final class MicrosoftImeDriver implements InputMethodDriver {
             stroke(0, c, false); // a key of its own, not the layout's, and with no Shift
             return;
         }
-        int scan = ((Number) call("VkKeyScan", (short) c)).intValue();
+        int scan = keyScan(c);
         assertTrue(scan != -1, "no key for " + c + " on this keyboard layout");
         stroke(0, c, c >= ' ' && (scan & 0x100) != 0);
     }
@@ -233,7 +257,7 @@ final class MicrosoftImeDriver implements InputMethodDriver {
         assertTrue(keyCode == 0 || keyCode == SWT.INSERT, "no virtual key known here for the SWT key " + keyCode);
         int vk = keyCode == SWT.INSERT ? VK_INSERT
                 : swtsOwnKey(character) != 0 ? swtsOwnKey(character)
-                : ((Number) call("VkKeyScan", (short) character)).intValue() & 0xFF;
+                : keyScan(character) & 0xFF;
         int toggle = toggle(vk);
         try {
             if (shift) {
@@ -269,8 +293,16 @@ final class MicrosoftImeDriver implements InputMethodDriver {
         };
     }
 
+    /**
+     * {@code VkKeyScan} of {@code c} on the thread's current layout, as SWT's {@code post} asks it: the
+     * virtual key in the low byte, Shift's bit {@code 0x100} in the high one; {@code -1} for none.
+     */
+    private static int keyScan(char c) {
+        return User32.INSTANCE.VkKeyScanExW(c, User32.INSTANCE.GetKeyboardLayout(0));
+    }
+
     private static int toggle(int vk) {
-        return ((Number) call("GetKeyState", vk)).intValue() & 1;
+        return Win32.INSTANCE.GetKeyState(vk) & 1;
     }
 
     private void post(int type, int keyCode, char character) {
@@ -343,7 +375,7 @@ final class MicrosoftImeDriver implements InputMethodDriver {
 
     @Override
     public boolean listIsAt(Canvas box) {
-        Rectangle at = windowRect(box.handle);
+        Rectangle at = pixels(box);
         Rectangle list = candidateList(at);
         if (list == null) {
             return false;
@@ -357,13 +389,36 @@ final class MicrosoftImeDriver implements InputMethodDriver {
 
     @Override
     public boolean listIsOpen(Canvas box) {
-        return candidateList(windowRect(box.handle)) != null;
+        return candidateList(pixels(box)) != null;
     }
 
     @Override
     public String describeList(Canvas box) {
-        Rectangle at = windowRect(box.handle);
+        Rectangle at = pixels(box);
         return candidateList(at) + " (the composition at " + at + ", in pixels)";
+    }
+
+    /**
+     * The place of {@code box}, a child of the editor ({@code LineInputMethod}'s), on the screen in
+     * pixels, as Windows counts the list's. Measured on the editor's own window, not taken from a
+     * zoom: SWT's points are pixels divided by a zoom it rounds (100 at 150%, 200 at 175%, unless
+     * {@code swt.autoScale} says otherwise), which {@code Monitor.getZoom}, the monitor's true one,
+     * is not. The scale is the editor's client area in pixels over the same in SWT's points; the
+     * origin is that area's corner on the screen ({@code ClientToScreen}).
+     */
+    private Rectangle pixels(Canvas box) {
+        RECT client = new RECT();
+        User32.INSTANCE.GetClientRect(editor, client);
+        Rectangle points = widget.getClientArea();
+        assertTrue(points.width > 0 && points.height > 0, "the editor has a client area to measure");
+        double scaleX = (double) (client.right - client.left) / points.width;
+        double scaleY = (double) (client.bottom - client.top) / points.height;
+        POINT origin = new POINT(0, 0);
+        Win32.INSTANCE.ClientToScreen(editor, origin);
+        Point at = box.getLocation(); // in the editor's client area, in points
+        Point size = box.getSize();
+        return new Rectangle(origin.x + (int) Math.round(at.x * scaleX), origin.y + (int) Math.round(at.y * scaleY),
+                (int) Math.round(size.x * scaleX), (int) Math.round(size.y * scaleY));
     }
 
     /**
@@ -376,8 +431,8 @@ final class MicrosoftImeDriver implements InputMethodDriver {
      */
     private static Rectangle candidateList(Rectangle at) {
         for (int y : new int[] { at.y + at.height + 2, at.y - 2 }) {
-            long window = windowAt(at.x + 2, y);
-            if (window != 0 && processOf(window) != ProcessHandle.current().pid()) {
+            HWND window = Win32.INSTANCE.WindowFromPoint(new POINT.ByValue(at.x + 2, y));
+            if (window != null && processOf(window) != ProcessHandle.current().pid()) {
                 return windowRect(window);
             }
         }
@@ -401,8 +456,10 @@ final class MicrosoftImeDriver implements InputMethodDriver {
         }
         try {
             // Started by the program in front, it may take the foreground (Windows' foreground rules).
-            waitUntil("the other application with the keyboard", TIMEOUT_MS,
-                    () -> processOf(number(call("GetForegroundWindow"))) == other.pid());
+            waitUntil("the other application with the keyboard", TIMEOUT_MS, () -> {
+                HWND front = User32.INSTANCE.GetForegroundWindow();
+                return front != null && processOf(front) == other.pid();
+            });
         } catch (RuntimeException | Error e) {
             other.destroy(); // or its window would come to the front in a later test
             throw e;
@@ -418,23 +475,25 @@ final class MicrosoftImeDriver implements InputMethodDriver {
         }
         requireInFront("putting the keyboard layout and the input method back");
         long japanese = japaneseLayout();
-        if (japaneseBefore != null && number(call("GetKeyboardLayout", 0)) == japanese) {
+        if (japaneseBefore != null && currentLayout() == japanese) {
             set(japaneseBefore); // the Japanese input method's own state, before leaving it
         }
-        if (number(call("GetKeyboardLayout", 0)) != layoutBefore) {
-            call("ActivateKeyboardLayout", layoutBefore, 0);
-            waitUntil("the keyboard layout back", TIMEOUT_MS, () -> number(call("GetKeyboardLayout", 0)) == layoutBefore);
+        if (currentLayout() != layoutBefore) {
+            activate(layoutBefore);
+            waitUntil("the keyboard layout back", TIMEOUT_MS, () -> currentLayout() == layoutBefore);
             UiTestSupport.runUntilIdle(TIMEOUT_MS); // its own messages first, as in japanese()
         }
         set(stateBefore);
     }
 
-    // --- Win32, through SWT's internal OS -----------------------------------------------------
-
-    /** Whether the test's own window is Windows' foreground window, the one that gets the keys. */
+    /**
+     * Whether the test's window is Windows' foreground window, the one that gets the keys: the
+     * system's state, read at the check. Not SWT's {@code getActiveShell}, the thread's own active
+     * window, which changes only once the thread has handled the deactivation.
+     */
     private boolean inFront() {
-        long shell = number(call("GetAncestor", widget.getShell().handle, GA_ROOT));
-        return number(call("GetForegroundWindow")) == shell;
+        HWND front = User32.INSTANCE.GetForegroundWindow();
+        return front != null && front.equals(User32.INSTANCE.GetAncestor(editor, User32.GA_ROOT));
     }
 
     private void requireInFront(String what) {
@@ -443,139 +502,99 @@ final class MicrosoftImeDriver implements InputMethodDriver {
     }
 
     private static String describeForeground() {
-        long window = number(call("GetForegroundWindow"));
-        return window == 0 ? "no window in front" : "in front: a window of process " + processOf(window);
+        HWND window = User32.INSTANCE.GetForegroundWindow();
+        return window == null ? "no window in front" : "in front: a window of process " + processOf(window);
     }
 
-    private boolean isOpen() {
-        long context = context();
-        try {
-            return (Boolean) call("ImmGetOpenStatus", context);
-        } finally {
-            call("ImmReleaseContext", widget.handle, context);
-        }
+    // --- Win32, through JNA ----------------------------------------------------------------------
+
+    /**
+     * The calls JNA's {@code User32} lacks, and the input method's ({@code imm32.dll}). Loaded the
+     * first time a driver uses one, which happens only on Windows.
+     */
+    private interface Win32 extends StdCallLibrary {
+        Win32 INSTANCE = Native.load("user32", Win32.class);
+
+        HWND GetFocus();
+
+        HKL ActivateKeyboardLayout(HKL layout, int flags);
+
+        short GetKeyState(int virtualKey);
+
+        HWND WindowFromPoint(POINT.ByValue point);
+
+        boolean ClientToScreen(HWND window, POINT point);
     }
 
-    /** Opens or closes the input method on the editor; a mode of {@code -1} leaves the mode as it is. */
-    private void setOpen(boolean open, int conversion, int sentence) {
-        long context = context();
-        try {
-            call("ImmSetOpenStatus", context, open);
-            if (conversion >= 0) {
-                call("ImmSetConversionStatus", context, conversion, sentence);
-            }
-        } finally {
-            call("ImmReleaseContext", widget.handle, context);
-        }
+    private interface Imm32 extends StdCallLibrary {
+        Imm32 INSTANCE = Native.load("imm32", Imm32.class);
+
+        Pointer ImmGetContext(HWND window);
+
+        boolean ImmReleaseContext(HWND window, Pointer context);
+
+        boolean ImmGetOpenStatus(Pointer context);
+
+        boolean ImmSetOpenStatus(Pointer context, boolean open);
+
+        boolean ImmGetConversionStatus(Pointer context, IntByReference conversion, IntByReference sentence);
+
+        boolean ImmSetConversionStatus(Pointer context, int conversion, int sentence);
+    }
+
+    private static long currentLayout() {
+        return value(User32.INSTANCE.GetKeyboardLayout(0));
+    }
+
+    private static void activate(long layout) {
+        Win32.INSTANCE.ActivateKeyboardLayout(new HKL(new Pointer(layout)), 0);
+    }
+
+    private static long value(HKL layout) {
+        return Pointer.nativeValue(layout.getPointer());
     }
 
     /** The current input method's state on the editor. */
     private ImeState state() {
-        long context = context();
+        Pointer context = context();
         try {
-            boolean open = (Boolean) call("ImmGetOpenStatus", context);
-            int[] conversion = new int[1];
-            int[] sentence = new int[1];
-            call("ImmGetConversionStatus", context, conversion, sentence);
-            return new ImeState(open, conversion[0], sentence[0]);
+            IntByReference conversion = new IntByReference();
+            IntByReference sentence = new IntByReference();
+            boolean open = Imm32.INSTANCE.ImmGetOpenStatus(context);
+            Imm32.INSTANCE.ImmGetConversionStatus(context, conversion, sentence);
+            return new ImeState(open, conversion.getValue(), sentence.getValue());
         } finally {
-            call("ImmReleaseContext", widget.handle, context);
+            Imm32.INSTANCE.ImmReleaseContext(editor, context);
         }
     }
 
     /** Puts {@code state} on the current input method: its modes first, then on or off. */
     private void set(ImeState state) {
-        long context = context();
+        Pointer context = context();
         try {
-            call("ImmSetConversionStatus", context, state.conversion(), state.sentence());
-            call("ImmSetOpenStatus", context, state.open());
+            Imm32.INSTANCE.ImmSetConversionStatus(context, state.conversion(), state.sentence());
+            Imm32.INSTANCE.ImmSetOpenStatus(context, state.open());
         } finally {
-            call("ImmReleaseContext", widget.handle, context);
+            Imm32.INSTANCE.ImmReleaseContext(editor, context);
         }
     }
 
-    private long context() {
-        long context = number(call("ImmGetContext", widget.handle));
-        assertTrue(context != 0, "the editor has no input context");
+    private Pointer context() {
+        Pointer context = Imm32.INSTANCE.ImmGetContext(editor);
+        assertTrue(context != null, "the editor has no input context");
         return context;
     }
 
-    private static long windowAt(int x, int y) {
-        try {
-            Object point = osClass("POINT").getConstructor().newInstance();
-            point.getClass().getField("x").setInt(point, x);
-            point.getClass().getField("y").setInt(point, y);
-            return number(call("WindowFromPoint", point));
-        } catch (ReflectiveOperationException e) {
-            return fail("SWT's POINT", e);
-        }
-    }
-
     /** A window's place on the screen, in pixels. */
-    private static Rectangle windowRect(long window) {
-        try {
-            Object rect = osClass("RECT").getConstructor().newInstance();
-            call("GetWindowRect", window, rect);
-            Class<?> c = rect.getClass();
-            int left = c.getField("left").getInt(rect);
-            int top = c.getField("top").getInt(rect);
-            return new Rectangle(left, top, c.getField("right").getInt(rect) - left, c.getField("bottom").getInt(rect) - top);
-        } catch (ReflectiveOperationException e) {
-            return fail("SWT's RECT", e);
-        }
+    private static Rectangle windowRect(HWND window) {
+        RECT rect = new RECT();
+        User32.INSTANCE.GetWindowRect(window, rect);
+        return new Rectangle(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
     }
 
-    private static long processOf(long window) {
-        int[] process = new int[1];
-        call("GetWindowThreadProcessId", window, process);
-        return process[0];
-    }
-
-    private static long number(Object value) {
-        return ((Number) value).longValue();
-    }
-
-    private static Class<?> osClass(String name) throws ClassNotFoundException {
-        return Control.class.getClassLoader().loadClass("org.eclipse.swt.internal.win32." + name);
-    }
-
-    /**
-     * Calls the static {@code OS} method {@code name} whose parameters take {@code arguments}, an
-     * {@code int} widened to a {@code long} where the method wants one.
-     */
-    private static Object call(String name, Object... arguments) {
-        try {
-            for (Method m : osClass("OS").getMethods()) {
-                if (!m.getName().equals(name) || m.getParameterCount() != arguments.length) {
-                    continue;
-                }
-                Object[] passed = fit(m.getParameterTypes(), arguments);
-                if (passed != null) {
-                    return m.invoke(null, passed);
-                }
-            }
-        } catch (ReflectiveOperationException e) {
-            return fail("SWT's OS." + name, e);
-        }
-        return fail("no OS." + name + " in this SWT");
-    }
-
-    private static Object[] fit(Class<?>[] types, Object[] arguments) {
-        Object[] passed = arguments.clone();
-        for (int i = 0; i < types.length; i++) {
-            Object a = passed[i];
-            if (types[i] == long.class && a instanceof Integer n) {
-                passed[i] = n.longValue();
-            } else if (types[i] == long.class && a instanceof Long
-                    || types[i] == int.class && a instanceof Integer
-                    || types[i] == short.class && a instanceof Short
-                    || types[i] == boolean.class && a instanceof Boolean
-                    || !types[i].isPrimitive() && types[i].isInstance(a)) {
-                continue;
-            } else {
-                return null;
-            }
-        }
-        return passed;
+    private static long processOf(HWND window) {
+        IntByReference process = new IntByReference();
+        User32.INSTANCE.GetWindowThreadProcessId(window, process);
+        return process.getValue();
     }
 }

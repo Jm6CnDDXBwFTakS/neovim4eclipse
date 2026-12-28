@@ -146,7 +146,8 @@ reaches the input method another way.
 On Windows they type on your own desktop, in Eclipse's test window, with the Microsoft IME: add
 *Japanese* in *Settings → Time & language → Language & region* (without it they skip, and LikeCi's
 list of skips says why). Windows has no session of its own to give them, so they keep these rules,
-in `MicrosoftImeDriver`: a key goes out only while the test's window is Windows' foreground window,
+in `MicrosoftImeDriver` (SWT's public API where it has one, Win32 through JNA, which Eclipse ships, for
+the rest): a key goes out only while the test's window is Windows' foreground window,
 a click only while that window is also the one under the pointer, checked before each one
 (`SendInput` gives a key to the window in front and a click to the one under the pointer), and a key
 pressed is always let go; after each test, also a failed one, the keyboard layout and the
