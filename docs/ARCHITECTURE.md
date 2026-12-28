@@ -1832,9 +1832,12 @@ controller for the sync point:
    Eclipse typed (a paste from a web page, say), and in Normal mode it would be commands: a pasted `:!cmd` and a
    line break would run. The mode alone does not say it: it is still `i` right after a plug-in's `stopinsert`, and
    while Neovim waits for an answer in `InsertLeavePre`. So each key is looked at again as Neovim reads it
-   (`vim.on_key`), and one of the text that is read outside an insert is thrown away. If a timer or autocommand of
-   the user's config ended the insert meanwhile, the push still makes the text right, and `.` misses it. At a `Ctrl`
-   key's sync point the mode is asked again before the key, which is not sent then.
+   (`vim.on_key`), and one of the text that is read outside an insert is thrown away. So is one read in another
+   buffer than the editor's: in a prompt a plug-in has entered meanwhile (`'buftype'` "prompt"), a line break would
+   hand the plug-in the line as the user's answer. A plug-in that asks with `inputsave()` and `input()` puts the waiting
+   text aside, and Neovim waits for a key with that text still to come; the look at the keys goes on then. If a timer
+   or autocommand of the user's config ended the insert meanwhile, the push still makes the text right, and `.` misses
+   it. At a `Ctrl` key's sync point the mode is asked again before the key, which is not sent then.
 
 An insert a plug-in ends (`stopinsert`) has no sync point: it is over before anything could be typed into it, and
 Neovim has the text as written lines ("When a plug-in ends the insert", above). No API sets the redo buffer, but

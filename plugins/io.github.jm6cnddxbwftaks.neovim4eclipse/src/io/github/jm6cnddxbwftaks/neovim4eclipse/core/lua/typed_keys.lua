@@ -15,14 +15,17 @@
 --   * the insert is ending: Neovim answers requests in the middle of InsertLeavePre while it asks Eclipse for the
 --     typed text (insert_end.lua), or while a handler of the user's waits (`vim.wait`);
 --   * a plug-in has all waiting keys read at once, in Normal mode: `feedkeys('<Esc>', 'nx')`.
+-- Nor is any insert the right one. A plug-in can enter a window of its own meanwhile, and the insert goes on there: in a
+-- buffer with 'buftype' "prompt" the text's first line break would hand the plug-in the line, as if the user had
+-- answered it.
 --
--- So each key is looked at as Neovim reads it (`vim.on_key`), the one place all of them pass: a key of the text that is
--- read outside an insert is thrown away. A key in front of the text and one behind both ends tell which are the text's;
--- all others are the user's or a plug-in's, and stay. Nothing is lost: Eclipse writes the document's lines to
--- Neovim behind the text in any case (KeyInput), and `.` lacks the text then.
+-- So each key is looked at as Neovim reads it (`vim.on_key`), the one place all of them pass: a key of the text that
+-- is read outside an insert, or in another buffer than the text's, is thrown away. A key in front of the text and one
+-- behind both ends tell which are the text's; all others are the user's or a plug-in's, and stay. Nothing is lost:
+-- Eclipse writes the document's lines to Neovim behind the text in any case (KeyInput), and `.` lacks the text then.
 --
--- Known limit: a handler's own getchar() takes a key without vim.on_key hearing of it. If it takes the one in front, the
--- rest of that text is not looked at.
+-- Known limit: a handler's own getchar() takes a key without vim.on_key hearing of it. So the key in front is there
+-- twice: a handler that asks for one key takes one of them. If it takes just the two, the text is not looked at.
 local M = {}
 local on_key = vim.api.nvim_create_namespace('neovim4eclipse_typed_keys')
 
@@ -38,9 +41,17 @@ local END = vim.keycode('<Ignore>')
 
 --- Whether the keys being read are the text's.
 local inside = false
+--- The buffer the text belongs to.
+local home = -1
 
 local function is_typing(modes)
   return modes:find(vim.api.nvim_get_mode().mode:sub(1, 1), 1, true) ~= nil
+end
+
+--- Whether a plug-in's question is being answered: input(). The text can still be on its way then, though no key waits:
+--- inputsave() puts those aside until inputrestore(), as a plug-in does so that they do not answer the question.
+local function asking()
+  return is_typing('c')
 end
 
 --- vim.on_key's callback; '' throws the key away. `typed` is not empty for a key of the user's (nvim_input). Neovim takes
@@ -50,7 +61,7 @@ local function hear(key, typed)
     inside = true
     return ''
   end
-  if inside and typed ~= '' and vim.fn.state('m') == '' then
+  if inside and typed ~= '' and vim.fn.state('m') == '' and not asking() then
     inside = false
   end
   if not inside or typed ~= '' then
@@ -58,40 +69,45 @@ local function hear(key, typed)
   end
   if key == END then
     inside = false
-  elseif not is_typing('iR') then
+  elseif not is_typing('iR') or vim.api.nvim_get_current_buf() ~= home then
     return ''
   end
 end
 
 --- Gives Neovim `keys` to read in the open insert, with no mapping or abbreviation applied; false, and gives nothing,
---- outside of one. `modes`: the first letters of the modes they are for, 'iR' or 'i'. After an insert's Ctrl-O the mode
---- is `niI`, Normal mode. (No check of `blocking`, a key pending after Ctrl-R: Neovim runs no nvim_exec_lua until it has
---- that key.)
-local function feed(keys, modes)
-  if not is_typing(modes) then
+--- outside of one, or in another buffer than `buf` (0: whichever is the current one). `modes`: the first letters of
+--- the modes they are for, 'iR' or 'i'. After an insert's Ctrl-O the mode is `niI`, Normal mode. (No check of
+--- `blocking`, a key pending after Ctrl-R: Neovim runs no nvim_exec_lua until it has that key.)
+local function feed(keys, modes, buf)
+  local current = vim.api.nvim_get_current_buf()
+  if not is_typing(modes) or (buf ~= 0 and buf ~= current) then
     return false
   end
+  home = current
   vim.on_key(hear, on_key) -- only while text is on its way: it costs time at every key
-  vim.api.nvim_feedkeys(BEGIN, 'n', false)
+  vim.api.nvim_feedkeys(BEGIN .. BEGIN, 'n', false)
   vim.api.nvim_feedkeys(keys, 'n', true) -- raw: `<` is a `<`, Neovim's special byte 0x80 is escaped
   vim.api.nvim_feedkeys(END, 'n', false)
   return true
 end
 
 --- Types `text` as raw characters. The user's `inoremap jk <Esc>` or `iabbrev teh the` does not change it.
-function M.type(text)
-  return feed(text, 'iR')
+function M.type(text, buf)
+  return feed(text, 'iR', buf)
 end
 
 --- Moves the cursor left over `text`, inside the insert. `<C-g>U<Left>` is the move mini.pairs makes after the closing
 --- bracket it adds (LuaScripts.BACK_OVER). Counted as Neovim counts characters: `strchars` with composing characters
 --- left out, so an `e` and its combining accent are one move, as one `<Left>` goes over both.
-function M.back_over(text)
-  return feed(vim.keycode(('<C-g>U<Left>'):rep(vim.fn.strchars(text, true))), 'i')
+function M.back_over(text, buf)
+  return feed(vim.keycode(('<C-g>U<Left>'):rep(vim.fn.strchars(text, true))), 'i', buf)
 end
 
---- Neovim is about to wait for a key, so it has read all it was given.
+--- Neovim is about to wait for a key, so it has read all it was given, unless a plug-in put it aside for a question.
 function M.at_rest()
+  if asking() then
+    return -- the next SafeState outside the question comes here again
+  end
   inside = false
   vim.on_key(nil, on_key)
 end

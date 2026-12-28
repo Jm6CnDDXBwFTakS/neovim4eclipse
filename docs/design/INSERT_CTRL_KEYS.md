@@ -152,7 +152,8 @@ Re-typed text would trigger the user's insert mappings and abbreviations if it w
 (`nvim_input`): with `inoremap jk <Esc>`, re-typed `jk` would end the insert half way. So the
 re-typing, at a sync point and at `Esc`, is `nvim_feedkeys(text, "n", true)`, which does not remap.
 It goes through `core/lua/typed_keys.lua`, which types only into an open insert, and throws away
-what is read once a plug-in has ended it, so the text does not run as Normal-mode commands. The mode is asked
+what is read once a plug-in has ended it, so the text does not run as Normal-mode commands, or once a plug-in
+has entered another buffer, whose prompt a line break would answer. The mode is asked
 again before the `Ctrl` key: if the insert ended meanwhile, the key is not sent.
 
 This is why the start-up script does not run `imapclear` and `iabclear`: the user's insert mappings

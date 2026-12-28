@@ -76,6 +76,9 @@ final class KeyInput {
     /** Default upper bound for waiting on a macro to finish ({@code 1000@a} can run for a while). */
     static final Duration MACRO_TIMEOUT = Duration.ofSeconds(60);
 
+    /** For {@link Neovim#typeText}: whichever buffer Neovim is in. */
+    static final int CURRENT_BUFFER = 0;
+
     /** A macro's playback that has begun ({@link Neovim#beginPlayback}). */
     @FunctionalInterface
     interface Playback {
@@ -97,20 +100,23 @@ final class KeyInput {
          * Types raw {@code text} with no mapping or abbreviation applied
          * ({@code nvim_feedkeys(text, 'n')}): the re-typing of what Eclipse typed, which the user's
          * insert mappings must not change. Only into an open insert ({@link LuaScripts#TYPE_TEXT}):
-         * outside Insert and Replace mode nothing is typed, since the text would run as commands.
+         * outside Insert and Replace mode nothing is typed, since the text would run as commands. And only into
+         * its own buffer: a line break typed into a plug-in's prompt answers the plug-in.
          *
-         * @return {@code true} if typed, {@code false} if Neovim was not in an insert
+         * @param bufnr the buffer the text belongs to, or {@link #CURRENT_BUFFER}
+         * @return {@code true} if typed, {@code false} if Neovim was not in an insert of that buffer
          */
-        boolean typeText(String text) throws Exception;
+        boolean typeText(String text, int bufnr) throws Exception;
 
         /**
          * Moves the cursor left over {@code text} inside the open insert, with {@code <C-g>U<Left>}
          * ({@link LuaScripts#BACK_OVER}): the typed text after Eclipse's caret, so that a count and
          * {@code .} repeat the move with the text, as mini.pairs' own move is repeated.
          *
-         * @return {@code true} if moved, {@code false} if Neovim was not in Insert mode
+         * @param bufnr as for {@link #typeText}
+         * @return {@code true} if moved, {@code false} if Neovim was not in Insert mode in that buffer
          */
-        boolean backOver(String text) throws Exception;
+        boolean backOver(String text, int bufnr) throws Exception;
 
         /**
          * Returns once Neovim has consumed all pending input. Any cheap request does that, because
@@ -273,6 +279,8 @@ final class KeyInput {
      * the moment it is pressed ({@code NeovimSession.handingOver}), since another editor may be attached by
      * the time a busy Neovim gets to it.
      *
+     * @param bufnr the buffer of the editor's document, the only one the typed text may go to
+     *              ({@link Neovim#typeText}), or {@link #CURRENT_BUFFER} for no editor
      * @param push pushes the editor's document, or {@code null} for no push
      * @param view sends the editor's view to Neovim ({@code NeovimSession.leaveInsertTopLine}), which drags
      *             a cursor outside the view into it when the editor no longer showed its caret (the wheel
@@ -283,7 +291,7 @@ final class KeyInput {
      *             caret. After the cursor in both, because a later {@code setCursor} would move the cursor
      *             back off the screen. {@code null} for none.
      */
-    record EditorSteps(Runnable push, Runnable view) {
+    record EditorSteps(int bufnr, Runnable push, Runnable view) {
     }
 
     /** Set by a lone {@code @}: the next key names the macro register and starts the playback. */
@@ -517,7 +525,7 @@ final class KeyInput {
         }
         // Typed without mappings, as the re-typed text is: the user's own insert-mode mapping of
         // Ctrl-X must not run because of a click. And only into an open insert (typeText).
-        if (nvim.typeText(END_COMPLETION)) {
+        if (nvim.typeText(END_COMPLETION, CURRENT_BUFFER)) {
             nvim.awaitKeysConsumed();
             state.readMode();
             state.publishState();
@@ -814,7 +822,7 @@ final class KeyInput {
         try {
             try {
                 if (!handOverTypedText(sync, false, editor)) {
-                    LOG.warning("Neovim was no longer in insert mode, so the typed text was not re-typed "
+                    LOG.warning("Neovim was no longer in this insert, so the typed text was not re-typed "
                             + "(it would have run as commands); dot-repeat and a count will not include it");
                 }
             } finally {
@@ -982,16 +990,16 @@ final class KeyInput {
      * @return {@code false} if Neovim was not in an insert (any more), so the rest was not typed:
      *         the text must not become Normal-mode commands ({@link LuaScripts#TYPE_TEXT})
      */
-    private boolean typeAtBase(InsertReplay.Plan plan) throws Exception {
+    private boolean typeAtBase(InsertReplay.Plan plan, int bufnr) throws Exception {
         nvim.setCursor(plan.baseLine1Based(), plan.baseCol0Based());
         for (String chunk : plan.textChunks()) {
-            if (!nvim.typeText(chunk)) {
+            if (!nvim.typeText(chunk, bufnr)) {
                 return false;
             }
             nvim.awaitKeysConsumed();
         }
         if (!plan.backOver().isEmpty()) {
-            if (!nvim.backOver(plan.backOver())) {
+            if (!nvim.backOver(plan.backOver(), bufnr)) {
                 return false;
             }
             nvim.awaitKeysConsumed();
@@ -1071,7 +1079,7 @@ final class KeyInput {
             // Neovim left the insert behind Eclipse's back (a timer's stopinsert): the key is not sent
             // either, since in Normal mode Ctrl-W or Ctrl-R is another command. The editor hears the
             // real mode and ends its insert; the document is already pushed.
-            LOG.warning("Neovim was no longer in insert mode, so the typed text was not re-typed, or not all of it "
+            LOG.warning("Neovim was no longer in this insert, so the typed text was not re-typed, or not all of it "
                     + "(it would have run as commands), and the key was not sent");
             state.publishState();
             return;
@@ -1195,7 +1203,7 @@ final class KeyInput {
             InsertReplay.Plan typed = sync == null ? null : sync.typed();
             if (typed != null) {
                 try {
-                    inInsert = typeAtBase(typed);
+                    inInsert = typeAtBase(typed, editor.bufnr());
                 } catch (InterruptedException e) {
                     // The session closes: with the interrupt kept, each step below ends at once too.
                     Thread.currentThread().interrupt();

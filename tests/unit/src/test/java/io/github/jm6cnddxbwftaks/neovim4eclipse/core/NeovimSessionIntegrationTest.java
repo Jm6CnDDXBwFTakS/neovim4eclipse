@@ -1373,6 +1373,7 @@ class NeovimSessionIntegrationTest {
         try (NeovimSession s = start()) {
             s.setBufferLines(List.of("one"));
             keys(s, "A");
+            int current = ((Number) s.lua("return vim.api.nvim_get_current_buf()")).intValue();
             CountDownLatch busy = new CountDownLatch(1);
             s.runAsync("a long piece of work", () -> {
                 try {
@@ -1382,6 +1383,7 @@ class NeovimSessionIntegrationTest {
                 }
             });
             DocumentBuffer typedIn = new DocumentBuffer("");
+            typedIn.bufnr = current;
             List<String> pushed = new CopyOnWriteArrayList<>();
             s.setLeaveInsertPush(typedIn, () -> pushed.add("typed in"));
             s.leaveInsertModeAsync(InsertReplay.syncPoint("one\n", "one two\n", 3, 7), "<Esc>");

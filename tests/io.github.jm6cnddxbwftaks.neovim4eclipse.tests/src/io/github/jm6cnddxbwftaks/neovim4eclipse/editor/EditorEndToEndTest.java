@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.ctrlKey;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.escape;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.type;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
@@ -323,6 +324,28 @@ class EditorEndToEndTest extends EndToEndTestBase {
                 + "vim.fn.prompt_setcallback(b, function(text) vim.g.answer = text end) "
                 + "vim.g.prompt = vim.api.nvim_open_win(b, true, { relative = \"editor\", row = 3, col = 3, width = 30, height = 3 }) "
                 + "end) return 1 end)()')", result -> { });
+    }
+
+    /** The key comes while the plug-in runs, so Neovim is in the prompt when the text arrives. */
+    @Test
+    void theTypedTextDoesNotAnswerAPluginsPrompt() {
+        for (Runnable key : new Runnable[] { () -> escape(widget), () -> ctrlKey(widget, 't') }) {
+            document.set("alpha\nbeta\n");
+            settle();
+            type(widget, "ggi");
+            waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+            type(widget, "AB\r");
+            settle();
+            openPromptFloat(100);
+            key.run();
+            waitUntil("the prompt", TIMEOUT_MS, () -> SessionProbe.lua(session, "return vim.g.prompt") != null);
+            settle();
+            escape(widget);
+            waitUntil("the end of the insert", TIMEOUT_MS, () -> "n".equals(session.getMode()));
+            assertNull(SessionProbe.lua(session, "return vim.g.answer"));
+            expectText("AB\nalpha\nbeta\n");
+            SessionProbe.lua(session, "vim.api.nvim_win_close(vim.g.prompt, true) vim.g.prompt = nil return true");
+        }
     }
 
     /** Neovim ends an insert as it leaves a prompt: {@code CD} would be a command, and delete "alpha". */

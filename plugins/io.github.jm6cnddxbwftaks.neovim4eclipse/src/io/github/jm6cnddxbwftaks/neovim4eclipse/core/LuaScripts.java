@@ -1321,8 +1321,8 @@ final class LuaScripts {
     static final String TYPED_CARET = LuaModules.script("typed_caret.lua");
 
     /**
-     * Puts the cursor at Eclipse's caret in an insert Eclipse types, while that insert goes on. Arguments: the
-     * window, line (1-based), byte column. Returns the cursor.
+     * Puts the cursor at Eclipse's caret in an insert Eclipse types. Once the insert has ended, only if nothing was typed
+     * in it: Neovim had the caret with the text. Arguments: the window, line (1-based), byte column. Returns the cursor.
      */
     static final String PLACE_TYPED_CARET = "return package.loaded['neovim4eclipse.typed_caret'].place(...)";
 
@@ -2075,8 +2075,9 @@ final class LuaScripts {
 
     /**
      * Types argument 1 as raw characters into Neovim's open insert, with no mapping or abbreviation applied, and
-     * returns {@code true}; or types nothing and returns {@code false} when Neovim is not in Insert or Replace mode. If the
-     * insert ends before Neovim has read it all, the rest is thrown away. The re-typing of what Eclipse typed ({@link KeyInput}).
+     * returns {@code true}; or types nothing and returns {@code false} when Neovim is not in Insert or Replace mode, or not
+     * in the buffer argument 2 ({@code 0}: whichever is current). If the insert ends, or a plug-in enters another buffer,
+     * before Neovim has read it all, the rest is thrown away. The re-typing of what Eclipse typed ({@link KeyInput}).
      *
      * <p><b>Why keys at all.</b> {@code nvim_paste}, which never reads text as keys, was tried instead and dropped: in
      * the plug-in's session {@code .} no longer repeated the insert.
@@ -2086,7 +2087,8 @@ final class LuaScripts {
     /**
      * Moves Neovim's cursor left over argument 1, the typed text after Eclipse's caret, inside the
      * insert, once {@link #TYPE_TEXT} has re-typed what Eclipse typed ({@code util/InsertReplay.backOver}).
-     * Returns {@code false}, and moves nothing, outside Insert mode, as {@link #TYPE_TEXT} does.
+     * Returns {@code false}, and moves nothing, outside Insert mode and in another buffer than argument 2, as
+     * {@link #TYPE_TEXT} does.
      *
      * <p><b>Why {@code <C-g>U<Left>}:</b> it is the move mini.pairs makes after the closing bracket it
      * adds, and it is used here specifically to match mini.pairs as closely as is reasonable. A plain

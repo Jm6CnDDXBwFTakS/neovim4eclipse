@@ -19,7 +19,7 @@ end
 t.test('in insert mode the text is typed as raw characters, < and all, with no mapping', function()
   setup()
   vim.keymap.set('i', 'jk', '<Esc>')
-  local typed = t.during('i', function() return t.run('TYPE_TEXT', '<b>jk:x') end)
+  local typed = t.during('i', function() return t.run('TYPE_TEXT', '<b>jk:x', 0) end)
   vim.keymap.del('i', 'jk')
   t.eq(true, typed)
   t.eq({ '<b>jk:x' }, lines(), 'jk stays two letters, <b> is not key notation')
@@ -29,14 +29,14 @@ t.test('in replace mode the text is typed too', function()
   setup()
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'abcdef' })
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
-  t.eq(true, t.during('R', function() return t.run('TYPE_TEXT', 'XY') end))
+  t.eq(true, t.during('R', function() return t.run('TYPE_TEXT', 'XY', 0) end))
   t.eq({ 'XYcdef' }, lines())
 end)
 
 t.test('in normal mode nothing is typed, so the text cannot run as commands', function()
   setup()
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'keep' })
-  t.eq(false, t.run('TYPE_TEXT', 'ddihello'))
+  t.eq(false, t.run('TYPE_TEXT', 'ddihello', 0))
   t.type('') -- runs whatever was queued: nothing
   t.eq({ 'keep' }, lines())
 end)
@@ -45,7 +45,7 @@ t.test('after insert-mode Ctrl-O (niI) nothing is typed', function()
   setup()
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'keep' })
   local result = t.during('A<C-o>', function()
-    return { vim.api.nvim_get_mode().mode, t.run('TYPE_TEXT', 'dd') }
+    return { vim.api.nvim_get_mode().mode, t.run('TYPE_TEXT', 'dd', 0) }
   end)
   t.eq({ 'niI', false }, result)
   t.eq({ 'keep' }, lines())
@@ -60,7 +60,7 @@ t.test('a pasted command line and its line break stay text, and dot repeats them
   vim.g.n4e_ran = nil
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'keep' })
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
-  local typed = t.during('o', function() return t.run('TYPE_TEXT', ':lua vim.g.n4e_ran = 1\rx') end)
+  local typed = t.during('o', function() return t.run('TYPE_TEXT', ':lua vim.g.n4e_ran = 1\rx', 0) end)
   t.eq(true, typed)
   t.type('.')
   t.eq({ 'keep', ':lua vim.g.n4e_ran = 1', 'x', ':lua vim.g.n4e_ran = 1', 'x' }, lines(),
@@ -77,7 +77,7 @@ t.test('while the last letter is handled there is still text to take, and the in
   local watcher = vim.on_key(function(key)
     if key == 'b' or key == ')' then table.insert(pending, vim.fn.state('m') ~= '') end
   end)
-  t.during('3i', function() return t.run('TYPE_TEXT', 'ab') end)
+  t.during('3i', function() return t.run('TYPE_TEXT', 'ab', 0) end)
   vim.on_key(nil, watcher)
   t.eq(true, pending[1], 'at the b')
   t.eq({ 'abababone' }, lines(), 'the count')
@@ -96,7 +96,7 @@ t.test('3i with hi() re-typed and a move back over the ) gives hi(hi(hi())), one
   setup()
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'x' })
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
-  local result = t.during('3i', function() return { t.run('TYPE_TEXT', 'hi()'), t.run('BACK_OVER', ')') } end)
+  local result = t.during('3i', function() return { t.run('TYPE_TEXT', 'hi()', 0), t.run('BACK_OVER', ')', 0) } end)
   t.eq({ true, true }, result)
   t.eq({ 'hi(hi(hi()))x' }, lines(), 'each copy inside the one before, as mini.pairs makes them')
   t.eq({ 1, 8 }, vim.api.nvim_win_get_cursor(0), 'on the last (, one left of the insert cursor')
@@ -109,8 +109,8 @@ t.test('a character and its combining accent are one move, as one <Left> goes ov
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { '' })
   local decomposed = 'e\u{301}' -- é as e and U+0301
   t.during('i', function()
-    t.run('TYPE_TEXT', 'a(' .. decomposed .. ')')
-    return t.run('BACK_OVER', decomposed .. ')')
+    t.run('TYPE_TEXT', 'a(' .. decomposed .. ')', 0)
+    return t.run('BACK_OVER', decomposed .. ')', 0)
   end)
   t.eq({ 'a(' .. decomposed .. ')' }, lines())
   t.eq({ 1, 1 }, vim.api.nvim_win_get_cursor(0), 'Esc from before the é: on the (')
@@ -120,7 +120,7 @@ t.test('outside insert mode the move is refused, so nothing is moved', function(
   setup()
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'keep' })
   vim.api.nvim_win_set_cursor(0, { 1, 3 })
-  t.eq(false, t.run('BACK_OVER', 'ep'))
+  t.eq(false, t.run('BACK_OVER', 'ep', 0))
   t.type('')
   t.eq({ 1, 3 }, vim.api.nvim_win_get_cursor(0))
   t.eq({ 'keep' }, lines())
@@ -255,7 +255,7 @@ t.test('text given as a plug-in ends the insert never runs as commands', functio
     for _, text in ipairs({ COMMAND, 'a\0b\3\27' .. COMMAND, 'é’' .. COMMAND }) do
       local child = in_an_insert()
       child.lua(([[
-        local function give() (function(...) %s end)(%s) end
+        local function give() (function(...) %s end)(%s, 0) end
         vim.schedule(function() vim.schedule(function() vim.g.done = 1 end) %s end)
       ]]):format(t.script('TYPE_TEXT'), vim.inspect(text), code))
       t.wait_for('the plug-in', function() return child.lua('return vim.g.done') == 1 end)
@@ -264,7 +264,7 @@ t.test('text given as a plug-in ends the insert never runs as commands', functio
       t.eq({ 0, { 'keepz' } }, child.lua('return { vim.g.ran, vim.api.nvim_buf_get_lines(0, 0, -1, false) }'), name)
       -- The next insert takes text again.
       child.type('<Esc>A')
-      child.lua(("(function(...) %s end)('yes')"):format(t.script('TYPE_TEXT')))
+      child.lua(("(function(...) %s end)('yes', 0)"):format(t.script('TYPE_TEXT')))
       child.settle()
       t.eq({ 'keepzyes' }, child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'), name)
       child.stop()
@@ -288,13 +288,77 @@ t.test("a plug-in's keys around the text stay", function()
     local child = in_an_insert()
     child.lua(([[
       vim.api.nvim_buf_set_lines(0, 1, -1, false, { 'two' })
-      local function give(text) (function(...) %s end)(text or 'ab') end
+      local function give(text) (function(...) %s end)(text or 'ab', 0) end
       local function keys(k) vim.api.nvim_feedkeys(vim.keycode(k), 'n', true) end
       vim.schedule(function() %s end)
     ]]):format(t.script('TYPE_TEXT'), code))
     child.settle()
     t.eq(want, child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'), code)
     child.stop()
+  end
+end)
+
+-- A plug-in's question between inputsave() and inputrestore() puts the text aside, and Neovim waits for the user meanwhile.
+t.test('text a plug-in puts aside for a question is still looked at after it', function()
+  local ask = "vim.fn.inputsave() vim.fn.input('') vim.fn.inputrestore() "
+  for name, case in pairs({
+    ['before its first key, then the insert ends'] = { 'give() ' .. ask .. 'vim.cmd.stopinsert()', { 'keep', 'two' } },
+    ['before its first key, and the insert goes on'] = { 'give() vim.schedule(function() ' .. ask .. 'end)',
+      { ':let g:ran=1', 'ddkeep', 'two' } },
+    ['half read, then the insert ends'] = { [[
+      vim.api.nvim_create_autocmd('InsertCharPre', { callback = function()
+        if vim.v.char == '=' then ]] .. ask .. [[ vim.cmd.stopinsert() end
+      end })
+      give()]] }, -- no lines: Neovim itself drops the letter a handler asks at
+  }) do
+    local child = in_an_insert()
+    child.lua(([[
+      vim.api.nvim_buf_set_lines(0, 1, -1, false, { 'two' })
+      local function give() (function(...) %s end)(%s, 0) end
+      vim.schedule(function() %s end)
+    ]]):format(t.script('TYPE_TEXT'), vim.inspect(COMMAND), case[1]))
+    t.wait_for('the question', function() return child.mode() == 'c' end)
+    child.type('yes<CR>')
+    local lines = child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)')
+    t.eq({ 0, 'two' }, { child.lua('return vim.g.ran'), lines[#lines] }, name)
+    t.eq(case[2] or lines, lines, name)
+    child.stop()
+  end
+end)
+
+-- getchar() takes a key without vim.on_key hearing of it: here the one that says that the text begins.
+t.test('text whose first key a plug-in takes for itself never runs as commands', function()
+  local child = in_an_insert()
+  child.lua(([[
+    (function(...) %s end)(%s, 0)
+    vim.schedule(function() vim.fn.getchar(0) vim.cmd.stopinsert() end)
+  ]]):format(t.script('TYPE_TEXT'), vim.inspect(COMMAND)))
+  child.settle()
+  t.eq({ 0, { 'keep' } }, child.lua('return { vim.g.ran, vim.api.nvim_buf_get_lines(0, 0, -1, false) }'))
+  child.stop()
+end)
+
+-- A line break typed into a prompt buffer answers the plug-in (`:help prompt-buffer`).
+t.test('text goes into its own buffer only', function()
+  for name, order in pairs({ ['entered before'] = { 'enter()', 'give()' }, ['entered behind'] = { 'give()', 'enter()' } }) do
+    for _, script in ipairs({ 'TYPE_TEXT', 'BACK_OVER' }) do
+      local child = in_an_insert()
+      child.lua(([[
+        local home = vim.api.nvim_get_current_buf()
+        local prompt = vim.api.nvim_create_buf(false, true)
+        vim.bo[prompt].buftype = 'prompt'
+        vim.fn.prompt_setcallback(prompt, function() vim.g.answered = true end)
+        local function give() vim.g.given = (function(...) %s end)('ab\r', home) end
+        local function enter()
+          vim.api.nvim_open_win(prompt, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 1 })
+        end
+        vim.schedule(function() %s %s end)
+      ]]):format(t.script(script), order[1], order[2]))
+      child.settle()
+      t.eq({ order[1] == 'give()', { '% ' }, { 1, 2 } }, child.lua('return { vim.g.given, vim.api.nvim_buf_get_lines(0, 0, -1, '
+        .. 'false), vim.api.nvim_win_get_cursor(0), vim.g.answered }'), script .. ' ' .. name)
+      child.stop()
+    end
   end
 end)
 
@@ -306,7 +370,7 @@ t.test("a handler's getchar() behind the text costs no key", function()
     vim.api.nvim_create_autocmd('InsertCharPre', { callback = function()
       if vim.v.char == 'b' then vim.fn.getchar(0) end
     end })
-    vim.schedule(function() (function(...) %s end)('ab') end)
+    vim.schedule(function() (function(...) %s end)('ab', 0) end)
   ]]):format(t.script('TYPE_TEXT')))
   child.settle()
   child.type('<Esc>x')

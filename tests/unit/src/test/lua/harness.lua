@@ -416,6 +416,9 @@ function t.typing_neovim()
     rpcrequest(channel, 'nvim_input', keys)
     child.settle()
   end
+  function child.mode() -- answered also while a question waits
+    return rpcrequest(channel, 'nvim_get_mode').mode
+  end
   function child.stop()
     vim.fn.jobstop(channel)
   end

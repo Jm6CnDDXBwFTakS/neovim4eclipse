@@ -58,6 +58,8 @@ class KeyInputTest {
         int untaken;
         /** Typing this key makes Neovim send a buffer line event (as editing in Neovim does). */
         String keyWithLineEvent;
+        /** The buffer Neovim is in; not {@link #BUFNR} once a plug-in has entered a window of its own. */
+        int currentBufnr = BUFNR;
         /** Re-typing this text finds Neovim outside an insert (a timer's stopinsert): nothing is typed. */
         String refusedText;
         /** The keys with an Insert-mode mapping ({@link KeyInput.Neovim#insertKeyMapped}); not recorded in calls. */
@@ -121,8 +123,8 @@ class KeyInputTest {
         }
 
         @Override
-        public boolean typeText(String text) throws Exception {
-            if (text.equals(refusedText)) {
+        public boolean typeText(String text, int bufnr) throws Exception {
+            if (text.equals(refusedText) || (bufnr != KeyInput.CURRENT_BUFFER && bufnr != currentBufnr)) {
                 calls.add("feed " + text + " refused");
                 return false;
             }
@@ -142,7 +144,7 @@ class KeyInputTest {
         }
 
         @Override
-        public boolean backOver(String text) {
+        public boolean backOver(String text, int bufnr) {
             if (text.equals(refusedText)) {
                 calls.add("back over " + text + " refused");
                 return false;
@@ -271,15 +273,15 @@ class KeyInputTest {
     }
 
     private void leaveInsertMode(InsertReplay.SyncPoint sync, String key) throws Exception {
-        keys.leaveInsertMode(sync, key, new KeyInput.EditorSteps(push, view));
+        keys.leaveInsertMode(sync, key, new KeyInput.EditorSteps(ScriptedNeovim.BUFNR, push, view));
     }
 
     private void syncInsertThenInput(InsertReplay.SyncPoint sync, String key) throws Exception {
-        keys.syncInsertThenInput(sync, key, new KeyInput.EditorSteps(push, view));
+        keys.syncInsertThenInput(sync, key, new KeyInput.EditorSteps(ScriptedNeovim.BUFNR, push, view));
     }
 
     private void syncInsertThenComplete(InsertReplay.SyncPoint sync, String completionKeys) throws Exception {
-        keys.syncInsertThenComplete(sync, completionKeys, new KeyInput.EditorSteps(push, view));
+        keys.syncInsertThenComplete(sync, completionKeys, new KeyInput.EditorSteps(ScriptedNeovim.BUFNR, push, view));
     }
 
     private void type(String... sequence) throws Exception {
@@ -681,7 +683,7 @@ class KeyInputTest {
                     "snapshot"), nvim.calls, "no later chunk is typed either");
             state.dispatchBufferChange(0, 1, List.of("later"));
             assertEquals(List.of("mode n", "buffer [later]"), heard, "buffer events count again");
-            log.assertLogged(Level.WARNING, "Neovim was no longer in insert mode");
+            log.assertLogged(Level.WARNING, "Neovim was no longer in this insert");
         }
     }
 
@@ -696,7 +698,7 @@ class KeyInputTest {
             assertEquals(List.of("setCursor 1:0", "feed hi()", "keysConsumed", "back over ) refused",
                     "textTaken", "push document", "setCursor 1:3", "type <Esc>", "keysConsumed",
                     "snapshot"), nvim.calls);
-            log.assertLogged(Level.WARNING, "Neovim was no longer in insert mode");
+            log.assertLogged(Level.WARNING, "Neovim was no longer in this insert");
         }
     }
 
@@ -745,6 +747,22 @@ class KeyInputTest {
             assertEquals(List.of("setCursor 1:2", "feed foo bar refused", "textTaken",
                     "push document", "setCursor 1:9", "snapshot"), nvim.calls);
             assertTrue(heard.contains("mode n"), "the editor hears Normal mode: " + heard);
+            log.assertLogged(Level.WARNING, "the key was not sent");
+        }
+    }
+
+    /** A plug-in entered its prompt while Eclipse typed: the text is the document's, and so is the key. */
+    @Test
+    void aSyncPointInAnotherBufferTypesNothingAndSendsNoKey() throws Exception {
+        try (ExpectedLog log = ExpectedLog.of(KeyInput.class)) {
+            nvim.mode = new Mode("i", false);
+            nvim.currentBufnr = 7;
+            InsertReplay.Plan typed = new InsertReplay.Plan(List.of("foo bar"), 1, 2);
+
+            syncInsertThenInput(new InsertReplay.SyncPoint(typed, 1, 9), "<C-w>");
+
+            assertEquals(List.of("setCursor 1:2", "feed foo bar refused", "textTaken",
+                    "push document", "setCursor 1:9", "snapshot"), nvim.calls);
             log.assertLogged(Level.WARNING, "the key was not sent");
         }
     }

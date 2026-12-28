@@ -919,7 +919,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * once the typed text is re-typed there. A key pushes the buffer it was pressed in, also when another
      * editor's push is set before Neovim gets to it ({@link #handingOver}).
      *
-     * @param buffer the buffer of the editor's document
+     * @param buffer the buffer of the editor's document, the only one its typed text goes to; {@code null} for any
      */
     public void setLeaveInsertPush(DocumentBuffer buffer, Runnable push) {
         this.leaveInsertPush = new EditorPush(buffer, push);
@@ -2665,9 +2665,10 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * click is then in the editor that work attaches. Example: {@code r} in one editor, a click into
      * another: once {@code r} is finished, the cursor is where the user clicked.
      *
-     * <p>In an insert Eclipse types the move belongs to that insert ({@link TypedCaret}), and is dropped once the
-     * insert has ended: it would undo a plug-in's. Not once the user's Esc is on its way: a move made then is for
-     * behind it. Example: a fast Esc and a click.
+     * <p>In an insert Eclipse types the move belongs to that insert ({@link TypedCaret}), and is dropped once a
+     * plug-in has ended the insert and Neovim was given the caret with the typed text: it would undo a move of the
+     * plug-in's. With nothing typed Neovim was given no caret, and the move counts. Not dropped either once the
+     * user's Esc is on its way: a move made then is for behind it. Example: a fast Esc and a click.
      */
     public void setCursorAsync(int line1Based, int col0Based) {
         long insert = typedCaret.currentInsert();
@@ -3039,7 +3040,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         return () -> {
             EditorPush now = leaveInsertPush;
             EditorPush ofItsBuffer = pressedIn != null && now.buffer() == pressedIn.buffer() ? now : pressedIn;
-            work.run(new KeyInput.EditorSteps(ofItsBuffer == null ? null : ofItsBuffer.push(), view));
+            DocumentBuffer buffer = ofItsBuffer == null ? null : ofItsBuffer.buffer();
+            work.run(new KeyInput.EditorSteps(buffer == null ? KeyInput.CURRENT_BUFFER : buffer.bufnr(),
+                    ofItsBuffer == null ? null : ofItsBuffer.push(), view));
         };
     }
 
@@ -3825,13 +3828,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
 
         @Override
-        public boolean typeText(String text) throws Exception {
-            return Boolean.TRUE.equals(await(api.execLua(LuaScripts.TYPE_TEXT, List.of(text))));
+        public boolean typeText(String text, int bufnr) throws Exception {
+            return Boolean.TRUE.equals(await(api.execLua(LuaScripts.TYPE_TEXT, List.of(text, bufnr))));
         }
 
         @Override
-        public boolean backOver(String text) throws Exception {
-            return Boolean.TRUE.equals(await(api.execLua(LuaScripts.BACK_OVER, List.of(text))));
+        public boolean backOver(String text, int bufnr) throws Exception {
+            return Boolean.TRUE.equals(await(api.execLua(LuaScripts.BACK_OVER, List.of(text, bufnr))));
         }
 
         @Override
