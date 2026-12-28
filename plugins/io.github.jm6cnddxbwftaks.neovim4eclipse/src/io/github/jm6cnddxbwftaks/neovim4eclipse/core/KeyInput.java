@@ -337,7 +337,7 @@ final class KeyInput {
      * Neovim's until the composition is over. Composing text is a key on its way, which only its commit sends:
      * Neovim would type the committed word while Eclipse types too. The commit hands the insert back, as any
      * key typed in the gap does ({@link #handBackPending}); a composition dropped sends none, and then the
-     * next key does. Example: {@code Ctrl-W}, and か begun before Neovim's text for it has reached the editor.
+     * next key does, typed in another editor too if that was activated meanwhile. Example: {@code Ctrl-W}, and か begun before Neovim's text for it has reached the editor.
      */
     private void keepWhileComposing() {
         BooleanSupplier now = composing;

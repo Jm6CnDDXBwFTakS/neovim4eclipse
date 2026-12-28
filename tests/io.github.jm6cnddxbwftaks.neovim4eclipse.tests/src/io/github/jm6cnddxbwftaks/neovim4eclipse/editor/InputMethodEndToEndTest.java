@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.BooleanSupplier;
 
 import org.eclipse.jface.text.link.ILinkedModeListener;
@@ -614,16 +615,21 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
 
     /**
      * A word composed right behind a {@code Ctrl} key, before Neovim's text for that key has reached the
-     * editor (here Neovim takes half a second for it), is Neovim's, as a letter typed then is. The widget
+     * editor, is Neovim's, as a letter typed then is. The widget
      * once composed it into the document, and Neovim's text then replaced it: き was lost.
      */
     @Test
     void wordsComposedWhileNeovimTakesACtrlKeyAreKept() {
-        slowCtrlWWhileTypingXy();
-        input.type("ki");
-        input.press("Return");
-        input.type("ku");
-        input.press("Return");
+        CountDownLatch busy = ctrlWHeldBackWhileTypingXy();
+        try {
+            for (String[] word : new String[][] { { "ki", "き" }, { "ku", "く" } }) {
+                composedMeanwhile(word[0], word[1]);
+                input.press("Return");
+                waitUntil(word[1] + " committed", TIMEOUT_MS, () -> !composing());
+            }
+        } finally {
+            busy.countDown();
+        }
         expectText("alpha\nbeきくta\ngamma\n");
         expectNeovimText(document.get());
         await("Eclipse typing again", () -> session.isEclipseTypingReady() && !session.isNeovimDrivenInsert());
@@ -639,8 +645,12 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     /** The same, still composing when Neovim's text arrives: the word goes on, and its commit goes to Neovim. */
     @Test
     void aWordBegunWhileNeovimTakesACtrlKeyGoesOnAfterIt() {
-        slowCtrlWWhileTypingXy();
-        input.type("ki");
+        CountDownLatch busy = ctrlWHeldBackWhileTypingXy();
+        try {
+            composedMeanwhile("ki", "き");
+        } finally {
+            busy.countDown();
+        }
         expectText(text);
         await("Eclipse's turn put off", () -> session.isEclipseTypingReady() && session.isNeovimDrivenInsert());
         input.type("ku");
@@ -824,18 +834,27 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * {@code xy} typed into beta, Japanese on, and a {@code Ctrl-W} Neovim takes half a second for: the keys that
-     * follow come before its answer. A machine so slow that they do not makes the test easier, not fail.
+     * {@code xy} typed into beta, Japanese on, and a {@code Ctrl-W} Neovim does not get before the test counts the
+     * latch down: what is composed until then comes before its answer, on a machine of any speed. Until then no
+     * {@code await} or {@code expectText}, which wait for Neovim: {@link #composedMeanwhile}.
      */
-    private void slowCtrlWWhileTypingXy() {
+    private CountDownLatch ctrlWHeldBackWhileTypingXy() {
         cursorTo("beta", 2);
-        SessionProbe.lua(session, "vim.keymap.set('i', '<C-t>', function() vim.uv.sleep(500) return '<C-w>' end, { expr = true })");
         input.type("i");
         await("Eclipse typing", session::isEclipseTypingReady);
         input.type("xy");
         expectText("alpha\nbexyta\ngamma\n");
         input.japanese();
-        EditorAttachManager.getInstance().getActiveController().sendKey("<C-t>");
+        CountDownLatch busy = keepNeovimBusy();
+        EditorAttachManager.getInstance().getActiveController().sendKey("<C-w>");
+        return busy;
+    }
+
+    /** Types {@code keys} while Neovim is busy, until {@code kana} is composed, over the text and not in it. */
+    private void composedMeanwhile(String keys, String kana) {
+        input.type(keys);
+        waitUntil(kana + " composed while Neovim is busy", TIMEOUT_MS, () -> composition().equals(kana) && composing());
+        assertEquals("alpha\nbexyta\ngamma\n", document.get());
     }
 
     /**

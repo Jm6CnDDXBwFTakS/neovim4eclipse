@@ -835,7 +835,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * Insert mode where Neovim, not Eclipse, must receive the typed keys: after a block-visual
      * insert, while recording a macro, or after {@link #driveInsertFromNeovim()}; and from a
      * {@code Ctrl-R} (or another key Neovim waits after) until Neovim has the key it waits for
-     * ({@code KeyInput#handBackToEclipse}).
+     * ({@code KeyInput#handBackToEclipse}), or while an input method composes for Neovim as Eclipse would
+     * have typed ({@link #setComposing}).
      */
     public boolean isNeovimDrivenInsert() {
         return keyInput.isNeovimDrivenInsert() && isTypingMode();
