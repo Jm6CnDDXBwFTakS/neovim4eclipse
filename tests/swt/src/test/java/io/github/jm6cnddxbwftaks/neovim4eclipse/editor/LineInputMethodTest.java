@@ -32,6 +32,7 @@ import org.eclipse.swt.widgets.Shell;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 
@@ -288,8 +289,12 @@ class LineInputMethodTest {
      * ended its composition yet: SWT still says where it stands, at the document's start, since the
      * filter answered so. Its events stay away from the widget up to the last one, the commit; the
      * next composition is the widget's own.
+     *
+     * <p>Not on macOS: SWT lets go of the place there within the call that ends the composition, so nothing is
+     * left over ({@link #onMacAClickEndsSwtsCompositionToo}).
      */
     @Test
+    @DisabledOnOs(OS.MAC)
     void aCompositionNotOverWhenTheLineClosesNeverReachesTheDocument() throws Exception {
         int before = filters();
         line.lineOpen(true);
@@ -313,8 +318,12 @@ class LineInputMethodTest {
      * The same composition, emptied: GTK's SWT keeps the place then, so a plain key's commit still says
      * "the document's start" and is kept away (the key press types it). But a new composition asks for its
      * place first, and that question is the widget's to answer, or its text would stand at the start.
+     *
+     * <p>Not on macOS: only GTK's SWT keeps the place, and Cocoa's lets go of it within the call that ends the
+     * composition.
      */
     @Test
+    @DisabledOnOs(OS.MAC)
     void theNextCompositionAfterAnEmptiedOneIsTheWidgets() throws Exception {
         int before = filters();
         line.lineOpen(true);
@@ -334,8 +343,12 @@ class LineInputMethodTest {
      * The keys become Neovim's while the widget composes: the composing text leaves the document at
      * once, whenever the input method answers, and the answer ("replace か with nothing", when か is gone
      * already) takes nothing more. Nor does it once the keys are Eclipse's again.
+     *
+     * <p>Not on macOS, where the answer comes within the call and SWT holds no place afterwards
+     * ({@link #onMacTheWidgetsCompositionEndsWhenTheKeysAreNeovims}).
      */
     @Test
+    @DisabledOnOs(OS.MAC)
     void aCompositionOfTheWidgetsLeavesTheDocumentWhenTheKeysAreNeovims() throws Exception {
         int before = filters();
         widgetComposesAt3();
@@ -533,8 +546,11 @@ class LineInputMethodTest {
     /**
      * GTK keeps the place of a composition the user emptied in the widget: nothing is composed there any
      * more, so a key that comes after Neovim took over, and before the report of it, is Neovim's.
+     *
+     * <p>Not on macOS: SWT keeps no such place there, and a plain key sends no {@code ImeComposition} event.
      */
     @Test
+    @DisabledOnOs(OS.MAC)
     void aPlaceLeftByAnEmptiedCompositionKeepsNoKeyFromNeovim() throws Exception {
         boolean[] neovims = { false };
         LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0]);
@@ -557,8 +573,12 @@ class LineInputMethodTest {
      * The controller goes while SWT holds a composition of Neovim's (another editor activated, Neovim
      * detached), the widget stays: its events are kept away all the same. The next controller, attached
      * to the widget again, takes over.
+     *
+     * <p>Not on macOS: SWT lets go of the place there within the call that ends the composition, so the
+     * controller leaves nothing behind.
      */
     @Test
+    @DisabledOnOs(OS.MAC)
     void whatIsLeftOfACompositionIsKeptAwayAlsoAfterTheControllerWent() throws Exception {
         int before = filters();
         line.lineOpen(true);
@@ -737,6 +757,77 @@ class LineInputMethodTest {
         cocoa("insertText:", "x", -1);
         assertEquals("the document", widget.getText(), "the next key's commit deleted no text");
         assertEquals(List.of(), pasted, "nothing reached the line");
+    }
+
+    /**
+     * macOS: text Eclipse typed goes to Neovim while something is composed in it. The composing text is out,
+     * SWT's composition is over, and the event that ended it (kept from the widget by
+     * {@link CompositionLeftover}, with the filters off) changed nothing; the next one is the widget's again.
+     */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacTheWidgetsCompositionEndsBeforeTypedTextIsHandedOver() throws Exception {
+        cocoaComposesInTheWidgetAt3();
+        line.beforeHandOver();
+        assertSwtsCompositionIsOverAndTheNextKeyDeletesNothing();
+        assertEquals(3, widget.getCaretOffset(), "the caret where the composition stood");
+        cocoa("setMarkedText:selectedRange:", "か", 1);
+        assertEquals("theか document", widget.getText(), "a new one is the widget's, if the insert goes on");
+    }
+
+    /** macOS: as {@link #onMacAClickEndsSwtsCompositionToo}, for a float that is gone, then Eclipse mode. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacAFloatThatIsGoneEndsSwtsCompositionToo() throws Exception {
+        line.follow(true, LineComposition.Place.of(false, 5));
+        cocoa("setMarkedText:selectedRange:", "今日", 2);
+        assertEquals(1, cocoa("hasMarkedText"), "SWT composes, as with an input method");
+        line.follow(true, LineComposition.Place.of(false, -1));
+        assertEquals(0, cocoa("hasMarkedText"), "ended with the float, the filters still on");
+        line.lineOpen(false);
+        assertSwtsCompositionIsOverAndTheNextKeyDeletesNothing();
+    }
+
+    /** macOS: the keys become Neovim's while the widget composes, then Eclipse's again. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacTheWidgetsCompositionEndsWhenTheKeysAreNeovims() throws Exception {
+        cocoaComposesInTheWidgetAt3();
+        line.lineOpen(true);
+        assertEquals("the document", widget.getText(), "the composing text left at once");
+        line.lineOpen(false);
+        assertSwtsCompositionIsOverAndTheNextKeyDeletesNothing();
+    }
+
+    /**
+     * macOS: the composing text was changed by someone else, so it is not taken out, and the user has text
+     * selected elsewhere: ending the composition changes neither.
+     */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacEndingAChangedCompositionKeepsASelectionElsewhere() throws Exception {
+        cocoaComposesInTheWidgetAt3();
+        widget.replaceTextRange(3, 1, "z");
+        widget.setSelection(6, 9);
+        line.beforeHandOver();
+        assertEquals(0, cocoa("hasMarkedText"));
+        assertEquals("thez日 document", widget.getText());
+        assertEquals("doc", widget.getSelectionText());
+    }
+
+    /** {@code 今日} composed into the document by the widget itself, through Cocoa: "the今日 document". */
+    private void cocoaComposesInTheWidgetAt3() throws Exception {
+        widget.setCaretOffset(3);
+        cocoa("setMarkedText:selectedRange:", "今日", 2);
+        assertEquals("the今日 document", widget.getText());
+    }
+
+    private void assertSwtsCompositionIsOverAndTheNextKeyDeletesNothing() throws Exception {
+        assertEquals(0, cocoa("hasMarkedText"), "SWT's composition ended with the plug-in's");
+        assertEquals(-1, widget.getIME().getCompositionOffset());
+        cocoa("insertText:", "x", -1);
+        assertEquals("the document", widget.getText(), "the next key's commit deleted no text");
+        assertEquals(List.of(), pasted, "nothing reached Neovim");
     }
 
     /** {@code [view selector]} on the widget's Cocoa view (see the next method). */
