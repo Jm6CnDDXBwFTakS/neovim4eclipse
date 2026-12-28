@@ -1728,31 +1728,121 @@ end)
 
 -- Neovim ends an insert when it leaves a prompt buffer, also one begun in the document (`insert_goes_on`).
 t.test("the document's insert goes on when Eclipse leaves a prompt a plug-in opened in it", function()
-  for name, open in pairs({
-    float = function(buf) vim.api.nvim_open_win(buf, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 1 }) end,
-    split = function(buf) vim.cmd('sbuffer ' .. buf) end, -- one the net closes
+  local function M()
+    return package.loaded['neovim4eclipse.windows']
+  end
+  local function float(buf)
+    return vim.api.nvim_open_win(buf, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 1 })
+  end
+  for name, case in pairs({
+    ['a float left for the document'] = { open = float, leave = function(...) return M().show(...) end },
+    ['a split, which the net closes'] = { open = function(buf) vim.cmd('sbuffer ' .. buf) end,
+      leave = function(...) return M().show(...) end },
+    ['a float left open'] = { open = float, leave = function() return M().move_out_of_float() end },
+    ['a float the editor does not draw'] = { closes = true, open = function(buf)
+      vim.api.nvim_win_set_config(float(buf), { hide = true })
+    end, leave = function() return M().close_undrawn() end },
   }) do
     local win = commands()
     local buf, prompt = vim.api.nvim_win_get_buf(win), vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'alpha' })
     vim.api.nvim_win_set_cursor(win, { 1, 0 })
     vim.bo[prompt].buftype = 'prompt'
-    local heard = {}
-    local listener = vim.api.nvim_create_autocmd('OptionSet', { pattern = 'buftype', callback = function()
-      heard[#heard + 1] = vim.v.option_new
+    vim.bo[prompt].comments = 'b:#'
+    vim.bo[prompt].bufhidden = case.closes and 'wipe' or 'hide' -- wiped: refused if its text counted as unsaved
+    local seen = {}
+    local group = vim.api.nvim_create_augroup('test_prompt', { clear = true })
+    vim.api.nvim_create_autocmd('OptionSet', { group = group, pattern = { 'buftype', 'comments' }, callback = function()
+      seen[#seen + 1] = vim.v.option_new
     end })
+    -- A plug-in that saves changed files on BufLeave asks this.
+    vim.api.nvim_create_autocmd('BufLeave', { group = group, buffer = prompt, callback = function(event)
+      seen[#seen + 1] = vim.bo[event.buf].buftype == '' and 'a file' or 'no file'
+      vim.api.nvim_buf_set_lines(event.buf, 0, 0, false, { 'log' }) -- a debugger's console, say: above the input
+    end })
+    local start
     vim.keymap.set('i', '<F5>', function()
-      open(prompt)
+      case.open(prompt)
       t.eq(prompt, vim.api.nvim_get_current_buf(), name)
+      -- Two lines of input: it starts in the first.
+      vim.api.nvim_buf_set_lines(prompt, 0, -1, false, { '% one', 'two' })
+      vim.api.nvim_buf_set_mark(prompt, ':', 1, 2, {})
+      start = vim.api.nvim_buf_get_mark(prompt, ':')
+      vim.bo[prompt].modified = true
       flush()
-      package.loaded['neovim4eclipse.windows'].show(win, buf)
+      case.leave(win, buf)
       vim.api.nvim_feedkeys(vim.keycode('CD<Esc>'), 'n', false) -- now: the net's message drops the keys that wait
     end)
     vim.api.nvim_feedkeys(vim.keycode('2iAB<F5>'), 'mx', false)
     vim.keymap.del('i', '<F5>')
-    vim.api.nvim_del_autocmd(listener)
+    vim.api.nvim_del_augroup_by_id(group)
     t.eq({ 'ABCDABCDalpha' }, vim.api.nvim_buf_get_lines(buf, 0, -1, false), name)
-    t.eq({ 'prompt', {} }, { vim.bo[prompt].buftype, heard }, name)
+    t.eq({ 'no file' }, seen, name)
+    if case.closes then
+      t.eq(false, vim.api.nvim_buf_is_valid(prompt), name)
+    else
+      t.eq({ 'prompt', 'b:#', { start[1] + 1, start[2] } }, { vim.bo[prompt].buftype, vim.bo[prompt].comments,
+        vim.api.nvim_buf_get_mark(prompt, ':') }, name)
+      vim.api.nvim_buf_delete(prompt, { force = true })
+    end
+  end
+end)
+
+-- As Neovim itself does it for a prompt that was left in an insert: the user clicks it and types the answer.
+t.test('a prompt left that way takes text when the user enters it later, once', function()
+  local win = commands()
+  local buf, prompt = vim.api.nvim_win_get_buf(win), vim.api.nvim_create_buf(false, true)
+  vim.bo[prompt].buftype = 'prompt'
+  local answer
+  vim.fn.prompt_setcallback(prompt, function(text) answer = text end)
+  local float
+  vim.keymap.set('i', '<F5>', function()
+    float = vim.api.nvim_open_win(prompt, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 1 })
+    package.loaded['neovim4eclipse.windows'].show(win, buf)
+  end)
+  vim.api.nvim_feedkeys(vim.keycode('iAB<F5><Esc>'), 'mx', false)
+  vim.keymap.del('i', '<F5>')
+  -- By a key: Neovim begins the insert as the command that entered the window ends.
+  vim.keymap.set('n', '<F6>', function() vim.api.nvim_set_current_win(float) end)
+  vim.api.nvim_feedkeys(vim.keycode('<F6>dd<CR><Esc>'), 'mx', false)
+  t.eq('dd', answer)
+  -- Left in Normal mode, it is entered in Normal mode.
+  answer = nil
+  vim.api.nvim_set_current_win(win)
+  vim.api.nvim_feedkeys(vim.keycode('<F6>dd<CR><Esc>'), 'mx', false)
+  vim.keymap.del('n', '<F6>')
+  t.eq({ float }, { vim.api.nvim_get_current_win(), answer })
+  t.eq({}, vim.api.nvim_get_autocmds({ group = 'neovim4eclipse_prompt_entered' }))
+  vim.api.nvim_buf_delete(prompt, { force = true })
+end)
+
+t.test('a buffer left that way that is no open prompt any more is entered in Normal mode', function()
+  for name, change in pairs({
+    ['another buffer'] = function(buf) vim.bo[buf].buftype = 'nofile' end,
+    ['one that takes no text'] = function(buf) vim.bo[buf].modifiable = false end,
+    ['unloaded with its window'] = 'unload',
+  }) do
+    local win = commands()
+    local buf, prompt = vim.api.nvim_win_get_buf(win), vim.api.nvim_create_buf(false, true)
+    vim.bo[prompt].buftype = 'prompt'
+    vim.bo[prompt].bufhidden = change == 'unload' and 'unload' or 'hide'
+    vim.keymap.set('i', '<F5>', function()
+      vim.api.nvim_open_win(prompt, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 1 })
+      local M = package.loaded['neovim4eclipse.windows']
+      if change == 'unload' then M.leave_float() else M.show(win, buf) change(prompt) end
+    end)
+    vim.api.nvim_feedkeys(vim.keycode('iAB<F5><Esc>'), 'mx', false)
+    vim.keymap.del('i', '<F5>')
+    if change == 'unload' then
+      t.eq(false, vim.api.nvim_buf_is_loaded(prompt), name)
+    end
+    local mode
+    vim.keymap.set('n', '<F6>', function() vim.api.nvim_set_current_buf(prompt) end)
+    vim.keymap.set({ 'n', 'i' }, '<F7>', function() mode = vim.api.nvim_get_mode().mode end)
+    vim.api.nvim_feedkeys(vim.keycode('<F6><F7><Esc>'), 'mx', false)
+    vim.keymap.del('n', '<F6>')
+    vim.keymap.del({ 'n', 'i' }, '<F7>')
+    t.eq('n', mode, name)
     vim.api.nvim_buf_delete(prompt, { force = true })
   end
 end)

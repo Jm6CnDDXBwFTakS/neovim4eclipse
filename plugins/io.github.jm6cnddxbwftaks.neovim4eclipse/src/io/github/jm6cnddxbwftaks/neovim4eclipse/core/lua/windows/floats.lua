@@ -145,13 +145,13 @@ end
 local function close_float(win)
   -- Asked of the window, not of the call: a plug-in's WinClosed, BufWinLeave or BufHidden
   -- handler that throws makes nvim_win_close fail after the window has gone.
-  if pcall(vim.api.nvim_win_close, win, false) or not vim.api.nvim_win_is_valid(win) then
+  if pcall(S.insert_goes_on, vim.api.nvim_win_close, win, false) or not vim.api.nvim_win_is_valid(win) then
     return true
   end
   if win == vim.api.nvim_get_current_win() then
     for _, w in ipairs(vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win))) do
       if own[w] then
-        pcall(vim.api.nvim_set_current_win, w)
+        pcall(S.insert_goes_on, vim.api.nvim_set_current_win, w)
         break
       end
     end
@@ -225,7 +225,7 @@ function M.move_out_of_float(win)
   local moved = false
   if not named and M.focused_float(current) then
     local to = M.editor_window() -- the float itself when its tab page has no window of ours
-    moved = to ~= current and pcall(vim.api.nvim_set_current_win, to)
+    moved = to ~= current and pcall(S.insert_goes_on, vim.api.nvim_set_current_win, to)
   end
   if stop then
     S.stop_insert_in_place() -- in the window Neovim is in by now, the editor's

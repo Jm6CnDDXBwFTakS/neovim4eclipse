@@ -454,25 +454,50 @@ local function stop_insert_in_place()
 end
 S.stop_insert_in_place = stop_insert_in_place
 
+local prompt_start = vim.api.nvim_create_namespace('neovim4eclipse_prompt_start')
+local prompt_entered = vim.api.nvim_create_augroup('neovim4eclipse_prompt_entered', { clear = true })
+
 --- Runs leave(...), which takes Neovim out of the current window, so that an insert begun in the document goes on in it.
 --- What it is for: a plug-in opens a float with the focus while the user types, and Eclipse goes back to the
 --- document, where the insert goes on. But when Neovim leaves a buffer with 'buftype' "prompt" (`:help prompt-buffer`), it
 --- ends the insert, whichever it is, and the letters typed next were commands: `CD` deleted a line's text. Neovim
---- has no switch for it, so the buffer is no prompt while it is left. An insert begun in the float itself is to end
---- (S.insert_float). Returns what leave returns; its error goes on.
+--- has no switch for it, so the buffer is no prompt while it is left, but "nofile": as in a prompt, its text never counts
+--- as unsaved, for Neovim (which would refuse to close the window) and for a plug-in that saves on BufLeave. An insert
+--- begun in the float itself is to end (S.insert_float). Returns what leave returns; its error goes on.
+---
+--- The rest is what Neovim does besides. Making a buffer a prompt empties its 'comments' and moves the start of its input
+--- (the mark `:`) to the last line: both are put back, the mark where an extmark has gone with its line, since a BufLeave
+--- handler may add lines above it. And a prompt left in an insert is in one again when it is next
+--- entered (`:help prompt-buffer`), so that a click on it is enough to answer: begun here at that BufEnter.
 local function insert_goes_on(leave, ...)
   local buf = vim.api.nvim_get_current_buf()
   if S.insert_float ~= nil or vim.bo[buf].buftype ~= 'prompt' or not in_insert() then
     return leave(...)
   end
-  local function set(buftype)
-    if vim.api.nvim_buf_is_valid(buf) then -- a prompt's buffer may be wiped with its window
-      vim.bo[buf].buftype = buftype
+  local comments, start = vim.bo[buf].comments, vim.api.nvim_buf_get_mark(buf, ':')
+  local _, line = pcall(vim.api.nvim_buf_set_extmark, buf, prompt_start, start[1] - 1, 0, {})
+  quietly(function() vim.bo[buf].buftype = 'nofile' end) -- quietly: no OptionSet
+  local ok, result = pcall(leave, ...)
+  if vim.api.nvim_buf_is_loaded(buf) then -- a prompt's buffer may be unloaded or wiped with its window
+    quietly(function()
+      vim.bo[buf].buftype = 'prompt'
+      vim.bo[buf].comments = comments
+      local at = type(line) == 'number' and vim.api.nvim_buf_get_extmark_by_id(buf, prompt_start, line, {}) or {}
+      if at[1] then
+        pcall(vim.api.nvim_buf_set_mark, buf, ':', at[1] + 1, start[2], {}) -- refused past the last line
+      end
+      vim.api.nvim_buf_clear_namespace(buf, prompt_start, 0, -1)
+    end)
+    vim.api.nvim_clear_autocmds({ group = prompt_entered, buffer = buf })
+    if vim.api.nvim_get_current_buf() ~= buf then
+      vim.api.nvim_create_autocmd('BufEnter', { group = prompt_entered, buffer = buf, once = true, callback = function()
+        -- Not if the plug-in has made it another buffer since, or one that takes no text (E21).
+        if vim.api.nvim_get_mode().mode == 'n' and vim.bo[buf].buftype == 'prompt' and vim.bo[buf].modifiable then
+          vim.cmd('startinsert!')
+        end
+      end })
     end
   end
-  quietly(set, '') -- no OptionSet
-  local ok, result = pcall(leave, ...)
-  quietly(set, 'prompt')
   if not ok then
     error(result, 0)
   end
