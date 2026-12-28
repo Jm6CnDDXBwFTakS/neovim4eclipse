@@ -28,8 +28,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
  * <p>The events are synthetic, as in {@code LineInputMethodTest}: a composing step is an
  * {@code ImeComposition} event sent to the text widget, which reaches the display's filters as a
  * real one does; a commit is {@code LineInputMethod.composed} with a committed count, which no
- * synthetic event carries (the count is the IME object's). A real input method needs a person or a
- * desktop of its own (docs/MANUAL_CHECKS.md, the {@code ime-*} cards). The file is
+ * synthetic event carries (the count is the IME object's). A real input method composes in
+ * {@code InputMethodEndToEndTest} (on macOS for a person: docs/MANUAL_CHECKS.md, the {@code ime-*} cards). The file is
  * "alpha\nbeta\ngamma\n", the cursor on beta's t.
  */
 class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
@@ -236,7 +236,7 @@ class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
         int at = widget.getCaretOffset();
         Event e = composingAt("か", at, at);
         // No document check here: StyledText composes from the IME object's own state, which a
-        // synthetic event does not set (a real input method: docs/MANUAL_CHECKS.md, ime-quick).
+        // synthetic event does not set (a real input method does: InputMethodEndToEndTest).
         assertEquals(SWT.ImeComposition, e.type, "no filter took it: the widget composes");
         composingAt("", at, at); // dropped (Esc in the input method)
         type(widget, "\u001b");

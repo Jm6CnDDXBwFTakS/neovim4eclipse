@@ -146,9 +146,10 @@ reaches the input method another way.
 On Windows they type on your own desktop, in Eclipse's test window, with the Microsoft IME: add
 *Japanese* in *Settings → Time & language → Language & region* (without it they skip, and LikeCi's
 list of skips says why). Windows has no session of its own to give them, so they keep these rules,
-in `MicrosoftImeDriver`: a key or a click goes out only while the test's window is Windows'
-foreground window, checked before each one (`SendInput` gives it to whatever window is in front),
-and a key pressed is always let go; after each test, also a failed one, the keyboard layout and the
+in `MicrosoftImeDriver`: a key goes out only while the test's window is Windows' foreground window,
+a click only while that window is also the one under the pointer, checked before each one
+(`SendInput` gives a key to the window in front and a click to the one under the pointer), and a key
+pressed is always let go; after each test, also a failed one, the keyboard layout and the
 input method's state are put back as the run found them, with that window in front; no language, layout or setting of Windows is added or changed. They take
 about ten seconds; leave the keyboard and the mouse alone meanwhile (LikeCi says when they start).
 The Microsoft IME learns the words they commit (今日 and the like), as from your own typing; its
