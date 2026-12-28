@@ -1859,7 +1859,14 @@ t.test('a prompt its plug-in marked as changed is not closed by leaving, and the
       vim.bo[prompt].buftype = 'prompt'
       vim.bo[prompt].bufhidden = bufhidden
       vim.api.nvim_buf_set_lines(prompt, 0, -1, false, { '% draft' })
-      vim.bo[prompt].modified = true
+      vim.bo[prompt].modified = false
+      vim.api.nvim_buf_call(prompt, function()
+        vim.cmd('let &l:undolevels = &l:undolevels') -- an undo step of its own
+        vim.api.nvim_buf_set_lines(prompt, 0, -1, false, { '% more' })
+        vim.bo.modified = true
+        vim.cmd('silent undo') -- a file would be unchanged now, a prompt keeps the plug-in's mark
+      end)
+      t.eq(true, vim.bo[prompt].modified)
       local float
       vim.keymap.set('i', '<F5>', function()
         float = vim.api.nvim_open_win(prompt, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 1,

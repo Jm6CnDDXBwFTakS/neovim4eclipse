@@ -478,7 +478,13 @@ local function insert_goes_on(leave, ...)
   end
   local comments, start = vim.bo[buf].comments, vim.api.nvim_buf_get_mark(buf, ':')
   local _, line = pcall(vim.api.nvim_buf_set_extmark, buf, prompt_start, start[1] - 1, 0, {})
-  quietly(function() vim.bo[buf].buftype = vim.bo[buf].modified and 'acwrite' or 'nofile' end) -- quietly: no OptionSet
+  quietly(function() -- no OptionSet
+    local modified = vim.bo[buf].modified
+    vim.bo[buf].buftype = modified and 'acwrite' or 'nofile'
+    if modified then
+      vim.bo[buf].modified = true -- again: an undo takes a change back, but not a prompt's mark
+    end
+  end)
   local ok, result = pcall(leave, ...)
   if vim.api.nvim_buf_is_loaded(buf) then -- a prompt's buffer may be unloaded or wiped with its window
     quietly(function()

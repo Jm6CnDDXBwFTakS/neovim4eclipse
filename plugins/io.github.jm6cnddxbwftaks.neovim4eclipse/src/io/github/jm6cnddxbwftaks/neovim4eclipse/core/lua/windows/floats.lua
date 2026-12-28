@@ -67,7 +67,7 @@ local function leave_float_of(win)
   end
   -- A float leaving could not close (close_float: Neovim refused, closing would unload
   -- or wipe unsaved changes) closes with the tab page now: its buffer is kept, hidden
-  -- (S.keep_changes), so that the changes stay (:ls), as leaving promised.
+  -- (S.keep_changes), so that the changes stay (:ls!), as leaving promised.
   for _, w in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
     if not own[w] and vim.api.nvim_win_get_config(w).relative ~= '' then
       S.keep_changes(vim.api.nvim_win_get_buf(w))
@@ -135,7 +135,7 @@ end
 
 --- Closes win, a plug-in's float, as leaving it does: not by force, so that a buffer of
 --- the user's with unsaved changes is not lost. With 'hidden' (Neovim's default) the
---- window closes and the buffer stays, hidden and changed (:ls lists it); Neovim refuses
+--- window closes and the buffer stays, hidden and changed (:ls! lists it); Neovim refuses
 --- only when closing would unload or wipe it ('bufhidden', 'nohidden'). A scratch or
 --- terminal buffer never counts as changed, and a prompt only if its plug-in has set
 --- 'modified': Telescope's and lazy.nvim's close.
