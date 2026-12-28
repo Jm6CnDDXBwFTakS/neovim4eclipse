@@ -307,16 +307,22 @@ t.test('text a plug-in puts aside for a question is still looked at after it', f
   for _, question in ipairs({
     { "vim.g.got = vim.fn.input('')", 'c', 'yes<CR>', 'yes' },
     { mapped .. "vim.g.got = vim.fn.input('')", 'c', 'yes<CR>', 'yes' },
+    -- Other ends of input(): Shift+Enter, which Eclipse sends as <S-CR>, and `:help c_CTRL-\_CTRL-N`, which gives up.
+    { "vim.g.got = vim.fn.input('')", 'c', 'yes<S-CR>', 'yes' },
+    { "vim.g.got = vim.fn.input('')", 'c', 'yes<C-Bslash><C-n>', '' },
+    { "vim.g.got = vim.fn.input('')", 'c', 'yes<C-Bslash><C-g>', '' }, -- an end typed_keys.lua does not know
+    -- An Enter that ends the expression of a Ctrl-R =, not the answer. The mapping's `/` comes behind it.
+    { "vim.cmd('cnoremap % <C-r>=\"dir\"<CR>/') vim.g.got = vim.fn.input('')", 'c', '%b<CR>', 'dir/b' },
     { "vim.g.got = vim.fn.confirm('Sure?', '&yes\\n&no')", 'r?', 'n', 2 },
   }) do
     local ask = 'vim.fn.inputsave() ' .. question[1] .. ' vim.fn.inputrestore() '
     for name, case in pairs({
       ['before its first key, then the insert ends'] = { 'give() ' .. ask .. 'vim.cmd.stopinsert()', { 'keep', 'two' } },
       ['before its first key, and the insert goes on'] = { 'give() vim.schedule(function() ' .. ask .. 'end)',
-        { ':let g:ran=1', 'ddkeep', 'two' } },
+        { 'a:let g:ran=1', 'ddkeep', 'two' } },
       ['half read, then the insert ends'] = { [[
-        vim.api.nvim_create_autocmd('InsertCharPre', { callback = function()
-          if vim.v.char == '=' then ]] .. ask .. [[ vim.cmd.stopinsert() end
+        vim.api.nvim_create_autocmd('InsertCharPre', { once = true, callback = function() -- at the `a`
+          ]] .. ask .. [[ vim.cmd.stopinsert()
         end })
         give()]] }, -- no lines: Neovim itself drops the letter a handler asks at
     }) do
@@ -325,7 +331,7 @@ t.test('text a plug-in puts aside for a question is still looked at after it', f
         vim.api.nvim_buf_set_lines(0, 1, -1, false, { 'two' })
         local function give() (function(...) %s end)(%s, 0) end
         vim.schedule(function() %s end)
-      ]]):format(t.script('TYPE_TEXT'), vim.inspect(COMMAND), case[1]))
+      ]]):format(t.script('TYPE_TEXT'), vim.inspect('a' .. COMMAND), case[1]))
       t.wait_for('the question', function() return child.mode() == question[2] end)
       child.type(question[3])
       local lines = child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)')
@@ -339,23 +345,32 @@ end)
 
 -- The second question comes at once, without inputsave(), so the text is what Neovim reads next.
 t.test("the text does not answer a plug-in's second question", function()
-  for first, answer in pairs({ ["vim.fn.input('')"] = 'yes<CR>', ["vim.fn.confirm('Sure?', '&yes\\n&no')"] = 'n' }) do
-    local child = in_an_insert(true)
-    child.lua(([[
-      vim.api.nvim_create_autocmd('InsertCharPre', { callback = function()
-        if vim.v.char == '=' then
-          vim.fn.inputsave() vim.g.first = %s vim.fn.inputrestore()
-          vim.g.second = vim.fn.confirm('Delete?', '&yes\n&no', 0)
-        end
-      end })
-      vim.schedule(function() (function(...) %s end)('a=xyz', 0) end)
-    ]]):format(first, t.script('TYPE_TEXT')))
-    local waits = answer == 'n' and 'r?' or 'c'
-    t.wait_for('the first question', function() return child.mode() == waits end)
-    child.type(answer)
-    child.type('n') -- not with the first: confirm() drops the keys behind its answer
-    t.eq(2, child.lua('return vim.g.second'), first)
-    child.stop()
+  for _, question in ipairs({
+    { "vim.fn.input('')", 'yes<CR>' },
+    { "vim.fn.input('')", 'yes<S-CR>' },
+    { "vim.fn.input('')", 'yes<kEnter>' },
+    { "vim.fn.input('')", 'yes<C-Bslash><C-n>' },
+    { "vim.fn.confirm('Sure?', '&yes\\n&no')", 'n' },
+  }) do
+    for _, asked in ipairs({ { "vim.fn.input('')", 'n<CR>', 'n' }, { "vim.fn.confirm('Delete?', '&yes\\n&no', 0)", 'n', 2 } }) do
+      local first, answer, name = question[1], question[2], question[1] .. ' ' .. question[2] .. ', ' .. asked[1]
+      local child = in_an_insert(true)
+      child.lua(([[
+        vim.api.nvim_create_autocmd('InsertCharPre', { callback = function()
+          if vim.v.char == '=' then
+            vim.fn.inputsave() vim.g.first = %s vim.fn.inputrestore()
+            vim.g.second = %s
+          end
+        end })
+        vim.schedule(function() (function(...) %s end)('a=xyz', 0) end)
+      ]]):format(first, asked[1], t.script('TYPE_TEXT')))
+      local waits = answer == 'n' and 'r?' or 'c'
+      t.wait_for('the first question', function() return child.mode() == waits end)
+      child.type(answer)
+      child.type(asked[2]) -- not with the first: confirm() drops the keys behind its answer
+      t.eq(asked[3], child.lua('return vim.g.second'), name)
+      child.stop()
+    end
   end
 end)
 

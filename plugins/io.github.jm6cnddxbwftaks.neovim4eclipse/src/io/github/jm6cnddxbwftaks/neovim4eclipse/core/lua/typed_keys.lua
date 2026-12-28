@@ -39,13 +39,17 @@ local BEGIN = vim.keycode('<X1Release>')
 -- handler's `getchar()` takes half of it, and the rest is typed.
 local END = vim.keycode('<Ignore>')
 
--- The keys that end input(): Enter, Esc and Ctrl-C.
-local ENDS_QUESTION = { ['\r'] = true, ['\n'] = true, ['\27'] = true, ['\3'] = true }
+-- The keys that end input(): Enter (Neovim hears the keypad's as the same key), Esc and Ctrl-C.
+local ENDS_INPUT = { ['\r'] = true, ['\n'] = true, ['\27'] = true, ['\3'] = true }
+-- What Neovim puts in front of a key with a modifier it did not work into the key: Shift+Enter is this and `\r`.
+local MODIFIER = '^\128\252.'
 
 --- Whether the keys being read are the text's.
 local inside = false
 --- Whether the text waits behind a plug-in's question, so that the keys read now are the answer (`hear`).
 local aside = false
+--- The answer's key before the one being read.
+local before = ''
 --- The buffer the text belongs to.
 local home = -1
 
@@ -60,17 +64,30 @@ local function asking()
   return is_typing('cr')
 end
 
+--- Whether `key` ends input(). Not the Enter behind the expression of a `<C-r>=`, a line of its own (getcmdtype() is
+--- `=`), which a mapping such as `cnoremap %% <C-r>=expand('%:h')<CR>/` holds: more of the answer follows it. Besides
+--- the keys above there is `<C-\><C-n>` (`:help c_CTRL-\_CTRL-N`).
+local function ends_input(key)
+  key = key:gsub(MODIFIER, '')
+  local gives_up = before == '\28' and key == '\14'
+  before = key
+  return vim.fn.getcmdtype() == '@' and (gives_up or ENDS_INPUT[key] == true)
+end
+
 --- vim.on_key's callback; '' throws the key away. `typed` is not empty for a key of the user's (nvim_input). Neovim takes
 --- one only when no fed key waits, so the text is over then, even if a handler's getchar() took END. In a question it
 --- means that the text is put aside. In input() all keys then pass, not only the user's: with a completion plug-in's
 --- `<CR>` mapping, which feeds a `<CR>` of its own, that one is the answer. (confirm() applies no mappings.) They pass up
---- to a key that ends a question, not until the mode is another: the plug-in may ask again at once, without
---- inputsave(), and the text would answer that. The user's next key begins it again if the question is still open.
+--- to a key that ends input() (`ends_input`), and not longer than Neovim is in one. The key is needed, since the plug-in
+--- may ask again at once, without inputsave(), and the text would answer that. The mode is needed for an end this module
+--- does not know (`<C-\><C-g>`, say): the text would run as commands. The user's next key begins it again if the question
+--- is still open.
 local function hear(key, typed)
   if key == BEGIN then
     inside = true
     return ''
   end
+  aside = aside and is_typing('c')
   if inside and typed ~= '' then
     if is_typing('c') then
       aside = true
@@ -79,7 +96,7 @@ local function hear(key, typed)
     end
   end
   if aside then
-    aside = not ENDS_QUESTION[key]
+    aside = not ends_input(key)
     return nil
   end
   if not inside or typed ~= '' then
@@ -126,7 +143,7 @@ function M.at_rest()
   if asking() then
     return -- the next SafeState outside the question comes here again
   end
-  inside, aside = false, false
+  inside, aside, before = false, false, ''
   vim.on_key(nil, on_key)
 end
 

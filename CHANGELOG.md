@@ -91,8 +91,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   answer a plug-in's prompt window that opens at that moment.
 - When a Neovim plug-in opens a prompt window while you insert, your insert goes on in the file. The letters you
   typed next were commands: `CD` deleted the rest of a line.
-- A prompt a plug-in opens while you insert, or in an `InsertLeave` handler (for a password, say), gets your keys.
-  The first of them, or all, went into the file.
+- A question a plug-in asks on Neovim's command line while you insert, or in an `InsertLeave` handler (`input()`, for a
+  password, say), gets your keys. The first of them, or all, went into the file.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
 - A macro that saves or closes (`ddZZ`, `dd:wq`, `dd:q`) no longer loses the change it made before. Eclipse
