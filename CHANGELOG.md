@@ -58,8 +58,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   step replaced them. The same after a key that deletes what is being composed and that the input method
   lets through (`Ctrl+Backspace`, `Ctrl+U`, *Undo*, on Linux): going on composing replaced the
   letters after it, and could join the next line to this one.
-- When Neovim ends an insert while an input method composes in it, `.` and `u` no longer know the text
-  that was only being composed: `u` brought it back as text.
+- When Neovim ends an insert, or gets a `Ctrl` key in one (`Ctrl-O`, `Ctrl-W`), while an input method
+  composes in it, `.` and `u` no longer know the text that was only being composed: `u` brought it back
+  as text. The composition ends there; `Ctrl-W` deletes the word before it.
 - Changing between Neovim mode and Eclipse mode while an input method is composing no longer damages the
   file. On Linux, after Eclipse mode was chosen the next key replaced the file's first characters, also
   when another editor was activated in between, and detaching Neovim deleted the first one. The other

@@ -13,6 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 
+import org.eclipse.jface.text.link.ILinkedModeListener;
+import org.eclipse.jface.text.link.LinkedModeModel;
+import org.eclipse.jface.text.link.LinkedPosition;
+import org.eclipse.jface.text.link.LinkedPositionGroup;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.widgets.Canvas;
 import org.junit.jupiter.api.AfterEach;
@@ -88,7 +92,8 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
                     input.restore();
                 }
             } finally {
-                SessionProbe.lua(session, "vim.cmd.stopinsert() pcall(vim.api.nvim_win_close, vim.g.n4e_float or -1, true) vim.g.n4e_float = nil");
+                SessionProbe.lua(session, "vim.cmd.stopinsert() pcall(vim.keymap.del, 'i', '<C-t>')"
+                        + " pcall(vim.api.nvim_win_close, vim.g.n4e_float or -1, true) vim.g.n4e_float = nil");
                 settle();
             }
         }
@@ -558,8 +563,9 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     @Test
     void anInsertThatEndsHandsOverNoComposingText() {
         NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        SessionProbe.lua(session, "vim.keymap.set('i', '<C-t>', '<Esc>')");
         for (Runnable end : List.<Runnable>of(() -> SessionProbe.lua(session, "vim.cmd.stopinsert()"),
-                () -> controller.sendKey("<Esc>"))) {
+                () -> controller.sendKey("<Esc>"), () -> controller.sendKey("<C-t>"))) {
             cursorTo("beta", 2);
             input.type("i");
             await("the insert", () -> "i".equals(session.getMode()));
@@ -577,6 +583,61 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
             expectText(text);
             expectNeovimText(text);
         }
+    }
+
+    /** {@code Ctrl-W} while composing: it deletes the typed word, not か, and the insert goes on, composing too. */
+    @Test
+    void aCtrlKeyOfNeovimsEndsTheCompositionNotTheInsert() {
+        cursorTo("beta", 2);
+        input.type("i");
+        await("Eclipse typing", session::isEclipseTypingReady);
+        input.type("xy");
+        input.japanese();
+        input.type("ka");
+        await("か in the text", () -> document.get().equals("alpha\nbexyかta\ngamma\n"));
+        EditorAttachManager.getInstance().getActiveController().sendKey("<C-w>");
+        expectText(text);
+        await("Eclipse typing again", session::isEclipseTypingReady);
+        assertEquals("i", session.getMode());
+        composeInTheText("ki", "き");
+        input.press("Return");
+        expectText("alpha\nbeきta\ngamma\n");
+        input.direct();
+        input.press("Escape");
+        await("Normal mode", () -> "n".equals(session.getMode()));
+        expectNeovimText(document.get());
+        input.type("u"); // Neovim's own mapping of Ctrl-W (<C-g>u<C-w>) begins a new undo step
+        expectText("alpha\nbexyta\ngamma\n"); // xy as typed, no か
+        input.type("u");
+        expectText(text);
+    }
+
+    /**
+     * A linked edit (a template, a completion's arguments) is accepted while composing, and the caret goes
+     * to its exit, after the word: Neovim's cursor too. It once went one character per composed one too
+     * far, here to the next line.
+     */
+    @Test
+    void aLinkedEditAcceptedWhileComposingLeavesTheCursorAtItsExit() throws Exception {
+        LinkedPositionGroup group = new LinkedPositionGroup();
+        group.addPosition(new LinkedPosition(document, text.indexOf("beta"), 4));
+        LinkedModeModel model = new LinkedModeModel();
+        model.addGroup(group);
+        model.forceInstall();
+        cursorTo("beta", 2);
+        input.type("i");
+        await("the insert", session::isEclipseTypingReady);
+        input.japanese();
+        input.type("ka");
+        await("か in the text", () -> document.get().equals("alpha\nbeかta\ngamma\n"));
+        widget.setCaretOffset(document.get().indexOf("ta\n") + 2); // as LinkedModeUI does before it leaves
+        model.exit(ILinkedModeListener.UPDATE_CARET);
+        await("Normal mode", () -> "n".equals(session.getMode()));
+        expectText(text);
+        input.direct();
+        input.type("x"); // at the exit, the end of the line: on its last letter
+        expectText("alpha\nbet\ngamma\n");
+        expectNeovimText(document.get());
     }
 
     /** Neovim is attached while Eclipse composes in the text: the half word leaves it, and the next is Neovim's. */

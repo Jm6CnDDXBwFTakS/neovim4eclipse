@@ -1319,8 +1319,9 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
     editor is activated.
   - *From Eclipse to Neovim:* the composing text is in the document. `LineInputMethod` takes it out
     at once and keeps what follows from the widget. `か` would stay behind otherwise, and the rest of
-    the word reach Neovim as commands. When an insert ends, that is before its typed text is read
-    (`LineInputMethod.insertEnds`, from the key router and from `takeTypedText`): Neovim would record
+    the word reach Neovim as commands. The same goes for each hand-over of typed text, at the end of an
+    insert and at a `Ctrl` key that is Neovim's (`LineInputMethod.beforeHandOver`, in
+    `NeovimEditorController.consumeSyncPoint`, which every hand-over goes through): Neovim would record
     `か` for `.` and in its undo history, and `u` would bring it back.
 
   Where the composing text stands, `editor/ComposingText` counts itself. SWT moves the place when text

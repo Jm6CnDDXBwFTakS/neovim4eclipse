@@ -16,6 +16,7 @@ import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.ITextOperationTarget;
 import org.eclipse.jface.text.ITextViewer;
 import org.eclipse.jface.text.ITextViewerExtension;
+import org.eclipse.jface.text.Position;
 import org.eclipse.jface.text.source.projection.ProjectionViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
@@ -348,7 +349,6 @@ public final class NeovimEditorController implements AutoCloseable {
                 () -> neovimHandlesMouse() && !styledText.getWordWrap(), // wrapped, nothing scrolls sideways
                 cells -> session.scrollColumnsAsync(buffer, cells));
         keyInterceptor.setSyncPointSupplier(this::consumeSyncPoint);
-        keyInterceptor.setBeforeLeavingInsert(lineInput::insertEnds);
         keyInterceptor.setCompletion(this::runCompletion);
         keyInterceptor.setEclipseBinding(this::runEclipseBinding);
         // The workbench's own command service, not the site's: the site hands out its window's, which
@@ -692,7 +692,7 @@ public final class NeovimEditorController implements AutoCloseable {
             if (!isTypedByEclipse() || styledText.isDisposed()) {
                 return;
             }
-            lineInput.insertEnds(); // first: composing text is no typed text
+            lineInput.beforeHandOver(); // here already: the lines are read before the sync point
             BufferSynchronizer.TypedLines typed = synchronizer.takeTypedText();
             if (typed != null) {
                 // In this order: Neovim's cursor reports are followed again once Eclipse types no more.
@@ -1494,10 +1494,16 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /**
      * Called by the key listener at a sync point (Esc, or a Ctrl key Neovim handles while Eclipse
-     * types), and where Neovim asks for the text of an insert that ends ({@link #takeTypedText}). UI thread.
+     * types), and where Neovim asks for the text of an insert that ends ({@link #takeTypedText}). Every
+     * hand-over of typed text comes through here, so here composing text leaves the document: it is not
+     * typed yet, whatever the key does ({@code Ctrl-O}, a {@code Ctrl-T} mapped to {@code Esc}). UI thread.
      */
     private InsertReplay.SyncPoint consumeSyncPoint() {
-        return styledText.isDisposed() ? null : insertTracker.consumeSyncPoint(offsets.caretModelOffset());
+        if (styledText.isDisposed()) {
+            return null;
+        }
+        lineInput.beforeHandOver();
+        return insertTracker.consumeSyncPoint(offsets.caretModelOffset());
     }
 
     /**
@@ -1525,11 +1531,29 @@ public final class NeovimEditorController implements AutoCloseable {
      * first letter. An Esc alone would then move the cursor one to the left, as Esc does in Vim
      * (the insert position before the {@code n} of {@code name} becomes the character before it);
      * so the cursor is put on the caret afterward, queued behind the Esc. UI thread.
+     *
+     * <p>The caret's place is a {@link Position}, which the document moves with its text: leaving the
+     * insert takes an input method's composing text out. Example: か composed in {@code beta}, whose linked
+     * edit exits after the word: the offset from before pointed at the next line once か was gone.
      */
     private void leaveInsertAtCaret() {
-        int caretOffset = offsets.caretModelOffset();
-        if (keyInterceptor.leaveInsertMode()) {
-            int[] lineCol = DocumentPositions.offsetToCursor(documentOf(editor), caretOffset);
+        IDocument document = documentOf(editor);
+        Position caret = new Position(offsets.caretModelOffset());
+        try {
+            document.addPosition(caret);
+        } catch (BadLocationException e) {
+            throw new IllegalStateException("the caret is outside its document", e); // never: it was read just now
+        }
+        boolean left;
+        try {
+            left = keyInterceptor.leaveInsertMode();
+        } finally {
+            document.removePosition(caret);
+        }
+        if (left) {
+            // Deleted: the caret stood inside the composing text, and is now where that was.
+            int offset = caret.isDeleted() ? offsets.caretModelOffset() : caret.getOffset();
+            int[] lineCol = DocumentPositions.offsetToCursor(document, offset);
             session.setCursorAsync(lineCol[0], lineCol[1]);
         }
     }

@@ -245,12 +245,14 @@ final class LineInputMethod {
     }
 
     /**
-     * An insert Eclipse types ends, and its text is about to go to Neovim: what the widget still composes
-     * leaves the document first. Neovim would otherwise record it as typed text, for {@code .} and in its
-     * undo history, and {@code u} would bring it back after it was taken out. What SWT still says of it
-     * is kept from the widget until the report of the new mode puts the filters on.
+     * The text Eclipse typed is about to go to Neovim (the insert ends, or a {@code Ctrl} key is Neovim's):
+     * what the widget still composes leaves the document first, and the composition ends. Neovim would
+     * otherwise record it as typed text, for {@code .} and in its undo history, and {@code u} would bring
+     * it back after it was taken out; {@code Ctrl-W} would delete it in place of the word before. What SWT
+     * still says of it is kept from the widget; the next composition is the widget's again if the insert
+     * goes on.
      */
-    void insertEnds() {
+    void beforeHandOver() {
         if (!inText.present() || switching) {
             return;
         }

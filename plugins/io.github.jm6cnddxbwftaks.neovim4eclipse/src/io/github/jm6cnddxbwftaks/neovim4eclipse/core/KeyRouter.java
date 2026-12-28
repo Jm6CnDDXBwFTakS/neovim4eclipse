@@ -161,8 +161,6 @@ public final class KeyRouter {
     private volatile Predicate<Character> insertCtrlKeyFilter = letter -> false;
     /** Produces, at a sync point (Esc too), what to hand to Neovim before the key. */
     private volatile Supplier<InsertReplay.SyncPoint> syncPointSupplier;
-    /** Runs before the text of an insert that a key ends is taken ({@link #setBeforeLeavingInsert}). */
-    private volatile Runnable beforeLeavingInsert = () -> { };
     /** Runs the command Eclipse binds to a {@code Ctrl} key (see {@link #routeBound}); {@code null} for none. */
     private volatile Consumer<String> eclipseBinding;
 
@@ -194,15 +192,6 @@ public final class KeyRouter {
     /** Supplier of the sync point for Esc or a {@code Ctrl} key in an insert Eclipse types. */
     public void setSyncPointSupplier(Supplier<InsertReplay.SyncPoint> supplier) {
         this.syncPointSupplier = supplier;
-    }
-
-    /**
-     * What to do when a key ends an insert Eclipse types ({@code Esc}, {@code Ctrl-C}), before the sync
-     * point: text that is in the document but not typed yet, an input method's, leaves it. Not at the
-     * other sync points: after those the insert, and the composition, go on.
-     */
-    public void setBeforeLeavingInsert(Runnable before) {
-        this.beforeLeavingInsert = before;
     }
 
     /**
@@ -455,7 +444,6 @@ public final class KeyRouter {
      * repeats the text for a count; both record it for {@code .}.
      */
     private boolean leaveInsert(String key) {
-        beforeLeavingInsert.run();
         Supplier<InsertReplay.SyncPoint> supplier = syncPointSupplier;
         neovim.leaveInsertModeAsync(supplier == null ? null : supplier.get(), key);
         return true;

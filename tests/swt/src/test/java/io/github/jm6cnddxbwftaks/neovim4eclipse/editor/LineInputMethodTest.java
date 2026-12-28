@@ -480,21 +480,21 @@ class LineInputMethodTest {
     }
 
     /**
-     * An insert Eclipse types ends while something is composed in it: the composing text is out of the
+     * Text Eclipse typed goes to Neovim while something is composed in it: the composing text is out of the
      * document before the typed text is read from it, and what SWT still says of it changes nothing.
      */
     @Test
-    void whenAnInsertEndsTheComposingTextLeavesFirst() throws Exception {
-        line.insertEnds(); // nothing composed: no effect
+    void beforeTypedTextIsHandedOverTheComposingTextLeaves() throws Exception {
+        line.beforeHandOver(); // nothing composed: no effect
         widgetComposesAt3();
-        line.insertEnds();
+        line.beforeHandOver();
         assertEquals("the document", widget.getText());
         assertEquals(3, widget.getCaretOffset());
         swtComposes("", 3, 0);
         assertEquals(SWT.None, replacing("", 3, 4).type, "the input method's answer");
         assertEquals("the document", widget.getText());
         swtComposes("", -1, 0);
-        widgetComposesAt3(); // a new one is the widget's, if the insert went on after all
+        widgetComposesAt3(); // a new one is the widget's, if the insert goes on
     }
 
     /** Neovim is attached to an editor in the middle of a word: the composing text already there is known. */

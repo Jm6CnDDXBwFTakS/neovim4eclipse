@@ -512,7 +512,7 @@ is open (the line's text is Neovim's; `Ctrl-R` there inserts a register).
 text you are composing is shown at the line's cursor, the input method's list of candidates opens
 there, and the text you commit is typed into Neovim's line (Enter while composing is the input
 method's, not the command's; the next Enter runs the line). A click, or leaving Eclipse while
-composing, ends the composition, and nothing of it reaches the line (on Linux, an input method set
+composing, ends the composition, and nothing of it reaches the line; so does the line closing (on Linux, an input method set
 to commit then, as Korean ones often are, still types its text). On macOS
 the press-and-hold accent menu does not open on the line; dead keys work (`Option+E`, then `E`,
 makes `é`).
