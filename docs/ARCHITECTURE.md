@@ -1299,11 +1299,19 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   is called: a later SWT without them only leaves the composition open.
 
   A composition has one owner: when the keys change hands (Eclipse mode chosen in Normal mode or
-  left again, an insert that begins or ends by itself, Neovim detached, another editor activated) it
+  left again, an insert Eclipse types that ends by itself, Neovim detached, another editor activated) it
   ends, and the other side gets nothing of it. In an insert Eclipse types, Eclipse mode changes
   nothing: the keys are Eclipse's before and after, and the composition goes on.
 
-  It also ends with the line or the float it was composed for (`LineComposition.Place`, told to
+  In an insert, a composition is the widget's only once Eclipse may type there. Until the editor has
+  Neovim's text, at the insert's beginning and after a `Ctrl-W`, a letter typed goes to Neovim
+  (`KeyRouter`), and so does a word composed: in the widget it would be replaced by that text when it
+  arrives. If the word is still being composed then, the insert stays Neovim's until it is committed
+  (`KeyInput.keepWhileComposing`, asked in `StateSync.letEclipseTypeIn`, where every turn of Eclipse's
+  begins); its commit hands the insert back, as any key typed in that gap does. So an insert that begins
+  while something is composed in Normal mode does not end it: the word goes into the insert.
+
+  A composition also ends with the line or the float it was composed for (`LineComposition.Place`, told to
   `LineInputMethod.follow` at each of Neovim's reports). Normal mode is Neovim's too, so nothing
   changes hands there; left alone, the text stayed drawn where the line had been, and its commit went
   out as Normal-mode keys. A line or a float that opens ends nothing: the first keys after `:` are often

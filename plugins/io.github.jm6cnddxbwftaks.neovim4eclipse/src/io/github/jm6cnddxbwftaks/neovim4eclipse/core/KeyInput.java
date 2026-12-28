@@ -224,7 +224,8 @@ final class KeyInput {
      *       {@code Ctrl-K}, ...): {@code Ctrl-R a} inserts register {@code a}, then Eclipse types;</li>
      *   <li>a key was typed within the millisecond before Eclipse had Neovim's text, at the start of
      *       an insert or after a sync point ({@link #driveFromNeovim}): it goes to Neovim, then
-     *       Eclipse types the next.</li>
+     *       Eclipse types the next;</li>
+     *   <li>an input method was composing when Eclipse would have typed ({@link #keepWhileComposing}).</li>
      * </ul>
      * Never for an insert Neovim owns ({@link #neovimOwnsInsert}). Cleared when the insert ends.
      */
@@ -294,6 +295,9 @@ final class KeyInput {
     record EditorSteps(int bufnr, Runnable push, Runnable view) {
     }
 
+    /** See {@link #setComposing}. */
+    private volatile BooleanSupplier composing;
+
     /** Set by a lone {@code @}: the next key names the macro register and starts the playback. */
     private boolean macroRegisterPending;
     /**
@@ -317,6 +321,29 @@ final class KeyInput {
         this.state = state;
         this.status = status;
         this.macroTimeout = macroTimeout;
+        state.setBeforeEclipseTypes(this::keepWhileComposing);
+    }
+
+    /**
+     * Whether an input method composes text for Neovim now ({@code editor/LineInputMethod}), asked on the UI
+     * thread. {@code null}: no editor, so nothing is composed.
+     */
+    void setComposing(BooleanSupplier composing) {
+        this.composing = composing;
+    }
+
+    /**
+     * Eclipse is about to be let type in the insert, and an input method composes for Neovim: the insert stays
+     * Neovim's until the composition is over. Composing text is a key on its way, which only its commit sends:
+     * Neovim would type the committed word while Eclipse types too. The commit hands the insert back, as any
+     * key typed in the gap does ({@link #handBackPending}); a composition dropped sends none, and then the
+     * next key does. Example: {@code Ctrl-W}, and か begun before Neovim's text for it has reached the editor.
+     */
+    private void keepWhileComposing() {
+        BooleanSupplier now = composing;
+        if (now != null && now.getAsBoolean() && !neovimOwnsInsert) {
+            driveFromNeovim();
+        }
     }
 
     /** Insert mode in which Neovim, not Eclipse, must receive the typed keys (see the field comment). */

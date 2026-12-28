@@ -58,6 +58,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   step replaced them. The same after a key that deletes what is being composed and that the input method
   lets through (`Ctrl+Backspace`, `Ctrl+U`, *Undo*, on Linux): going on composing replaced the
   letters after it, and could join the next line to this one.
+- A word composed right after a `Ctrl` key of Neovim's in an insert (`Ctrl-W`, then Japanese at once) is no
+  longer lost, nor put at the end of the line, when Neovim is slow to answer the key (a plug-in that works on
+  `CursorMovedI`, say). A word being composed as an insert begins goes into the insert.
 - When Neovim ends an insert, or gets a `Ctrl` key in one (`Ctrl-O`, `Ctrl-W`), while an input method
   composes in it, `.` and `u` no longer know the text that was only being composed: `u` brought it back
   as text. The composition ends there; `Ctrl-W` deletes the word before it.

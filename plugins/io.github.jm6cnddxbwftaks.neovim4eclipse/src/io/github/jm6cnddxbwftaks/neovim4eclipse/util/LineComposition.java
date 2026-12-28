@@ -48,7 +48,9 @@ public final class LineComposition {
      * plug-in's float; while Neovim waits for a command's character ({@code r}, {@code f},
      * {@code m}), which Neovim reports as Replace mode after {@code r}, and a commit is that
      * character; in an
-     * insert Neovim types (Replace mode, a macro being recorded, a float's prompt). Composed into
+     * insert Neovim types (Replace mode, a macro being recorded, a float's prompt); and in an insert
+     * where Eclipse may not type yet, Neovim's text for its beginning or for a {@code Ctrl-W} still on
+     * its way: a letter typed then goes to Neovim, and that text would replace a composed one. Composed into
      * the document there, the text would be Eclipse's alone: in Normal mode Neovim's buffer and undo
      * history took each composing step, and {@code u} brought them back as text. Not during an
      * insert Eclipse types, even with Neovim's cursor in a float (a mapping entered one on the same
@@ -58,10 +60,10 @@ public final class LineComposition {
      * @param lineOpen     a command line is open
      * @param waiting      Neovim waits for the character of a command ({@code r}, {@code f})
      * @param typing       Neovim is in Insert or Replace mode
-     * @param neovimDrives Neovim, not Eclipse, types that insert
+     * @param eclipseTypes Eclipse types that insert, and may do so now
      */
-    public static boolean composesInNeovim(boolean lineOpen, boolean waiting, boolean typing, boolean neovimDrives) {
-        return lineOpen || waiting || !typing || neovimDrives;
+    public static boolean composesInNeovim(boolean lineOpen, boolean waiting, boolean typing, boolean eclipseTypes) {
+        return lineOpen || waiting || !typing || !eclipseTypes;
     }
 
     /**

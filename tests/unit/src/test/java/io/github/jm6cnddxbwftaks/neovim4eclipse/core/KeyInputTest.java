@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
 import org.junit.jupiter.api.Test;
@@ -942,6 +943,48 @@ class KeyInputTest {
         lastChange().afterApply().run();
         assertFalse(keys.isNeovimDrivenInsert());
         assertTrue(state.isEclipseTypingReady(), "Eclipse types the next key");
+    }
+
+    /**
+     * か is being composed for Neovim as Eclipse would be let type (at an insert's start, after a {@code Ctrl-W},
+     * at a hand-back): the insert stays Neovim's, and the committed word, a key, hands it back.
+     */
+    @Test
+    void anInsertStaysNeovimsWhileAnInputMethodComposesForIt() throws Exception {
+        AtomicBoolean composing = new AtomicBoolean(true);
+        keys.setComposing(composing::get);
+        nvim.mode = new Mode("n", false);
+        state.readMode();
+        nvim.after.put("i", new Mode("i", false));
+
+        queue("i");
+        lastChange().afterApply().run(); // the insert's start
+        assertTrue(keys.isNeovimDrivenInsert(), "the word is for Neovim");
+        assertTrue(keys.isHandBackPending());
+
+        keys.keyQueued(); // か committed, and き begun at once
+        keys.inputQueued("か");
+        lastChange().afterApply().run(); // the hand-back
+        assertTrue(keys.isNeovimDrivenInsert(), "the next word is, too");
+
+        composing.set(false);
+        queue("き");
+        lastChange().afterApply().run();
+        assertFalse(keys.isNeovimDrivenInsert());
+        assertTrue(state.isEclipseTypingReady(), "Eclipse types the next key");
+    }
+
+    /** The insert ended before its sync was applied: nothing is marked, or the next insert would start as Neovim's. */
+    @Test
+    void composingInNormalModeMarksNoInsert() throws Exception {
+        keys.setComposing(() -> true);
+        nvim.mode = new Mode("i", false);
+        state.readMode();
+        state.syncBuffer();
+        nvim.mode = new Mode("n", false);
+        state.readMode();
+        lastChange().afterApply().run();
+        assertFalse(keys.isNeovimDrivenInsert());
     }
 
     /** No key waits when the insert's sync is applied: Eclipse types at once, as before. */

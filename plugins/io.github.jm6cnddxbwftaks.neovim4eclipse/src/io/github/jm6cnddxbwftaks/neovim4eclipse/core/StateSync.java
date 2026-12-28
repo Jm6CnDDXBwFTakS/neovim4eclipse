@@ -164,6 +164,9 @@ final class StateSync {
      */
     private volatile long foldNoticesRead;
 
+    /** See {@link #setBeforeEclipseTypes}. */
+    private volatile Runnable beforeEclipseTypes = () -> { };
+
     /**
      * Whether Neovim's current window and buffer are the attached ones; {@code DocumentBuffers.isAttached}
      * in the session. Example: after {@code Ctrl-O} into another file, the window is the editor's but
@@ -181,6 +184,15 @@ final class StateSync {
         this.status = status;
         this.isAttached = isAttached;
         this.onModeChanged = onModeChanged;
+    }
+
+    /**
+     * What to do each time Eclipse is about to be let type in an insert ({@code KeyInput} keeps the insert
+     * Neovim's while an input method composes). Runs on the UI thread with this object locked: only a look
+     * at a few fields.
+     */
+    void setBeforeEclipseTypes(Runnable before) {
+        this.beforeEclipseTypes = before;
     }
 
     // ---- state ----
@@ -463,9 +475,11 @@ final class StateSync {
     /**
      * After-apply action of a full sync read in {@code generation}: the document now matches
      * Neovim, so Eclipse may type, if the sync was read in this insert and since the last pause.
+     * The one place where that begins, whatever led to it: {@link #setBeforeEclipseTypes} is asked here.
      */
     private synchronized void letEclipseTypeIn(long generation) {
         if (generation == typingGeneration && isTypingMode()) {
+            beforeEclipseTypes.run();
             readyGeneration = generation;
         }
     }

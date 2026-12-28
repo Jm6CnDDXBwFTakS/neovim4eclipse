@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.logging.Level;
@@ -944,6 +945,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      */
     public void setTypedTextSource(TypedText.Source source) {
         this.typedTextSource = source;
+    }
+
+    /**
+     * Whether an input method composes text for Neovim in the attached editor: Eclipse does not begin to type in
+     * an insert meanwhile ({@code KeyInput#setComposing}). {@code null} for no editor.
+     */
+    public void setComposing(BooleanSupplier composing) {
+        keyInput.setComposing(composing);
     }
 
     /** Register being recorded into, or "" when not recording. */

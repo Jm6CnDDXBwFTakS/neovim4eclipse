@@ -201,7 +201,7 @@ final class LineInputMethod {
      * cancel it sends on Windows comes back as an event at once, which the input method filter must take.
      */
     private void onWatch(Event e) {
-        if (!ours(e) || switching || !composition.composing().isEmpty()) {
+        if (!ours(e) || switching || composing()) {
             return;
         }
         boolean on = filtered != null;
@@ -268,7 +268,7 @@ final class LineInputMethod {
 
     /**
      * A composition became Neovim's ({@code true}: a command line opened, Normal mode in the text or
-     * a float, an insert Neovim types; {@link LineComposition#composesInNeovim}) or the text widget's
+     * a float, an insert Neovim types or Eclipse may not type in yet; {@link LineComposition#composesInNeovim}) or the text widget's
      * (an insert Eclipse types, Eclipse mode): the filters go on or off. They come off also when the
      * widget is gone, as it is when an editor closes with a line open: a filter belongs to the
      * display, which would keep it, and through it the closed editor, until Eclipse exits.
@@ -428,6 +428,11 @@ final class LineInputMethod {
         }
     }
 
+    /** Whether something is being composed for Neovim now: not in the document, and not yet sent. */
+    boolean composing() {
+        return !composition.composing().isEmpty();
+    }
+
     /** The composing text's box, for tests; {@code null} before the first composition. */
     Canvas boxForTests() {
         return box;
@@ -460,7 +465,7 @@ final class LineInputMethod {
      * place only when it shows the list.
      */
     private void onPaint(Event e) {
-        if (!composition.composing().isEmpty()) {
+        if (composing()) {
             placeCaret();
         }
     }
@@ -477,13 +482,13 @@ final class LineInputMethod {
      * composing text stayed at the old cursor while Neovim's moved to the click.
      */
     void endComposition() {
-        if (filtered != null && !composition.composing().isEmpty()) {
+        if (filtered != null && composing()) {
             end();
         }
     }
 
     private void end() {
-        boolean was = !composition.composing().isEmpty();
+        boolean was = composing();
         // The Microsoft IME answers the cancel at once with an event of its own (start 0): the
         // filters must stay as they are until it has passed, or onWatch, finding nothing composed,
         // could switch them off for an insert Eclipse types and let the event replace the

@@ -21,11 +21,12 @@ class LineCompositionTest {
     @Test
     void aCompositionIsTheWidgetsOnlyInAnInsertEclipseTypes() {
         assertTrue(LineComposition.composesInNeovim(true, false, false, false), "a : line");
-        assertTrue(LineComposition.composesInNeovim(true, false, true, false), "a : line from an insert (Ctrl-O :)");
+        assertTrue(LineComposition.composesInNeovim(true, false, true, true), "a : line from an insert (Ctrl-O :)");
         assertTrue(LineComposition.composesInNeovim(false, false, false, false), "Normal mode, in the text or a float");
-        assertTrue(LineComposition.composesInNeovim(false, true, true, false), "r waiting for its character, reported as Replace mode");
-        assertTrue(LineComposition.composesInNeovim(false, false, true, true), "an insert Neovim types: Replace mode, a prompt's insert");
-        assertFalse(LineComposition.composesInNeovim(false, false, true, false), "an insert Eclipse types");
+        assertTrue(LineComposition.composesInNeovim(false, true, true, true), "r waiting for its character, reported as Replace mode");
+        assertTrue(LineComposition.composesInNeovim(false, false, true, false),
+                "an insert Neovim types: Replace mode, a prompt's insert, one whose text the editor waits for");
+        assertFalse(LineComposition.composesInNeovim(false, false, true, true), "an insert Eclipse types");
     }
 
     /** A line or a float that goes takes its composition with it; one that opens takes over what was typed ahead for it. */

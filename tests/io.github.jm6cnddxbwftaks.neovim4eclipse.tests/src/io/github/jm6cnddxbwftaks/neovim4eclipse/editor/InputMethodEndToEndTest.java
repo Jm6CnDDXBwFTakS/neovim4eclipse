@@ -613,6 +613,62 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A word composed right behind a {@code Ctrl} key, before Neovim's text for that key has reached the
+     * editor (here Neovim takes half a second for it), is Neovim's, as a letter typed then is. The widget
+     * once composed it into the document, and Neovim's text then replaced it: き was lost.
+     */
+    @Test
+    void wordsComposedWhileNeovimTakesACtrlKeyAreKept() {
+        slowCtrlWWhileTypingXy();
+        input.type("ki");
+        input.press("Return");
+        input.type("ku");
+        input.press("Return");
+        expectText("alpha\nbeきくta\ngamma\n");
+        expectNeovimText(document.get());
+        await("Eclipse typing again", () -> session.isEclipseTypingReady() && !session.isNeovimDrivenInsert());
+        composeInTheTextOf(document.get(), "ke", "け"); // the widget's again
+        input.press("Return");
+        expectText("alpha\nbeきくけta\ngamma\n");
+        input.direct();
+        input.press("Escape");
+        await("Normal mode", () -> "n".equals(session.getMode()));
+        expectNeovimText(document.get());
+    }
+
+    /** The same, still composing when Neovim's text arrives: the word goes on, and its commit goes to Neovim. */
+    @Test
+    void aWordBegunWhileNeovimTakesACtrlKeyGoesOnAfterIt() {
+        slowCtrlWWhileTypingXy();
+        input.type("ki");
+        expectText(text);
+        await("Eclipse's turn put off", () -> session.isEclipseTypingReady() && session.isNeovimDrivenInsert());
+        input.type("ku");
+        await("one word", () -> composition().equals("きく") && composing());
+        assertEquals(text, document.get());
+        input.press("Return");
+        expectText("alpha\nbeきくta\ngamma\n");
+        expectNeovimText(document.get());
+        await("Eclipse typing again", () -> session.isEclipseTypingReady() && !session.isNeovimDrivenInsert());
+    }
+
+    /** An insert begins while a word is composed in Normal mode ({@code i} typed just before it): the word goes on, into the insert. */
+    @Test
+    void aWordBegunJustBeforeAnInsertGoesIntoIt() {
+        cursorTo("beta", 2);
+        input.japanese();
+        compose("ka", "か");
+        SessionProbe.lua(session, "vim.cmd.startinsert()");
+        await("the insert", () -> "i".equals(session.getMode()));
+        input.type("ki");
+        await("one word", () -> composition().equals("かき") && composing());
+        assertEquals(text, document.get());
+        input.press("Return");
+        expectText("alpha\nbeかきta\ngamma\n");
+        expectNeovimText(document.get());
+    }
+
+    /**
      * A linked edit (a template, a completion's arguments) is accepted while composing, and the caret goes
      * to its exit, after the word: Neovim's cursor too. It once went one character per composed one too
      * far, here to the next line.
@@ -756,10 +812,30 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
 
     /** The same where Eclipse types: the input method composes into the text itself, at the caret. */
     private void composeInTheText(String keys, String kana) {
+        composeInTheTextOf(text, keys, kana);
+    }
+
+    /** {@link #composeInTheText} in a document that reads {@code before} now. */
+    private void composeInTheTextOf(String before, String keys, String kana) {
         int caret = widget.getCaretOffset();
         input.type(keys);
         await("the composition " + kana + " in the text", () -> composition().equals(kana));
-        assertEquals(text.substring(0, caret) + kana + text.substring(caret), document.get());
+        assertEquals(before.substring(0, caret) + kana + before.substring(caret), document.get());
+    }
+
+    /**
+     * {@code xy} typed into beta, Japanese on, and a {@code Ctrl-W} Neovim takes half a second for: the keys that
+     * follow come before its answer. A machine so slow that they do not makes the test easier, not fail.
+     */
+    private void slowCtrlWWhileTypingXy() {
+        cursorTo("beta", 2);
+        SessionProbe.lua(session, "vim.keymap.set('i', '<C-t>', function() vim.uv.sleep(500) return '<C-w>' end, { expr = true })");
+        input.type("i");
+        await("Eclipse typing", session::isEclipseTypingReady);
+        input.type("xy");
+        expectText("alpha\nbexyta\ngamma\n");
+        input.japanese();
+        EditorAttachManager.getInstance().getActiveController().sendKey("<C-t>");
     }
 
     /**

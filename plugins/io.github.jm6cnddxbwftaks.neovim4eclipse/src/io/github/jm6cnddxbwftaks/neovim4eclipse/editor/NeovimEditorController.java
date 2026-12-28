@@ -410,6 +410,7 @@ public final class NeovimEditorController implements AutoCloseable {
         });
 
         session.setTypedTextSource(this::takeTypedText);
+        session.setComposing(lineInput::composing);
 
         session.focus(focusTarget);
         styledText.addListener(SWT.Paint, themeFollower);
@@ -1201,11 +1202,18 @@ public final class NeovimEditorController implements AutoCloseable {
      * key of {@code r}. One key per character, as {@code inputAsync} takes them. Example: two
      * characters committed in Telescope's prompt go in as two typed keys; か committed after
      * {@code r} in the text replaces the character under the cursor.
+     *
+     * <p>In an insert Eclipse may not type in yet (Neovim's answer to a {@code Ctrl-W} is still on its way),
+     * Neovim types until it has these keys, as after any other key typed then ({@link KeyRouter}).
      */
     private void commitComposition(String text) {
         if (session.commandLineOpen()) {
             session.pasteAsync(text);
         } else {
+            // Not for the character r waits for, which Neovim reports as Replace mode.
+            if (session.isTypingMode() && !session.isNeovimDrivenInsert() && !session.isWaitingForArgument()) {
+                session.driveInsertFromNeovim();
+            }
             LineComposition.asKeys(text).forEach(session::inputAsync);
         }
     }
@@ -1218,7 +1226,7 @@ public final class NeovimEditorController implements AutoCloseable {
     /** Whether an input method's composition is Neovim's now ({@link LineComposition#composesInNeovim}). */
     private boolean composesInNeovim(boolean lineOpen) {
         return neovimModeActive && LineComposition.composesInNeovim(lineOpen, session.isWaitingForArgument(),
-                VimModes.isTyping(session.getMode()), session.isNeovimDrivenInsert());
+                VimModes.isTyping(session.getMode()), eclipseTyping());
     }
 
     /**
@@ -1704,6 +1712,7 @@ public final class NeovimEditorController implements AutoCloseable {
             session.removeHighlightsListener(highlightsListener);
             session.setLeaveInsertView(null); // the next editor's attach sets its own
             session.setTypedTextSource(null);
+            session.setComposing(null);
         } catch (Exception e) {
             LOG.log(Level.FINE, "remove listeners", e);
         }
