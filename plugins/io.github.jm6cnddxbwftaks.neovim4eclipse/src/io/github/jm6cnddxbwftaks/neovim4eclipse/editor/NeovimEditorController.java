@@ -996,6 +996,7 @@ public final class NeovimEditorController implements AutoCloseable {
         keyInterceptor.setEnabled(active);
         if (active) {
             // First: text the input method is still composing leaves the document, before it is pushed.
+            // Not in an insert Eclipse types, where the composition goes on.
             compositionsFollow(session.commandLineOpen());
             // Eclipse may have edited the document while Neovim mode was off: resync into Neovim.
             // Must not block here (this runs on the UI thread).

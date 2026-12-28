@@ -511,18 +511,18 @@ is open (the line's text is Neovim's; `Ctrl-R` there inserts a register).
 **Input methods** (Japanese, Chinese, Korean) work on the line, on Linux, Windows and macOS: the
 text you are composing is shown at the line's cursor, the input method's list of candidates opens
 there, and the text you commit is typed into Neovim's line (Enter while composing is the input
-method's, not the command's; the next Enter runs the line). A click, or leaving Eclipse while
-composing, ends the composition, and nothing of it reaches the line; so does the line closing (on Linux, an input method set
-to commit then, as Korean ones often are, still types its text). On macOS
-the press-and-hold accent menu does not open on the line; dead keys work (`Option+E`, then `E`,
+method's, not the command's; the next Enter runs the line). The line closing, a
+click, or leaving Eclipse while composing ends the composition, and nothing of it reaches the line
+(on Linux, an input method that commits its text when it is interrupted, as Korean ones often do,
+still types it). On macOS the press-and-hold accent menu does not open on the line; dead keys work (`Option+E`, then `E`,
 makes `é`).
 
 In the text, outside an insert, the same holds: in Normal mode what you compose is shown at the
 cursor and stays out of the file, and the text you commit is typed into Neovim as keys. After `r`
 or `f`, a committed `か` is the character they wait for. In Replace mode (`R`) the commit replaces
 characters, as typed letters do. In an insert Eclipse types, the input method composes into the
-text as in Eclipse's own editors, and goes on when you switch between Neovim mode and Eclipse mode.
-Anywhere else, such as in Normal mode, that switch drops what you are composing, either way.
+text as in Eclipse's own editors, and goes on when you switch between Neovim mode and Eclipse mode;
+a `Ctrl` key that goes to Neovim (`Ctrl-W`, `Ctrl-O`) drops what you are composing first. Anywhere else, such as in Normal mode, that switch drops what you are composing, either way.
 
 The line opens for every command line Neovim opens: a mapping in your `init.lua`
 (`vim.keymap.set('n', ';', ':')`, `vim.keymap.set('n', '<Space>s', ':%s/')`; in Vimscript
