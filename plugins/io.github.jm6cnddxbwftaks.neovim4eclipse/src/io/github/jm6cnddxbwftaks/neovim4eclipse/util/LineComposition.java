@@ -65,6 +65,37 @@ public final class LineComposition {
     }
 
     /**
+     * Where Neovim's cursor is, and so where a composition of Neovim's is drawn and its commit goes:
+     * on the open command line, in a plug-in's float, or in the text.
+     *
+     * @param line        on the command line
+     * @param floatWindow the ID of the float it is in, -1 for none (always -1 on the line)
+     */
+    public record Place(boolean line, int floatWindow) {
+
+        /** In the text itself. */
+        public static final Place TEXT = new Place(false, -1);
+
+        /** The command line if one is open (it takes the keys of a float it was opened from), else the float, else the text. */
+        public static Place of(boolean lineOpen, int focusedFloat) {
+            return lineOpen ? new Place(true, -1) : new Place(false, focusedFloat);
+        }
+
+        /**
+         * Whether a composition for this place ends, unsent, now that Neovim's cursor is at {@code now}:
+         * when this line or float is gone. What was composed for it would otherwise be a command in
+         * Normal mode, since a commit goes out as keys there. Example: {@code :abc}, か composed, and
+         * {@code Ctrl-C} closes the line: か goes with it.
+         *
+         * <p>Not when a line or a float opens: the first keys after {@code :} are often composed before
+         * Neovim has reported its line, and they are meant for it.
+         */
+        public boolean goneAt(Place now) {
+            return !equals(TEXT) && !now.line && !equals(now);
+        }
+    }
+
+    /**
      * Whether a commit is the composition's end, sent nowhere: one Windows makes as the focus
      * leaves. SWT commits a composition then ({@code CPS_COMPLETE} in its Win32
      * {@code IME.WM_KILLFOCUS}, before the widget's {@code FocusOut}), when Windows has already

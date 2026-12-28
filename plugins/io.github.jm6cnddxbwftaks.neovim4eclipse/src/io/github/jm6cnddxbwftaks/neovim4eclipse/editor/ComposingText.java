@@ -35,7 +35,10 @@ import org.eclipse.swt.widgets.IME;
  * </pre>
  *
  * <p>A change of the composing text itself by someone else, or a new document, and the place is not
- * known any more ({@link #takeOut} then removes nothing).
+ * known any more: {@link #takeOut} then removes nothing, and the next event replaces nothing, but puts
+ * its text at the caret. Example: か composed after "xy", and {@code Ctrl+Backspace}, which the input
+ * method lets through, deletes it; with the next key SWT would put かき in place of the user's letter
+ * that stands there now. The cost: a か that was changed but not deleted stays beside the new text.
  *
  * <p>UI thread only.
  */
@@ -73,6 +76,20 @@ final class ComposingText {
         this.widget = widget;
     }
 
+    /**
+     * The widget was composing before this object was made (Neovim is attached in the middle of a word):
+     * its text and place are taken from SWT, which has them right while no text before them changed.
+     * {@link #takeOut} looks again, and removes only that very text.
+     */
+    void adopt() {
+        IME ime = widget.getIME();
+        if (CompositionLeftover.of(widget) == null && CompositionLeftover.placeHeld(widget)) {
+            start = ime.getCompositionOffset();
+            length = ime.getText().length();
+            listen();
+        }
+    }
+
     /** Whether text the widget composes is in the document now. */
     boolean present() {
         return length > 0;
@@ -88,9 +105,13 @@ final class ComposingText {
         if (!present()) {
             start = change.start; // a first event: what it replaces is the selection
             listen();
-        } else if (widget.getContent() != content) {
-            start = -1;
-        } else if (start != -1 && start != change.start) {
+        } else if (start == -1 || widget.getContent() != content) {
+            start = widget.getCaretOffset(); // the text it would replace is not there any more
+            change.start = start;
+            change.end = start;
+            widget.getIME().setCompositionOffset(start);
+            listen();
+        } else if (start != change.start) {
             change.start = start;
             change.end = start + length;
             widget.getIME().setCompositionOffset(start); // the caret's, too

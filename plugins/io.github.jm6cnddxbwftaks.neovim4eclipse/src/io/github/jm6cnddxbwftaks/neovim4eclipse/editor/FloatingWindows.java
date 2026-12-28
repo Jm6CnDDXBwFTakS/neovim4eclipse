@@ -413,7 +413,12 @@ final class FloatingWindows {
      * picker's prompt, not ui2's command line. The editor hides its caret meanwhile.
      */
     boolean hasFocusedFloat() {
-        return shown.stream().anyMatch(FloatWindow::focused);
+        return focusedFloat() != -1;
+    }
+
+    /** The ID of the window {@link #hasFocusedFloat} is about, or -1. */
+    int focusedFloat() {
+        return shown.stream().filter(FloatWindow::focused).mapToInt(w -> w.grid().window()).findFirst().orElse(-1);
     }
 
     /** Whether any window is drawn. */

@@ -199,6 +199,29 @@ class KeyRouterTest {
         assertEquals(List.of(), neovim.sent);
     }
 
+    /** Composing text leaves the document before the typed text is read from it; at a Ctrl-W the insert goes on, and it stays. */
+    @Test
+    void beforeAKeyEndsAnInsertComposingTextGoes() {
+        neovim.typing = true;
+        List<String> order = new ArrayList<>();
+        router.setBeforeLeavingInsert(() -> order.add("composing text out"));
+        router.setSyncPointSupplier(() -> {
+            order.add("sync point");
+            return new InsertReplay.SyncPoint(null, 1, 3);
+        });
+        router.setInsertCtrlKeyFilter(letter -> letter == 'w' || letter == 'c');
+        type("<C-w>");
+        assertEquals(List.of("sync point"), order);
+        order.clear();
+        neovim.eclipseTypingReady = true; // a new insert
+        type("<Esc>");
+        assertEquals(List.of("composing text out", "sync point"), order);
+        order.clear();
+        neovim.eclipseTypingReady = true; // a new insert
+        type("<C-c>");
+        assertEquals(List.of("composing text out", "sync point"), order);
+    }
+
     @Test
     void escInInsertModeLeavesWithTheSyncPoint() {
         neovim.typing = true;

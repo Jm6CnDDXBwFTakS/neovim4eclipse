@@ -348,6 +348,7 @@ public final class NeovimEditorController implements AutoCloseable {
                 () -> neovimHandlesMouse() && !styledText.getWordWrap(), // wrapped, nothing scrolls sideways
                 cells -> session.scrollColumnsAsync(buffer, cells));
         keyInterceptor.setSyncPointSupplier(this::consumeSyncPoint);
+        keyInterceptor.setBeforeLeavingInsert(lineInput::insertEnds);
         keyInterceptor.setCompletion(this::runCompletion);
         keyInterceptor.setEclipseBinding(this::runEclipseBinding);
         // The workbench's own command service, not the site's: the site hands out its window's, which
@@ -436,6 +437,8 @@ public final class NeovimEditorController implements AutoCloseable {
 
         modeStatus.addTo(editor.getEditorSite());
 
+        // Before the push, as in setNeovimModeActive: a word half composed in the text leaves the document.
+        compositionsFollow(session.commandLineOpen());
         int[] lineCol = DocumentPositions.offsetToCursor(documentOf(editor), offsets.caretModelOffset());
 
         viewport.sendSizeFirst(); // before the push: Neovim places its cursor in the editor's rows
@@ -689,6 +692,7 @@ public final class NeovimEditorController implements AutoCloseable {
             if (!isTypedByEclipse() || styledText.isDisposed()) {
                 return;
             }
+            lineInput.insertEnds(); // first: composing text is no typed text
             BufferSynchronizer.TypedLines typed = synchronizer.takeTypedText();
             if (typed != null) {
                 // In this order: Neovim's cursor reports are followed again once Eclipse types no more.
@@ -992,7 +996,7 @@ public final class NeovimEditorController implements AutoCloseable {
         keyInterceptor.setEnabled(active);
         if (active) {
             // First: text the input method is still composing leaves the document, before it is pushed.
-            lineInput.lineOpen(composesInNeovim(session.commandLineOpen()));
+            compositionsFollow(session.commandLineOpen());
             // Eclipse may have edited the document while Neovim mode was off: resync into Neovim.
             // Must not block here (this runs on the UI thread).
             int offset = styledText.isDisposed() ? 0 : offsets.caretModelOffset();
@@ -1080,7 +1084,7 @@ public final class NeovimEditorController implements AutoCloseable {
             if (!closed && !styledText.isDisposed()) {
                 boolean open = !type.isEmpty();
                 commandLineEdits.update(open);
-                lineInput.lineOpen(composesInNeovim(open)); // a float's prompt composes in Neovim too
+                compositionsFollow(open); // a float's prompt composes in Neovim too
                 if (searchHighlighter != null) {
                     searchHighlighter.setSearchTyped("/".equals(type) || "?".equals(type));
                 }
@@ -1184,7 +1188,7 @@ public final class NeovimEditorController implements AutoCloseable {
         floatingWindows.show(windows);
         lineInput.raise();
         cursorStyle.setHidden(floatingWindows.hasFocusedFloat());
-        lineInput.lineOpen(composesInNeovim(session.commandLineOpen()));
+        compositionsFollow(session.commandLineOpen());
         keyContext.update(); // in a plug-in's window every Ctrl letter is Neovim's (KeyContextRule)
     }
 
@@ -1203,6 +1207,11 @@ public final class NeovimEditorController implements AutoCloseable {
         } else {
             LineComposition.asKeys(text).forEach(session::inputAsync);
         }
+    }
+
+    /** Tells the input method's handling whose a composition is now, and where Neovim's cursor is. UI thread. */
+    private void compositionsFollow(boolean lineOpen) {
+        lineInput.follow(composesInNeovim(lineOpen), LineComposition.Place.of(lineOpen, floatingWindows.focusedFloat()));
     }
 
     /** Whether an input method's composition is Neovim's now ({@link LineComposition#composesInNeovim}). */
@@ -1373,7 +1382,7 @@ public final class NeovimEditorController implements AutoCloseable {
         // Neovim mode only (Eclipse's own Paste and input method in Eclipse mode).
         boolean lineOpen = neovimModeActive && session.commandLineOpen();
         commandLineEdits.update(lineOpen);
-        lineInput.lineOpen(composesInNeovim(lineOpen));
+        compositionsFollow(lineOpen);
         viewport.resendSize();
         if (neovimModeActive) {
             // The floats changed while the page had the focus events (a picker closed as Neovim
@@ -1551,7 +1560,7 @@ public final class NeovimEditorController implements AutoCloseable {
         HostCommands.runOnUi(() -> {
             if (!closed && !styledText.isDisposed()) {
                 floatingWindows.setInsertMode(typingNow); // the cursor in a drawn window: a bar in an insert
-                lineInput.lineOpen(composesInNeovim(session.commandLineOpen())); // who types may have changed
+                compositionsFollow(session.commandLineOpen()); // who types may have changed
             }
         });
         if (commandWindowShown) {

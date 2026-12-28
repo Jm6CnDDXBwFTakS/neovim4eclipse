@@ -1303,6 +1303,12 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   ends, and the other side gets nothing of it. In an insert Eclipse types, Eclipse mode changes
   nothing: the keys are Eclipse's before and after, and the composition goes on.
 
+  It also ends with the line or the float it was composed for (`LineComposition.Place`, told to
+  `LineInputMethod.follow` at each of Neovim's reports). Normal mode is Neovim's too, so nothing
+  changes hands there; left alone, the text stayed drawn where the line had been, and its commit went
+  out as Normal-mode keys. A line or a float that opens ends nothing: the first keys after `:` are often
+  composed before Neovim has reported its line.
+
   SWT remembers where a composition stands in the text
   (`IME.getCompositionOffset()`), and each of its events means "replace the part from there", also
   one that comes after the end: on Linux the input method runs in a process of its own and answers
@@ -1313,14 +1319,19 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
     editor is activated.
   - *From Eclipse to Neovim:* the composing text is in the document. `LineInputMethod` takes it out
     at once and keeps what follows from the widget. `か` would stay behind otherwise, and the rest of
-    the word reach Neovim as commands.
+    the word reach Neovim as commands. When an insert ends, that is before its typed text is read
+    (`LineInputMethod.insertEnds`, from the key router and from `takeTypedText`): Neovim would record
+    `か` for `.` and in its undo history, and `u` would bring it back.
 
   Where the composing text stands, `editor/ComposingText` counts itself. SWT moves the place when text
   before it changes, but too far, by the caret's distance inside the composition
   (`StyledText.handleTextChanged`), and Neovim's plug-ins change text from timers: a "last changed"
   stamp on line 1, and the next step of the composition replaced the letters after it. The first event
   has the place right; from there every change of the text is counted, and SWT's place is put right
-  before each event. If the composing text itself was changed, nothing is taken out.
+  before each event. If the composing text itself was changed (`Ctrl+Backspace`,
+  which an input method may let through), its place is not known: nothing is taken out, and the next
+  event puts its text at the caret and replaces nothing. An editor attached in the middle of a word
+  takes text and place from SWT (`ComposingText.adopt`).
 
   macOS's press-and-hold accent menu needs a text field and does not
   open on the drawn line; dead keys (Option+E, E) are ordinary key presses and work. SWT's side is

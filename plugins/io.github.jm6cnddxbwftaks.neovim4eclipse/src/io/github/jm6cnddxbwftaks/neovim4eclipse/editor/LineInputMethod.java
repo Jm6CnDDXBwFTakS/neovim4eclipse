@@ -65,7 +65,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * </ul>
  *
  * <h2>Ending a composition</h2>
- * The line closing, a click or the focus leaving end it, and nothing is sent. On Linux the input
+ * The line or the float it is composed for closing, a click or the focus leaving end it, and nothing is
+ * sent. On Linux the input
  * method ends it itself (one set to commit then sends its text first). On Windows SWT ends it when the focus leaves, by committing it
  * ({@code CPS_COMPLETE} in SWT 3.128's Win32 {@code IME.WM_KILLFOCUS}, before the widget's
  * {@code FocusOut}), and that commit is dropped ({@link LineComposition#commitIsAnEnd}); but SWT
@@ -122,6 +123,8 @@ final class LineInputMethod {
     private final LineComposition composition = new LineComposition();
     /** What the input method composes in the widget itself, while the keys are Eclipse's. */
     private final ComposingText inText;
+    /** Where a composition of Neovim's goes, as {@link #follow} was last told. */
+    private LineComposition.Place place = LineComposition.Place.TEXT;
     private final BooleanSupplier neovimsNow;
     private final Listener watchFilter = this::onWatch;
     private final Listener disposeListener = e -> dispose();
@@ -169,6 +172,7 @@ final class LineInputMethod {
         this.composingCaret = composingCaret;
         this.neovimsNow = neovimsNow;
         this.inText = new ComposingText(widget);
+        inText.adopt();
         watched = widget.getDisplay();
         watched.addFilter(SWT.ImeComposition, watchFilter);
         // Also when the owner never gets to dispose it (its constructor failed later): a display
@@ -223,6 +227,40 @@ final class LineInputMethod {
         if (e.type != SWT.None && e.detail == SWT.COMPOSITION_CHANGED) {
             IME ime = widget.getIME();
             inText.before(e, ime != null && ime.getCommitCount() == e.text.length()); // as StyledText tells it
+        }
+    }
+
+    /**
+     * Where the keys go now, at every report of Neovim's that may have changed it: whether a composition
+     * is Neovim's ({@link #lineOpen}), and where Neovim's cursor is. One that was composed for a line or
+     * a float that is gone ends, unsent ({@link LineComposition.Place#goneAt}); the filters may stay on
+     * then, since Normal mode is Neovim's too.
+     */
+    void follow(boolean neovims, LineComposition.Place now) {
+        if (place.goneAt(now)) {
+            endComposition();
+        }
+        place = now;
+        lineOpen(neovims);
+    }
+
+    /**
+     * An insert Eclipse types ends, and its text is about to go to Neovim: what the widget still composes
+     * leaves the document first. Neovim would otherwise record it as typed text, for {@code .} and in its
+     * undo history, and {@code u} would bring it back after it was taken out. What SWT still says of it
+     * is kept from the widget until the report of the new mode puts the filters on.
+     */
+    void insertEnds() {
+        if (!inText.present() || switching) {
+            return;
+        }
+        switching = true; // the cancel's own event comes at once on Windows and macOS
+        try {
+            inText.takeOut();
+            CompositionLeftover.keepFrom(widget);
+            dropComposition();
+        } finally {
+            switching = false;
         }
     }
 
@@ -465,10 +503,10 @@ final class LineInputMethod {
 
     /**
      * Has the input method drop what it composes in the widget (the class comment, "Ending a composition").
-     * Only with the filters on and {@link #switching} set: Windows and macOS answer at once, with an event
+     * Only with the filters on (or {@link CompositionLeftover}'s) and {@link #switching} set: Windows and macOS answer at once, with an event
      * that says "put nothing in place of the composing text", counted from where SWT holds it (Neovim's:
-     * the document's start). {@link #onIme} takes it, and sends nothing for it; the widget would delete
-     * the user's own characters there.
+     * the document's start). The filter takes it, and sends nothing for it; the widget would delete the
+     * user's own characters there.
      */
     private void dropComposition() {
         if (PlatformUtil.isMac()) {

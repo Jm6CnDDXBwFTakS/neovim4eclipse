@@ -55,12 +55,16 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   input method is set to commit then, on Linux.
 - A Neovim plug-in that changes the text above while an input method composes in an insert (a "last
   changed" stamp from a timer, say) no longer costs you the letters after the composition: its next
-  step replaced them.
+  step replaced them. The same after a key that deletes what is being composed and that the input method
+  lets through (`Ctrl+Backspace`, `Ctrl+U`, *Undo*, on Linux): going on composing replaced the
+  letters after it, and could join the next line to this one.
+- When Neovim ends an insert while an input method composes in it, `.` and `u` no longer know the text
+  that was only being composed: `u` brought it back as text.
 - Changing between Neovim mode and Eclipse mode while an input method is composing no longer damages the
   file. On Linux, after Eclipse mode was chosen the next key replaced the file's first characters, also
   when another editor was activated in between, and detaching Neovim deleted the first one. The other
   way round, `か` composed in Eclipse mode stayed in the file and the rest of the word was lost, as when
-  Neovim ended the insert by itself. Now what is being composed is dropped (an input method on Linux
+  Neovim ended the insert by itself or was attached to the editor at that moment. Now what is being composed is dropped (an input method on Linux
   that is set to commit then still has its text typed). In an insert Eclipse types it goes on.
 - A change a Neovim plug-in makes in answer to one of Eclipse's (a formatter or a "last changed" stamp
   that runs on `TextChanged`, after Eclipse's *Undo*, say), or to a file being opened, now reaches

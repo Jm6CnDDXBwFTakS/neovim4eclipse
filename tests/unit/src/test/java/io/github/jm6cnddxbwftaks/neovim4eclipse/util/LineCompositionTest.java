@@ -28,6 +28,26 @@ class LineCompositionTest {
         assertFalse(LineComposition.composesInNeovim(false, false, true, false), "an insert Eclipse types");
     }
 
+    /** A line or a float that goes takes its composition with it; one that opens takes over what was typed ahead for it. */
+    @Test
+    void aCompositionEndsWhenTheLineOrFloatItIsForIsGone() {
+        LineComposition.Place text = LineComposition.Place.TEXT;
+        LineComposition.Place line = LineComposition.Place.of(true, -1);
+        LineComposition.Place prompt = LineComposition.Place.of(false, 1001);
+        LineComposition.Place other = LineComposition.Place.of(false, 1002);
+        assertEquals(text, LineComposition.Place.of(false, -1));
+        assertEquals(line, LineComposition.Place.of(true, 1001), "a line opened from a float's prompt takes the keys");
+        assertTrue(line.goneAt(text), "the line closed");
+        assertTrue(line.goneAt(prompt), "the line closed, back to the float it was opened from");
+        assertTrue(prompt.goneAt(text), "the float closed");
+        assertTrue(prompt.goneAt(other), "another float");
+        assertFalse(line.goneAt(line));
+        assertFalse(prompt.goneAt(prompt), "the float was redrawn");
+        assertFalse(text.goneAt(line), "composed before Neovim reported the line");
+        assertFalse(prompt.goneAt(line), "a : typed in the float");
+        assertFalse(text.goneAt(prompt), "composed before Neovim reported the float");
+    }
+
     /** Only a commit Windows makes as the focus leaves is an end; a commit with the focus here is sent everywhere. */
     @Test
     void aCommitAsTheFocusLeavesWindowsIsAnEnd() {

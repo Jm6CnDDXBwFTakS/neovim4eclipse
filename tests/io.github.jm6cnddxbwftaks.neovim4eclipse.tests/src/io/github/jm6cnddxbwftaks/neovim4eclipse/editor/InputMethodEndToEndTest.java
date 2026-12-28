@@ -307,18 +307,14 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         input.japanese();
         compose("ka", "か");
         openTheList("か", "the candidate list");
-        // Counted, since a character sent by mistake does nothing in Normal mode, so nothing else tells.
-        SessionProbe.lua(session, "vim.g.n4e_sent = 0 vim.on_key(function(key)"
-                + " if key:byte() and key:byte() > 0x80 then vim.g.n4e_sent = vim.g.n4e_sent + 1 end end, "
-                + "vim.api.nvim_create_namespace('n4e_sent'))");
+        countKeysSent();
         clickAt(document.get().indexOf("alpha") + 2);
         await("the composition over and its list closed", () -> !composing() && !input.listIsOpen(box()));
         await("the cursor at the click", () -> cursorLine() == 1);
         input.direct();
         input.type("x");
         expectText("alha\nbeta\ngamma\n");
-        assertEquals(0L, SessionProbe.lua(session, "vim.on_key(nil, vim.api.nvim_create_namespace('n4e_sent'))"
-                + " return vim.g.n4e_sent"), "nothing of the composition was sent");
+        assertEquals(0L, keysSent(), "nothing of the composition was sent");
     }
 
     /**
@@ -519,6 +515,91 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * The line closes while something is composed for it ({@code Ctrl-C}, which the input method lets
+     * through, or a plug-in): the composition goes with it. It once stayed, drawn where the line had been,
+     * and its commit went to Normal mode as keys.
+     */
+    @Test
+    void aLineThatClosesTakesItsCompositionAlong() {
+        openLine(":abc");
+        input.japanese();
+        compose("ka", "か");
+        countKeysSent();
+        SessionProbe.lua(session, "vim.api.nvim_input('<C-c>')");
+        expectCommandLine("");
+        await("the composition over", () -> !composing() && composition().isEmpty());
+        input.press("Return"); // Neovim's now: it only moves the cursor
+        settle();
+        assertEquals(0L, keysSent(), "nothing of the composition was sent");
+        assertEquals(text, document.get());
+    }
+
+    /** The same for a plug-in's prompt: its float closes, and what was composed for it is neither drawn nor sent. */
+    @Test
+    void aFloatThatClosesTakesItsCompositionAlong() {
+        SessionProbe.lua(session, FloatingWindowsEndToEndTest.OPEN_PROMPT);
+        await("the prompt with the cursor", () -> widget.getCaret() == null);
+        input.japanese();
+        compose("ka", "か");
+        countKeysSent();
+        SessionProbe.lua(session, "vim.cmd.stopinsert() vim.api.nvim_win_close(vim.g.n4e_float, true)");
+        await("the caret back in the text", () -> widget.getCaret() != null);
+        await("the composition over", () -> !composing() && composition().isEmpty());
+        assertEquals(0L, keysSent(), "nothing of the composition was sent");
+        assertEquals(text, document.get());
+    }
+
+    /**
+     * An insert ends while something is composed in it, by Neovim or by a key of yours bound to Neovim's
+     * {@code Esc} (the input method takes {@code Esc} itself, but not every chord): Neovim gets
+     * the typed letters alone, as one change. か once went along, and {@code u} brought it back as text.
+     */
+    @Test
+    void anInsertThatEndsHandsOverNoComposingText() {
+        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        for (Runnable end : List.<Runnable>of(() -> SessionProbe.lua(session, "vim.cmd.stopinsert()"),
+                () -> controller.sendKey("<Esc>"))) {
+            cursorTo("beta", 2);
+            input.type("i");
+            await("the insert", () -> "i".equals(session.getMode()));
+            input.type("xy");
+            input.japanese();
+            input.type("ka");
+            await("か in the text", () -> document.get().equals("alpha\nbexyかta\ngamma\n"));
+            end.run();
+            await("Normal mode", () -> "n".equals(session.getMode()));
+            expectText("alpha\nbexyta\ngamma\n");
+            expectNeovimText(document.get());
+            assertEquals("xy", SessionProbe.lua(session, "return vim.fn.getreg('.')"), "what . repeats");
+            input.direct();
+            input.type("u");
+            expectText(text);
+            expectNeovimText(text);
+        }
+    }
+
+    /** Neovim is attached while Eclipse composes in the text: the half word leaves it, and the next is Neovim's. */
+    @Test
+    void attachingWhileComposingTakesEclipsesCompositionOut() throws Exception {
+        cursorTo("beta", 2);
+        EditorAttachManager.getInstance().detach();
+        try {
+            input.japanese();
+            input.type("ka");
+            waitUntil("か in the text", TIMEOUT_MS, () -> {
+                settle();
+                return document.get().equals("alpha\nbeかta\ngamma\n");
+            });
+        } finally {
+            EditorAttachManager.getInstance().attach(editor, true);
+            waitForAttach(editor, "test.txt attached again");
+        }
+        expectText(text);
+        expectNeovimText(text);
+        compose("ki", "き"); // a new one, not かき
+    }
+
     /** The command-line window ({@code q:}) has the keyboard itself: a commit reaches it as typed keys. */
     @Test
     void theCommandLineWindowTakesTheCommit() {
@@ -547,6 +628,18 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         int offset = text.indexOf(word) + character;
         SessionProbe.lua(session, "vim.fn.search('" + word + "', 'cw') vim.cmd('normal! 0" + character + "l')");
         await("the caret on " + word, () -> widget.getCaretOffset() == offset);
+    }
+
+    /** From now on counts the kana Neovim gets as keys: one sent by mistake does nothing in Normal mode, so nothing else tells. */
+    private void countKeysSent() {
+        SessionProbe.lua(session, "vim.g.n4e_sent = 0 vim.on_key(function(key)"
+                + " if key:byte() and key:byte() > 0x80 then vim.g.n4e_sent = vim.g.n4e_sent + 1 end end, "
+                + "vim.api.nvim_create_namespace('n4e_sent'))");
+    }
+
+    /** How many came since {@link #countKeysSent}; counts no more. */
+    private Object keysSent() {
+        return SessionProbe.lua(session, "vim.on_key(nil, vim.api.nvim_create_namespace('n4e_sent')) return vim.g.n4e_sent");
     }
 
     /** Neovim puts {@code stamp} in place of the first line; scheduled, as a timer's work is. */

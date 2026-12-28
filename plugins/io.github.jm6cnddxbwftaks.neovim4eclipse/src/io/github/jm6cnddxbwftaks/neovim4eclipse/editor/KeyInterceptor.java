@@ -85,6 +85,11 @@ public final class KeyInterceptor implements VerifyKeyListener {
         router.setSyncPointSupplier(supplier);
     }
 
+    /** See {@link KeyRouter#setBeforeLeavingInsert}. */
+    public void setBeforeLeavingInsert(Runnable before) {
+        router.setBeforeLeavingInsert(before);
+    }
+
     /** See {@link KeyRouter#setEclipseBinding}. */
     public void setEclipseBinding(Consumer<String> eclipseBinding) {
         router.setEclipseBinding(eclipseBinding);

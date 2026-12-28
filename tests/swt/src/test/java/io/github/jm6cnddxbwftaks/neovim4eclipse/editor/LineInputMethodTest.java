@@ -35,12 +35,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
+
 /**
  * {@link LineInputMethod} on a real {@code StyledText}: while Neovim's command line is open, an
  * input method's events do not reach the text widget (the document stays as it was), the committed
  * text goes to Neovim's line once, its echo as a key press is dropped, and the composing text is
  * drawn at the line's cursor. The events are synthetic: a real input method composes in
- * {@code InputMethodEndToEndTest} on Linux, and for a person on macOS and Windows
+ * {@code InputMethodEndToEndTest} on Linux and Windows, and for a person on macOS
  * (docs/MANUAL_CHECKS.md, the {@code ime-*} cards).
  */
 class LineInputMethodTest {
@@ -413,6 +415,97 @@ class LineInputMethodTest {
         widget.setText("theか");
         line.lineOpen(true);
         assertEquals("theか", widget.getText());
+    }
+
+    /**
+     * A key the input method lets through ({@code Ctrl+Backspace}) deletes the composing text, and the word
+     * goes on: the next step replaces nothing of the user's text. SWT counts one character there still.
+     */
+    @Test
+    void afterTheComposingTextIsDeletedTheNextStepReplacesNothing() throws Exception {
+        widgetComposesAt3();
+        widget.replaceTextRange(3, 1, "");
+        widget.setCaretOffset(3);
+        compose("かき", 3, 4);
+        assertEquals("theかき document", widget.getText(), "the space after it stays");
+        compose("かきく", 3, 5);
+        assertEquals("theかきく document", widget.getText(), "its place is known again");
+        line.lineOpen(true);
+        assertEquals("the document", widget.getText());
+    }
+
+    /** Deleted with text before it ({@code Ctrl+U}): the next step stands at the caret, not at the old place. */
+    @Test
+    void afterMoreThanTheComposingTextIsDeletedTheNextStepStandsAtTheCaret() throws Exception {
+        widgetComposesAt3();
+        widget.replaceTextRange(0, 4, "");
+        widget.setCaretOffset(0);
+        compose("かき", 3, 4);
+        assertEquals("かき document", widget.getText());
+        assertEquals(2, widget.getCaretOffset());
+        swtComposes("かき", 0, 2);
+        replacing("かき", 0, 2);
+        assertEquals(" document", widget.getText(), "committed: the key presses type it");
+    }
+
+    /** The widget gets another text while it composes: the next step replaces nothing of it. */
+    @Test
+    void afterANewTextTheNextStepReplacesNothingOfIt() throws Exception {
+        widgetComposesAt3();
+        widget.setText("other text");
+        widget.setCaretOffset(5);
+        compose("かき", 3, 4);
+        assertEquals("otherかき text", widget.getText());
+    }
+
+    /**
+     * The line, or the float, that something is composed for is gone, into Normal mode, which is Neovim's
+     * too, so the filters stay on: the composition ends all the same, and nothing is sent.
+     */
+    @Test
+    void aCompositionGoesWithItsLineOrFloat() {
+        LineComposition.Place text = LineComposition.Place.TEXT;
+        for (LineComposition.Place place : List.of(LineComposition.Place.of(true, -1), LineComposition.Place.of(false, 1001))) {
+            line.follow(true, place);
+            line.composed("か", 0);
+            line.follow(true, place);
+            assertTrue(line.boxForTests().getVisible(), "reported again: it goes on, at " + place);
+            line.follow(true, text);
+            assertFalse(line.boxForTests().getVisible(), "gone with " + place);
+        }
+        line.composed("か", 0);
+        line.follow(true, LineComposition.Place.of(true, -1));
+        assertTrue(line.boxForTests().getVisible(), "composed before the line was reported: it is for the line");
+        assertEquals(List.of(), pasted);
+    }
+
+    /**
+     * An insert Eclipse types ends while something is composed in it: the composing text is out of the
+     * document before the typed text is read from it, and what SWT still says of it changes nothing.
+     */
+    @Test
+    void whenAnInsertEndsTheComposingTextLeavesFirst() throws Exception {
+        line.insertEnds(); // nothing composed: no effect
+        widgetComposesAt3();
+        line.insertEnds();
+        assertEquals("the document", widget.getText());
+        assertEquals(3, widget.getCaretOffset());
+        swtComposes("", 3, 0);
+        assertEquals(SWT.None, replacing("", 3, 4).type, "the input method's answer");
+        assertEquals("the document", widget.getText());
+        swtComposes("", -1, 0);
+        widgetComposesAt3(); // a new one is the widget's, if the insert went on after all
+    }
+
+    /** Neovim is attached to an editor in the middle of a word: the composing text already there is known. */
+    @Test
+    void aCompositionBegunBeforeItIsTakenOutToo() throws Exception {
+        line.dispose();
+        widgetComposesAt3();
+        line = new LineInputMethod(widget, () -> CURSOR, pasted::add);
+        line.lineOpen(true);
+        assertEquals("the document", widget.getText());
+        assertEquals(3, widget.getCaretOffset());
     }
 
     /**
