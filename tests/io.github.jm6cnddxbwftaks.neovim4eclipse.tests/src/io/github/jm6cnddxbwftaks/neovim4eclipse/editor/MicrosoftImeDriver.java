@@ -37,10 +37,13 @@ import org.junit.jupiter.api.Assumptions;
  * ImmSetOpenStatus}, {@code ImmSetConversionStatus}), each put back by {@link #restore} as the run's
  * first test found it. No language,
  * layout or setting of Windows is added or changed: without Japanese installed (<i>Settings → Time &
- * language → Language & region</i>) the tests skip. A key or a click is pressed only while the test's
- * window is Windows' foreground window, checked before each one: {@code SendInput} gives it to
- * whatever window is in front. A key or button pressed is let go whatever is in front by then
- * ({@link #release}): one held down would go on into another window. What the tests commit (今日 and the like) the Microsoft IME learns,
+ * language → Language & region</i>) the tests skip. A key is pressed only while the test's window is
+ * Windows' foreground window, checked before each one: {@code SendInput} gives a key to whatever
+ * window is in front. A click goes instead to the window under the pointer, which may be another
+ * program's that stays on top without being in front (Task Manager, a notification): the button
+ * goes down only while the pointer is still at the point and over the test's own window ({@link
+ * #click}). A key or button pressed is let go whatever is in front by then ({@link #release}), and
+ * Shift right after its key: one held down would go on into another window. What the tests commit (今日 and the like) the Microsoft IME learns,
  * as from any typing; its own settings clear that history.
  */
 final class MicrosoftImeDriver implements InputMethodDriver {
@@ -183,14 +186,7 @@ final class MicrosoftImeDriver implements InputMethodDriver {
                 case "Return" -> character(SWT.CR);
                 case "Escape" -> character(SWT.ESC);
                 case "BackSpace" -> character(SWT.BS);
-                case "shift+Insert" -> {
-                    post(SWT.KeyDown, SWT.SHIFT, '\0');
-                    try {
-                        stroke(SWT.INSERT, '\0');
-                    } finally {
-                        release(SWT.SHIFT, '\0');
-                    }
-                }
+                case "shift+Insert" -> stroke(SWT.INSERT, '\0', true);
                 default -> fail("no Windows key for the X name " + key);
             }
         }
@@ -214,32 +210,25 @@ final class MicrosoftImeDriver implements InputMethodDriver {
     private void character(char c) {
         assertTrue(c != SWT.LF, "no key for a line feed: SWT's post refuses it (press Return)");
         if (swtsOwnKey(c) != 0) {
-            stroke(0, c); // a key of its own, not the layout's, and with no Shift
+            stroke(0, c, false); // a key of its own, not the layout's, and with no Shift
             return;
         }
         int scan = ((Number) call("VkKeyScan", (short) c)).intValue();
         assertTrue(scan != -1, "no key for " + c + " on this keyboard layout");
-        boolean shift = c >= ' ' && (scan & 0x100) != 0;
-        if (!shift) {
-            stroke(0, c);
-            return;
-        }
-        post(SWT.KeyDown, SWT.SHIFT, '\0');
-        try {
-            stroke(0, c);
-        } finally {
-            release(SWT.SHIFT, '\0');
-        }
+        stroke(0, c, c >= ' ' && (scan & 0x100) != 0);
     }
 
     /**
-     * A key pressed and let go (let go also when the press failed half way), then waited for until
-     * Eclipse's thread has taken it: {@code SendInput} only queues it, and the input method converts
-     * on its own time, so a test reading the composition right after could read it from before the
-     * key. The sign is the key's toggle bit in {@code GetKeyState}, the thread's own key state, which
-     * flips each time the thread takes a press of that key from its queue.
+     * A key pressed and let go, with Shift around it when {@code shift} (both let go also when the
+     * press failed half way), then waited for until Eclipse's thread has taken it: {@code SendInput}
+     * only queues it, and the input method converts on its own time, so a test reading the
+     * composition right after could read it from before the key. The sign is the key's toggle bit in
+     * {@code GetKeyState}, the thread's own key state, which flips each time the thread takes a press
+     * of that key from its queue. Shift is let go before the wait, not after: the thread reads the
+     * key state as it stood when each event was queued, so the key still comes with Shift, and Shift
+     * is never held while the wait runs (up to the test's timeout, perhaps into another window).
      */
-    private void stroke(int keyCode, char character) {
+    private void stroke(int keyCode, char character, boolean shift) {
         // The virtual key SWT's post sends, so that the wait watches the key that went out.
         assertTrue(keyCode == 0 || keyCode == SWT.INSERT, "no virtual key known here for the SWT key " + keyCode);
         int vk = keyCode == SWT.INSERT ? VK_INSERT
@@ -247,9 +236,18 @@ final class MicrosoftImeDriver implements InputMethodDriver {
                 : ((Number) call("VkKeyScan", (short) character)).intValue() & 0xFF;
         int toggle = toggle(vk);
         try {
-            post(SWT.KeyDown, keyCode, character);
+            if (shift) {
+                post(SWT.KeyDown, SWT.SHIFT, '\0');
+            }
+            try {
+                post(SWT.KeyDown, keyCode, character);
+            } finally {
+                release(keyCode, character);
+            }
         } finally {
-            release(keyCode, character);
+            if (shift) {
+                release(SWT.SHIFT, '\0');
+            }
         }
         waitUntil("the key " + vk + " taken by Eclipse", TIMEOUT_MS, () -> toggle(vk) != toggle);
         UiTestSupport.runUntilIdle(TIMEOUT_MS);
@@ -296,6 +294,13 @@ final class MicrosoftImeDriver implements InputMethodDriver {
         return e;
     }
 
+    /**
+     * {@inheritDoc} Windows gives a click to the window under the pointer, not to the one in front,
+     * so the button goes down only once the pointer has reached {@code at} and the window there is
+     * the test's own: not another program's on top (an always-on-top window, a notification), nor a
+     * place the mouse was moved to meanwhile. Points are SWT's, as {@link Display#post} and {@link
+     * Display#getCursorLocation} count them.
+     */
     @Override
     public void click(Point at) {
         Event move = new Event();
@@ -303,6 +308,8 @@ final class MicrosoftImeDriver implements InputMethodDriver {
         move.x = at.x;
         move.y = at.y;
         send(move, "the mouse to " + at);
+        waitUntil("the pointer at " + at, TIMEOUT_MS, () -> near(display.getCursorLocation(), at));
+        requirePointerOverTheTest(at);
         Event down = new Event();
         down.type = SWT.MouseDown;
         down.button = 1;
@@ -311,6 +318,21 @@ final class MicrosoftImeDriver implements InputMethodDriver {
         up.button = 1;
         send(down, "a click at " + at);
         display.post(up); // as a key is let go (release): whichever window is in front now
+    }
+
+    /** Fails unless the pointer is still at {@code at} and the window under it is the test's own. */
+    private void requirePointerOverTheTest(Point at) {
+        Point now = display.getCursorLocation();
+        assertTrue(near(now, at), "no click: the pointer is no longer at " + at + " (now " + now + ")");
+        Control under = display.getCursorControl();
+        assertTrue(under != null && under.getShell() == widget.getShell(), "no click at " + at
+                + ": the window under the pointer is not the test's ("
+                + (under == null ? "another program's, or none" : "Eclipse's " + under.getShell()) + ")");
+    }
+
+    /** Whether {@code a} is {@code b} or a point beside it, in either direction. */
+    private static boolean near(Point a, Point b) {
+        return Math.abs(a.x - b.x) <= 1 && Math.abs(a.y - b.y) <= 1;
     }
 
     /** Posts {@code e}, only while the test's window has the keyboard: {@code SendInput} gives it to whichever does. */
