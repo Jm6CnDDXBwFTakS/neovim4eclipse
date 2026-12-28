@@ -815,6 +815,23 @@ class LineInputMethodTest {
         assertEquals("doc", widget.getSelectionText());
     }
 
+    /**
+     * macOS: the same, but SWT has let go of the composition already (an input method may empty its text
+     * as it is told to drop it). SWT would take one more empty text for a new composition: it asks where that
+     * stands, the widget answers with the selection, and the selected text would be replaced with nothing.
+     */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacACompositionSwtHasLetGoOfIsNotEndedAgain() throws Exception {
+        cocoaComposesInTheWidgetAt3();
+        widget.replaceTextRange(3, 1, "z");
+        widget.setSelection(6, 9);
+        swtComposes("", -1, 0);
+        line.beforeHandOver();
+        assertEquals("thez日 document", widget.getText());
+        assertEquals("doc", widget.getSelectionText());
+    }
+
     /** {@code 今日} composed into the document by the widget itself, through Cocoa: "the今日 document". */
     private void cocoaComposesInTheWidgetAt3() throws Exception {
         widget.setCaretOffset(3);

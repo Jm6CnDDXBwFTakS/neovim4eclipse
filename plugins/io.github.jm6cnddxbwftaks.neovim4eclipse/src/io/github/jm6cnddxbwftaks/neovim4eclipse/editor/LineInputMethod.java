@@ -638,7 +638,7 @@ final class LineInputMethod {
     }
 
     /**
-     * macOS: ends the input method's composition on {@code control} through Cocoa's
+     * macOS: ends the input method's composition on {@code widget} through Cocoa's
      * {@code [[view inputContext] discardMarkedText]}, then SWT's own with an empty composing text,
      * {@code [view setMarkedText:@"" selectedRange:{0, 0}]} (the class comment says why), by
      * reflection on SWT's internal classes. SWT's {@code IME} ends its composition on an empty
@@ -648,10 +648,14 @@ final class LineInputMethod {
      * the keyboard). Every class, method and selector is looked up before the first call: does
      * nothing, and logs at FINE, when one is not there, so that a later SWT never ends the input
      * method's composition and leaves SWT's.
+     *
+     * <p>The empty text is set only while SWT still holds the composition. Had an input method emptied it
+     * as it was told to drop it, SWT would take one more empty text for a new composition: it asks where
+     * that stands, the widget may answer with the user's selection, and the selected text would go.
      */
-    static void discardMarkedText(Control control) {
+    static void discardMarkedText(StyledText widget) {
         try {
-            Object view = Control.class.getField("view").get(control);
+            Object view = Control.class.getField("view").get(widget);
             long id = view.getClass().getField("id").getLong(view);
             Class<?> os = Class.forName("org.eclipse.swt.internal.cocoa.OS");
             java.lang.reflect.Method selector = os.getMethod("sel_registerName", String.class);
@@ -670,7 +674,9 @@ final class LineInputMethod {
             if (context != 0) {
                 send.invoke(null, context, discard);
             }
-            sendText.invoke(null, id, setMarked, emptyId, atStart);
+            if (CompositionLeftover.placeHeld(widget)) {
+                sendText.invoke(null, id, setMarked, emptyId, atStart);
+            }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             LOG.log(Level.FINE, "the input method's composition could not be ended (Cocoa's discardMarkedText)", e);
         }

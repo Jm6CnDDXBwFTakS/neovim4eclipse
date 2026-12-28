@@ -1292,7 +1292,8 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   0}]`), whose event the filter takes: `discardMarkedText` ends the composition for the input
   method alone, and SWT's `IME` kept its text and where it began (offset 0, the filter's answer to
   `COMPOSITION_SELECTION`), so the next commit to reach the text widget deleted that many characters
-  at the start of the file. Eclipse mode
+  at the start of the file. The empty text is set only while SWT still holds the composition: it would
+  otherwise count as a new one, and replace the user's selection with nothing. Eclipse mode
   chosen with the tool bar's button is neither a click in the text nor a loss of the focus, so there
   the plug-in ends it on Linux too, with GTK's `gtk_im_context_reset`. SWT has a call for none of
   them: all go through SWT's internal classes, by reflection, guarded, each looked up before the first
