@@ -39,8 +39,13 @@ local BEGIN = vim.keycode('<X1Release>')
 -- handler's `getchar()` takes half of it, and the rest is typed.
 local END = vim.keycode('<Ignore>')
 
+-- The keys that end input(): Enter, Esc and Ctrl-C.
+local ENDS_QUESTION = { ['\r'] = true, ['\n'] = true, ['\27'] = true, ['\3'] = true }
+
 --- Whether the keys being read are the text's.
 local inside = false
+--- Whether the text waits behind a plug-in's question, so that the keys read now are the answer (`hear`).
+local aside = false
 --- The buffer the text belongs to.
 local home = -1
 
@@ -48,21 +53,34 @@ local function is_typing(modes)
   return modes:find(vim.api.nvim_get_mode().mode:sub(1, 1), 1, true) ~= nil
 end
 
---- Whether a plug-in's question is being answered: input(). The text can still be on its way then, though no key waits:
---- inputsave() puts those aside until inputrestore(), as a plug-in does so that they do not answer the question.
+--- Whether a plug-in's question is being answered: input() (mode `c`) or confirm() (`r?`). The text can still be on its
+--- way then, though no key waits: inputsave() puts those aside until inputrestore(), as a plug-in does so that they do
+--- not answer the question.
 local function asking()
-  return is_typing('c')
+  return is_typing('cr')
 end
 
 --- vim.on_key's callback; '' throws the key away. `typed` is not empty for a key of the user's (nvim_input). Neovim takes
---- one only when no fed key waits, so the text is over then, even if a handler's getchar() took END.
+--- one only when no fed key waits, so the text is over then, even if a handler's getchar() took END. In a question it
+--- means that the text is put aside. In input() all keys then pass, not only the user's: with a completion plug-in's
+--- `<CR>` mapping, which feeds a `<CR>` of its own, that one is the answer. (confirm() applies no mappings.) They pass up
+--- to a key that ends a question, not until the mode is another: the plug-in may ask again at once, without
+--- inputsave(), and the text would answer that. The user's next key begins it again if the question is still open.
 local function hear(key, typed)
   if key == BEGIN then
     inside = true
     return ''
   end
-  if inside and typed ~= '' and vim.fn.state('m') == '' and not asking() then
-    inside = false
+  if inside and typed ~= '' then
+    if is_typing('c') then
+      aside = true
+    elseif not asking() and vim.fn.state('m') == '' then
+      inside = false
+    end
+  end
+  if aside then
+    aside = not ENDS_QUESTION[key]
+    return nil
   end
   if not inside or typed ~= '' then
     return nil
@@ -108,7 +126,7 @@ function M.at_rest()
   if asking() then
     return -- the next SafeState outside the question comes here again
   end
-  inside = false
+  inside, aside = false, false
   vim.on_key(nil, on_key)
 end
 

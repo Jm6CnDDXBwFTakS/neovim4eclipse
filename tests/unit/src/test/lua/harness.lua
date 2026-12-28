@@ -398,11 +398,29 @@ end
 ---   type(keys)  types them, and waits until Neovim is at rest; `<` begins a key name (`<Esc>`, `<lt>`)
 ---   lua(code)   runs Lua there and returns its result
 ---   settle()    waits until Neovim is at rest: what was scheduled has run, and what that scheduled
+---   channel     its number for the channel to this Neovim (for the scripts that take Eclipse's)
 ---   stop()      ends it
+--- `in_terminal`: started in a terminal of its own, so that it has a UI, as the plug-in's has: without one Neovim
+--- answers confirm() itself. It connects back to this Neovim, whose address is right on every system.
 --- Example: local child = t.typing_neovim() child.type('ihi<Esc>') child.stop()
-function t.typing_neovim()
-  local channel = vim.fn.jobstart({ vim.v.progpath, '--clean', '--embed', '--headless', '-n' }, { rpc = true })
-  local child = {}
+function t.typing_neovim(in_terminal)
+  local job, channel
+  if in_terminal then
+    local address = vim.fn.serverstart()
+    _G.connected_child = nil
+    job = vim.fn.jobstart({ vim.v.progpath, '--clean', '-n', '-c', ("call rpcnotify(sockconnect('%s', '%s', {'rpc': v:true}), "
+      .. "'nvim_call_function', 'luaeval', ['rawset(_G, \"connected_child\", true)'])"):format(
+      address:match('^%d') and 'tcp' or 'pipe', address) }, { pty = true, width = 80, height = 24 })
+    t.wait_for('the child Neovim to connect', function() return _G.connected_child end)
+    for _, chan in ipairs(vim.api.nvim_list_chans()) do
+      channel = chan.stream == 'socket' and math.max(channel or 0, chan.id) or channel
+    end
+    vim.fn.serverstop(address)
+  else
+    job = vim.fn.jobstart({ vim.v.progpath, '--clean', '--embed', '--headless', '-n' }, { rpc = true })
+    channel = job
+  end
+  local child = { channel = rpcrequest(channel, 'nvim_get_chan_info', 0).id }
   function child.lua(code)
     return rpcrequest(channel, 'nvim_exec_lua', code, {})
   end
@@ -420,7 +438,7 @@ function t.typing_neovim()
     return rpcrequest(channel, 'nvim_get_mode').mode
   end
   function child.stop()
-    vim.fn.jobstop(channel)
+    vim.fn.jobstop(job)
   end
   return child
 end
