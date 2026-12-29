@@ -42,8 +42,14 @@ local BEGIN = vim.keycode('<X1Release>')
 local END = vim.keycode('<Ignore>')
 
 -- The keys that end input(), inputsecret() and inputlist(): Enter (Neovim hears the keypad's as the same key), Esc and
--- Ctrl-C.
+-- Ctrl-C. `<C-\><C-n>` and `<C-\><C-g>` do too (`ends_question`).
 local ENDS_QUESTION = { ['\r'] = true, ['\n'] = true, ['\27'] = true, ['\3'] = true }
+-- The keys that end inputlist() besides: "q or empty cancels", and the mouse on a line of the list chooses it. That is a
+-- press of the left button, and any drag or release behind a press on the prompt (Neovim's command_line_handle_key).
+local ENDS_LIST = { q = true }
+for _, event in ipairs({ 'LeftMouse', 'LeftDrag', 'LeftRelease', 'RightDrag', 'RightRelease' }) do
+  ENDS_LIST[vim.keycode('<' .. event .. '>')] = true
+end
 -- What Neovim puts in front of a key with a modifier it did not work into the key: Shift+Enter is this and `\r`.
 local MODIFIER = '^\128\252.'
 
@@ -69,13 +75,16 @@ end
 
 --- Whether `key` ends the question. Not the Enter behind the expression of a `<C-r>=`, a line of its own (getcmdtype() is
 --- `=`; it is `@` in input(), `-` in inputsecret() and inputlist()), which a mapping such as
---- `cnoremap %% <C-r>=expand('%:h')<CR>/` holds: more of the answer follows it. Besides the keys above there is
---- `<C-\><C-n>` (`:help c_CTRL-\_CTRL-N`).
+--- `cnoremap %% <C-r>=expand('%:h')<CR>/` holds: more of the answer follows it. Besides the keys above there are
+--- `<C-\><C-n>` and `<C-\><C-g>` (`:help c_CTRL-\_CTRL-N`). A key too many does no harm: the user's next key takes the
+--- question for open again. So a `q` counts in inputsecret() too, which nothing tells from inputlist(), and the mouse
+--- on the prompt itself, which Neovim ignores. Only what a mapping types behind such a `q` is lost to the password.
 local function ends_question(key)
   key = key:gsub(MODIFIER, '')
-  local gives_up = before == '\28' and key == '\14'
+  local gives_up = before == '\28' and (key == '\14' or key == '\7')
   before = key
-  return vim.fn.getcmdtype() ~= '=' and (gives_up or ENDS_QUESTION[key] == true)
+  local line = vim.fn.getcmdtype()
+  return line ~= '=' and (gives_up or ENDS_QUESTION[key] == true or (line == '-' and ENDS_LIST[key] == true))
 end
 
 --- vim.on_key's callback; '' throws the key away. `typed` is not empty for a key of the user's (nvim_input). Neovim takes
@@ -84,7 +93,7 @@ end
 --- `<CR>` mapping, which feeds a `<CR>` of its own, that one is the answer. (confirm() applies no mappings.) They pass up
 --- to a key that ends the question (`ends_question`), and not longer than Neovim is in one. The key is needed, since the
 --- plug-in may ask again at once, without inputsave(), and the text would answer that. The mode is needed for an end this
---- module does not know (`<C-\><C-g>`, say): the text would run as commands. The user's next key begins it again if the
+--- module does not know (one a later Neovim adds, say): the text would run as commands. The user's next key begins it again if the
 --- question is still open. (Known limit: what a mapping types after a `:normal!` or a confirm() of its own is lost to
 --- the answer, since Neovim is not in the question's line meanwhile.)
 local function hear(key, typed)

@@ -310,7 +310,7 @@ t.test('text a plug-in puts aside for a question is still looked at after it', f
     -- Other ends of input(): Shift+Enter, which Eclipse sends as <S-CR>, and `:help c_CTRL-\_CTRL-N`, which gives up.
     { "vim.g.got = vim.fn.input('')", 'c', 'yes<S-CR>', 'yes' },
     { "vim.g.got = vim.fn.input('')", 'c', 'yes<C-Bslash><C-n>', '' },
-    { "vim.g.got = vim.fn.input('')", 'c', 'yes<C-Bslash><C-g>', '' }, -- an end typed_keys.lua does not know
+    { "vim.g.got = vim.fn.input('')", 'c', 'yes<C-Bslash><C-g>', '' },
     -- An Enter that ends the expression of a Ctrl-R =, not the answer. The mapping's `/` comes behind it.
     { "vim.cmd('cnoremap % <C-r>=\"dir\"<CR>/') vim.g.got = vim.fn.input('')", 'c', '%b<CR>', 'dir/b' },
     { "vim.g.got = vim.fn.confirm('Sure?', '&yes\\n&no')", 'r?', 'n', 2 },
@@ -343,6 +343,12 @@ t.test('text a plug-in puts aside for a question is still looked at after it', f
   end
 end)
 
+-- The mouse on inputlist(): each event with its row from the top; -1 is the prompt, the last row.
+local CLICK = { { 'left', 'press', 1 }, { 'left', 'release', 1 } }
+local DRAG = { { 'left', 'press', -1 }, { 'left', 'drag', 1 }, { 'left', 'release', 1 } }
+local RELEASE = { { 'left', 'press', -1 }, { 'left', 'release', 1 } }
+local RIGHT = { { 'right', 'press', 1 }, { 'right', 'release', 1 } }
+
 -- The second question comes at once, without inputsave(), so the text is what Neovim reads next.
 t.test("the text does not answer a plug-in's second question", function()
   for _, question in ipairs({
@@ -350,12 +356,18 @@ t.test("the text does not answer a plug-in's second question", function()
     { "vim.fn.input('')", 'yes<S-CR>' },
     { "vim.fn.input('')", 'yes<kEnter>' },
     { "vim.fn.input('')", 'yes<C-Bslash><C-n>' },
+    { "vim.fn.input('')", 'yes<C-Bslash><C-g>' },
     { "vim.fn.inputsecret('')", 'yes<CR>' },
     { "vim.fn.inputlist({ 'Which?', '1. one', '2. two' })", '1<CR>' },
+    { "vim.fn.inputlist({ 'Which?', '1. one', '2. two' })", 'q' },
+    { "vim.fn.inputlist({ 'Which?', '1. one', '2. two' })", CLICK },
+    { "vim.fn.inputlist({ 'Which?', '1. one', '2. two' })", DRAG },
+    { "vim.fn.inputlist({ 'Which?', '1. one', '2. two' })", RELEASE },
+    { "vim.fn.inputlist({ 'Which?', '1. one', '2. two' })", RIGHT },
     { "vim.fn.confirm('Sure?', '&yes\\n&no')", 'n' },
   }) do
     for _, asked in ipairs({ { "vim.fn.input('')", 'n<CR>', 'n' }, { "vim.fn.confirm('Delete?', '&yes\\n&no', 0)", 'n', 2 } }) do
-      local first, answer, name = question[1], question[2], question[1] .. ' ' .. question[2] .. ', ' .. asked[1]
+      local first, answer, name = question[1], question[2], question[1] .. ' ' .. vim.inspect(question[2]) .. ', ' .. asked[1]
       local child = in_an_insert(true)
       child.lua(([[
         vim.api.nvim_create_autocmd('InsertCharPre', { callback = function()
@@ -368,7 +380,14 @@ t.test("the text does not answer a plug-in's second question", function()
       ]]):format(first, asked[1], t.script('TYPE_TEXT')))
       local waits = answer == 'n' and 'r?' or 'c'
       t.wait_for('the first question', function() return child.mode() == waits end)
-      child.type(answer)
+      if type(answer) == 'table' then
+        for _, mouse in ipairs(answer) do
+          child.lua(("vim.api.nvim_input_mouse('%s', '%s', '', 0, %d %% vim.o.lines, 2)"):format(unpack(mouse)))
+          child.settle()
+        end
+      else
+        child.type(answer)
+      end
       child.type(asked[2]) -- not with the first: confirm() drops the keys behind its answer
       t.eq(asked[3], child.lua('return vim.g.second'), name)
       child.stop()
