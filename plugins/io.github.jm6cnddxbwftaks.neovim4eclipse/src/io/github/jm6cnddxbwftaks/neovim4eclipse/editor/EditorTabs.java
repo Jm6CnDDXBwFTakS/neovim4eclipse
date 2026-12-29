@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.IntBinaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -58,6 +59,25 @@ final class EditorTabs {
      * page), with {@code error} showing a failure where the command was typed.
      */
     static boolean go(IEditorPart tab, Consumer<String> error, TabNavigation.Action action, int count) {
+        return go(tab, error, "Tab command " + action, (index, size) -> TabNavigation.target(action, index, size, count));
+    }
+
+    /**
+     * {@code :tabnext $}, {@code :tabnext +2}: the tab named as after {@code :tabclose}
+     * ({@link TabNavigation#closeTarget}), without wrapping; {@code E16} when there is none, as Vim.
+     */
+    static boolean go(IEditorPart tab, Consumer<String> error, char key, int count) {
+        return go(tab, error, "Tab command to " + key + count, (index, size) -> {
+            int target = TabNavigation.closeTarget(key, count, index, size);
+            if (target < 0) {
+                error.accept("E16: Invalid range");
+            }
+            return target;
+        });
+    }
+
+    /** Activates the tab {@code targetOf} (this tab's index, the number of tabs) names; none when negative. */
+    private static boolean go(IEditorPart tab, Consumer<String> error, String what, IntBinaryOperator targetOf) {
         try {
             IWorkbenchPartSite site = tab.getSite();
             MPart current = site.getService(MPart.class);
@@ -69,13 +89,13 @@ final class EditorTabs {
             }
             List<MPart> tabs = visibleParts(current.getParent());
             int index = tabs.indexOf(current);
-            int target = TabNavigation.target(action, index, tabs.size(), count);
+            int target = targetOf.applyAsInt(index, tabs.size());
             if (target >= 0 && target != index) {
                 partService.activate(tabs.get(target), true);
             }
             return true;
         } catch (Exception e) {
-            LOG.log(Level.WARNING, "Tab command " + action + " failed", e);
+            LOG.log(Level.WARNING, what + " failed", e);
             error.accept("Switching tabs failed: " + e.getMessage());
             return false;
         }

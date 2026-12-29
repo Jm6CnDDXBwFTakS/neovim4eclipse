@@ -263,6 +263,26 @@ host.translate('tabclose', function(p)
   return { 'window', 'tabclose', arg, p.bang and '1' or '0' }
 end)
 
+-- :tabnext $, +, -2, and the same in front (:$tabnext, :+tabnext): the editor tab of this stack
+-- so named (`tabgo`). A number is the table's :tabnext N, wherever it is. The parser gives a tab
+-- in front as the number of one of its own hidden tab pages ($ is always 1), so it is read from the
+-- line as typed. Refused, not left to Neovim, which would switch those tab pages and show nothing:
+-- `#`, the tab last in front, which the plug-in does not know, and any other range.
+host.translate('tabnext', function(p)
+  local arg = p.args[1]
+  if p.range and #p.range > 0 then
+    arg = #p.range == 1 and (p.typed or ''):match('([%d$+-]*)%s*tabn%a*[%s|]*$') or '?'
+  end
+  if not arg or arg:match('^%d*[1-9]%d*$') then
+    return nil -- the usual handling: the next tab, tab N, or Neovim's E475 for a number too large
+  elseif arg == '#' then
+    return nil, 'the tab last in front is not known here; :tabnext 2, $, + and - name a tab'
+  elseif arg == '$' or arg == '+' or arg == '-' or arg:match('^[+-]%d*[1-9]%d*$') and #arg < 8 then
+    return { 'window', 'tabgo', arg }
+  end
+  return nil, 'E475: Invalid argument: ' .. (arg == '?' and p.typed or arg)
+end)
+
 -- Ctrl-W's control forms as the letters they stand for: Ctrl-W Ctrl-S is Ctrl-W s.
 local CONTROL = { ['<C-^>'] = '^', ['<C-_>'] = '_', ['<C-]>'] = ']' }
 for c in ('abcdefghijklmnopqrstuvwxyz'):gmatch('.') do

@@ -858,6 +858,7 @@ vim.api.nvim_create_user_command('Eclipse', function(o)
       -- One command only, as written at Enter: vim.cmd(text) must not run a second one.
       fail('E474: Invalid argument: more than one command')
     end
+    p.typed = text -- for a hook: a range as written (`$tabn`), which p.range has as a number
     expansions = {}
     local decided, form = pcall(eclipse_form, p, false)
     expansions = nil

@@ -36,6 +36,8 @@ import java.util.Locale;
  *       is the {@code !}</td></tr>
  *   <tr><td>{@code tabonly .}, {@code tabonly 2}</td><td>{@code :tabonly}, {@code :tabonly 2}: the other
  *       editor tabs of this stack close ({@code .} keeps this one)</td></tr>
+ *   <tr><td>{@code tabgo $}, {@code tabgo +2}</td><td>{@code :tabnext $}, {@code :+2tabnext}: another editor tab
+ *       of this stack comes to the front ({@code :tabnext 3} is a command of its own, {@link HostCommand})</td></tr>
  * </table>
  *
  * <p>A count of 0 means none was given, as Vim's {@code v:count}: {@code Ctrl-W w} goes to the next
@@ -77,6 +79,8 @@ public record WindowCommand(Action action, Where where, Target target, String fi
         TO_TAB,
         /** Close another editor tab of this stack ({@code :tabclose 2}). */
         TAB_CLOSE,
+        /** Go to another editor tab of this stack ({@code :tabnext $}, {@code :tabnext +2}). */
+        TAB_GO,
         /** Close the other editor tabs of this stack ({@code :tabonly}), asking about their changes. */
         TAB_ONLY
     }
@@ -113,7 +117,8 @@ public record WindowCommand(Action action, Where where, Target target, String fi
      * {@code ihello}, the hello goes into b.txt's new editor. Sent to Neovim with the host
      * commands' rules ({@code HostCommand.rulesForNeovim}).
      */
-    public static final java.util.Set<String> WAITED = java.util.Set.of("split", "tab", "focus", "totab", "tabonly");
+    public static final java.util.Set<String> WAITED = java.util.Set.of("split", "tab", "focus", "totab", "tabonly",
+            "tabgo");
 
     /** The keys {@link Action#FOCUS} takes. */
     static final String FOCUS_KEYS = "hjklwWtbp";
@@ -147,6 +152,7 @@ public record WindowCommand(Action action, Where where, Target target, String fi
                 case "totab" -> words.size() == 1 ? of(Action.TO_TAB, (char) 0, 0) : null;
                 case "tabclose" -> tabClose(words);
                 case "tabonly" -> tabOnly(words);
+                case "tabgo" -> words.size() == 2 ? tab(Action.TAB_GO, words.get(1), false) : null;
                 default -> null;
             };
         } catch (IllegalArgumentException e) {

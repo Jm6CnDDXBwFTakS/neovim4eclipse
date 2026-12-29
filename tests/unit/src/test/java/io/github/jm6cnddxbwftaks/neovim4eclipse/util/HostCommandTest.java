@@ -136,7 +136,7 @@ class HostCommandTest {
         assertEquals("count,waits", rules.get("tabnext"));
         assertEquals("count,waits", rules.get("tabNext"));
         assertEquals(String.valueOf(HostCommand.COUNT_MAX), rules.remove("@count"));
-        assertEquals("focus,split,tab,tabonly,totab", rules.remove("@window_waits"));
+        assertEquals("focus,split,tab,tabgo,tabonly,totab", rules.remove("@window_waits"));
         assertEquals(HostCommand.TABLE.keySet(), rules.keySet());
     }
 

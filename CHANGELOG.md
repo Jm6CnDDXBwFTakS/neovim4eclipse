@@ -235,6 +235,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - A *Save As* that failed, for a character the file's encoding does not have, say, no longer leaves that text
   behind. The file it was to replace opened with it, not with its own, until Eclipse was restarted. The
   same for a file that another kind of editor has open: it opened with that text after that editor was closed.
+- `:tabn $`, `:tabn +2`, `:tabn -` and the same in front (`:$tabn`) go to that editor tab. They did nothing.
+  `:tabn #` and `:0tabn` say that they are refused.
 
 ### Security
 

@@ -214,6 +214,7 @@ final class EditorSplits {
                 case TO_TAB -> toTab(origin, part);
                 case TAB_CLOSE -> tabClose(origin, part, command);
                 case TAB_ONLY -> tabOnly(origin, part, command);
+                case TAB_GO -> EditorTabs.go(part, origin::error, command.key(), command.count());
             }
         } catch (IllegalStateException e) {
             origin.error(e.getMessage()); // Vim's own error (E443)

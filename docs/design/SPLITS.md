@@ -85,6 +85,7 @@ editor tabs of this stack instead, which are what a Vim user sees as tabs:
 | `:tabedit file`, `:tabfind file`, `:tab split`, `:tab sbuffer N` | a new editor tab in this stack, by the same rules for the file as a split's (a new editor even when one has the file open) |
 | `:tabnew`, `:tabedit` alone, `:tab new` | a new untitled editor tab |
 | `Ctrl-W T` | this editor leaves its split, as a tab of the first other stack on screen (top left), and stays the active one: Vim moves the window into a tab page of its own |
+| `:tabnext $`, `:tabnext +2`, `:-tabnext` | another editor tab of this stack comes to the front, counted the same way (`TabNavigation.closeTarget`; no wrapping, Vim's `E16`). `#` is refused: the plug-in does not know the tab last in front |
 | `:tabclose 2`, `:tabclose $`, `:tabclose +`, `:tabclose -2` | closes that editor tab of this stack, counted as `:tabnext` counts them (`TabNavigation.closeTarget`; no wrapping, Vim's `E16`). Eclipse asks about its changes unless `!`, or another editor shows the document |
 | `:tabonly`, `:tabonly 2` | the other editor tabs of this stack close, as Eclipse's *Close Others* closes them, and the one named stays in front. Splits in other stacks stay |
 

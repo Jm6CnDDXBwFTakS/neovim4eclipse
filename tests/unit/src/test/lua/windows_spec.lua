@@ -3020,6 +3020,29 @@ t.test(':tabclose 2 names an editor tab; a count in front is refused; :tabclose 
   t.eq({ { 'tabclose', false, {} } }, t.commands(), 'the refusal of the earlier line is not left over')
 end)
 
+-- Neovim's own :tabnext would switch its hidden tab pages, and the editor tabs would not move.
+t.test(':tabnext names an editor tab as Vim does, after the command or in front of it', function()
+  commands()
+  for _, line in ipairs({ 'tabnext $', '$tabn', 'tabn +', '+tabn', 'tabn -2', 'silent -2tabnext' }) do
+    t.type(':' .. line .. '<CR>')
+  end
+  t.eq({
+    { 'window', 'tabgo', '$' }, { 'window', 'tabgo', '$' }, { 'window', 'tabgo', '+' },
+    { 'window', 'tabgo', '+' }, { 'window', 'tabgo', '-2' }, { 'window', 'tabgo', '-2' },
+  }, sent_windows())
+  t.forget()
+  for _, line in ipairs({ 'tabn #', '#tabn', '0tabn', 'tabn 0', 'tabn +0', '.tabn', 'tabn x', '1,2tabn' }) do
+    vim.v.errmsg = ''
+    t.type(':' .. line .. '<CR>')
+    t.ok(vim.v.errmsg ~= '', line .. ' is refused')
+  end
+  t.eq({}, t.commands())
+  t.type(':tabn 3<CR>')
+  t.type(':3tabn<CR>')
+  t.type(':tabn<CR>')
+  t.eq({ { 'tabnext', false, { '3' } }, { 'tabnext', false, { '3' } }, { 'tabnext', false, {} } }, t.commands())
+end)
+
 -- Eclipse read +0 as +, so that :tabclose! +0 closed the next tab and threw its changes away. Neovim
 -- itself says which numbers name a tab: each is tried in a Neovim command first.
 t.test('a tab number Neovim refuses for being zero is refused for the editor tabs too', function()

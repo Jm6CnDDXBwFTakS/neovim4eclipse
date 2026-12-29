@@ -62,6 +62,9 @@ class WindowCommandTest {
         assertEquals(new WindowCommand(Action.TAB_ONLY, null, null, "", (char) 0, 2, false), parse("tabonly", "2"));
         assertEquals(new WindowCommand(Action.TAB_ONLY, null, null, "", '$', 0, false), parse("tabonly", "$"));
         assertNull(parse("tabonly"), "the tab word is missing");
+        assertEquals(new WindowCommand(Action.TAB_GO, null, null, "", '$', 0, false), parse("tabgo", "$"));
+        assertEquals(new WindowCommand(Action.TAB_GO, null, null, "", '-', 2, false), parse("tabgo", "-2"));
+        assertNull(parse("tabgo"), "the tab word is missing");
         assertNull(parse("tabonly", "x"));
     }
 
