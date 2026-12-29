@@ -260,3 +260,82 @@ t.test('an insert begun meanwhile keeps its own repeat', function()
   t.eq(LINE .. 'CD', result.lines[3])
   child.stop()
 end)
+
+-- With a CmdAtom autocommand, Neovim 0.13.0 reads the buffer a command began in after the command wiped it, and can crash
+-- (dot_repeat.lua, `change_pending`). The memory is freed only just then, so a test cannot count on a crash: it looks whether
+-- somebody listens as a buffer goes.
+t.test('nobody listens for commands while one of them wipes a buffer', function()
+  local LISTENERS = "#vim.api.nvim_get_autocmds({ event = 'CmdAtom' })"
+  for _, case in ipairs({
+    { 'q:', ':q<CR>' }, -- the command-line window
+    { 'ciw', '<Esc>', 'q:', ':q<CR>' },
+    { '/five<CR>ggcgn', '<Esc>', 'q:', ':q<CR>' },
+    { 'c<Esc>', 'q:', ':q<CR>' },
+    { '2c<Esc>', ':bwipeout!<CR>' },
+    { 'cc<Esc>', ':bwipeout!<CR>' },
+    { 'c:bwipeout!<CR>' },
+    { '<Cmd>startinsert<CR>', '<Cmd>stopinsert<CR>', ':bwipeout!<CR>' }, -- an insert without a CmdAtom
+    { '<Cmd>startinsert<CR>', '<Cmd>stopinsert<CR>', 'q:', ':q<CR>' },
+    { 'i', '<F5>' }, -- the insert's end and the next command at once
+    { 'ciw', '<Esc>q::q<CR>' },
+    { 'ciw', '<Esc>:new<CR>:bwipeout!<CR>' },
+    { ':new | setlocal bufhidden=wipe<CR>', '<F6>' }, -- a `c` that is no change
+  }) do
+    local child = neovim('AB')
+    child.lua(([[
+      vim.g.listeners = {}
+      vim.keymap.set('i', '<F5>', '<Esc>:bwipeout!<CR>')
+      vim.keymap.set('n', '<F6>', '<C-w>c')
+      local group = vim.api.nvim_create_augroup('test', {})
+      local function look_last() -- behind the module's own handlers of BufWipeout, made before the `:` line at the latest
+        vim.api.nvim_clear_autocmds({ group = group })
+        vim.api.nvim_create_autocmd('BufWipeout', { group = group, callback = function()
+          vim.g.wiped = true
+          vim.g.listeners = vim.list_extend(vim.g.listeners, { %s })
+        end })
+      end
+      look_last()
+      vim.api.nvim_create_autocmd('CmdlineEnter', { callback = look_last })
+    ]]):format(LISTENERS))
+    for _, keys in ipairs(case) do
+      child.type(keys)
+    end
+    local name = table.concat(case)
+    t.eq(true, child.lua('return vim.g.wiped'), name)
+    for _, count in ipairs(child.lua('return vim.g.listeners')) do
+      t.eq(0, count, name)
+    end
+    t.eq(0, child.lua('return ' .. LISTENERS), name .. ', at rest')
+    child.stop()
+  end
+end)
+
+-- Also not after the change was done again in the hidden buffer, a `c` as well.
+t.test('nobody listens at rest', function()
+  for _, entry in ipairs({ 'ciw', '/five<CR>ggcgn', 'viwc', 'c<Esc>', 'gUU', ']c', 'fc' }) do
+    local _, child = lines_after('AB', entry, '')
+    t.eq({}, child.lua("return vim.api.nvim_get_autocmds({ event = 'CmdAtom' })"), entry)
+    child.stop()
+  end
+end)
+
+-- Neovim takes 'langmap' into account behind vim.on_key: whoever looks at the keys sees another letter than `c`.
+t.test("a `c` that 'langmap' makes of another letter is known", function()
+  for _, entry in ipairs({ '/five<CR>ggсgn', '/five<CR>gg"xсgn', 'сiw' }) do
+    local result, child = lines_after('AB', entry, '3G05l.', nil, "vim.o.langmap = 'сc'")
+    t.eq('AB', result.lua("return vim.fn.getreg('.')"), entry)
+    t.eq(plain('AB', entry:gsub('с', 'c'), '3G05l.')[3], result.lines[3], entry)
+    child.stop()
+  end
+end)
+
+-- `:autocmd! CmdAtom` in a user's config, or a plug-in's, takes the listener away.
+t.test('a listener somebody removed is no error', function()
+  local child = neovim('AB')
+  child.type('c')
+  child.lua("vim.cmd('autocmd! CmdAtom')")
+  child.type('<Esc>jciw')
+  child.type('<Esc>')
+  t.eq('AB', child.lua("return vim.fn.getreg('.')"))
+  child.stop()
+end)

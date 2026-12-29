@@ -573,6 +573,21 @@ shell (Vim 9.2.1178, GHSA-x2w5-pj55-7hpc), so SETUP turned `g:rmd_dynamic_fenced
 `setup_spec.lua` now checks the pinned Neovim itself with the setting on, so that a later pin
 without the fix fails there.
 
+One guard stands elsewhere, in `core/lua/dot_repeat.lua` (`change_pending`, about 20 lines). It listens for
+`CmdAtom` only while a `c` waits for its motion, and not all the time, because of two bugs of Neovim 0.13.0.
+At each move, look whether both are fixed in the new release:
+
+- a command that wipes the buffer it began in reads freed memory when a `CmdAtom` autocommand exists. Fixed
+  when `atom_emit()` in Neovim's `src/nvim/input_cmdatom.c` asks `bufref_valid()` before it uses the command's
+  buffer;
+- [neovim#43437](https://github.com/neovim/neovim/issues/43437): files closed with `:bdelete` are missing from
+  `:oldfiles` when one exists.
+
+Then one autocommand that does nothing, made when the module loads, can take the guard's place, and the specs
+*nobody listens for commands while one of them wipes a buffer* and *nobody listens at rest* go with it.
+Leaving the guard in does no harm. If a release gathers the keys of `cgn` with nobody listening, that
+autocommand is not needed either: the other specs of `dot_repeat_spec.lua` pass without it.
+
 **Downloads in CI**: every job installs Neovim with
 `java releng/UpdateNeovimDownloads.java install auto <folder>`, which takes the archive for the
 runner's platform from the data file and checks its size, SHA-256 and tree hash. So CI needs no change of

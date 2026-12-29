@@ -1965,8 +1965,13 @@ A Visual change (`viwc`) is run like the others: Neovim repeats its keys (`:help
 the size of what was selected. A selection made with a search, `gv` or the mouse has no keys that could be repeated,
 and Neovim falls back to the size; that would be the size of the hidden buffer's text, so these are not on the list.
 
-`dot_repeat.lua` listens for `CmdAtom` all the time, with a function that does nothing: Neovim gathers the keys of
-`cgn` only if somebody listened as the command began. That costs about 0.002 ms a key.
+Neovim gathers the keys of `cgn` only if somebody listened for `CmdAtom` as its `gn` began. So `dot_repeat.lua`
+listens, with a function that does nothing, while a `c` waits for its motion, and otherwise only from an insert's end to
+its `CmdAtom`. Not all the time, because of two bugs of Neovim 0.13.0 that any `CmdAtom`
+autocommand brings out: a command that wipes the buffer it began in (`:q` in the command-line window) reads freed
+memory and can crash Neovim, and files closed with `:bdelete` are missing from `:oldfiles`
+([neovim#43437](https://github.com/neovim/neovim/issues/43437)). When the short listening can go:
+[UPGRADING.md](UPGRADING.md#neovim).
 
 One trace is left: after a command with `f`, `F`, `t` or `T` (`cfx`), a `CmdAtom` handler of the user's hears of the two
 hidden runs as well. Neovim reports those although `normal!` ran them, and only after `:noautocmd` is over.

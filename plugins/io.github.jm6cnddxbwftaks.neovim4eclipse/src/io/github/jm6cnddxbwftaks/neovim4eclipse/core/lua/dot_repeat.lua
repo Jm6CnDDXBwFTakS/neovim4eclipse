@@ -31,10 +31,27 @@ local group = vim.api.nvim_create_augroup('neovim4eclipse_dot_repeat', {})
 local scratch = nil
 local MOST_LINES = 1000 -- of deleted text worth copying: a larger change goes by a motion that needs no text of its own
 
--- Neovim gathers the keys of `cgn` for a CmdAtom only if one was listened for as the command began. For the others
--- listening from the insert's end on is enough. It costs about 0.002 ms a key.
-vim.api.nvim_create_autocmd('CmdAtom', { group = vim.api.nvim_create_augroup('neovim4eclipse_dot_repeat_keys', {}),
-  callback = function() end })
+-- Neovim gathers the keys of `cgn` for a CmdAtom only if one was listened for as its `gn` began. For the others
+-- listening from the insert's end on is enough (M.expect). So while a `c` waits for its motion (operator-pending mode)
+-- there is a listener that does nothing.
+--
+-- Why not listen all the time, which would be one line. With any CmdAtom autocommand Neovim 0.13.0 reads the buffer a
+-- command began in once the command is over, also if the command wiped it: `:q` in the command-line window (`q:`) read
+-- freed memory, and Neovim could crash. It also leaves files closed with `:bdelete` out of `:oldfiles`
+-- (https://github.com/neovim/neovim/issues/43437). When this can go: docs/UPGRADING.md, "Neovim".
+local change_pending = vim.api.nvim_create_augroup('neovim4eclipse_dot_repeat_change', {})
+local modes = vim.api.nvim_create_augroup('neovim4eclipse_dot_repeat_modes', {})
+local function stop_listening()
+  vim.api.nvim_clear_autocmds({ group = change_pending })
+end
+vim.api.nvim_create_autocmd('ModeChanged', { group = modes, pattern = { '*:no*', 'no*:*' }, callback = function()
+  stop_listening()
+  if vim.v.event.new_mode:match('^no') and vim.v.operator == 'c' then
+    vim.api.nvim_create_autocmd('CmdAtom', { group = change_pending, callback = function() end })
+  end
+end })
+-- A motion that wipes the buffer: `c:bwipeout<CR>`.
+vim.api.nvim_create_autocmd('BufWipeout', { group = modes, callback = stop_listening })
 
 --- The rest of `keys` behind the one motion or text object they begin with: 'wc' for '2wwc'. Nil if they begin with
 --- something else. A mark's motion is none of them: the hidden buffer has no marks.
@@ -253,7 +270,8 @@ end
 
 --- An insert is ending whose text Neovim never saw as keys: `typed`, as `normal!` types it. To be called in
 --- InsertLeavePre. The command is not over yet; its CmdAtom comes later, with those of the commands a mapping runs
---- behind it, all at once.
+--- behind it, all at once. If it has none (an insert a plug-in began by itself), the listening ends once Neovim waits for
+--- a key: no command may run while anybody listens without need (`change_pending`).
 function M.expect(typed)
   local atoms, over = {}, false
   local line, col = unpack(vim.api.nvim_win_get_cursor(0))
@@ -273,6 +291,18 @@ function M.expect(typed)
   vim.api.nvim_create_autocmd({ 'InsertLeave', 'ModeChanged' }, { group = group, buffer = after.buf, once = true,
     callback = look })
   vim.api.nvim_create_autocmd('InsertEnter', { group = group, callback = forget })
+  -- Keys that already wait run before the CmdAtom comes. One of them may wipe the buffer it began in: this one, or
+  -- another one it goes to first (`q:`, `:q`).
+  vim.api.nvim_create_autocmd({ 'BufLeave', 'BufWipeout' }, { group = group, buffer = after.buf, callback = forget })
+  vim.api.nvim_create_autocmd('SafeState', { group = group, callback = function()
+    if vim.fn.mode(1) == 'n' then
+      vim.schedule(function() -- behind the CmdAtom, which can still be on its way
+        if #atoms == 0 and not over then
+          forget()
+        end
+      end)
+    end
+  end })
   vim.api.nvim_create_autocmd('CmdAtom', { group = group, callback = function(event)
     atoms[#atoms + 1] = event.data
     if #atoms == 1 then
