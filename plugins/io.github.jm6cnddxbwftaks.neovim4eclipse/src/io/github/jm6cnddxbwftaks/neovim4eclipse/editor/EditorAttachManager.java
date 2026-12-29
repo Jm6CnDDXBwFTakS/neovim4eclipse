@@ -930,8 +930,8 @@ public final class EditorAttachManager {
      * {@code gf}, a mark or the quickfix entry put it). The attach finds the buffer by its name and
      * keeps it (its number, its marks: docs/design/BUFFER_NUMBERS.md, 2.2). A file in no open
      * project opens by its location ({@link ProjectFileEditors#openOutside}), as <i>File › Open
-     * File...</i> opens one. A file Eclipse would not open here ({@link ProjectFileEditors}: a
-     * folder, a {@code .zip} it would hand to the system's program) sends Neovim back, as before. UI thread.
+     * File...</i> opens one. A file Eclipse cannot open here (a folder, a name with no file) sends
+     * Neovim back. UI thread.
      *
      * @param target the workspace file at {@code file}, or {@code null} when it is no open project's
      * @param outside {@code file} as a path when it is in no open project, else {@code null}

@@ -871,8 +871,8 @@ Eclipse's column back once, and Neovim takes it if its cursor still shows there.
    (`ProjectFileEditors.workspaceFile`), refreshing it in case it was made outside Eclipse: a
    refresh waits while a build holds the workspace, which on the UI thread would freeze Eclipse.
    Then `EditorAttachManager.followNeovimIntoFile` runs on the UI thread.
-4. `ProjectFileEditors.open` checks that Eclipse's editor for the file is one of its own (a `.zip`
-   would start another program) and opens it without activating it. `NavigationHistorySteps.activateForNeovim` activates
+4. `ProjectFileEditors.open` opens the file in Eclipse's own editor for it, or in the Text Editor
+   when Eclipse would start another program (a `.zip`), without activating it. `NavigationHistorySteps.activateForNeovim` activates
    it, so that Eclipse's Back history notes the switch as the plug-in's.
 5. The window that jumped travels into the new editor (`travel`), and the attach takes Neovim's
    cursor (`attach(..., true)`). `CREATE_DOCUMENT_BUFFER` finds `b.txt`'s buffer by name and makes it
@@ -880,7 +880,8 @@ Eclipse's column back once, and Neovim takes it if its cursor still shows there.
 6. `Ctrl-O` in `b.txt` goes back to `a.txt`: the window's jump history has the jump, and the
    window travels back the same way.
 
-Anything else Neovim enters (`:help`, a file outside the projects) is still undone. Design and the
+A file outside the projects opens in an editor of its own by its location. Anything else Neovim enters
+(a plug-in's own buffer) is still undone. Design and the
 probes behind each step: [BUFFER_NUMBERS.md](design/BUFFER_NUMBERS.md), 1.1 and 2.3. Tests:
 `project_files_spec.lua`, `ProjectFilesEndToEndTest`.
 

@@ -239,6 +239,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `:tabn #` and `:0tabn` say that they are refused.
 - `:e! %`, or `:e!` with the file's own name, reverts the editor as `:e!` does, and without the `!` it is refused
   while there are changes (E37). Both did nothing, without a message.
+- `gf`, a mark or a quickfix entry into a file the desktop has a program for (often a `.py` or `.sh`) opens it in the
+  Text Editor, as `:e` does. Nothing happened, without a message.
 
 ### Security
 

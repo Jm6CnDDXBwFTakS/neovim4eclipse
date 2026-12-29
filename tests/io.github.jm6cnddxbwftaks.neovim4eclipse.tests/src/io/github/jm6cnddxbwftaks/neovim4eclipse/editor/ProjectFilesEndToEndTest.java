@@ -559,11 +559,10 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * Files Eclipse would open outside the IDE (a zip: the system's program) or not as text are not
-     * opened, and Neovim goes back, as before; {@code :help} afterwards still goes to the help
-     * editor, which takes the keyboard, with a.txt still in its own window. Neovim's {@code zip.lua} lists the archive in the
-     * buffer ({@code 'buftype'} set), so Neovim does not name it to Eclipse at all; were it named,
-     * {@link ProjectFileEditors}' check would still keep the system's program from starting.
+     * A file Eclipse would open outside the IDE (a {@code .py} on a desktop with a program for it, a
+     * zip) opens in the Text Editor, as with {@code :e}: no program starts, and Neovim follows into
+     * it ({@link NewFiles#internalOr}). {@code :help} afterwards still goes to the help editor, which
+     * takes the keyboard, with a.txt still in its own window.
      *
      * <p>Which program Eclipse picks for a {@code .zip} depends on the machine: with a program
      * registered for it (a desktop's archive manager) the system's, with none (GitHub's Linux
@@ -572,7 +571,7 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
      * that {@code IDE.getEditorDescriptor} reads first).
      */
     @Test
-    void aFileEclipseWouldOpenOutsideTheIdeIsNotOpenedAndHelpIsStillUndone() throws Exception {
+    void aFileEclipseWouldOpenOutsideTheIdeOpensInTheTextEditorAndHelpIsStillUndone() throws Exception {
         IDE.setDefaultEditor(createFile("x.zip", "PK\u0003\u0004"), IEditorRegistry.SYSTEM_EXTERNAL_EDITOR_ID);
         ITextEditor a = open(createFile("a.txt", "see x.zip\n"));
         try {
@@ -580,11 +579,13 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
             settle();
             session.inputAsync("gf");
             settle();
-            waitForAttach(a, "a.txt, Neovim sent back");
+            waitUntil("x.zip's editor", TIMEOUT_MS, () -> editorTitled("x.zip") != null);
+            ITextEditor zip = (ITextEditor) editorTitled("x.zip");
+            assertEquals(TEXT_EDITOR, zip.getSite().getId(), "Eclipse's own Text Editor, no program");
+            waitForAttach(zip, "x.zip");
+            page().closeEditor(zip, false);
+            waitForAttach(a, "a.txt, after x.zip closed");
             settle();
-            assertEquals(a, page().getActiveEditor());
-            assertEquals(null, editorTitled("x.zip"), "no editor opened");
-            assertEquals("a.txt", String.valueOf(SessionProbe.lua(session, "return vim.fn.expand('%:t')")));
 
             session.inputAsync(":help<CR>"); // the net hands the page to the help editor and closes the window
             waitUntil("the help editor", TIMEOUT_MS,
@@ -592,7 +593,6 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
             settle();
             waitUntil("a.txt still in its window after :help", TIMEOUT_MS, () -> Boolean.TRUE.equals(SessionProbe.lua(session,
                     "local b = vim.fn.bufnr('a.txt') return b > 0 and #vim.fn.win_findbuf(b) > 0")));
-            assertEquals(null, editorTitled("x.zip"), "still no editor for the zip");
         } finally {
             closeAllBut(null);
         }

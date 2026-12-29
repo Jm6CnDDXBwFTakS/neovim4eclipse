@@ -347,7 +347,8 @@ gets in your way:
    opens its editor and goes along the same way, and so does a jump into a file outside the open
    projects (`gf` on `/usr/include/stdio.h`), which opens by its location; `gf` on a `file://` link
    opens the file it names. Jumps to anything else
-   (`:help`, a file Eclipse opens in another program, such as a `.zip`) are undone. When a
+   (`:help`) are undone. A file Eclipse would open in another program (a `.zip`, a `.py` where the
+   desktop has a program for it) opens in the Text Editor, as with `:e`. When a
    file's last editor closes, its buffer is kept, as after Vim's `:bd`: `:ls!` lists it with `u`,
    and its number, marks and last cursor position come back when the file is opened again (its undo
    history goes, as in Vim). Changes Neovim makes to another open file (`:bufdo`, `:argdo`)

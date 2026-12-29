@@ -46,8 +46,10 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
  *   <li><b>Not a dangling link.</b> A symbolic link to a missing file has no file to show, even
  *       where the workspace lists it as existing (Windows; {@link DanglingLinkInput}).</li>
  *   <li><b>Only Eclipse's own editors.</b> {@code IDE.getEditorDescriptor} names the editor Eclipse
- *       would open; for a {@code .zip}, a {@code .pdf} or an unknown binary that is the system's
- *       program, which would start outside Eclipse. Then nothing opens.</li>
+ *       would open; for a {@code .zip}, or a {@code .py} on a desktop with a program for it, that is the
+ *       system's program, which would start outside Eclipse. The Text Editor opens instead, as for
+ *       {@code :e} ({@link NewFiles#internalOr}): it runs nothing, whatever the file is. Vim's
+ *       {@code gf} opens any file too.</li>
  *   <li><b>Only text.</b> An internal editor that is no text editor (an image in the browser editor)
  *       is closed again. A multi-page editor opened on a form page stays open: the file is shown, and
  *       Neovim attaches when its source tab is chosen.</li>
@@ -66,27 +68,20 @@ final class ProjectFileEditors {
      * Opens {@code target}'s editor in {@code page}, not activated. UI thread.
      *
      * @param target the file, from {@link #workspaceFile}
-     * @return the text editor or multi-page editor opened, or {@code null} when Eclipse would open it
-     *         outside the IDE, or it is no text (each logged)
+     * @return the text editor or multi-page editor opened, or {@code null} (logged)
      */
     static IEditorPart open(IWorkbenchPage page, IFile target) {
-        IEditorDescriptor editor;
+        IEditorDescriptor editor = null; // none found: internalOr then names the Text Editor
         try {
             editor = IDE.getEditorDescriptor(target, true, false);
         } catch (PartInitException e) {
             LOG.log(Level.FINE, "No editor for " + target.getFullPath(), e);
-            return null;
-        }
-        if (editor == null || !editor.isInternal() || editor.isOpenExternal() || editor.isOpenInPlace()) {
-            LOG.fine(() -> "Eclipse would open " + target.getFullPath() + " outside the IDE ("
-                    + (editor == null ? "no editor" : editor.getId()) + "): not opened for Neovim");
-            return null;
         }
         IEditorPart opened;
         try {
-            // An editor inside Eclipse for a content type that is not text opens the Text Editor
-            // instead (NewFiles.internalOr): decided before opening, since opening an SVG in the
-            // Web Browser editor runs its script, even if the editor is closed right after.
+            // A program outside Eclipse, or an editor inside it for a content type that is not text,
+            // gives the Text Editor instead (NewFiles.internalOr): decided before opening, since
+            // opening an SVG in the Web Browser editor runs its script, even if the editor is closed right after.
             opened = IDE.openEditor(page, target, NewFiles.internalOr(editor, target), false);
         } catch (PartInitException e) {
             LOG.log(Level.WARNING, "Could not open " + target.getFullPath() + " for Neovim", e);
@@ -101,8 +96,8 @@ final class ProjectFileEditors {
      * dangling link: {@link #outsidePath} checked that, off the UI thread), only an editor inside
      * Eclipse, only text. Its content type comes from its name,
      * as no project gives it one ({@link NewFiles#internalOr(IEditorDescriptor, String)}). Example:
-     * {@code /etc/hosts} opens in the Text Editor; {@code /tmp/x.zip}, which Eclipse would open in
-     * the system's program, is not opened, and Neovim goes back. UI thread.
+     * {@code /etc/hosts} opens in the Text Editor, and so does {@code /tmp/x.py}, which Eclipse would
+     * open in the system's program. UI thread.
      *
      * @return the text editor or multi-page editor opened, or {@code null} (logged)
      */
@@ -111,17 +106,11 @@ final class ProjectFileEditors {
         if (name.isEmpty()) {
             return null;
         }
-        IEditorDescriptor editor;
+        IEditorDescriptor editor = null; // none found: internalOr then names the Text Editor
         try {
             editor = IDE.getEditorDescriptor(name, true, false);
         } catch (PartInitException e) {
             LOG.log(Level.FINE, "No editor for " + file, e);
-            return null;
-        }
-        if (editor == null || !editor.isInternal() || editor.isOpenExternal() || editor.isOpenInPlace()) {
-            LOG.fine(() -> "Eclipse would open " + file + " outside the IDE ("
-                    + (editor == null ? "no editor" : editor.getId()) + "): not opened for Neovim");
-            return null;
         }
         IEditorPart opened;
         try {

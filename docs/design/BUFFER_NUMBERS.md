@@ -66,7 +66,7 @@ file with `lockmarks keepalt noautocmd silent read ++edit`, then deletes the emp
 | X19 | `bufload()` of a project file in the real session | Its `BufEnter` comes from Neovim's autocommand window; Eclipse does not move. |
 | X20 | A script's `:edit!` on a document (not typed: a typed `:e!` goes to Eclipse) | Without a reload hook, Neovim reads the file from disk into the document's buffer, which then differs from Eclipse's document, and runs filetype detection. With only the project hook, the hook reads it: same divergence, no filetype. So a live document's reload is left to Eclipse (2.3, point 4). |
 | X21 | Eclipse: finding the file | `findFilesForLocationURI` finds a file through a link to the project, and a file under a linked folder (links may be nested, at any depth) once per link. A file in a closed project is found but not accessible. A file made on disk since the last refresh is found but does not exist for Eclipse, and `IDE.openEditor` opens it **empty**: refresh it first. |
-| X22 | Eclipse: which editor would open | `IDE.getEditorDescriptor`: `.dat`, `.zip`, `.jar`, `.pdf` (and `.java` without JDT) go to the system's external editor, `.png` and `.html` to the browser. So Eclipse may open only an internal text editor; anything else is sent back. |
+| X22 | Eclipse: which editor would open | `IDE.getEditorDescriptor`: `.dat`, `.zip`, `.jar`, `.pdf` (and `.java` without JDT) go to the system's external editor, `.png` and `.html` to the browser. So the plug-in opens such a file in Eclipse's own Text Editor (`NewFiles.internalOr`), never in the system's program. |
 | X23 | A file another `BufReadCmd` reads: a real `.zip` in a project, with Neovim's `zip.lua` | Both readers run, `zip.lua`'s first (defined at startup): it lists the archive and makes the buffer read-only, and the hook's `:read` on top fails with E21. So the hook leaves a buffer that is filled or read-only already to the other reader. |
 
 Also probed in the test Eclipse: keys typed in the moment between a script's `:edit!` and Eclipse's
@@ -181,8 +181,8 @@ never reads a project's file itself** (1.1):
    path-to-workspace-file lookup; `findFilesForLocationURI`, the first accessible one) and refreshes
    it (a file made on disk since the last refresh would open empty: X21), in a job: on the UI
    thread a job holding the workspace (a build's rule) would freeze the UI for as long (3009 ms for
-   a 3000 ms job). Only the opening runs on the UI thread, and only if Eclipse's editor for the file
-   is internal (never the system editor: X22); if what opened is not a text editor (an image), it
+   a 3000 ms job). Only the opening runs on the UI thread, in Eclipse's own Text Editor if Eclipse's choice
+   for the file is a program of the system's (X22); if what opened is not a text editor (an image), it
    is closed again. Then as for an open document: the window that jumped travels into the new
    editor and the attach takes Neovim's cursor. The attach reuses the buffer (2.2) and pushes
    Eclipse's text (the cursor keeps its line). Anything else, or a failure, is sent back.
@@ -221,7 +221,7 @@ README's `vim.g.neovim4eclipse` check stays the way to skip them altogether.
 - UI tests: `TwoEditorsEndToEndTest` (`:ls!` numbers after closing and reopening an editor, the
   caret on `'"`); `ProjectFilesEndToEndTest` (`gf` and `Ctrl-O` back, `:b N` and `Ctrl-^` into a
   closed file, a quickfix entry, a file made outside Eclipse, a file outside the projects opened by its
-  location, a `.zip` refused, a script's `:edit!` and the text kept across its reload). Each half of the reload's attach rule,
+  location, a file the system has a program for, a script's `:edit!` and the text kept across its reload). Each half of the reload's attach rule,
   undone, fails one test in `document_buffer_spec.lua` or `ProjectFilesEndToEndTest`.
 
 ## 4. Probed and left as they are; known limits
