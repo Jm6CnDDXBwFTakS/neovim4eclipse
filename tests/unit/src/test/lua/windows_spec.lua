@@ -927,6 +927,42 @@ for _, event in ipairs({ 'TabNew', 'WinNew', 'BufWinEnter' }) do
   end)
 end
 
+for _, event in ipairs({ 'TabNew', 'WinNew', 'BufWinEnter' }) do
+  t.test('the window opens for its buffer though a ' .. event .. ' handler shows another there and then fails', function()
+    commands()
+    local other, buf, runs = buffer(2), buffer(3), 0
+    vim.api.nvim_create_autocmd(event, {
+      callback = function(ev)
+        if event ~= 'BufWinEnter' or ev.buf == buf then
+          runs = runs + 1
+          vim.cmd.buffer(other)
+          error('mine')
+        end
+      end,
+    })
+    local win = open(buf)
+    t.eq(win, show(win, buf))
+    t.eq({ win, buf }, { vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf() })
+    earlier_checks_done()
+    t.ok(vim.api.nvim_win_is_valid(win), 'and stays')
+    t.eq(1, runs, 'the handler is not run again')
+  end)
+end
+
+t.test('of two tab pages a failing handler leaves, the first is the one Eclipse opened', function()
+  commands()
+  local theirs
+  vim.api.nvim_create_autocmd('TabNew', { once = true, callback = function()
+    vim.cmd('noautocmd tabnew')
+    theirs = vim.api.nvim_get_current_win()
+    error('mine')
+  end })
+  local buf = buffer(3)
+  local win = open(buf)
+  t.ok(win ~= theirs)
+  t.eq(buf, vim.api.nvim_win_get_buf(win))
+end)
+
 t.test("an editor's window is entered despite an error in a plug-in's BufEnter handler", function()
   commands()
   local buf = buffer(3)

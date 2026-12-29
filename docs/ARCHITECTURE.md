@@ -944,7 +944,10 @@ Two cases, told apart by asking `nvim_get_mode`, which Neovim answers unless it 
   `vim.uv.sleep()` in a loop) looks busy too, so the key it asks for waits for it. `Ctrl-C` ends that; with
   `:sleep` in the loop Neovim answers, and the key comes.
   A buffer or window being made is there all the same, as it is after a handler's error, so the show goes on
-  (`CREATE_DOCUMENT_BUFFER`; `opened_despite_error` in `windows/init.lua`).
+  (`CREATE_DOCUMENT_BUFFER`; `opened_despite_error` in `windows/init.lua`), also when the handler put another file
+  into the window first: the show puts the editor's back. When no window is left (a handler that closes every new
+  tab page), the show fails, and Neovim goes to its empty home buffer: the user looks at the new editor, and keys must
+  not change the previous file (`DocumentBuffers.goHomeAfter`).
 - **A handler waits** (`vim.wait()`, `getchar()`): the mode is answered, the show or the write is not. The
   handler may need a key, so the wait gives up (`LateAnswerException`). For a write that is a failed push, and
   the next one writes everything. A show is done again. Once the call is over, Neovim is brought to

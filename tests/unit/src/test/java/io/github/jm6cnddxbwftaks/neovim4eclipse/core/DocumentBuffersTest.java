@@ -127,6 +127,37 @@ class DocumentBuffersTest {
         assertNotNull(buffers.documentOf(5));
     }
 
+    /**
+     * A show that failed leaves Neovim in the home window, not in the file shown before: the keys typed at the
+     * new editor would change that one.
+     */
+    @Test
+    void aFailedShowTakesNeovimToTheHomeWindow() throws Exception {
+        DocumentBuffer before = new DocumentBuffer("/ws/a.txt");
+        answers.put("CREATE_DOCUMENT_BUFFER", List.of(5L, true, false));
+        answers.put("OPEN_WINDOW", 1001L);
+        answers.put("SHOW_WINDOW", (Function<List<Object>, ?>) args -> {
+            long win = Long.parseLong(String.valueOf(args.get(0)));
+            return win < 0 ? 1000L : win; // -1: the home window
+        });
+        buffers.show(before, new EditorWindow(), "");
+        assertEquals(1001, buffers.attachedWin());
+
+        answers.put("CREATE_DOCUMENT_BUFFER", List.of(6L, true, false));
+        answers.put("OPEN_WINDOW", new IllegalStateException("Invalid tabpage id: 3")); // a handler closed it
+        DocumentBuffer next = new DocumentBuffer("/ws/b.txt");
+        EditorWindow window = new EditorWindow();
+        assertThrows(Exception.class, () -> buffers.show(next, window, ""));
+
+        assertEquals("SHOW_WINDOW [-1, 1]", calls.get(calls.size() - 1), calls.toString());
+        assertEquals(List.of(1, 1000), List.of(buffers.attachedBufnr(), buffers.attachedWin()));
+        assertNull(buffers.attachedDocument());
+
+        answers.put("OPEN_WINDOW", 1002L); // the user comes back to the editor
+        buffers.show(next, window, "");
+        assertEquals(List.of(6, 1002), List.of(buffers.attachedBufnr(), buffers.attachedWin()));
+    }
+
     /** An unnamed scratch buffer whose attach fails cannot be reused: it is wiped. */
     @Test
     void anUnnamedBufferWhoseAttachFailsIsWiped() {
@@ -682,15 +713,14 @@ class DocumentBuffersTest {
     }
 
     /**
-     * Making the wiped buffer anew fails (Neovim does not answer), then the editor closes: the
-     * closed document does not stay attached, the home buffer is.
+     * A plug-in holds up the making anew of the wiped buffer, then the editor closes: the closed document
+     * does not stay attached, the home buffer is.
      */
     @Test
-    void closingAfterTheMakingAnewFailedAttachesTheHomeBuffer() throws Exception {
+    void closingAfterTheMakingAnewWasHeldUpAttachesTheHomeBuffer() throws Exception {
         DocumentBuffer doc = shown("/ws/a.txt", 5);
         answers.put("SHOW_WINDOW", (Function<List<Object>, Object>) args -> "5".equals(args.get(1)) ? -2L : 1000L);
-        answers.put("CREATE_DOCUMENT_BUFFER", new IllegalStateException("timed out"));
-        assertThrows(Exception.class, () -> buffers.show(doc));
+        creationHeldUp(doc, "CREATE_DOCUMENT_BUFFER");
         calls.clear();
 
         buffers.close(doc);
@@ -702,11 +732,10 @@ class DocumentBuffersTest {
 
     /** The switch to the home buffer in that close fails too: logged at WARNING, saying what failed. */
     @Test
-    void aFailedSwitchToTheHomeBufferAfterAFailedMakingAnewIsLogged() throws Exception {
+    void aFailedSwitchToTheHomeBufferAfterAHeldUpMakingAnewIsLogged() throws Exception {
         DocumentBuffer doc = shown("/ws/a.txt", 5);
         answers.put("SHOW_WINDOW", (Function<List<Object>, Object>) args -> "5".equals(args.get(1)) ? -2L : 1000L);
-        answers.put("CREATE_DOCUMENT_BUFFER", new IllegalStateException("timed out"));
-        assertThrows(Exception.class, () -> buffers.show(doc));
+        creationHeldUp(doc, "CREATE_DOCUMENT_BUFFER");
         answers.put("SHOW_WINDOW", new IllegalStateException("timed out again"));
 
         try (ExpectedLog log = ExpectedLog.of(DocumentBuffers.class)) {

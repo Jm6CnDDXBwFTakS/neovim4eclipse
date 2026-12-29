@@ -309,19 +309,24 @@ function M.set_folder(win, folder)
   return paths.same(folder_of(win), folder)
 end
 
---- The window of an nvim_open_tabpage() that answered an error though the tab page is there, on
---- buf: a plug-in's TabNew or BufWinEnter handler raised one, or Ctrl-C interrupted it. Vim's own
+--- The window of an nvim_open_tabpage() that answered an error though the tab page is there, for
+--- the buffer it was given: a plug-in's TabNew or BufWinEnter handler raised one, or Ctrl-C interrupted it. Vim's own
 --- :tabedit goes on after such an error too. Read from Neovim's state, not from the error. tabs:
 --- the tab pages there were before the call.
-local function opened_despite_error(tabs, buf)
+---
+--- It is the first tab page made since (Neovim numbers them upward): made before any handler ran, so
+--- one a handler opens comes after it. Which buffer it shows says nothing, since the handler may have
+--- put another file there before it failed; M.show puts the editor's back. Were that window not taken,
+--- the open would fail, the net would find a plug-in's window on the other file and have Eclipse go
+--- there, and coming back would run the handler again, for ever.
+local function opened_despite_error(tabs)
+  local first = math.huge
   for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
-    if not vim.list_contains(tabs, tab) then
-      local win = vim.api.nvim_tabpage_get_win(tab)
-      if not own[win] and vim.api.nvim_win_get_buf(win) == buf then
-        return win
-      end
+    if not vim.list_contains(tabs, tab) and not own[vim.api.nvim_tabpage_get_win(tab)] then
+      first = math.min(first, tab)
     end
   end
+  return first < math.huge and vim.api.nvim_tabpage_get_win(first) or nil
 end
 
 --- Shows a handler's error, as Neovim does for an autocommand's, without failing Eclipse's call.
@@ -350,7 +355,7 @@ function M.open(buf, folder)
   if ok then
     win = vim.api.nvim_tabpage_get_win(tab)
   else
-    win = opened_despite_error(tabs, buf)
+    win = opened_despite_error(tabs)
   end
   if win then
     own[win] = true

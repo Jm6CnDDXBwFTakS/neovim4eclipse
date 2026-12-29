@@ -188,7 +188,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - Opening a file no longer jumps back to the previous editor ("Tabpage was closed immediately") when a
   Neovim plug-in waits, even for a moment, as a window or tab page opens (`TabNew`, `WinNew`).
 - An error in a Neovim plug-in's handler for `BufNew`, `TabNew`, `WinNew` or `BufWinEnter` no longer keeps
-  an opened file from Neovim, with the keys going to the previous file; the error is shown.
+  an opened file from Neovim, with the keys going to the previous file; the error is shown. The same for a
+  handler that puts another file into the new window. When a handler closes every new tab page, so that Neovim cannot
+  show the file, keys typed in its editor no longer change the previous file.
 - Eclipse asks once about unsaved changes when a Neovim plug-in wipes a file's buffer (`:bwipeout!`).
   After *Cancel* the same question came again.
 - After *Restart Neovim*, or when a new Neovim takes the place of one that crashed, a command over many

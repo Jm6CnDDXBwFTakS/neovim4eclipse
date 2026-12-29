@@ -430,6 +430,8 @@ final class DocumentBuffers {
      * @throws LateAnswerException when a handler of a plug-in's, run by the show, waits in Neovim's own
      *                             loop: show again once its call is over. After
      *                             {@link #MOST_LATE_SHOWS} in a row an {@link IllegalStateException}
+     * @throws Exception           when it failed for another reason: Neovim is in the home window then
+     *                             ({@link #goHomeAfter})
      */
     void show(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
         lastShowFailed = true; // until it is done
@@ -442,15 +444,40 @@ final class DocumentBuffers {
             }
             if (window != null && window.lateShows > MOST_LATE_SHOWS) {
                 window.lateShows = 0; // the user's next visit to the editor tries again
-                throw new IllegalStateException("A Neovim plug-in held up the show of " + buffer.name + " "
-                        + MOST_LATE_SHOWS + " times; not tried again until the editor is activated", e);
+                IllegalStateException givenUp = new IllegalStateException("A Neovim plug-in held up the show of "
+                        + buffer.name + " " + MOST_LATE_SHOWS + " times; not tried again until the editor is activated", e);
+                goHomeAfter(givenUp);
+                throw givenUp;
             }
+            throw e;
+        } catch (Exception e) {
+            goHomeAfter(e);
             throw e;
         }
         lastShowFailed = false;
         if (window != null) {
             window.lateShows = 0;
             window.lateCall = null;
+        }
+    }
+
+    /**
+     * A show failed for good: Neovim goes to the home window, on the empty home buffer. It would otherwise stay
+     * in the file shown before, while the user looks at the new one, and an {@code x} would delete a character
+     * there, unseen. In the home buffer the keys change no file. The next show, when the user comes back to an editor,
+     * leaves it again. Example: a plug-in's {@code TabNew} handler runs {@code :tabclose}, so that no window of a
+     * new editor's stays.
+     */
+    private void goHomeAfter(Exception failure) {
+        if (connectionClosed(failure)) {
+            return;
+        }
+        attachHome();
+        attachedWin = homeWin;
+        try {
+            returnToAttached();
+        } catch (Exception e) {
+            failure.addSuppressed(e);
         }
     }
 
