@@ -447,6 +447,21 @@ class CommandBoxEndToEndTest extends EndToEndTestBase {
         expectText("alpha\nbeta\n");
     }
 
+    /** The editor's own file by name is {@code :e} without one, as in Vim: {@code !} reloads, else E37. */
+    @Test
+    void editOfTheEditorsOwnFileIsEditWithoutAName() {
+        for (String name : new String[] { "%", "test.txt", "./test.txt" }) {
+            type(widget, "dd");
+            expectText("beta\ngamma\n");
+            runCommandLine(widget, "e " + name);
+            expectShown("E37: No write since last change (add ! to override)");
+            expectText("beta\ngamma\n");
+            runCommandLine(widget, "e! " + name);
+            expectText("alpha\nbeta\ngamma\n");
+            assertFalse(editor.isDirty(), name);
+        }
+    }
+
     // ---- Eclipse's shortcuts on Neovim's line ----
 
     /**

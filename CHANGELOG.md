@@ -237,6 +237,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   same for a file that another kind of editor has open: it opened with that text after that editor was closed.
 - `:tabn $`, `:tabn +2`, `:tabn -` and the same in front (`:$tabn`) go to that editor tab. They did nothing.
   `:tabn #` and `:0tabn` say that they are refused.
+- `:e! %`, or `:e!` with the file's own name, reverts the editor as `:e!` does, and without the `!` it is refused
+  while there are changes (E37). Both did nothing, without a message.
 
 ### Security
 

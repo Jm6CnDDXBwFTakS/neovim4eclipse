@@ -44,6 +44,7 @@ import org.eclipse.ui.wizards.IWizardDescriptor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EnewEditors;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WrittenMessage;
 
 /**
@@ -366,18 +367,15 @@ public final class EclipseFileCommands {
      *       ({@link NewFiles}).</li>
      *   <li>{@code :e!}: reverts the editor to the saved file, discarding changes.</li>
      *   <li>{@code :e}: reloads the saved file, refused (as in Vim, E37) while there are changes.</li>
+     *   <li>The editor's own file by its name ({@code :e! %}, {@code :e notes.txt} in notes.txt) is
+     *       the same as no name, as in Vim.</li>
      * </ul>
      * A revert reaches Neovim like any other change Eclipse makes (see
      * {@code BufferSynchronizer.pushLocalChanges}).
      */
     static void edit(ITextEditor editor, String argument, boolean force) {
         if (argument.isEmpty()) {
-            IEditorPart part = EditorAttachManager.getInstance().workbenchPartOf(editor);
-            if (part.isDirty() && !force) {
-                HostCommands.showError(editor, "E37: No write since last change (add ! to override)");
-                return;
-            }
-            editor.doRevertToSaved();
+            reload(editor, force);
             return;
         }
         // Usually already a full path: Neovim expanded the name as its own :edit would (see EditPath).
@@ -387,6 +385,11 @@ public final class EclipseFileCommands {
         Path file = EditPath.resolve(argument, home, folder);
         if (file == null) {
             HostCommands.showError(editor, "Can't find file \"" + argument + "\"");
+            return;
+        }
+        Path own = EditorAttachManager.fileOf(editor.getEditorInput());
+        if (own != null && FilePaths.same(own, file)) {
+            reload(editor, force);
             return;
         }
         String shown = EditPath.shown(file, home, folder);
@@ -403,6 +406,16 @@ public final class EclipseFileCommands {
             return;
         }
         open(editor.getEditorSite().getPage(), file);
+    }
+
+    /** {@code :e} and {@code :e!} of the editor's own file: its saved text again, or E37 (see {@link #edit}). */
+    private static void reload(ITextEditor editor, boolean force) {
+        IEditorPart part = EditorAttachManager.getInstance().workbenchPartOf(editor);
+        if (part.isDirty() && !force) {
+            HostCommands.showError(editor, "E37: No write since last change (add ! to override)");
+            return;
+        }
+        editor.doRevertToSaved();
     }
 
     /** The wizard behind <i>File &gt; New &gt; Untitled Text File</i> (org.eclipse.ui.editors). */
