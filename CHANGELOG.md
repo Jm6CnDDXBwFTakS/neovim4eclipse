@@ -133,7 +133,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - Text that a Neovim plug-in marked as unsaved in a prompt window of its own is kept, in a hidden buffer, when Eclipse
   closes that window or the editor under it. So are a floating file list's changes (oil.nvim) when the editor closes.
 - A question a plug-in asks on Neovim's command line while you insert, or in an `InsertLeave` handler (`input()`, for a
-  password, say), gets your keys. The first of them, or all, went into the file.
+  password, say), gets your keys. The first of them, or all, went into the file. Typed text the plug-in puts aside
+  meanwhile and gives back only later, from a timer, no longer runs as commands, up to the next key you press.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
 - A macro that saves or closes (`ddZZ`, `dd:wq`, `dd:q`) no longer loses the change it made before. Eclipse

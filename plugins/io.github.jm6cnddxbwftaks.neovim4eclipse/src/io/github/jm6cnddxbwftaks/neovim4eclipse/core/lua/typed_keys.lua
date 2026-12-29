@@ -25,9 +25,14 @@
 -- Eclipse writes the document's lines to Neovim behind the text in any case (KeyInput), and `.` lacks the text then.
 --
 -- Known limit: a handler's own getchar() takes a key without vim.on_key hearing of it. So the key in front is there
--- twice: a handler that asks for one key takes one of them. If it takes just the two, the text is not looked at. Nor is
--- it if a plug-in puts the text aside (inputsave()) and brings it back only once Neovim has waited for a key outside a
--- question (inputrestore() in a timer): the text is taken to be over then (`at_rest`).
+-- twice: a handler that asks for one key takes one of them. If it takes just the two, the text is not looked at.
+--
+-- Text that comes too late. A plug-in may put the text aside (inputsave()) and bring it back only once Neovim has waited
+-- for a key outside a question (inputrestore() in vim.schedule or a timer). Which insert is open by then says nothing, so
+-- the rest is thrown away, in an insert too, up to the text's end or the user's next key (`late`). Known limits: behind that
+-- key the rest is not looked at. And if there was no rest (a handler's getchar() took the key behind the text), what a
+-- plug-in feeds before that key is thrown away. It ends there, since a plug-in that never calls inputrestore() would
+-- otherwise lose all it feeds from then on.
 local M = {}
 local on_key = vim.api.nvim_create_namespace('neovim4eclipse_typed_keys')
 
@@ -57,6 +62,8 @@ local MODIFIER = '^\128\252.'
 local inside = false
 --- Whether the text waits behind a plug-in's question, so that the keys read now are the answer (`hear`).
 local aside = false
+--- Whether Neovim has waited for a key since, though the text's end was not read: what still comes of it is too late.
+local late = false
 --- The answer's key before the one being read.
 local before = ''
 --- The buffer the text belongs to.
@@ -98,8 +105,15 @@ end
 --- the answer, since Neovim is not in the question's line meanwhile.)
 local function hear(key, typed)
   if key == BEGIN then
-    inside = true
+    inside, late = true, false
     return ''
+  end
+  if late then
+    if typed == '' and key ~= END then
+      return ''
+    end
+    inside, late = false, false
+    return nil
   end
   aside = aside and is_typing('c')
   if inside and typed ~= '' then
@@ -132,7 +146,7 @@ local function feed(keys, modes, buf)
   if not is_typing(modes) or (buf ~= 0 and buf ~= current) then
     return false
   end
-  home = current
+  home, late = current, false
   vim.on_key(hear, on_key) -- only while text is on its way: it costs time at every key
   vim.api.nvim_feedkeys(BEGIN .. BEGIN, 'n', false)
   vim.api.nvim_feedkeys(keys, 'n', true) -- raw: `<` is a `<`, Neovim's special byte 0x80 is escaped
@@ -157,7 +171,11 @@ function M.at_rest()
   if asking() then
     return -- the next SafeState outside the question comes here again
   end
-  inside, aside, before = false, false, ''
+  aside, before = false, ''
+  if inside then
+    late = true -- its end was not read: a plug-in may still hold the rest (inputsave())
+    return
+  end
   vim.on_key(nil, on_key)
 end
 

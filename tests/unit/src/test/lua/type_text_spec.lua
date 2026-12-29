@@ -343,6 +343,34 @@ t.test('text a plug-in puts aside for a question is still looked at after it', f
   end
 end)
 
+-- The same question, but the text comes back only after Neovim has waited for a key outside it.
+t.test('text a plug-in gives back too late is thrown away, up to the next key', function()
+  for name, over in pairs({ ['the insert is over'] = 'vim.cmd.stopinsert()', ['the insert goes on'] = '' }) do
+    local child = in_an_insert(false)
+    child.lua(([[
+      vim.api.nvim_buf_set_lines(0, 1, -1, false, { 'two' })
+      vim.api.nvim_create_autocmd('InsertCharPre', { once = true, callback = function() -- at the text's `a`
+        local char = vim.v.char
+        vim.fn.inputsave()
+        vim.g.got = vim.fn.input('')
+        vim.v.char = char -- the answer's Enter changed it
+        %s
+        vim.defer_fn(function() vim.fn.inputrestore() vim.g.back = 1 end, 20)
+      end })
+      vim.schedule(function() (function(...) %s end)(%s, 0) end)
+    ]]):format(over, t.script('TYPE_TEXT'), vim.inspect('a' .. COMMAND)))
+    t.wait_for('the question', function() return child.mode() == 'c' end)
+    child.type('yes<CR>')
+    t.wait_for('the late inputrestore()', function() return child.lua('return vim.g.back') == 1 end)
+    child.settle()
+    local lines = child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)')
+    t.eq({ 'yes', 0, { 'akeep', 'two' } }, { child.lua('return vim.g.got'), child.lua('return vim.g.ran'), lines }, name)
+    child.type(over == '' and 'Q<Esc>' or 'iQ<Esc>')
+    t.ok(child.lua('return vim.api.nvim_buf_get_lines(0, 0, 1, false)')[1]:find('Q', 1, true), name .. ': the next key counts')
+    child.stop()
+  end
+end)
+
 -- The mouse on inputlist(): each event with its row from the top; -1 is the prompt, the last row.
 local CLICK = { { 'left', 'press', 1 }, { 'left', 'release', 1 } }
 local DRAG = { { 'left', 'press', -1 }, { 'left', 'drag', 1 }, { 'left', 'release', 1 } }
