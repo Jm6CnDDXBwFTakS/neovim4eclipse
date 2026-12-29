@@ -557,6 +557,22 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         assertEquals(text, document.get());
     }
 
+    /** The same for an insert Neovim types that a plug-in ends: Return, meant for the word, commits nothing. */
+    @Test
+    void replaceModeEndedByAPluginTakesItsCompositionAlong() {
+        cursorTo("beta", 2);
+        input.type("R");
+        await("Replace mode", () -> session.getMode().startsWith("R"));
+        input.japanese();
+        compose("ka", "か");
+        countKeysSent();
+        SessionProbe.lua(session, "vim.cmd.stopinsert()");
+        await("Normal mode", () -> "n".equals(session.getMode()));
+        await("the composition over", () -> !composing() && composition().isEmpty());
+        assertEquals(0L, keysSent(), "nothing of the composition was sent");
+        assertEquals(text, document.get());
+    }
+
     /**
      * An insert ends while something is composed in it, by Neovim or by a key of yours bound to Neovim's
      * {@code Esc} (the input method takes {@code Esc} itself, but not every chord): Neovim gets

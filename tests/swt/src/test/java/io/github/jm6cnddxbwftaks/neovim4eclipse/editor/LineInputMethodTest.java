@@ -478,17 +478,50 @@ class LineInputMethodTest {
     @Test
     void aCompositionGoesWithItsLineOrFloat() {
         LineComposition.Place text = LineComposition.Place.TEXT;
-        for (LineComposition.Place place : List.of(LineComposition.Place.of(true, -1), LineComposition.Place.of(false, 1001))) {
+        for (LineComposition.Place place : List.of(LineComposition.Place.of(true, -1, false), LineComposition.Place.of(false, 1001, false),
+                LineComposition.Place.of(false, -1, true))) { // the last: Replace mode, ended by a plug-in
             line.follow(true, place);
             line.composed("か", 0);
             line.follow(true, place);
             assertTrue(line.boxForTests().getVisible(), "reported again: it goes on, at " + place);
             line.follow(true, text);
             assertFalse(line.boxForTests().getVisible(), "gone with " + place);
+            line.composed("か", 1); // an input method that commits what it is told to drop
         }
         line.composed("か", 0);
-        line.follow(true, LineComposition.Place.of(true, -1));
+        line.follow(true, LineComposition.Place.of(true, -1, false));
         assertTrue(line.boxForTests().getVisible(), "composed before the line was reported: it is for the line");
+        assertEquals(List.of(), pasted);
+    }
+
+    /**
+     * An insert Eclipse types is over while a word is composed in it, and the input method commits that word:
+     * neither the commit nor the key presses that repeat it go anywhere. The next key does.
+     */
+    @Test
+    @DisabledOnOs(OS.MAC)
+    void aLateCommitOfAnInsertThatIsOverIsDropped() throws Exception {
+        widgetComposesAt3();
+        line.beforeHandOver();
+        swtComposes("か", 3, 1);
+        assertEquals(SWT.None, replacing("か", 3, 3).type);
+        key('か');
+        key('x');
+        assertEquals(List.of('x'), keysSeen);
+    }
+
+    /** The same when Normal mode was reported before the commit came. */
+    @Test
+    @DisabledOnOs(OS.MAC)
+    void aLateCommitInNormalModeIsNotSent() throws Exception {
+        widgetComposesAt3();
+        line.lineOpen(true);
+        swtComposes("か", 3, 1);
+        assertEquals(SWT.None, replacing("か", 3, 3).type);
+        key('か');
+        key('x');
+        assertEquals(List.of('x'), keysSeen);
+        assertEquals("the document", widget.getText().replace("x", ""));
         assertEquals(List.of(), pasted);
     }
 
@@ -781,10 +814,10 @@ class LineInputMethodTest {
     @Test
     @EnabledOnOs(OS.MAC)
     void onMacAFloatThatIsGoneEndsSwtsCompositionToo() throws Exception {
-        line.follow(true, LineComposition.Place.of(false, 5));
+        line.follow(true, LineComposition.Place.of(false, 5, false));
         cocoa("setMarkedText:selectedRange:", "今日", 2);
         assertEquals(1, cocoa("hasMarkedText"), "SWT composes, as with an input method");
-        line.follow(true, LineComposition.Place.of(false, -1));
+        line.follow(true, LineComposition.Place.of(false, -1, false));
         assertEquals(0, cocoa("hasMarkedText"), "ended with the float, the filters still on");
         line.lineOpen(false);
         assertSwtsCompositionIsOverAndTheNextKeyDeletesNothing();
@@ -858,12 +891,12 @@ class LineInputMethodTest {
         line.lineOpen(true);
         assertNull(cocoaText(4, 8), "Normal mode: nothing selected");
         widget.setSelection(4, 12);
-        line.follow(true, LineComposition.Place.of(true, -1));
+        line.follow(true, LineComposition.Place.of(true, -1, false));
         assertNull(cocoaText(4, 8), "the : line");
         assertEquals(0, asks(SWT.COMPOSITION_OFFSET, widget.getLocationAtOffset(6)).index);
-        line.follow(true, LineComposition.Place.of(false, 5));
+        line.follow(true, LineComposition.Place.of(false, 5, false));
         assertNull(cocoaText(4, 8), "a float");
-        line.follow(true, LineComposition.Place.of(false, -1));
+        line.follow(true, LineComposition.Place.of(false, -1, false));
         assertEquals("document", cocoaText(4, 8), "the text again");
         widget.setText("one two\nsix ten");
         widget.setBlockSelection(true);

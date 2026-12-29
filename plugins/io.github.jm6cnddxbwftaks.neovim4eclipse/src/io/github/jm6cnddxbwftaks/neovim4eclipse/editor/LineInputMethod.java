@@ -77,9 +77,11 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * for the document, since the filter takes every {@code COMPOSITION_CHANGED} wherever it stands.
  *
  * <h2>Ending a composition</h2>
- * The line or the float it is composed for closing, a click or the focus leaving end it, and nothing is
- * sent. On Linux the input
- * method ends it itself (one set to commit then sends its text first). On Windows SWT ends it when the focus leaves, by committing it
+ * The line or the float it is composed for closing, the insert it is composed in ending, a click or the focus
+ * leaving end it, and nothing is sent. On Linux the input
+ * method ends it itself. One that commits its text then (Korean ones do, others can be set so) sends it at a
+ * click or as the focus leaves; for a line, a float or an insert that is gone it is dropped, however late it comes
+ * ({@link LineComposition#abandon}). On Windows SWT ends it when the focus leaves, by committing it
  * ({@code CPS_COMPLETE} in SWT 3.128's Win32 {@code IME.WM_KILLFOCUS}, before the widget's
  * {@code FocusOut}), and that commit is dropped ({@link LineComposition#commitIsAnEnd}); but SWT
  * does not end it for a click in the text: SWT asks {@code COMPOSITION_OFFSET} where the click is, the answer
@@ -234,6 +236,7 @@ final class LineInputMethod {
     private void toTheWidget(Event e) {
         CompositionLeftover leftover = CompositionLeftover.of(widget);
         if (leftover != null) {
+            dropLateCommit(e);
             leftover.onIme(e); // here: a filter added during an event may miss it
         }
         if (e.type != SWT.None && e.detail == SWT.COMPOSITION_CHANGED) {
@@ -243,14 +246,32 @@ final class LineInputMethod {
     }
 
     /**
+     * The commit of a word whose insert is over, if {@code e} is that ({@link LineComposition#abandon}): the key
+     * presses that repeat it are dropped, as after a commit of Neovim's. The event itself does not reach the
+     * widget in any case ({@link CompositionLeftover}).
+     */
+    private void dropLateCommit(Event e) {
+        IME ime = widget.getIME();
+        if (e.detail == SWT.COMPOSITION_CHANGED && ime != null && composition.isLateCommit(ime.getText(), ime.getCommitCount())) {
+            composition.changed(ime.getText(), ime.getCommitCount());
+            if (keyFiltered == null) {
+                keyFiltered = widget.getDisplay();
+                keyFiltered.addFilter(SWT.KeyDown, keyFilter);
+            }
+        }
+    }
+
+    /**
      * Where the keys go now, at every report of Neovim's that may have changed it: whether a composition
-     * is Neovim's ({@link #lineOpen}), and where Neovim's cursor is. One that was composed for a line or
-     * a float that is gone ends, unsent ({@link LineComposition.Place#goneAt}); the filters may stay on
+     * is Neovim's ({@link #lineOpen}), and where Neovim's cursor is. One that was composed for a line,
+     * a float or an insert that is gone ends, unsent ({@link LineComposition.Place#goneAt}); the filters may stay on
      * then, since Normal mode is Neovim's too.
      */
     void follow(boolean neovims, LineComposition.Place now) {
-        if (place.goneAt(now)) {
+        if (place.goneAt(now) && composing()) {
+            String word = composition.composing();
             endComposition();
+            composition.abandon(word);
         }
         place = now;
         lineOpen(neovims);
@@ -269,6 +290,7 @@ final class LineInputMethod {
             return;
         }
         switching = true; // the cancel's own event comes at once on Windows and macOS
+        composition.abandon(widget.getIME().getText());
         try {
             inText.takeOut();
             CompositionLeftover.keepFrom(widget);
@@ -304,6 +326,9 @@ final class LineInputMethod {
             }
             CompositionLeftover leftover = CompositionLeftover.of(widget);
             boolean widgets = leftover == null && CompositionLeftover.placeHeld(widget) && !widget.getIME().getText().isEmpty();
+            if (widgets && inText.present()) {
+                composition.abandon(widget.getIME().getText());
+            }
             // At once, not when the input method has ended it: on Linux it answers later, and Neovim
             // would get the half-composed text meanwhile.
             inText.takeOut();
@@ -364,7 +389,7 @@ final class LineInputMethod {
      * offsets, and would throw.
      */
     private boolean askedAboutTheSelection() {
-        if (!PlatformUtil.isMac() || !place.equals(LineComposition.Place.TEXT)
+        if (!PlatformUtil.isMac() || !place.inText()
                 || composing() || CompositionLeftover.placeHeld(widget)) {
             return false;
         }

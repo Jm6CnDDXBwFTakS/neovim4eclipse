@@ -72,28 +72,39 @@ public final class LineComposition {
      *
      * @param line        on the command line
      * @param floatWindow the ID of the float it is in, -1 for none (always -1 on the line)
+     * @param insert      in Insert or Replace mode there, so that a commit is text (never on the line)
      */
-    public record Place(boolean line, int floatWindow) {
+    public record Place(boolean line, int floatWindow, boolean insert) {
 
-        /** In the text itself. */
-        public static final Place TEXT = new Place(false, -1);
+        /** In the text itself, in Normal mode. */
+        public static final Place TEXT = new Place(false, -1, false);
 
         /** The command line if one is open (it takes the keys of a float it was opened from), else the float, else the text. */
-        public static Place of(boolean lineOpen, int focusedFloat) {
-            return lineOpen ? new Place(true, -1) : new Place(false, focusedFloat);
+        public static Place of(boolean lineOpen, int focusedFloat, boolean typing) {
+            return lineOpen ? new Place(true, -1, false) : new Place(false, focusedFloat, typing);
+        }
+
+        /** Whether it is in the text itself, in any mode. */
+        public boolean inText() {
+            return !line && floatWindow == -1;
         }
 
         /**
          * Whether a composition for this place ends, unsent, now that Neovim's cursor is at {@code now}:
-         * when this line or float is gone. What was composed for it would otherwise be a command in
-         * Normal mode, since a commit goes out as keys there. Example: {@code :abc}, か composed, and
-         * {@code Ctrl-C} closes the line: か goes with it.
+         * when this line or float is gone, or this insert is over. What was composed for it would otherwise be
+         * a command in Normal mode, since a commit goes out as keys there. Example: {@code :abc}, か composed, and
+         * {@code Ctrl-C} closes the line: か goes with it. And {@code R}, か composed, and a plug-in ends the
+         * insert ({@code stopinsert} in a timer): Return must not commit か any more.
          *
-         * <p>Not when a line or a float opens: the first keys after {@code :} are often composed before
+         * <p>Not when a line, a float or an insert opens: the first keys after {@code :} are often composed before
          * Neovim has reported its line, and they are meant for it.
          */
         public boolean goneAt(Place now) {
-            return !equals(TEXT) && !now.line && !equals(now);
+            if (now.line) {
+                return false;
+            }
+            boolean moved = line || floatWindow != now.floatWindow;
+            return !inText() && moved || insert && !now.insert;
         }
     }
 
@@ -128,20 +139,49 @@ public final class LineComposition {
     private String composing = "";
     /** Committed text whose key presses have not all come yet; they are dropped as they do. */
     private String unechoed = "";
+    /** What was composed for a place that is gone, while the input method may still commit it ({@link #abandon}). */
+    private String abandoned = "";
 
     /**
      * A change of the composition: the input method's {@code text}, of which the first
      * {@code committed} characters are committed now (0 while still composing).
      *
-     * @return the text to send to Neovim now, {@code ""} for none
+     * @return the text to send to Neovim now, {@code ""} for none: nothing committed, or only
+     *         {@link #isLateCommit late}
      */
     public String changed(String text, int committed) {
         String all = text == null ? "" : text;
+        boolean late = isLateCommit(all, committed);
         int count = Math.max(0, Math.min(committed, all.length()));
         String sent = all.substring(0, count);
         composing = all.substring(count);
         unechoed = sent; // a new commit replaces the echo still expected of an earlier one
-        return sent;
+        if (!all.isEmpty()) {
+            abandoned = ""; // it came, or the user composes something new
+        }
+        return late ? "" : sent;
+    }
+
+    /**
+     * The line, float or insert that {@code word} is composed for is gone, and the input method has been told to
+     * drop it. Some commit it instead, as Korean ones do, so that nothing typed is lost. On Linux that
+     * comes later, since the input method runs in a process of its own: the word would go to whatever has the
+     * keys by then, and in Normal mode it is commands. Example: {@code dd} composed in an insert (an input
+     * method for Latin letters), and a plug-in ends the insert: {@code dd} deleted a line.
+     *
+     * <p>Not for a click or the focus leaving: an input method set to commit then does what its user chose.
+     */
+    public void abandon(String word) {
+        abandoned = word == null ? "" : word;
+    }
+
+    /**
+     * Whether a change is only the late commit of the {@link #abandon abandoned} word: that whole word, at once,
+     * with nothing composed since. The user's own commit always has a composing step before it, but for a
+     * plain letter: that one is taken for it once, if just this letter had been composed.
+     */
+    public boolean isLateCommit(String text, int committed) {
+        return !abandoned.isEmpty() && abandoned.equals(text) && committed >= text.length();
     }
 
     /**

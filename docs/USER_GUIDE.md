@@ -514,7 +514,7 @@ there, and the text you commit is typed into Neovim's line (Enter while composin
 method's, not the command's; the next Enter runs the line). The line closing, a
 click, or leaving Eclipse while composing ends the composition, and nothing of it reaches the line
 (on Linux, an input method that commits its text when it is interrupted, as Korean ones often do,
-still types it). On macOS the press-and-hold accent menu does not open on the line; dead keys work (`Option+E`, then `E`,
+still types it at a click or as you leave Eclipse). On macOS the press-and-hold accent menu does not open on the line; dead keys work (`Option+E`, then `E`,
 makes `é`).
 
 In the text, outside an insert, the same holds: in Normal mode what you compose is shown at the

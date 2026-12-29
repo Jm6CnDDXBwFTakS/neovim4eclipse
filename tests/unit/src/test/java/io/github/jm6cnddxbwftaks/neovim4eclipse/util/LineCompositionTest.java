@@ -33,11 +33,11 @@ class LineCompositionTest {
     @Test
     void aCompositionEndsWhenTheLineOrFloatItIsForIsGone() {
         LineComposition.Place text = LineComposition.Place.TEXT;
-        LineComposition.Place line = LineComposition.Place.of(true, -1);
-        LineComposition.Place prompt = LineComposition.Place.of(false, 1001);
-        LineComposition.Place other = LineComposition.Place.of(false, 1002);
-        assertEquals(text, LineComposition.Place.of(false, -1));
-        assertEquals(line, LineComposition.Place.of(true, 1001), "a line opened from a float's prompt takes the keys");
+        LineComposition.Place line = LineComposition.Place.of(true, -1, false);
+        LineComposition.Place prompt = LineComposition.Place.of(false, 1001, false);
+        LineComposition.Place other = LineComposition.Place.of(false, 1002, false);
+        assertEquals(text, LineComposition.Place.of(false, -1, false));
+        assertEquals(line, LineComposition.Place.of(true, 1001, false), "a line opened from a float's prompt takes the keys");
         assertTrue(line.goneAt(text), "the line closed");
         assertTrue(line.goneAt(prompt), "the line closed, back to the float it was opened from");
         assertTrue(prompt.goneAt(text), "the float closed");
@@ -47,6 +47,12 @@ class LineCompositionTest {
         assertFalse(text.goneAt(line), "composed before Neovim reported the line");
         assertFalse(prompt.goneAt(line), "a : typed in the float");
         assertFalse(text.goneAt(prompt), "composed before Neovim reported the float");
+        LineComposition.Place insert = LineComposition.Place.of(false, -1, true);
+        assertTrue(insert.goneAt(text), "a plug-in ended the insert");
+        assertTrue(LineComposition.Place.of(false, 1001, true).goneAt(prompt), "in a float too");
+        assertFalse(insert.goneAt(insert));
+        assertFalse(text.goneAt(insert), "composed before Neovim reported the insert");
+        assertFalse(insert.goneAt(line), "a plug-in's question, or the expression of Ctrl-R =");
     }
 
     /** Only a commit Windows makes as the focus leaves is an end; a commit with the focus here is sent everywhere. */
@@ -133,5 +139,31 @@ class LineCompositionTest {
         assertTrue(line.dropKey('i'), "the echo");
         assertFalse(line.expectsEcho());
         assertFalse(line.dropKey('i'), "the next i is typed");
+    }
+
+    /** An input method commits the word whose insert is over: neither it nor its key presses are sent, once. */
+    @Test
+    void aLateCommitOfAnAbandonedWordIsNotSent() {
+        LineComposition composition = new LineComposition();
+        composition.changed("dd", 0);
+        composition.end();
+        composition.abandon("dd");
+        assertEquals("", composition.changed("", 0), "the input method cleared it");
+        assertEquals("", composition.changed("dd", 2));
+        assertTrue(composition.dropKey('d'));
+        assertTrue(composition.dropKey('d'));
+        assertEquals("dd", composition.changed("dd", 2), "once only");
+    }
+
+    /** What the user composes next is theirs, the same word too. */
+    @Test
+    void afterAnotherCompositionTheSameWordIsSent() {
+        LineComposition composition = new LineComposition();
+        composition.abandon("か");
+        assertEquals("", composition.changed("k", 0));
+        assertEquals("か", composition.changed("か", 1));
+        composition.abandon("か");
+        assertEquals("き", composition.changed("き", 1), "another commit is not the word");
+        assertEquals("か", composition.changed("か", 1));
     }
 }

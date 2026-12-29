@@ -64,6 +64,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - When Neovim ends an insert, or gets a `Ctrl` key in one (`Ctrl-O`, `Ctrl-W`), while an input method
   composes in it, `.` and `u` no longer know the text that was only being composed: `u` brought it back
   as text. The composition ends there; `Ctrl-W` deletes the word before it.
+- A word still being composed when a Neovim plug-in ends the insert, or when the `:` line or float it was for closes, no
+  longer runs as commands in Normal mode: on Linux, where some input methods (Korean ones, say) commit it a moment
+  later, and in Replace mode with every input method, at the `Enter` meant for the word.
 - Changing between Neovim mode and Eclipse mode while an input method is composing no longer damages the
   file. On Linux, after Eclipse mode was chosen the next key replaced the file's first characters, also
   when another editor was activated in between, and detaching Neovim deleted the first one. The other
@@ -192,12 +195,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   an opened file from Neovim, with the keys going to the previous file; the error is shown. The same for a
   handler that puts another file into the new window. When a handler closes every new tab page, so that Neovim cannot
   show the file, keys typed in its editor no longer change the previous file.
+- `:saveas!` that Eclipse refuses no longer takes a file out of Neovim's lists. A file added with `:badd`, or one of the
+  quickfix list's, was gone after it (`:cfirst`: "E92: Buffer 2 not found").
 - Eclipse asks once about unsaved changes when a Neovim plug-in wipes a file's buffer (`:bwipeout!`).
   After *Cancel* the same question came again.
 - After *Restart Neovim*, or when a new Neovim takes the place of one that crashed, a command over many
   files (`:cfdo %s/old/new/ | update`) changes the text of the open editors you have not been to since,
-- `:saveas!` that Eclipse refuses no longer takes a file out of Neovim's lists. A file added with `:badd`, or one of the
-  quickfix list's, was gone after it (`:cfirst`: "E92: Buffer 2 not found").
   too. It changed their files on disk instead, without the editor's unsaved changes, and the editor did
   not show it.
 - A file changed by `:cfdo` that no editor shows no longer loses its change without a word. Until `:wa`
@@ -259,6 +262,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   file at that name, so it gave no E13. If the link's target does not exist, the write needs `!` too, and
   the message names the place, as for a symbolic link. A cloned project can bring such links along in its
   `.project` file.
+- `:w new.txt`, `:saveas` and the first `:w` of a new file look once more, right before they write, at where the name
+  leads. While they waited for a build or a `git pull`, a file or a link could appear at the name, and the text went
+  over that file, or through the link over one outside the project, without `!`.
 
 ## [0.4.2] - 2026-12-23
 
@@ -267,9 +273,6 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - The *Get Neovim...* button (on the preference page and in the "Neovim not started" notice) no
   longer names a version, like the menu entry: the dialog it opens still says which Neovim it
   installs.
-- `:w new.txt`, `:saveas` and the first `:w` of a new file look once more, right before they write, at where the name
-  leads. While they waited for a build or a `git pull`, a file or a link could appear at the name, and the text went
-  over that file, or through the link over one outside the project, without `!`.
 - The *Get Neovim* dialog says in full sentences what *Download* and *Install from File...* will do,
   and that github.com redirects the download to `release-assets.githubusercontent.com`. Its link to
   the archive reads "Get ... in your browser", since there the browser downloads, not Eclipse.
