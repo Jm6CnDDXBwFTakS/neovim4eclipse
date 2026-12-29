@@ -32,6 +32,7 @@ import org.eclipse.core.runtime.IPath;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.StructuredSelection;
 import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IPageLayout;
 import org.eclipse.ui.IPersistableElement;
 import org.eclipse.ui.IStorageEditorInput;
@@ -740,6 +741,9 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
                 runCommandLine(widgetOf(untitled), write);
                 waitUntil("the file", TIMEOUT_MS, () -> name.equals(untitled.getTitle()), () -> ": " + write + errmsg());
                 assertEquals("a b", name.equals("in.txt") ? fileText(name) : Files.readString(outside.resolve(name)));
+                assertEquals(0L, ((Number) SessionProbe.lua(session, "return #vim.tbl_filter(function(b) return "
+                        + "vim.api.nvim_buf_get_name(b):find('Untitled') ~= nil end, vim.api.nvim_list_bufs())")).longValue(),
+                        "a buffer left behind by " + write);
                 page().closeEditor(untitled, false);
             }
         } finally {
@@ -904,6 +908,59 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         } finally {
             leave(dir);
         }
+    }
+
+    /**
+     * A {@code git pull} puts a link at the new file's name while the write waits for the workspace: the file
+     * the link leads to is not touched, with {@code !} too, since the user gave it for the place there was.
+     */
+    @Test
+    void aLinkMadeWhileAWriteWaitsIsNotWrittenThrough(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path precious = Files.writeString(dir.resolve("x.txt"), "precious\n");
+        try {
+            int number = 0;
+            for (String command : List.of("w ", "w! ", "2,3w ", "2,3w! ", "sav ", "sav! ")) {
+                String name = "new" + number++ + ".txt";
+                SessionProbe.lua(session, "vim.v.errmsg = ''");
+                runDuringABuild(widget, command + name, () -> project.getFile(name)
+                        .createLink(IPath.fromOSString(precious.toString()), IResource.NONE, null));
+                waitUntil("the refusal of :" + command + name, TIMEOUT_MS, () -> errmsg().contains("E212")
+                        && errmsg().contains(precious.toString()), () -> ": " + errmsg());
+                assertEquals("precious\n", Files.readString(precious), command);
+                assertEquals("test.txt", editor.getTitle(), command);
+            }
+        } finally {
+            leave(dir);
+        }
+    }
+
+    /** A file made at the name while the write waits needs {@code !} as any other: it is not written over. */
+    @Test
+    void aFileMadeWhileAWriteWaitsNeedsBang() throws Exception {
+        Path folder = project.getLocation().toPath();
+        int number = 0;
+        for (String command : List.of("w ", "2,3w ", "sav ")) {
+            String name = "made" + number++ + ".txt";
+            SessionProbe.lua(session, "vim.v.errmsg = ''");
+            runDuringABuild(widget, command + name, () -> Files.writeString(folder.resolve(name), "precious\n"));
+            waitUntil("the refusal of :" + command + name, TIMEOUT_MS, () -> errmsg().contains(NewFiles.FILE_EXISTS),
+                    () -> ": " + errmsg());
+            assertEquals("precious\n", Files.readString(folder.resolve(name)), command);
+            assertEquals("test.txt", editor.getTitle(), command);
+        }
+    }
+
+    /** The other editor's text typed while a {@code :w!} over its file waits is not lost. */
+    @Test
+    void aChangeMadeWhileAWriteWaitsRefusesIt() throws Exception {
+        ITextEditor other = openInTheBackground(createFile("other.txt", "other\n")); // with a buffer, Neovim refuses itself
+        SessionProbe.lua(session, "vim.v.errmsg = ''");
+        Display display = widget.getDisplay();
+        runDuringABuild(widget, "w! other.txt", () -> display.syncExec(() -> documentOf(other).set("typed\n")));
+        waitUntil("the refusal", TIMEOUT_MS, () -> errmsg().contains("unsaved changes"), () -> ": " + errmsg());
+        assertEquals("other\n", fileText("other.txt"));
+        assertEquals("typed\n", documentOf(other).get());
     }
 
     /**

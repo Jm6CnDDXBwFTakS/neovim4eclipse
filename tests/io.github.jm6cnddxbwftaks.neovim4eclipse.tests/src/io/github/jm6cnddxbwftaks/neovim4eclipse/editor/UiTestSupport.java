@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.Status;
@@ -580,12 +581,38 @@ final class UiTestSupport {
      * {@code holding} until {@code release}.
      */
     static Job holdTheWorkspace(CountDownLatch holding, CountDownLatch release) {
+        return holdTheWorkspace(holding, release, () -> { });
+    }
+
+    /**
+     * Whether the plug-in waits for the workspace now, in {@code WorkspaceRefresh}: one of its threads is inside
+     * {@code IJobManager.beginRule}. Read from the threads, since Eclipse tells nobody who waits for a rule.
+     */
+    static boolean waitsForTheWorkspace() {
+        return Thread.getAllStackTraces().values().stream().anyMatch(frames ->
+                Stream.of(frames).anyMatch(frame -> frame.getMethodName().equals("beginRule"))
+                        && Stream.of(frames).anyMatch(frame -> frame.getClassName().startsWith(WorkspaceRefresh.class.getName())));
+    }
+
+    /** What a job does to files, as a {@code git pull} does. */
+    @FunctionalInterface
+    interface FileChange {
+        void make() throws Exception;
+    }
+
+    /** The same, and {@code last} is done in the job before it ends; a failure of it is the job's. */
+    static Job holdTheWorkspace(CountDownLatch holding, CountDownLatch release, FileChange last) {
         Job build = Job.create("test: hold the workspace as a build does", monitor -> {
             holding.countDown();
             try {
                 release.await(EndToEndTestBase.TIMEOUT_MS, TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+            }
+            try {
+                last.make();
+            } catch (Exception e) {
+                return Status.error("the change at the end of the job", e);
             }
             return Status.OK_STATUS;
         });

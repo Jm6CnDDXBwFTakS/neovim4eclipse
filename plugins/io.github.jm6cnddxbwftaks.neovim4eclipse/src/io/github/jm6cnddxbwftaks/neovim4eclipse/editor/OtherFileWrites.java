@@ -196,8 +196,8 @@ final class OtherFileWrites {
         if (openBufferOf(place) != null) {
             return DocumentWrite.Result.failed(loadedElsewhere(name));
         }
-        boolean created;
-        IEditorInput input;
+        final boolean created;
+        final IEditorInput input;
         try {
             if (!NewFiles.parentExists(place.onDisk(), place.inFolder())) {
                 if (!createFolders) {
@@ -206,26 +206,34 @@ final class OtherFileWrites {
                 NewFiles.createParent(place.onDisk(), place.inFolder());
             }
             created = !place.exists();
-            WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
-            if (created && !throughLink && place.exists()) {
-                return DocumentWrite.Result.failed(NewFiles.FILE_EXISTS); // made while this waited
-            }
-            if (openBufferOf(place) != null) {
-                return DocumentWrite.Result.failed(loadedElsewhere(name)); // opened while this waited
-            }
             input = workspaceFile != null ? new FileEditorInput(workspaceFile)
                     : new FileStoreEditorInput(EFS.getLocalFileSystem().getStore(target.toUri()));
-            provider.aboutToChange(input);
-            try {
-                provider.saveDocument(new NullProgressMonitor(), input, document, true);
-            } catch (Exception e) {
-                releaseBufferOfAFailedSave(target, workspaceFile);
-                throw e;
-            } finally {
-                provider.changed(input);
-            }
-            if (workspaceFile != null) {
-                workspaceFile.refreshLocal(IResource.DEPTH_ZERO, null);
+            String end = place.end();
+            // Held, so that what is decided here is still so when the file is written.
+            String changed = WorkspaceRefresh.holdOnUi(workspaceFile, () -> {
+                String since = whyNotAfterTheWait(place, end, name, created, throughLink);
+                if (since != null) {
+                    return since;
+                }
+                if (openBufferOf(place) != null) {
+                    return loadedElsewhere(name); // opened while this waited
+                }
+                provider.aboutToChange(input);
+                try {
+                    provider.saveDocument(new NullProgressMonitor(), input, document, true);
+                } catch (Exception e) {
+                    releaseBufferOfAFailedSave(target, workspaceFile);
+                    throw e;
+                } finally {
+                    provider.changed(input);
+                }
+                if (workspaceFile != null) {
+                    workspaceFile.refreshLocal(IResource.DEPTH_ZERO, null);
+                }
+                return null;
+            });
+            if (changed != null) {
+                return DocumentWrite.Result.failed(changed);
             }
         } catch (Exception e) {
             LOG.log(Level.FINE, "Saving " + editor.getTitle() + " as " + target + " failed", e);
@@ -277,14 +285,9 @@ final class OtherFileWrites {
         // A device or a pipe named by its own path goes straight to disk, although a project links to it:
         // the workspace would first read the old text for its Local History, and that read may never end.
         IFile workspaceFile = EditPath.whyNotOpened(place.onDisk(), name) == null ? place.workspaceFile() : null;
-        ITextFileBuffer open = openBufferOf(place);
-        if (open != null && place.isElsewhere()) {
-            // Neovim gives this error itself, but for a file it knows by the name written: not for one
-            // behind an Eclipse link, whose buffer has the file's real name.
-            return DocumentWrite.Result.failed(loadedElsewhere(name));
-        }
-        if (open != null && open.isDirty()) {
-            return DocumentWrite.Result.failed("\"" + name + "\" has unsaved changes in an Eclipse editor; save or close it first");
+        String inAnEditor = whyNotOverAnOpenFile(place, name);
+        if (inAnEditor != null) {
+            return DocumentWrite.Result.failed(inAnEditor);
         }
         // Before anything is created: a copy that would lose a character is not written at all, as
         // Eclipse's own save refuses it. After it, :wq! would close the editor that has the text.
@@ -303,22 +306,34 @@ final class OtherFileWrites {
                 }
                 NewFiles.createParent(place.onDisk(), place.inFolder());
             }
-            WorkspaceRefresh.onUi(workspaceFile); // it and its folder may have been made outside Eclipse
-            if (created && !throughLink && place.exists()) {
-                return DocumentWrite.Result.failed(NewFiles.FILE_EXISTS); // made while this waited
-            }
             byte[] bytes = encoded.bytes();
-            if (workspaceFile != null) {
-                writeWorkspaceFile(workspaceFile, bytes, charset, append);
-            } else {
+            String end = place.end();
+            // Held, so that what is decided here is still so when the file is written.
+            String changed = WorkspaceRefresh.holdOnUi(workspaceFile, () -> {
+                String since = whyNotAfterTheWait(place, end, name, created, throughLink);
+                if (since == null) {
+                    since = whyNotOverAnOpenFile(place, name); // opened, or typed in, while this waited
+                }
+                if (since != null) {
+                    return since;
+                }
+                if (workspaceFile != null) {
+                    writeWorkspaceFile(workspaceFile, bytes, charset, append);
+                    return null;
+                }
                 if (append) {
                     Files.write(target, bytes, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                 } else {
                     Files.write(target, bytes);
                 }
+                ITextFileBuffer open = openBufferOf(place);
                 if (open != null) {
                     open.revert(null); // no workspace to tell the editor; it would ask "File Changed"
                 }
+                return null;
+            });
+            if (changed != null) {
+                return DocumentWrite.Result.failed(changed);
             }
             return DocumentWrite.Result.saved(append ? WrittenMessage.appended(name, created, text, charset)
                     : WrittenMessage.of(name, created, text, charset));
@@ -326,6 +341,30 @@ final class OtherFileWrites {
             LOG.log(Level.FINE, "Writing " + target + " for Neovim failed", e);
             return DocumentWrite.Result.failed("E212: Can't open file for writing: " + e.getMessage());
         }
+    }
+
+    /**
+     * Why a write that was allowed is refused now that the workspace is held, or {@code null}. The wait for it
+     * may have been a build's or a {@code git pull}'s, which can make the file or put a link there.
+     *
+     * @param end     where the write was to end, before the wait ({@link WritePlace#end})
+     * @param created whether there was no file yet
+     */
+    private static String whyNotAfterTheWait(WritePlace place, String end, String shown, boolean created, boolean bang) {
+        String moved = place.movedSince(end, shown);
+        return moved != null ? moved : created && !bang && place.exists() ? NewFiles.FILE_EXISTS : null;
+    }
+
+    /** Why a copy over a file that an Eclipse editor has open is refused, or {@code null}: its changes would be lost. */
+    private static String whyNotOverAnOpenFile(WritePlace place, String shown) {
+        ITextFileBuffer open = openBufferOf(place);
+        if (open != null && place.isElsewhere()) {
+            // Neovim gives this error itself, but for a file it knows by the name written: not for one
+            // behind an Eclipse link, whose buffer has the file's real name.
+            return loadedElsewhere(shown);
+        }
+        return open != null && open.isDirty()
+                ? "\"" + shown + "\" has unsaved changes in an Eclipse editor; save or close it first" : null;
     }
 
     /**

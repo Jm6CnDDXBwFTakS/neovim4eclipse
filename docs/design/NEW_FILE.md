@@ -216,6 +216,12 @@ location, a new file never meets it, so no workaround is needed
    a file hidden behind the link, and the editor then loaded the link's.
    A plain new file's name that became a *symbolic* link is written as in Vim: `:w` asks or refuses, `:w!`
    follows the link.
+10. **The place changes while the write waits.** A build or a `git pull` holds the workspace, and the write waits for
+   it. A file or a link made at the name meanwhile would be written over, or through, without the `!` it takes. So the
+   decision is made again once the write has the workspace, which it then keeps until the text is written
+   (`WorkspaceRefresh.holdOnUi`). The check looks only at where the path ends (`WritePlace.movedSince`): another
+   place than before is refused, with `!` too, since the user gave it for the place there was. The same for `:w other.txt`
+   and `:saveas` (`OtherFileWrites`), which also look again for unsaved changes in an editor of the target.
 
 ## 4. Writing (`:w`, `:wq`, `:x`, `ZZ`, `:wa`)
 

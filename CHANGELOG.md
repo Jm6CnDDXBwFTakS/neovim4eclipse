@@ -262,6 +262,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - The *Get Neovim...* button (on the preference page and in the "Neovim not started" notice) no
   longer names a version, like the menu entry: the dialog it opens still says which Neovim it
   installs.
+- `:w new.txt`, `:saveas` and the first `:w` of a new file look once more, right before they write, at where the name
+  leads. While they waited for a build or a `git pull`, a file or a link could appear at the name, and the text went
+  over that file, or through the link over one outside the project, without `!`.
 - The *Get Neovim* dialog says in full sentences what *Download* and *Install from File...* will do,
   and that github.com redirects the download to `release-assets.githubusercontent.com`. Its link to
   the archive reads "Get ... in your browser", since there the browser downloads, not Eclipse.

@@ -531,29 +531,38 @@ final class NewFiles {
                 }
                 createParent(missing.onDisk(), inFolder);
             }
-            WorkspaceRefresh.onUi(inFolder);
-            if (!throughLink && missing.place().exists()) {
-                return DocumentWrite.Result.failed(FILE_EXISTS); // made while this waited, by a build say
-            }
             IDocumentProvider provider = editor.getDocumentProvider();
             IEditorInput input = editor.getEditorInput();
             IDocument document = provider.getDocument(input);
-            Runnable encodingAsBefore = useEncodingOfTheText(editor, missing.workspaceFile());
-            boolean made = false;
-            try {
-                EclipseFileCommands.writeText(editor);
-                refreshWorkspaceFile(missing);
-                made = missing.place().exists();
-            } finally {
-                // An unknown encoding, or a character it cannot hold, say. Not when the write broke off in a
-                // file it had made (a full disk): Eclipse reads that one by its text, and :w writes it again.
-                if (!made && !Files.exists(missing.onDisk())) {
-                    encodingAsBefore.run();
+            String end = missing.place().end();
+            // Held, so that what is decided here is still so when the file is written.
+            String failure = WorkspaceRefresh.holdOnUi(inFolder, () -> {
+                // The wait for it may have been a build's or a git pull's, which can make the file or put a link there.
+                String moved = missing.place().movedSince(end, input.getName());
+                if (moved != null) {
+                    return moved;
                 }
-            }
-            if (!made) {
+                if (!throughLink && missing.place().exists()) {
+                    return FILE_EXISTS;
+                }
+                Runnable encodingAsBefore = useEncodingOfTheText(editor, missing.workspaceFile());
+                boolean made = false;
+                try {
+                    EclipseFileCommands.writeText(editor);
+                    refreshWorkspaceFile(missing);
+                    made = missing.place().exists();
+                } finally {
+                    // An unknown encoding, or a character it cannot hold, say. Not when the write broke off in a
+                    // file it had made (a full disk): Eclipse reads that one by its text, and :w writes it again.
+                    if (!made && !Files.exists(missing.onDisk())) {
+                        encodingAsBefore.run();
+                    }
+                }
                 // Whatever the provider did: "written" is said only of a file that is there.
-                return DocumentWrite.Result.failed("E212: Can't open file for writing: Eclipse did not create it");
+                return made ? null : "E212: Can't open file for writing: Eclipse did not create it";
+            });
+            if (failure != null) {
+                return DocumentWrite.Result.failed(failure);
             }
             String written = WrittenMessage.of(input.getName(), true, document.get(), charsetOf(editor, missing));
             boolean clean = !part.isDirty();

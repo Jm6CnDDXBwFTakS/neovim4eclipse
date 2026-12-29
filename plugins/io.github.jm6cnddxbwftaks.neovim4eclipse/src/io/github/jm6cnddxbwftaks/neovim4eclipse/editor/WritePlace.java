@@ -134,6 +134,30 @@ record WritePlace(IFile workspaceFile, Path named, Path onDisk, boolean linkedFi
     }
 
     /**
+     * Where a write ends now, every link followed ({@link FilePaths#canonical}). A text, since it is kept
+     * while the disk may change, and then compared ({@link #movedSince}).
+     */
+    String end() {
+        return FilePaths.canonical(created().toString(), FilePaths.Platform.current());
+    }
+
+    /**
+     * Why a write allowed at this place is refused after a wait, or {@code null}: the name leads to another
+     * file now. While Eclipse waits for a build, a {@code git pull} can put a link there, on the disk or in
+     * {@code .project}. A {@code !} does not help: the user gave it for the place there was. Example:
+     * {@code :w new.txt} waits, and {@code new.txt} becomes a link to {@code /home/you/notes/x.txt}, which
+     * would be overwritten.
+     *
+     * @param before {@link #end} when the write was allowed
+     */
+    String movedSince(String before, String shown) {
+        WritePlace now = of(named);
+        return now.onDisk.equals(onDisk) && now.isOffThisDisk() == isOffThisDisk() && now.end().equals(before) ? null
+                : "E212: Can't open file for writing: \"" + shown + "\" leads to " + now.shownPlace()
+                        + " now, which it did not when the write began";
+    }
+
+    /**
      * The workspace file whose folder the written file is in, or {@code null}: not that of a linked
      * file, which is in the folder its link names. Example: {@code out.txt} above is written in
      * {@code /home/you/notes}, not in the project. For {@link NewFiles#parentExists}.

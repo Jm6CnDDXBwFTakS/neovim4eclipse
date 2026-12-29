@@ -17,12 +17,14 @@ import java.util.ArrayList;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.action.IContributionManager;
 import org.eclipse.jface.action.StatusLineManager;
 import org.eclipse.jface.action.SubContributionManager;
@@ -825,6 +827,40 @@ abstract class EndToEndTestBase {
             end
             return table.concat(all, '\\n')
             """;
+
+    /**
+     * Runs {@code :command} while a job holds the workspace, as a build does; {@code meanwhile} happens in that job
+     * once the command waits for the workspace, as in a {@code git pull}. Returns once the job is over, not the
+     * command.
+     */
+    void runDuringABuild(StyledText target, String command, UiTestSupport.FileChange meanwhile) throws Exception {
+        CountDownLatch holding = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Job build = UiTestSupport.holdTheWorkspace(holding, release, meanwhile);
+        try {
+            build.schedule();
+            holding.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            // A timer: the command waits in an event loop of its own, inside runCommandLine.
+            Display display = target.getDisplay();
+            display.timerExec(10, new Runnable() {
+                @Override
+                public void run() {
+                    if (UiTestSupport.waitsForTheWorkspace()) {
+                        release.countDown();
+                    } else if (build.getState() != Job.NONE) {
+                        display.timerExec(10, this);
+                    }
+                }
+            });
+            runCommandLine(target, command);
+            waitUntil("the build to end", TIMEOUT_MS, () -> build.getState() == Job.NONE);
+            assertTrue(release.getCount() == 0, () -> ":" + command + " did not wait for the workspace");
+            assertTrue(build.getResult().isOK(), () -> String.valueOf(build.getResult()));
+        } finally {
+            release.countDown();
+            build.join();
+        }
+    }
 
     /** Waits until Neovim shows {@code text} in one of ui2's windows ({@link #shownText}). */
     void expectShown(String text) {

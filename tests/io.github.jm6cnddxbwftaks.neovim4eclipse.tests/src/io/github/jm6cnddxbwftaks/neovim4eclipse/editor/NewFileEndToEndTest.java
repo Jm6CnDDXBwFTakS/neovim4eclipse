@@ -1607,6 +1607,49 @@ class NewFileEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /** The same link put there while the first {@code :w} waits for the workspace, as by a {@code git pull}. */
+    @Test
+    void aLinkMadeWhileTheFirstWriteWaitsIsNotWrittenThrough(@TempDir Path temp) throws Exception {
+        Path dir = temp.toRealPath();
+        Path precious = Files.writeString(dir.resolve("x.txt"), "precious\n");
+        try {
+            for (String command : List.of("w", "w!")) {
+                String name = command.equals("w") ? "one.txt" : "two.txt";
+                page().activate(editor);
+                waitForAttach(editor, "test.txt");
+                runCommandLine(widget, "e " + name);
+                ITextEditor opened = activeEditorNamed(name);
+                insert(widgetOf(opened), "x");
+                SessionProbe.lua(session, "vim.v.errmsg = ''");
+                runDuringABuild(widgetOf(opened), command, () -> link(name, precious));
+                waitUntil("the refusal of :" + command, TIMEOUT_MS,
+                        () -> String.valueOf(SessionProbe.lua(session, "return vim.v.errmsg")).contains(precious.toString()));
+                assertEquals("precious\n", Files.readString(precious), command);
+                expectText(opened, "x");
+                assertTrue(opened.isDirty(), command);
+            }
+        } finally {
+            closeAll();
+            leave(dir);
+        }
+    }
+
+    /** A file made there while the first {@code :w} waits is not written over. */
+    @Test
+    void aFileMadeWhileTheFirstWriteWaitsNeedsBang() throws Exception {
+        runCommandLine(widget, "e made.txt");
+        ITextEditor opened = activeEditorNamed("made.txt");
+        insert(widgetOf(opened), "x");
+        SessionProbe.lua(session, "vim.v.errmsg = ''");
+        Path made = project.getLocation().toPath().resolve("made.txt");
+        closeModalDialogsWhile(widgetOf(opened)); // Eclipse sees the file too, and asks whether to load it
+        runDuringABuild(widgetOf(opened), "w", () -> Files.writeString(made, "precious\n"));
+        waitUntil("the refusal", TIMEOUT_MS, () -> String.valueOf(SessionProbe.lua(session, "return vim.v.errmsg"))
+                .contains(NewFiles.FILE_EXISTS));
+        assertEquals("precious\n", Files.readString(made));
+        expectText(opened, "x");
+    }
+
     /**
      * The file made by another program after {@code :e}, behind a linked file and in a linked folder:
      * {@code :w} asks first (Eclipse's Update Conflict), as for any file changed meanwhile, and the
