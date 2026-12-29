@@ -547,6 +547,10 @@ Japanese input method first: *Japanese – Romaji* in *System Settings → Keybo
    input, `u`.
    ⇒ After <kbd>Enter</kbd> the letter under the cursor is `か`, and the cursor stays on it. `u`
    brings the letter back, and nothing else changes.
+8. On `notes.txt`'s first line, in direct input: `viw` on `alpaca`, keep the mouse pointer over the
+   word, and press <kbd>Ctrl+Cmd+D</kbd> (*Look Up*).
+   ⇒ Its window shows `alpaca` (the first time, macOS may ask about privacy and dictionaries
+   instead: answer, and press the keys again). <kbd>Esc</kbd> closes it, and the text is as it was.
 
 **Expect:** each step's result, after its ⇒.
 

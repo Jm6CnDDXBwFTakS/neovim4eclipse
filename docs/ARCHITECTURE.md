@@ -1290,7 +1290,7 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   On macOS the input method never ends it, so Cocoa's `discardMarkedText` is called, and then an
   empty composing text is set on the widget's view (`[view setMarkedText:@"" selectedRange:{0,
   0}]`), whose event the filter takes: `discardMarkedText` ends the composition for the input
-  method alone, and SWT's `IME` kept its text and where it began (offset 0, the filter's answer to
+  method alone, and SWT's `IME` kept its text and where it began (offset 0, the filter's usual answer to
   `COMPOSITION_SELECTION`), so the next commit to reach the text widget deleted that many characters
   at the start of the file. The empty text is set only while SWT still holds the composition: it would
   otherwise count as a new one, and replace the user's selection with nothing. Eclipse mode
@@ -1298,6 +1298,12 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   the plug-in ends it on Linux too, with GTK's `gtk_im_context_reset`. SWT has a call for none of
   them: all go through SWT's internal classes, by reflection, guarded, each looked up before the first
   is called: a later SWT without them only leaves the composition open.
+
+  macOS asks the filter's two questions, where a point is in the text and what is selected, for *Look
+  Up* (Ctrl+Cmd+D) too, with nothing composed. While text is selected in the text (Visual mode), the
+  text widget answers them itself, as in Eclipse mode; "nothing selected" left Look Up without a word
+  (`LineInputMethod.askedAboutTheSelection`). A composition begun then is held at the selection, and
+  the filter keeps it from the document like any other.
 
   A composition has one owner: when the keys change hands (Eclipse mode chosen in Normal mode or
   left again, an insert Eclipse types that ends by itself, Neovim detached, another editor activated) it

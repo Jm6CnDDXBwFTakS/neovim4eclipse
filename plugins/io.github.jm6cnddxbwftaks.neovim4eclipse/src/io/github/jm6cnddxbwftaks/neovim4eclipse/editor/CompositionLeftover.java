@@ -17,8 +17,9 @@ import org.eclipse.swt.widgets.Listener;
  * <h2>The concept</h2>
  * SWT's {@link IME} asks where a new composition stands in the text, remembers that place, and says
  * with each event "replace the part from there". While the keys are Neovim's, {@link LineInputMethod}
- * answers with the document's start and keeps the events from the widget, so nothing of them is in the
- * document. One such event let through later therefore replaces the user's first characters: か
+ * answers with the document's start (on macOS in Visual mode the selection is the answer) and keeps the
+ * events from the widget, so nothing of them is in the document. One such event let through later
+ * therefore replaces the user's own characters there: か
  * composed in Normal mode, Eclipse mode, one more key, and "alpha" was "かlpha". And later events do
  * come. The input method runs in a process of its own and answers a reset when it gets to it; and GTK's
  * SWT keeps the place of an emptied composition, and hands the next plain key over as a commit there.

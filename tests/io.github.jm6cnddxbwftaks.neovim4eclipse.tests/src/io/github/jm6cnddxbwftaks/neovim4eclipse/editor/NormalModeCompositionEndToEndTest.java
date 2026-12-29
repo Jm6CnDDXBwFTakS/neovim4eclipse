@@ -15,6 +15,8 @@ import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Event;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 
@@ -226,6 +228,42 @@ class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
         expectMode("n");
         expectText("alpha\nbeかa\ngamma\n");
         assertEquals("alpha\nbeかa\ngamma", buffer());
+    }
+
+    /**
+     * macOS: what is selected in Visual mode is what SWT tells macOS, for <em>Look Up</em> (Ctrl+Cmd+D): the
+     * text widget answers. In Normal mode nothing is selected. Composing there is Neovim's as ever, and the
+     * selected text stays ({@code LineInputMethodTest} has the commit, the {@code :} line and a float).
+     */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacVisualModesSelectionIsTheAnswerForLookUp() {
+        assertEquals("", selectionToldToMacOS(), "Normal mode");
+        type(widget, "viw");
+        waitUntil("beta selected", TIMEOUT_MS, () -> {
+            settle();
+            return "beta".equals(widget.getSelectionText());
+        }, () -> "; selected " + widget.getSelectionText());
+        assertEquals("beta", selectionToldToMacOS(), "Visual mode");
+        assertEquals(SWT.None, composing("か").type, "a composition is still Neovim's");
+        assertEquals("", selectionToldToMacOS(), "composing");
+        composing("");
+        assertEquals(TEXT, document.get());
+        type(widget, "\u001b");
+        waitUntil("nothing selected after Visual mode", TIMEOUT_MS, () -> {
+            settle();
+            return selectionToldToMacOS().isEmpty();
+        });
+        assertEquals(TEXT, document.get());
+        assertFalse(editor.isDirty(), "no unsaved changes");
+    }
+
+    /** The answer to SWT's question what is selected. */
+    private String selectionToldToMacOS() {
+        Event e = new Event();
+        e.detail = SWT.COMPOSITION_SELECTION;
+        widget.getIME().notifyListeners(SWT.ImeComposition, e);
+        return e.text;
     }
 
     /** Unchanged: in an insert Eclipse types, the composition is the text widget's, as Eclipse's own editors compose. */

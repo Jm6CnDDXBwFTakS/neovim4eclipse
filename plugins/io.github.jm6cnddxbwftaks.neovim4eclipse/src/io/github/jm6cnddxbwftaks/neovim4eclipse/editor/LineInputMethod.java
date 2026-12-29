@@ -60,9 +60,21 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  *       goes on (a float has no caret otherwise, and the list opened elsewhere); and back there at
  *       each repaint while composing, since StyledText moves its caret to the text whenever Neovim
  *       redraws it meanwhile ({@link #onPaint}).</li>
- *   <li>{@code COMPOSITION_SELECTION}: no selection. macOS asks for it, and SWT 3.128's Cocoa side
- *       throws without an answer.</li>
+ *   <li>{@code COMPOSITION_SELECTION}: no selection, at the document's start, or where SWT holds the
+ *       composition. macOS asks for it, and SWT 3.128's Cocoa side throws without an answer.</li>
  * </ul>
+ *
+ * <h2>Look Up on macOS</h2>
+ * macOS asks the same two questions with no composition in sight: <em>Look Up</em> (Ctrl+Cmd+D) asks
+ * which character is under the pointer ({@code COMPOSITION_OFFSET}), then for the word's text, which
+ * SWT cuts out of the selection ({@code COMPOSITION_SELECTION}). Answered as above it found nothing in
+ * Visual mode. So while text is selected in the text and nothing is composed, both questions go to the
+ * widget ({@link #askedAboutTheSelection}), as in Eclipse mode. Without a selection they do not: SWT has
+ * no text to give then, in Eclipse mode either.
+ *
+ * <p>SWT also asks for the selection as a composition begins, and the two cannot be told apart. One begun
+ * in Visual mode is therefore held at the selection, not at the document's start. That changes nothing
+ * for the document, since the filter takes every {@code COMPOSITION_CHANGED} wherever it stands.
  *
  * <h2>Ending a composition</h2>
  * The line or the float it is composed for closing, a click or the focus leaving end it, and nothing is
@@ -84,8 +96,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * call for it.
  *
  * <p>On macOS {@code discardMarkedText} ends the composition for the input method alone: SWT's own
- * {@code IME} keeps the composing text and where it began, offset 0 (the answer to
- * {@code COMPOSITION_SELECTION}, above), and the next commit to reach the text widget would delete
+ * {@code IME} keeps the composing text and where it began (the answer to
+ * {@code COMPOSITION_SELECTION}, above: offset 0, or the selection), and the next commit to reach the text widget would delete
  * that range of the document (the filters take one while they are on: the next key in Eclipse mode,
  * say). Example: {@code :abc}, Japanese, {@code kyou} (今日, with Live Conversion), a click in the
  * text, then Eclipse mode and {@code x}: the file's first two characters were gone (as many as were
@@ -333,11 +345,32 @@ final class LineInputMethod {
         }
     }
 
-    /** SWT asks where the composition stands: the document's start, with nothing selected. */
-    private static void answerNoSelection(Event e) {
+    /**
+     * SWT asks where the composition stands: nothing selected, at the place SWT holds for it (so that
+     * macOS is told one place, not two), else at the document's start.
+     */
+    private void answerNoSelection(Event e) {
+        IME ime = widget.getIME();
         e.text = "";
-        e.start = 0;
-        e.end = 0;
+        e.start = ime != null ? Math.max(0, ime.getCompositionOffset()) : 0;
+        e.end = e.start;
+    }
+
+    /**
+     * Whether SWT's question is the widget's to answer: on macOS, with text selected (Visual mode) and
+     * nothing composed, for <em>Look Up</em> (see the class comment). Not on the {@code :} line or in a
+     * float, where a composition stands at Neovim's cursor, not in the text. Nor for a selection whose
+     * text is not one piece of the document (a block): SWT cuts the word out of that text by document
+     * offsets, and would throw.
+     */
+    private boolean askedAboutTheSelection() {
+        if (!PlatformUtil.isMac() || !place.equals(LineComposition.Place.TEXT)
+                || composing() || CompositionLeftover.placeHeld(widget)) {
+            return false;
+        }
+        Point selection = widget.getSelection();
+        return selection.x != selection.y && !widget.getBlockSelection()
+                && widget.getSelectionText().length() == selection.y - selection.x;
     }
 
     private void removeKeyFilter() {
@@ -371,6 +404,9 @@ final class LineInputMethod {
     private void onIme(Event e) {
         if (!ours(e) || filtered == null) {
             return;
+        }
+        if ((e.detail == SWT.COMPOSITION_SELECTION || e.detail == SWT.COMPOSITION_OFFSET) && askedAboutTheSelection()) {
+            return; // the widget answers
         }
         switch (e.detail) {
             case SWT.COMPOSITION_SELECTION -> answerNoSelection(e);
@@ -512,8 +548,8 @@ final class LineInputMethod {
      * Has the input method drop what it composes in the widget (the class comment, "Ending a composition").
      * Only with the filters on (or {@link CompositionLeftover}'s) and {@link #switching} set: Windows and macOS answer at once, with an event
      * that says "put nothing in place of the composing text", counted from where SWT holds it (Neovim's:
-     * the document's start). The filter takes it, and sends nothing for it; the widget would delete the
-     * user's own characters there.
+     * the document's start, or on macOS in Visual mode the selection). The filter takes it, and sends
+     * nothing for it; the widget would delete the user's own characters there.
      */
     private void dropComposition() {
         if (PlatformUtil.isMac()) {

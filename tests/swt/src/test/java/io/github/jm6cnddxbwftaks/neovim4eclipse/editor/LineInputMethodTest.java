@@ -834,6 +834,120 @@ class LineInputMethodTest {
         assertEquals("doc", widget.getSelectionText());
     }
 
+    /**
+     * macOS: <em>Look Up</em> (Ctrl+Cmd+D) in Visual mode gets the selected text, as in Eclipse mode, asked
+     * as macOS asks for it. With "nothing selected" for an answer it found no word.
+     */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacLookUpFindsTheSelectedTextInVisualMode() throws Exception {
+        widget.setSelection(4, 12);
+        assertEquals("document", cocoaText(4, 8), "Eclipse mode");
+        line.lineOpen(true);
+        assertEquals("document", cocoaText(4, 8), "Visual mode");
+        assertEquals("cum", cocoaText(6, 3), "a part of it");
+        assertNull(cocoaText(0, 3), "text that is not selected, as in Eclipse mode");
+        Event point = asks(SWT.COMPOSITION_OFFSET, widget.getLocationAtOffset(6));
+        assertEquals(6, point.index + point.count, "the character under the pointer");
+    }
+
+    /** macOS: the answers stay "nothing selected" without a selection, on the line, in a float and for a block. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacOnlyASelectionInTheTextIsAnswered() throws Exception {
+        line.lineOpen(true);
+        assertNull(cocoaText(4, 8), "Normal mode: nothing selected");
+        widget.setSelection(4, 12);
+        line.follow(true, LineComposition.Place.of(true, -1));
+        assertNull(cocoaText(4, 8), "the : line");
+        assertEquals(0, asks(SWT.COMPOSITION_OFFSET, widget.getLocationAtOffset(6)).index);
+        line.follow(true, LineComposition.Place.of(false, 5));
+        assertNull(cocoaText(4, 8), "a float");
+        line.follow(true, LineComposition.Place.of(false, -1));
+        assertEquals("document", cocoaText(4, 8), "the text again");
+        widget.setText("one two\nsix ten");
+        widget.setBlockSelection(true);
+        widget.setBlockSelectionBounds(new Rectangle(0, 0, 30, widget.getLineHeight() * 2));
+        assertNull(cocoaText(0, 3), "a block: its text is not one piece of the document");
+    }
+
+    /**
+     * macOS: a composition begun in Visual mode, which SWT holds at the selection, never changes the
+     * document: not while it goes on, not at its commit, and not with the next key after a click, in Eclipse
+     * mode or in an insert.
+     */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacACompositionBegunInVisualModeKeepsTheSelectedText() throws Exception {
+        cocoaComposesOverTheSelection();
+        cocoa("insertText:", "今日", -1);
+        assertEquals("the document", widget.getText(), "committed");
+        assertEquals(List.of("今日"), pasted, "to Neovim, once");
+        assertEquals("document", cocoaText(4, 8), "over: the selection is the answer again");
+        pasted.clear();
+
+        cocoaComposesOverTheSelection();
+        Event click = new Event();
+        click.button = 1;
+        widget.notifyListeners(SWT.MouseDown, click);
+        assertEquals(-1, widget.getIME().getCompositionOffset(), "a click ends it");
+        line.lineOpen(false);
+        assertEquals("the document", widget.getText());
+
+        line.lineOpen(true);
+        cocoaComposesOverTheSelection();
+        line.lineOpen(false); // Eclipse mode, or an insert Eclipse types
+        assertEquals("document", widget.getSelectionText(), "the selection is still there");
+        assertSwtsCompositionIsOverAndTheNextKeyDeletesNothing();
+    }
+
+    /** {@code 今日} composed for Neovim, through Cocoa, with "document" selected. */
+    private void cocoaComposesOverTheSelection() throws Exception {
+        line.lineOpen(true);
+        widget.setSelection(4, 12);
+        cocoa("setMarkedText:selectedRange:", "今", 1);
+        cocoa("setMarkedText:selectedRange:", "今日", 2);
+        assertEquals("the document", widget.getText(), "composing");
+        assertTrue(line.composing());
+        assertNull(cocoaText(4, 8), "nothing is selected while composing");
+        Event place = asks(SWT.COMPOSITION_SELECTION, new Point(0, 0));
+        assertEquals(widget.getIME().getCompositionOffset(), place.start, "one place, the one SWT holds");
+        assertEquals(place.start, place.end);
+    }
+
+    /** SWT's question {@code detail} at {@code at}, sent as SWT's {@code IME} sends it. */
+    private Event asks(int detail, Point at) {
+        Event e = new Event();
+        e.detail = detail;
+        e.x = at.x;
+        e.y = at.y;
+        widget.getIME().notifyListeners(SWT.ImeComposition, e);
+        return e;
+    }
+
+    /**
+     * The document's text that the widget's Cocoa view gives macOS for {@code length} characters at
+     * {@code start} ({@code attributedSubstringFromRange:}, the one SWT's view answers), or {@code null}
+     * for none.
+     */
+    private String cocoaText(int start, int length) throws ReflectiveOperationException {
+        Object view = org.eclipse.swt.widgets.Control.class.getField("view").get(widget);
+        long id = view.getClass().getField("id").getLong(view);
+        Class<?> os = Class.forName("org.eclipse.swt.internal.cocoa.OS");
+        Class<?> nsRange = Class.forName("org.eclipse.swt.internal.cocoa.NSRange");
+        Class<?> nsAttributed = Class.forName("org.eclipse.swt.internal.cocoa.NSAttributedString");
+        long sel = (long) os.getMethod("sel_registerName", String.class).invoke(null, "attributedSubstringFromRange:");
+        Object range = nsRange.getConstructor().newInstance();
+        nsRange.getField("location").setLong(range, start);
+        nsRange.getField("length").setLong(range, length);
+        long text = (long) os.getMethod("objc_msgSend", long.class, long.class, nsRange).invoke(null, id, sel, range);
+        if (text == 0) {
+            return null;
+        }
+        Object string = nsAttributed.getMethod("string").invoke(nsAttributed.getConstructor(long.class).newInstance(text));
+        return (String) string.getClass().getMethod("getString").invoke(string);
+    }
+
     /** {@code 今日} composed into the document by the widget itself, through Cocoa: "the今日 document". */
     private void cocoaComposesInTheWidgetAt3() throws Exception {
         widget.setCaretOffset(3);
