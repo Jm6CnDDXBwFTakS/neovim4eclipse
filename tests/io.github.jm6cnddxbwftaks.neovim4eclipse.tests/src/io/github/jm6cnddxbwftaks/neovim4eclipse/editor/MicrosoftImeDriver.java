@@ -26,20 +26,26 @@ import org.junit.jupiter.api.Assumptions;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.platform.win32.User32;
+import com.sun.jna.platform.win32.WinDef.DWORD;
 import com.sun.jna.platform.win32.WinDef.HKL;
 import com.sun.jna.platform.win32.WinDef.HWND;
 import com.sun.jna.platform.win32.WinDef.POINT;
 import com.sun.jna.platform.win32.WinDef.RECT;
+import com.sun.jna.platform.win32.WinDef.WORD;
+import com.sun.jna.platform.win32.WinUser.INPUT;
+import com.sun.jna.platform.win32.WinUser.KEYBDINPUT;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
 
 /**
  * Windows' {@link InputMethodDriver}: the Microsoft IME, which Windows has as the input method of
  * its Japanese language. Keys and clicks by SWT's {@link Display#post}, which hands them to Windows'
- * {@code SendInput}: they come as a keyboard's do, through the input method. SWT's public API where
- * it does the same: {@link Shell#setImeInputMode} to turn the input method on in hiragana and off.
- * The Win32 calls SWT has no public API for (the window in front, the keyboard layout, the input
- * method's exact state, the window at a point) go through JNA 5 ({@code com.sun.jna}), which
+ * {@code SendInput}: they come as a keyboard's do, through the input method. The input method is
+ * turned on by its own key ({@code VK_IME_ON}, see {@link #japanese}); off, and into hiragana when
+ * it came on in another mode, by SWT's {@link Shell#setImeInputMode}. The Win32 calls SWT has no
+ * public API for (the window in front, the keyboard layout, the input method's exact state, the
+ * window at a point, the IME-on key, which SWT's {@code post} has no name for) go through JNA 5
+ * ({@code com.sun.jna}), which
  * Eclipse ships (5.15 in the release the build uses); the module compiles on every system, and JNA
  * is loaded only when this driver runs, on Windows. The test fragment's {@code MANIFEST.MF} imports
  * JNA's packages for this class alone (a manifest holds no comments): no other class of the tests
@@ -48,9 +54,9 @@ import com.sun.jna.win32.StdCallLibrary;
  * SWT have.
  *
  * <p><b>What it may touch.</b> Only the test's own window: the keyboard layout of its thread
- * ({@code ActivateKeyboardLayout}) and the input method's state on its editor ({@code
- * ImmSetOpenStatus}, {@code ImmSetConversionStatus}), each put back by {@link #restore} as the run's
- * first test found it. No language,
+ * ({@code ActivateKeyboardLayout}) and the input method's state on its editor (its IME-on key,
+ * {@code ImmSetOpenStatus}, {@code ImmSetConversionStatus}), each put back by {@link #restore} as
+ * the run's first test found it. No language,
  * layout or setting of Windows is added or changed: without Japanese installed (<i>Settings → Time &
  * language → Language & region</i>) the tests skip. A key is pressed only while the test's window is
  * Windows' foreground window, checked before each one: {@code SendInput} gives a key to whatever
@@ -72,6 +78,8 @@ final class MicrosoftImeDriver implements InputMethodDriver {
      * input method (measured: conversion {@code 0x9}); {@link SWT#PHONETIC} with them would be katakana.
      */
     private static final int SWT_HIRAGANA = SWT.DBCS | SWT.NATIVE;
+    /** The key that turns an input method on (Windows 10 and later): a key for it alone, no toggle. */
+    private static final int VK_IME_ON = 0x16;
     private static final int VK_INSERT = 0x2D;
     private static final int VK_BACK = 0x08;
     private static final int VK_TAB = 0x09;
@@ -173,18 +181,55 @@ final class MicrosoftImeDriver implements InputMethodDriver {
             });
             japaneseBefore = last[0];
         }
-        widget.getShell().setImeInputMode(SWT_HIRAGANA);
-        // The layout may finish its start after the queue was idle, and close the input method again
-        // (measured: about one run in two, then every key went in uncomposed): open it until it is
-        // still open over an idle queue. SWT's setImeInputMode acts only where Windows has IMM
-        // (OS.IsDBLocale), which a Japanese input method needs: else this wait fails, nothing typed.
+        // On by the input method's own key, not by IMM (ImmSetOpenStatus, as setImeInputMode does):
+        // the Microsoft IME keeps its state in TSF, and an IMM open made while it was still starting
+        // after the layout came was undone by the IME itself at the next key, which then went in
+        // uncomposed (measured: about one run in ten, its "open status" notice right after the first
+        // key). Its own key changes its own state, so IMM and the keys after agree. Too early, the
+        // key reaches the editor's window as a plain WM_KEYDOWN, for which SWT sends no key event
+        // (its key table has no 0x16), so nothing reaches the plug-in or the text, and the input
+        // method stays off: pressed again until it is on (measured: once in fifty).
+        pressImeOn();
         waitUntil("the Microsoft IME on, in hiragana", TIMEOUT_MS, () -> {
-            if (!inHiragana()) {
+            UiTestSupport.runUntilIdle(TIMEOUT_MS);
+            ImeState now = state();
+            if (!now.open()) {
+                pressImeOn();
+            } else if ((now.conversion() & HIRAGANA) != HIRAGANA) {
+                // On in another mode (katakana, half width): the mode through IMM, with the input
+                // method on, as SWT's setImeInputMode does. The Microsoft IME comes on in hiragana
+                // (measured), so this is for a mode the user left it in.
                 widget.getShell().setImeInputMode(SWT_HIRAGANA);
             }
-            UiTestSupport.runUntilIdle(TIMEOUT_MS);
             return inHiragana();
         });
+    }
+
+    /**
+     * Presses the IME-on key and lets it go, in one {@code SendInput}, only while the test's window
+     * is in front. SWT's {@code post} has no key for it. A key that went down is let go even when
+     * Windows took only part of the call (input blocked meanwhile: {@code BlockInput}, or an elevated
+     * program's window in front).
+     */
+    private void pressImeOn() {
+        requireInFront("the IME-on key");
+        INPUT[] keys = (INPUT[]) new INPUT().toArray(2);
+        keyboard(keys[0], VK_IME_ON, 0);
+        keyboard(keys[1], VK_IME_ON, KEYBDINPUT.KEYEVENTF_KEYUP);
+        int taken = User32.INSTANCE.SendInput(new DWORD(2), keys, keys[0].size()).intValue();
+        if (taken == 1) {
+            INPUT[] up = (INPUT[]) new INPUT().toArray(1);
+            keyboard(up[0], VK_IME_ON, KEYBDINPUT.KEYEVENTF_KEYUP);
+            User32.INSTANCE.SendInput(new DWORD(1), up, up[0].size());
+        }
+        assertTrue(taken == 2, "Windows took " + taken + " of the IME-on key's 2 events");
+    }
+
+    private static void keyboard(INPUT input, int virtualKey, int flags) {
+        input.type = new DWORD(INPUT.INPUT_KEYBOARD);
+        input.input.setType("ki");
+        input.input.ki.wVk = new WORD(virtualKey);
+        input.input.ki.dwFlags = new DWORD(flags);
     }
 
     /** On, in hiragana: read on the editor's own input context, not as SWT maps it back. */
