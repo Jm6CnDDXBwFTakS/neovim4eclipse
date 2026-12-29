@@ -768,7 +768,8 @@ project's `docs`, `:file %:h/sub/notes.txt` below its own folder). As in Vim, `%
 `$NAME` are expanded (`:file ~/notes.txt` names a file in your home folder, so it is refused: the
 file would leave its project), and `:file` takes no `++opt`: `:file ++p docs/x` is the name
 `++p docs/x`. Eclipse's refactoring undo (*Edit › Undo* in the Project Explorer) puts the file
-back; in the editor, `u` and `Ctrl+Z` undo text as before.
+back; in the editor, `u` and `Ctrl+Z` undo text as before. While a build runs, the rename waits for it, and
+Eclipse shows that it waits, with *Cancel*.
 
 It is refused, with a message, and nothing changes:
 - for a file in no project (an untitled editor, a file outside the workspace): `:saveas` or

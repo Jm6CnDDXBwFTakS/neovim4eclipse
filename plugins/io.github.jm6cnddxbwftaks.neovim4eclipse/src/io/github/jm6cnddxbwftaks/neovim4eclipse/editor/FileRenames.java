@@ -3,10 +3,10 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
-import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -25,8 +25,6 @@ import org.eclipse.ltk.core.refactoring.RefactoringDescriptor;
 import org.eclipse.ltk.core.refactoring.RefactoringStatus;
 import org.eclipse.ltk.core.refactoring.resource.MoveRenameResourceDescriptor;
 import org.eclipse.ltk.core.refactoring.resource.RenameResourceDescriptor;
-import org.eclipse.ui.PlatformUI;
-import org.eclipse.ui.progress.IProgressService;
 import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
@@ -53,8 +51,12 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FileRename;
  * Java file keeps its class name and package, and references to it break (seen with JDT
  * installed). So {@link FileRename} refuses Java files and points to Eclipse's Java Rename
  * ({@code grn}), and the plug-in needs no Java tooling. UI thread: the refactoring works on the
- * workspace's files only, and Neovim is not asked anything; it runs through the progress service,
- * as Eclipse's own Rename does, so a build holding the workspace shows a wait, not a freeze.
+ * workspace's files only, and Neovim is not asked anything.
+ *
+ * <p><b>While a build runs.</b> The build holds the workspace, and the rename has to wait for it. The wait
+ * is a thread of its own ({@link WorkspaceRefresh#holdOnUi}), so Eclipse goes on and shows what it waits for,
+ * with <i>Cancel</i>. It takes no keys then, but Neovim may still have some, of a mapping say, so what is allowed is
+ * decided again after the wait.
  */
 final class FileRenames {
 
@@ -63,21 +65,67 @@ final class FileRenames {
     private FileRenames() {
     }
 
+    /**
+     * What {@code :file} is to do, from the facts of one moment.
+     *
+     * @param file       the editor's file, {@code null} if it has none in the workspace
+     * @param targetFile the workspace file at the new name, {@code null} outside every project
+     * @param shown      the new name as Neovim shows it
+     */
+    private record Plan(FileRename decision, IFile file, IFile targetFile, String shown) {
+        /** Whether a file is renamed or moved; else nothing changes. */
+        boolean changesFiles() {
+            return decision.action() == FileRename.Action.RENAME || decision.action() == FileRename.Action.MOVE;
+        }
+    }
+
     /** Renames or moves {@code editor}'s file to {@code argument} (a full path, from Neovim), or says why not. */
     static void rename(ITextEditor editor, String argument) {
+        Plan plan = plan(editor, argument);
+        if (!plan.changesFiles()) {
+            refuse(editor, plan);
+            return;
+        }
+        try {
+            // The refresh too: the folder may have been made outside Eclipse.
+            WorkspaceRefresh.holdOnUi(plan.targetFile(), () -> {
+                Plan now = plan(editor, argument); // the file may have changed, or be gone, since
+                if (!Objects.equals(plan.file(), now.file())) {
+                    // A second :file of the same mapping ran during the wait, and is the later one.
+                    HostCommands.showError(editor, "file: the file was renamed meanwhile");
+                } else if (now.changesFiles()) {
+                    run(editor, now);
+                } else {
+                    refuse(editor, now);
+                }
+                return null;
+            });
+        } catch (Exception e) {
+            HostCommands.showError(editor, "file: " + e.getMessage());
+        }
+    }
+
+    /** Shows why nothing is renamed; nothing for the file's own name, as Vim's {@code :file} of it. */
+    private static void refuse(ITextEditor editor, Plan plan) {
+        if (plan.decision().action() == FileRename.Action.REFUSE) {
+            HostCommands.showError(editor, plan.decision().message());
+        }
+    }
+
+    /** Gathers the facts as they are now, and has {@link FileRename} decide. */
+    private static Plan plan(ITextEditor editor, String argument) {
         Path home = Path.of(System.getProperty("user.home"));
         Path folder = EclipseFileCommands.windowFolder(editor);
         Path target = EditPath.resolve(argument, home, folder);
-        if (target == null) {
-            HostCommands.showError(editor, "file: no such name \"" + argument + "\"");
-            return;
-        }
         IFile file = editor.getEditorInput() == null ? null : editor.getEditorInput().getAdapter(IFile.class);
+        if (target == null) {
+            return new Plan(FileRename.refused("file: no such name \"" + argument + "\""), file, null, argument);
+        }
+        String shown = EditPath.shown(target, home, folder);
         if (file != null && file.isLinked(IResource.CHECK_ANCESTORS)) {
             // Eclipse would rename or move the link in the project, not the file it points to;
             // in a linked folder, it would work in the folder the link points to.
-            HostCommands.showError(editor, FileRename.LINKED);
-            return;
+            return new Plan(FileRename.refused(FileRename.LINKED), file, null, shown);
         }
         IPath fileLocation = file == null ? null : file.getLocation();
         IPath projectLocation = file == null ? null : file.getProject().getLocation();
@@ -87,7 +135,7 @@ final class FileRenames {
         boolean folderExists = NewFiles.parentExists(target, targetFile);
         // Anything under the new name counts, a link too, even one pointing nowhere (not followed).
         boolean exists = Files.exists(target, LinkOption.NOFOLLOW_LINKS) || targetFile != null && targetFile.exists();
-        FileRename decision = FileRename.decide(new FileRename.Facts(
+        return new Plan(FileRename.decide(new FileRename.Facts(
                 fileLocation == null ? null : fileLocation.toPath(),
                 projectLocation == null ? null : projectLocation.toPath(),
                 dirty, target,
@@ -96,23 +144,7 @@ final class FileRenames {
                 // Where Eclipse will write: the folder's own location, which for a linked folder is
                 // its target, not the path as written (null for a virtual folder: refused).
                 realFolderOf(targetFile),
-                projectLocation == null ? null : FilePaths.resolved(projectLocation.toPath())));
-        switch (decision.action()) {
-            case NOTHING -> {
-                // As Vim's :file of the buffer's own name: nothing changes, nothing is said.
-            }
-            case REFUSE -> HostCommands.showError(editor, decision.message());
-            case RENAME -> run(editor, renaming(file, decision.name()), EditPath.shown(target, home, folder), "renamed");
-            case MOVE -> {
-                try {
-                    WorkspaceRefresh.onUi(targetFile); // the folder may have been made outside Eclipse
-                } catch (CoreException e) {
-                    HostCommands.showError(editor, "file: " + e.getMessage());
-                    return;
-                }
-                run(editor, moving(file, targetFile, decision.name()), EditPath.shown(target, home, folder), "moved");
-            }
-        }
+                projectLocation == null ? null : FilePaths.resolved(projectLocation.toPath()))), file, targetFile, shown);
     }
 
     /** {@code target}'s folder as Eclipse writes there, links resolved; {@code null} if it has no location. */
@@ -153,10 +185,15 @@ final class FileRenames {
 
     /**
      * Runs the refactoring in the workspace (one operation: the editor moves once), and shows the
-     * result as Neovim shows a message: the new name, or Eclipse's reason as an error.
+     * result as Neovim shows a message: the new name, or Eclipse's reason as an error. The UI thread
+     * has the workspace's rule ({@link WorkspaceRefresh#holdOnUi}), so nothing here waits for a build.
      */
-    private static void run(ITextEditor editor, RefactoringDescriptor descriptor, String shown, String done) {
+    private static void run(ITextEditor editor, Plan plan) {
+        String shown = plan.shown();
         try {
+            boolean moves = plan.decision().action() == FileRename.Action.MOVE;
+            RefactoringDescriptor descriptor = moves ? moving(plan.file(), plan.targetFile(), plan.decision().name())
+                    : renaming(plan.file(), plan.decision().name());
             RefactoringStatus created = new RefactoringStatus();
             Refactoring refactoring = descriptor.createRefactoring(created);
             if (refactoring == null || created.hasFatalError()) {
@@ -171,17 +208,7 @@ final class FileRenames {
                     new CheckConditionsOperation(refactoring, CheckConditionsOperation.ALL_CONDITIONS), RefactoringStatus.ERROR);
             PerformChangeOperation perform = new PerformChangeOperation(create);
             perform.setUndoManager(RefactoringCore.getUndoManager(), refactoring.getName());
-            // As Eclipse's own Rename runs it: through the progress service, with the workspace's
-            // rule, so that while a build holds the workspace Eclipse shows that it waits (and lets
-            // it be cancelled) instead of freezing.
-            IProgressService progress = PlatformUI.getWorkbench().getProgressService();
-            progress.runInUI(progress, monitor -> {
-                try {
-                    ResourcesPlugin.getWorkspace().run(perform, monitor);
-                } catch (CoreException e) {
-                    throw new InvocationTargetException(e);
-                }
-            }, ResourcesPlugin.getWorkspace().getRoot());
+            ResourcesPlugin.getWorkspace().run(perform, null);
             // What happened first: once the change ran, the file moved, whatever a status says.
             if (!perform.changeExecuted()) {
                 RefactoringStatus checked = create.getConditionCheckingStatus();
@@ -191,13 +218,10 @@ final class FileRenames {
                 HostCommands.showError(editor, "file: " + (why == null ? "Eclipse did not carry it out" : reason(why, "Eclipse refused it")));
                 return;
             }
-            HostCommands.showMessage(editor, "\"" + shown + "\" (" + done + ")", false);
-        } catch (InterruptedException e) {
-            HostCommands.showError(editor, "file: cancelled");
-        } catch (CoreException | InvocationTargetException | RuntimeException e) {
-            Throwable cause = e instanceof InvocationTargetException ite && ite.getCause() != null ? ite.getCause() : e;
-            LOG.log(Level.WARNING, "Renaming " + editor.getTitle() + " to " + shown + " failed", cause);
-            String why = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+            HostCommands.showMessage(editor, "\"" + shown + "\" (" + (moves ? "moved" : "renamed") + ")", false);
+        } catch (CoreException | RuntimeException e) {
+            LOG.log(Level.WARNING, "Renaming " + editor.getTitle() + " to " + shown + " failed", e);
+            String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
             HostCommands.showError(editor, "file: it failed: " + why + " (see the Error Log)");
         }
     }

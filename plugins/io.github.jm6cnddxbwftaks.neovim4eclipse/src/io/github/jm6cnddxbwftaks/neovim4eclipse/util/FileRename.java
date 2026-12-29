@@ -105,7 +105,7 @@ public record FileRename(Action action, String name, Path folder, String message
         Path file = facts.file();
         Path target = facts.target();
         if (file == null || facts.fileProject() == null || target == null || target.getFileName() == null) {
-            return refuse(NOT_A_PROJECT_FILE);
+            return refused(NOT_A_PROJECT_FILE);
         }
         String newName = target.getFileName().toString();
         String oldName = file.getFileName() == null ? "" : file.getFileName().toString();
@@ -117,21 +117,21 @@ public record FileRename(Action action, String name, Path folder, String message
         // Only the case differs, where case is ignored: the file itself is "there" under the new name.
         boolean caseOnly = sameFolder && platform.ignoreCase() && oldName.equalsIgnoreCase(newName);
         if (isJava(file)) {
-            return refuse(JAVA);
+            return refused(JAVA);
         }
         if (facts.dirty()) {
-            return refuse(UNSAVED);
+            return refused(UNSAVED);
         }
         if (facts.targetProject() == null || !same(facts.targetProject(), facts.fileProject(), platform)
                 || facts.realFolder() == null || facts.realProject() == null
                 || !FilePaths.inside(facts.realFolder().toString(), facts.realProject().toString(), platform)) {
-            return refuse(OTHER_PROJECT);
+            return refused(OTHER_PROJECT);
         }
         if (facts.targetExists() && !caseOnly) {
-            return refuse("file: \"" + newName + "\" exists already");
+            return refused("file: \"" + newName + "\" exists already");
         }
         if (!facts.folderExists()) {
-            return refuse(NO_FOLDER);
+            return refused(NO_FOLDER);
         }
         if (sameFolder) {
             return new FileRename(Action.RENAME, newName, null, null);
@@ -149,7 +149,8 @@ public record FileRename(Action action, String name, Path folder, String message
         return FilePaths.same(a.toString(), b.toString(), platform);
     }
 
-    private static FileRename refuse(String message) {
+    /** Nothing is renamed, and {@code message} says why. */
+    public static FileRename refused(String message) {
         return new FileRename(Action.REFUSE, null, null, message);
     }
 }

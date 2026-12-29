@@ -445,7 +445,10 @@ prompt for every file searched. `eclipse_buf_enter` carries such a
 buffer's file as its fourth value, for Eclipse to open; a background job finds and refreshes the
 workspace file (a refresh waits while a build runs), then the editor opens on the UI thread. `:e` and
 the other commands that name a file refresh it the same way, but wait for it, in the event loop
-(`WorkspaceRefresh.onUi`), since the command ends when the file is open. The
+(`WorkspaceRefresh.onUi`), since the command ends when the file is open. A command that changes a file (`:w` to a new
+or another file, `:saveas`, `:file`) runs with the whole workspace held (`WorkspaceRefresh.holdOnUi`), so what it
+checked is still so as it writes. The UI thread takes the workspace only when it is free, never waiting for it, and never
+keeps it across the event loop: a second command that runs in that loop would wait for it for ever. The
 folders are walked and sent by one job, so the walks never run on the thread of a change and never
 overtake each other. Every document's buffer, in a project or not, has a `BufUnload` and a `BufReadCmd` of its own
 (`core/lua/document_buffer.lua`): a script's `:edit!` gets its text and marks back at once instead of

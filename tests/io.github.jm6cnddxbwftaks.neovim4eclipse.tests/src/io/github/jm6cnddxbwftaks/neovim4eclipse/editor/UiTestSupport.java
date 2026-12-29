@@ -5,8 +5,13 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 
+import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.Status;
+import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.dialogs.ErrorDialog;
 import org.eclipse.jface.dialogs.MessageDialog;
 import org.eclipse.swt.SWT;
@@ -568,5 +573,23 @@ final class UiTestSupport {
             }
         }
         return null;
+    }
+
+    /**
+     * A job that holds the workspace as a build does ({@code buildRule()}: the root), from
+     * {@code holding} until {@code release}.
+     */
+    static Job holdTheWorkspace(CountDownLatch holding, CountDownLatch release) {
+        Job build = Job.create("test: hold the workspace as a build does", monitor -> {
+            holding.countDown();
+            try {
+                release.await(EndToEndTestBase.TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return Status.OK_STATUS;
+        });
+        build.setRule(ResourcesPlugin.getWorkspace().getRoot());
+        return build;
     }
 }

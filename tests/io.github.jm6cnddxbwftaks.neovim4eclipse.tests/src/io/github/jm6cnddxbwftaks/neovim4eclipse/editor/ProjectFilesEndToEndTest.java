@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.holdTheWorkspace;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -25,7 +26,6 @@ import org.eclipse.core.resources.IProjectDescription;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
-import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.swt.widgets.Display;
@@ -534,24 +534,6 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
         }
     }
 
-    /**
-     * A job that holds the workspace as a build does ({@code buildRule()}: the root), from
-     * {@code holding} until {@code release}.
-     */
-    private static Job holdTheWorkspace(CountDownLatch holding, CountDownLatch release) {
-        Job build = Job.create("test: hold the workspace as a build does", monitor -> {
-            holding.countDown();
-            try {
-                release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            return Status.OK_STATUS;
-        });
-        build.setRule(ResourcesPlugin.getWorkspace().getRoot());
-        return build;
-    }
-
     /** Whether the job that looks up {@code name}'s workspace file is still to run or running. */
     private static boolean lookupRunning(String name) {
         return Arrays.stream(Job.getJobManager().find(null))
@@ -564,9 +546,9 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
      * it ({@link NewFiles#internalOr}). {@code :help} afterwards still goes to the help editor, which
      * takes the keyboard, with a.txt still in its own window.
      *
-     * <p>Which program Eclipse picks for a {@code .zip} depends on the machine: with a program
+     * <p>Which program Eclipse picks for a file depends on the machine: with a program
      * registered for it (a desktop's archive manager) the system's, with none (GitHub's Linux
-     * runner) Eclipse's own text editor, which would open it inside the IDE. So the test names the
+     * runner) Eclipse's own text editor. So the test names the
      * system's program for this file itself ({@link IDE#setDefaultEditor}, a property of the file
      * that {@code IDE.getEditorDescriptor} reads first).
      */

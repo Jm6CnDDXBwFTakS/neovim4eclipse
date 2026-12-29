@@ -243,6 +243,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `:split`. One of them stayed open. Eclipse asks about the file's changes once.
 - `gf`, a mark or a quickfix entry into a file the desktop has a program for (often a `.py` or `.sh`) opens it in the
   Text Editor, as `:e` does. Nothing happened, without a message.
+- `:file name` no longer makes Eclipse stutter for as long as a build runs: the rename waits in the background,
+  and Eclipse shows that, with *Cancel*. A change made meanwhile, by a mapping say, stops the rename, as unsaved
+  changes do.
 
 ### Security
 
