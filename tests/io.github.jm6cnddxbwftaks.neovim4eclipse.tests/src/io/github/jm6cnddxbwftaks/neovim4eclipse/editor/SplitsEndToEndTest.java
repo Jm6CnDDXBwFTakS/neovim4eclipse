@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.pressInDialogs;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.type;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,6 +24,7 @@ import java.util.TreeSet;
 import java.util.logging.Level;
 import java.util.stream.Stream;
 
+import org.eclipse.core.resources.IFile;
 import org.eclipse.core.commands.Command;
 import org.eclipse.core.commands.ParameterizedCommand;
 import org.eclipse.e4.ui.model.application.ui.advanced.MArea;
@@ -38,9 +40,12 @@ import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IEditorReference;
 import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.IWorkbenchPreferenceConstants;
+import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.commands.ICommandService;
 import org.eclipse.ui.handlers.IHandlerService;
+import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.AfterEach;
@@ -591,6 +596,101 @@ class SplitsEndToEndTest extends EndToEndTestBase {
         toggleSplitEditor(true);
         waitUntil("one stack again", TIMEOUT_MS, () -> stacks(editor).size() == 1);
         assertEquals(2, page().getEditorReferences().length, "the clone is a tab now; nothing closed");
+    }
+
+    /** {@code :bd N} and {@code :%bd} close every editor of a file, as Vim every window on the buffer. */
+    @Test
+    void deletingABufferByNumberClosesBothEditorsOfASplit() throws Exception {
+        ITextEditor split = openFile("bufdelete.txt", "one\n");
+        ex("split");
+        waitUntil("the split", TIMEOUT_MS, () -> page().getEditorReferences().length == 3);
+        documentOf(split).set("two\n"); // unsaved: one question for both, not one each
+        List<String> dialogs = closeModalDialogsWhile(widgetOf(split));
+        ex("%bd");
+        waitUntil("one question", TIMEOUT_MS, () -> dialogs.size() == 1, () -> "; " + dialogs);
+        assertEquals(2, page().getEditorReferences().length, "test.txt closed; Cancel keeps both of the split");
+        ex("%bd!");
+        waitUntil("no editor", TIMEOUT_MS, () -> page().getEditorReferences().length == 0,
+                () -> "; " + page().getEditorReferences().length + " left");
+    }
+
+    /**
+     * The same with the file open in two Eclipse windows: the one question's <i>Cancel</i> keeps both editors. It
+     * comes also with <i>Do not prompt to save on close when still open elsewhere</i>: the other one closes too.
+     */
+    @Test
+    void deletingABufferAsksOnceForTwoWindows() throws Exception {
+        ITextEditor here = openFile("both.txt", "one\n");
+        IWorkbenchPage first = page();
+        IWorkbenchWindow second = PlatformUI.getWorkbench().openWorkbenchWindow(null);
+        try {
+            IWorkbenchPage there = second.getActivePage();
+            waitForAttach((ITextEditor) IDE.openEditor(there, project.getFile("both.txt"), here.getSite().getId(), true), "both.txt");
+            documentOf(here).set("two\n");
+            PlatformUI.getPreferenceStore().setValue(IWorkbenchPreferenceConstants.PROMPT_WHEN_SAVEABLE_STILL_OPEN, false);
+            List<String> dialogs = closeModalDialogsWhile(widgetOf(here));
+            String delete = "vim.api.nvim_input(':bd%s ' .. vim.fn.bufnr('both.txt') .. '<CR>')"; // as if typed
+            SessionProbe.lua(session, delete.formatted(""));
+            waitUntil("the question", TIMEOUT_MS, () -> !dialogs.isEmpty());
+            settle();
+            assertEquals(1, dialogs.size(), dialogs.toString());
+            assertEquals(List.of(2, 1), List.of(first.getEditorReferences().length, there.getEditorReferences().length));
+            SessionProbe.lua(session, delete.formatted("!"));
+            waitUntil("both editors closed", TIMEOUT_MS,
+                    () -> first.getEditorReferences().length == 1 && there.getEditorReferences().length == 0);
+        } finally {
+            PlatformUI.getPreferenceStore().setToDefault(IWorkbenchPreferenceConstants.PROMPT_WHEN_SAVEABLE_STILL_OPEN);
+            second.close();
+        }
+    }
+
+    /** That question is Eclipse's usual one, and its <i>Save</i> writes the file before both editors close. */
+    @Test
+    void deletingABufferSavesForTwoWindows() throws Exception {
+        ITextEditor here = openFile("both.txt", "one\n");
+        IWorkbenchPage first = page();
+        IWorkbenchWindow second = PlatformUI.getWorkbench().openWorkbenchWindow(null);
+        boolean[] pressed = { false };
+        Runnable stop = pressInDialogs(first.getWorkbenchWindow().getShell(), "&Save", pressed);
+        try {
+            IWorkbenchPage there = second.getActivePage();
+            waitForAttach((ITextEditor) IDE.openEditor(there, project.getFile("both.txt"), here.getSite().getId(), true), "both.txt");
+            documentOf(here).set("two\n");
+            SessionProbe.lua(session, "vim.api.nvim_input(':bd ' .. vim.fn.bufnr('both.txt') .. '<CR>')"); // as if typed
+            waitUntil("both editors closed", TIMEOUT_MS,
+                    () -> first.getEditorReferences().length == 1 && there.getEditorReferences().length == 0);
+            assertTrue(pressed[0], "Eclipse asked");
+            assertEquals("two\n", fileText("both.txt"));
+        } finally {
+            stop.run();
+            second.close();
+        }
+    }
+
+    /** A change only the second window's editor has, on another page of it, is asked about, and <i>Cancel</i> keeps both. */
+    @Test
+    void deletingABufferAsksAboutAnotherPagesChanges() throws Exception {
+        IFile file = createFile("both.mpage", "one\n");
+        ITextEditor here = (ITextEditor) page().openEditor(new FileEditorInput(file), TEXT_EDITOR, true);
+        waitForAttach(here, "both.mpage");
+        IWorkbenchPage first = page();
+        IWorkbenchWindow second = PlatformUI.getWorkbench().openWorkbenchWindow(null);
+        try {
+            IWorkbenchPage there = second.getActivePage();
+            TestMultiPageEditor pages = (TestMultiPageEditor) IDE.openEditor(there, file, true);
+            waitForAttach(EditorAttachManager.textEditorOf(pages), "both.mpage with pages");
+            pages.changeOverview();
+            List<String> dialogs = closeModalDialogsWhile(second.getShell());
+            SessionProbe.lua(session, "vim.api.nvim_input(':bd ' .. vim.fn.bufnr('both.mpage') .. '<CR>')"); // as if typed
+            waitUntil("the question", TIMEOUT_MS, () -> !dialogs.isEmpty());
+            settle();
+            assertEquals(1, dialogs.size(), dialogs.toString());
+            assertTrue(pages.isDirty(), "kept by Cancel");
+            assertEquals(List.of(2, 1), List.of(first.getEditorReferences().length, there.getEditorReferences().length));
+        } finally {
+            second.getActivePage().closeAllEditors(false);
+            second.close();
+        }
     }
 
     /**

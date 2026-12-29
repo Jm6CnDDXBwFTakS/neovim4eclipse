@@ -24,6 +24,7 @@ import org.eclipse.ui.part.MultiPageEditorPart;
 public class TestMultiPageEditor extends MultiPageEditorPart {
 
     private TextEditor source;
+    private boolean overviewChanged;
 
     @Override
     protected void createPages() {
@@ -47,12 +48,25 @@ public class TestMultiPageEditor extends MultiPageEditorPart {
         setActivePage(1);
     }
 
+    /** A change on the Overview page, which the text page does not hold (a manifest's form has such). */
+    public void changeOverview() {
+        overviewChanged = true;
+        firePropertyChange(PROP_DIRTY);
+    }
+
+    @Override
+    public boolean isDirty() {
+        return overviewChanged || super.isDirty();
+    }
+
     @Override
     public void doSave(IProgressMonitor monitor) {
         if (getEditorInput().getName().startsWith("failsave")) {
             return; // as the plug-in manifest editor, whose failed save only the Error Log shows
         }
         source.doSave(monitor);
+        overviewChanged = false;
+        firePropertyChange(PROP_DIRTY);
     }
 
     @Override

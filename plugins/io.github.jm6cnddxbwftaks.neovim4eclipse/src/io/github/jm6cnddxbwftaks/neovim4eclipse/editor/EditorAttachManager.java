@@ -5,11 +5,13 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -21,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Stream;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.runtime.jobs.Job;
@@ -1037,8 +1040,8 @@ public final class EditorAttachManager {
     /**
      * {@code :bd 3 other.txt}: closes the editors of the named buffers, as {@code :bd} alone closes
      * the current one ({@code HostCommand.Kind.BUFFER_DELETE}). Neovim has made each name a buffer
-     * number when the command ran ({@link BufferRefs}). A buffer no editor shows gets Vim's error, shown by Neovim (ui2). With two editors on one file (Window >
-     * Editor > Clone), the first is closed. UI thread.
+     * number when the command ran ({@link BufferRefs}). A buffer no editor shows gets Vim's error, shown by Neovim (ui2). With two editors on one file
+     * ({@code :split}, Window > Editor > Clone) all of them close, as Vim closes every window on the buffer. UI thread.
      *
      * @param from    the editor the command was typed in, for error messages
      * @param buffers the buffers: {@code [3, 4]}
@@ -1090,38 +1093,64 @@ public final class EditorAttachManager {
                 showing = session != followedSession ? Optional.empty()
                         : documents.editorShowing(buffer, part -> quit != null && windows.get(part) == quit);
             }
-            showing.ifPresent(s -> closeOnce(s.editor(), true));
+            showing.ifPresent(s -> closeOnce(List.of(s.editor()), true));
         });
     }
 
     /**
-     * Closes {@code part}, unless a close for Neovim is asking about its changes already. UI thread.
+     * Closes {@code parts}, but for those a close for Neovim is asking about already. The editors of one page
+     * close together, so that Eclipse asks once about the changes of a file they share, and <i>Cancel</i> keeps
+     * them all.
      *
-     * @param save whether to ask about unsaved changes
+     * <p>With editors in more than one Eclipse window the question comes first, about all of them, and then they
+     * close without one. Eclipse closes several editors together only within one window, and asked there it says
+     * that the file "is still open elsewhere", so that closing loses nothing, or, with <i>Do not prompt to save on
+     * close when still open elsewhere</i>, does not ask at all. That is wrong here: the others close too. UI thread.
+     *
+     * @param parts editors of one file
+     * @param save  whether to ask about unsaved changes
      */
-    private void closeOnce(IEditorPart part, boolean save) {
-        if (!closing.add(part)) {
-            return;
-        }
+    private void closeOnce(List<IEditorPart> parts, boolean save) {
+        List<IEditorPart> mine = parts.stream().filter(closing::add).toList();
         try {
-            part.getSite().getPage().closeEditor(part, save);
+            // One page for each Eclipse window; Eclipse closes several editors together only within one.
+            Map<IWorkbenchPage, List<IEditorReference>> byPage = new LinkedHashMap<>();
+            for (IEditorPart part : mine) {
+                IWorkbenchPage page = part.getSite().getPage();
+                if (page.getReference(part) instanceof IEditorReference reference) {
+                    byPage.computeIfAbsent(page, p -> new ArrayList<>()).add(reference);
+                }
+            }
+            boolean ask = save;
+            if (ask && byPage.size() > 1) {
+                IWorkbenchWindow window = byPage.keySet().iterator().next().getWorkbenchWindow();
+                if (!PlatformUI.getWorkbench().saveAll(window, window,
+                        (saveable, containing) -> Stream.of(containing).anyMatch(mine::contains), true)) {
+                    return; // Cancel
+                }
+                ask = false; // answered
+            }
+            for (Map.Entry<IWorkbenchPage, List<IEditorReference>> window : byPage.entrySet()) {
+                window.getKey().closeEditors(window.getValue().toArray(IEditorReference[]::new), ask);
+            }
         } finally {
-            closing.remove(part);
+            mine.forEach(closing::remove);
         }
     }
 
-    /** Closes the editor showing buffer {@code bufnr}, or shows {@code ref}'s error. UI thread. */
+    /** Closes the editors showing buffer {@code bufnr}, or shows {@code ref}'s error. UI thread. */
     private void closeBufferEditor(NeovimSession session, int bufnr, String ref, boolean force, ITextEditor from) {
-        Optional<EditorBuffers.Showing<IDocument, IEditorPart>> showing;
+        List<IEditorPart> editors;
         synchronized (this) {
-            showing = bufnr <= 0 || session != followedSession ? Optional.empty()
-                    : documents.editorShowing(bufnr, buffer -> buffer.isOpenIn(session));
+            editors = bufnr <= 0 || session != followedSession ? List.of()
+                    : documents.editorShowing(bufnr, buffer -> buffer.isOpenIn(session))
+                            .map(showing -> documents.editorsOf(showing.document())).orElse(List.of());
         }
-        if (showing.isEmpty()) {
+        if (editors.isEmpty()) {
             HostCommands.showError(from, BufferRefs.notFoundMessage(ref));
             return;
         }
-        closeOnce(showing.get().editor(), !force);
+        closeOnce(editors, !force);
     }
 
     /**
