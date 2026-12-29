@@ -299,9 +299,11 @@ document's line 4 by then. Three things are special here:
   detach push anyway, and one from here would run amid an insert (`pushSoon`). An attach that Neovim does
   not answer in time pushes nothing. The editor's synchronizer then takes Neovim's lines as unknown until a
   push of its own (`BufferSynchronizer.pushNotMade`).
-- A push that got no answer in five seconds may still arrive, later, and over what Neovim changed since.
+- A push is waited for as long as Neovim is busy ("Threading rules"). One that a plug-in's handler holds up by
+  waiting itself (`vim.wait()`) is given up after five seconds, and may still arrive, later, and over what Neovim
+  changed since.
   Each keeps a record of its own (`lateWrites`), so Neovim's line numbers count again from the late answer
-  on. Example: a plug-in works for six seconds on each push and then changes line 1 itself. Its change goes
+  on. Example: a plug-in waits for six seconds on each push and then changes line 1 itself. Its change goes
   in. Dropped, it would be pushed out of Neovim, and the plug-in would start again, without end.
 - The editor hands its own record over as it lets go (`BufferSynchronizer.close`), and a document that
   takes a renamed file's place gets the old document's (`moveTo`). A push made in a closed editor's place
@@ -310,8 +312,8 @@ document's line 4 by then. Three things are special here:
 `tests/text` `BackgroundRaceTest` plays thousands of random orders of the three threads and checks that no line
 is lost that neither side took out. A Neovim change that does not fit the document at all is logged.
 A push writes over a change Neovim made after the push had read the document. The document gets that change,
-and Neovim gets it back with a second push (`UnattachedDocumentSync.pushAgain`). One follows also when a
-busy Neovim did not answer in time, since the first still arrives, later. Example: a refactoring and
+and Neovim gets it back with a second push (`UnattachedDocumentSync.pushAgain`). One follows also when a push
+was given up, since the first still arrives, later. Example: a refactoring and
 a plug-in's timer change two lines of a background file within a few milliseconds.
 
 Eclipse can also give an open editor a new input itself, and with it a new `IDocument`: a rename or
@@ -913,18 +915,36 @@ and runs in order once the wait ends. Example: `f`, a turn of the wheel, `x`: th
   macro's change is not, nor any after Neovim mode was off and on: they find their lines beside
   Eclipse's edit ("Neovim's changes around a push"). Other held work, such as a scroll, drops nothing.
 
-**Showing a document's buffer** is the one wait on the input thread without a limit
-(`Rpc.awaitWhileBusy`, in `DocumentBuffers.show` and `returnToAttached`). The keys behind it are meant for the new window: given up
-after 5 s, they would change the file Neovim was still in. Two cases, told apart by asking
-`nvim_get_mode`, which Neovim answers unless it is busy:
+**The waits without a limit** (`core/BusyWait`) are those on the input thread for work whose place in the order
+counts. Neovim carries out every request it was sent, however late, so giving such work up after 5 s does
+harm:
 
-- **Neovim is busy** (a plug-in's `TabNew` handler works for six seconds): no answer at all. The show
+- **Reading the mode**, in front of queued work and around each key. Example: a `:` command formats the file for
+  twelve seconds, and meanwhile a refactoring changes it in Eclipse. The push may read the document only once
+  Neovim's change is in it. Read before, it would write the text without that change.
+- **Writing Eclipse's text** (`NeovimSession.awaitWrite`). Given up, the write still arrives, and takes out of
+  Neovim what Neovim added in the meantime. The document keeps it, and `dd` then deletes another line on each
+  side.
+- **Showing a document's buffer** (`DocumentBuffers.show`, `returnToAttached`). The keys behind it are meant for
+  the new window: they would change the file Neovim was still in.
+
+Only on that thread: the first read of the mode, as Neovim starts, is on the UI thread, and has the usual limit.
+Two cases, told apart by asking `nvim_get_mode`, which Neovim answers unless it is busy:
+
+- **Neovim is busy** (a plug-in's `TabNew` handler works for six seconds): no answer at all. The input thread
   waits on, and the keys with it. One key goes past them: a `<C-c>` (`Ctrl+C`, where it is Neovim's)
-  interrupts what Neovim does, such as a `git` run by a handler that never ends
-  (`NeovimSession.inputAsync`). The buffer or window is there all the same, as it is after a handler's error,
-  so the show goes on (`CREATE_DOCUMENT_BUFFER`; `opened_despite_error` in `windows/init.lua`). *Restart Neovim* ends the wait in any case.
-- **A handler waits** (`vim.wait()`, `getchar()`): the mode is answered, the show is not. The handler may
-  need a key, so the show gives up (`LateAnswerException`). Once the call is over, Neovim is brought to
+  interrupts what Neovim does, such as a `git` run by a handler that never ends. Pressed when the wait
+  has gone on for 5 s it is sent at once; one pressed before that waits in the queue, and is sent as soon as
+  Neovim is found busy, after 10 s (`BusyWait.pressed`). One that ends an insert Eclipse types is sent once more in
+  its place, behind the typed text. *Restart Neovim* ends the wait in any case.
+  Known limit: a plug-in that asks for a key over and over without letting Neovim run (`getchar(0)` and
+  `vim.uv.sleep()` in a loop) looks busy too, so the key it asks for waits for it. `Ctrl-C` ends that; with
+  `:sleep` in the loop Neovim answers, and the key comes.
+  A buffer or window being made is there all the same, as it is after a handler's error, so the show goes on
+  (`CREATE_DOCUMENT_BUFFER`; `opened_despite_error` in `windows/init.lua`).
+- **A handler waits** (`vim.wait()`, `getchar()`): the mode is answered, the show or the write is not. The
+  handler may need a key, so the wait gives up (`LateAnswerException`). For a write that is a failed push, and
+  the next one writes everything. A show is done again. Once the call is over, Neovim is brought to
   what the user is in then (`EditorAttachManager.showAgain`): the editor, attached anew, or the page or
   other editor they went to meanwhile. At most four times in a row (`MOST_LATE_SHOWS`). The buffer or
   window that call made is taken by the next show (`DocumentBuffers.creating`, `opening`), or closed if
@@ -2263,9 +2283,9 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   (`BufferChange.asLines`), which is moved or dropped by the same rule. Dropped, when Eclipse edited one
   of those lines, the macro is lost on both sides and can be run again. The record is cleared where a
   push reads the document, and put back if that push fails (`UnpushedEdits.take`, `putBack`). A push
-  that timed out may still reach a busy Neovim later, so if it added or removed lines, Neovim's numbers
+  that was given up may still reach Neovim later, so if it added or removed lines, Neovim's numbers
   below them could be the old ones or the new ones: a change there is dropped, and queues the push
-  again. Example: a line put on top, a push that timed out, and `dd` on the third line: applied by
+  again. Example: a line put on top, a push that was given up, and `dd` on the third line: applied by
   either number it could delete the line above or below that one. The cursor lines Neovim reports
   meanwhile are moved the same way (`CaretSync.findNeovimLinesWith`); on a line without a place the
   caret stays, and a push is asked for. The push places Neovim's cursor at the caret. What Eclipse
@@ -2422,6 +2442,7 @@ reason is gone.
 | A status line plug-in's `'statusline'` drawn under the editor | `LuaScripts.STATUS_LINE` (`core/lua/statusline.lua`: evaluated per window, sent when `'statusline'` changes), `util/StatusLines` (the cells), `core/StatusTracker` (a line older by Neovim's number than the one drawn is dropped), `editor/StatusRows` (draws a window's newest line when it paints), `editor/StatusLineRow` (the row) | `LualineIntegrationTest` and UI `LualineEndToEndTest` (lualine, pinned: its mode names following the mode, the file's name, `[+]` once the document changed; the UI test restarts Neovim after each test) |
 | The status bar's labels: mode texts, widths, the cap, which parts show | `util/ModeLabels`, `util/StatusBarWidths`, `util/StatusItem`, `editor/StatusBarLabels`, `editor/ModeStatusContribution` | `ModeLabelsTest`, `StatusBarWidthsTest`, `StatusItemTest`, `tests/swt` `StatusBarLabelsTest`, `state_snapshot_spec.lua`, UI `StatusBarEndToEndTest` |
 | Ordered RPC thread | `core/InputThread` | `InputThreadTest` |
+| Waiting for a busy Neovim, and the `<C-c>` that gets past it | `core/BusyWait`, `core/Rpc` | `BusyWaitTest`, `RpcTest`, `NeovimBufferIntegrationTest`, UI `SlowPluginEndToEndTest` |
 | Typed `:` commands and searches, `:normal!` | `core/CommandRunner` (Neovim seen through `CommandRunner.Neovim`) | `CommandRunnerTest` (fake: order of calls, timeout) |
 | Whether a change of Neovim's goes to the attached editor or to its document, also as the editor lets go | `core/ChangeRoute` | `ChangeRouteTest` |
 | A macro's line events, held back until Neovim answers with the lines, and which lines they changed | `core/HeldPlaybacks`, `core/HeldChanges` | `HeldPlaybacksTest`, `HeldChangesTest` |

@@ -34,6 +34,7 @@ final class InputThread {
     }
 
     private final ExecutorService executor;
+    private volatile Thread thread;
 
     /** The editing Neovim's thread, named {@code neovim4eclipse-input}, so that a thread dump tells it apart. */
     InputThread() {
@@ -41,6 +42,7 @@ final class InputThread {
         executor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, threadName);
             t.setDaemon(true); // never keeps the JVM (Eclipse) from exiting
+            thread = t;
             return t;
         });
     }
@@ -66,6 +68,11 @@ final class InputThread {
             LOG.log(Level.FINE, "Input thread shut down; dropped: " + what);
             return false;
         }
+    }
+
+    /** Whether the caller runs on this thread: only here may a wait for Neovim have no limit. */
+    boolean isCurrent() {
+        return Thread.currentThread() == thread;
     }
 
     /** Interrupts the running task and drops the queued ones. */

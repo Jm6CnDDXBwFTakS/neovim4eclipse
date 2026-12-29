@@ -78,6 +78,8 @@ final class DocumentBuffers {
     private static final int BUFFER_GONE = -2;
 
     private final NeovimApi api;
+    /** Shared with the session's other long waits. */
+    private final BusyWait busy;
     /**
      * The home buffer: the one made at start, until Neovim wipes it ({@link #adoptHome}). Volatile:
      * read on the RPC threads ({@link #isAttached(int)} through {@link #attachedBufnr}).
@@ -105,10 +107,6 @@ final class DocumentBuffers {
     static final int MOST_LATE_SHOWS = 4;
     /** Whether the last show was given up or failed: Neovim may be in another file. Input thread only. */
     private boolean lastShowFailed;
-    /** When the step of a show that is waited for now began ({@code nanoTime}), or 0. Any thread. */
-    private volatile long stepBegan;
-    /** How long a show waits before it asks whether Neovim is busy ({@link Rpc#awaitWhileBusy}). */
-    private volatile long busyCheckMs = TimeUnit.SECONDS.toMillis(Rpc.TIMEOUT_SEC);
     /**
      * The home window's id; {@link EditorWindow#UNKNOWN} after the user closed it. Neovim opens a
      * new one by itself, at once ({@link LuaScripts#WINDOWS}' {@code M.home_closed}), and the next
@@ -178,21 +176,15 @@ final class DocumentBuffers {
      * @param home    the home buffer, shown in the home window
      * @param homeWin the home window, as {@link LuaScripts#WINDOWS} returned it
      */
-    DocumentBuffers(NeovimApi api, Handle home, int homeWin) {
+    DocumentBuffers(NeovimApi api, BusyWait busy, Handle home, int homeWin) {
         this.api = api;
+        this.busy = busy;
         this.home = home;
         this.homeWin = homeWin;
         this.attachedWin = homeWin;
         this.attached = home;
         this.attachedBufnr = bufnr(home);
         this.enteredBufnr = attachedBufnr;
-    }
-
-    /** For tests, which need not wait five seconds for a plug-in that waits; returns the value before. */
-    long checkBusyAfter(long ms) {
-        long before = busyCheckMs;
-        busyCheckMs = ms;
-        return before;
     }
 
     static int bufnr(Handle buffer) {
@@ -470,16 +462,6 @@ final class DocumentBuffers {
         return !lastShowFailed;
     }
 
-    /**
-     * Whether a step of a show has waited so long that Neovim is taken to be busy ({@link #awaitShown}):
-     * a {@code <C-c>} then interrupts what it does, where one queued behind the show would never come.
-     * Any thread.
-     */
-    boolean isShowHeldUp() {
-        long began = stepBegan;
-        return began != 0 && System.nanoTime() - began > TimeUnit.MILLISECONDS.toNanos(busyCheckMs);
-    }
-
     private void showOrMakeAnew(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
         focusedPage = EditorWindow.UNKNOWN; // an editor shown takes the focus from any page
         if (showOnce(buffer, window, folder) != BUFFER_GONE) {
@@ -598,17 +580,12 @@ final class DocumentBuffers {
     }
 
     /**
-     * Waits for a step of a show: as long as Neovim is busy ({@link Rpc#awaitWhileBusy}), not only for
+     * Waits for a step of a show: as long as Neovim is busy ({@link BusyWait}), not only for
      * {@link Rpc#TIMEOUT_SEC}. Were the show given up, the keys typed in the new editor would go to the
      * window Neovim is in, the previous editor's, and change that file out of sight.
      */
     private <T> T awaitShown(CompletableFuture<T> step) throws Exception {
-        stepBegan = System.nanoTime() | 1; // never 0, "no step"
-        try {
-            return Rpc.awaitWhileBusy(step, api::getMode, busyCheckMs);
-        } finally {
-            stepBegan = 0;
-        }
+        return busy.await(step);
     }
 
     /**

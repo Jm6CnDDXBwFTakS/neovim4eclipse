@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -59,5 +60,18 @@ class InputThreadTest {
         thread.submit("dropped", Level.FINE, () -> {
             throw new AssertionError("must not run");
         });
+    }
+
+    @Test
+    void knowsWhetherTheCallerIsOnIt() throws Exception {
+        assertFalse(thread.isCurrent());
+        List<Boolean> there = new CopyOnWriteArrayList<>();
+        CountDownLatch done = new CountDownLatch(1);
+        thread.submit("ask", Level.FINE, () -> {
+            there.add(thread.isCurrent());
+            done.countDown();
+        });
+        assertTrue(done.await(TestWait.millis(), TimeUnit.MILLISECONDS));
+        assertEquals(List.of(true), there);
     }
 }

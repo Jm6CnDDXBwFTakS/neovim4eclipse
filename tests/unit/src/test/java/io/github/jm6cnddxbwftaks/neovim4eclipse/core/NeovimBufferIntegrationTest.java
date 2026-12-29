@@ -11,7 +11,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
@@ -737,5 +740,46 @@ class NeovimBufferIntegrationTest {
         } catch (Exception e) {
             throw new AssertionError(e);
         }
+    }
+
+    /**
+     * A plug-in works on each write of Eclipse's text for longer than a request is waited for
+     * ({@code Rpc.TIMEOUT_SEC}; here until the test has seen the wait). Given up, the text would arrive later
+     * and take out what Neovim added meanwhile. Both ways of writing: the attached buffer and another.
+     */
+    @Test
+    void aWriteIsWaitedForAsLongAsNeovimIsBusy(@TempDir Path dir) throws Exception {
+        try (NeovimSession s = start()) {
+            DocumentBuffer shown = new DocumentBuffer("");
+            DocumentBuffer other = new DocumentBuffer("");
+            for (DocumentBuffer document : List.of(other, shown)) {
+                s.showBuffer(document);
+                s.setBufferLines(List.of("a"));
+            }
+            s.busyWait().checkAfter(50);
+            expectWaitedFor(s, shown, dir.resolve("1"), () -> s.setBufferLines(List.of("a", "b")));
+            expectWaitedFor(s, other, dir.resolve("2"), () -> s.setDocumentBufferLines(other, List.of("a", "b"), () -> { }));
+        }
+    }
+
+    private static void expectWaitedFor(NeovimSession s, DocumentBuffer document, Path over, Callable<?> write)
+            throws Exception {
+        s.lua("vim.api.nvim_buf_attach(" + document.bufnr + ", false, { on_lines = function()"
+                + " while not vim.uv.fs_stat([[" + over + "]]) do vim.uv.sleep(5) end return true end })");
+        CompletableFuture<Object> written = new CompletableFuture<>();
+        s.runAsync("write", () -> {
+            try {
+                written.complete(write.call());
+            } catch (Exception e) {
+                written.completeExceptionally(e);
+            }
+        });
+        try {
+            waitFor(() -> s.busyWait().isLong(), "the write to wait for a busy Neovim");
+        } finally {
+            Files.createFile(over);
+        }
+        written.get(TestWait.millis(), TimeUnit.MILLISECONDS); // no TimeoutException from the write
+        assertEquals(List.of("a", "b"), s.lua("return vim.api.nvim_buf_get_lines(" + document.bufnr + ", 0, -1, false)"));
     }
 }

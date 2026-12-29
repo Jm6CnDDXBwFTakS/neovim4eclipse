@@ -274,7 +274,7 @@ class KeyInputTest {
     }
 
     private void leaveInsertMode(InsertReplay.SyncPoint sync, String key) throws Exception {
-        keys.leaveInsertMode(sync, key, new KeyInput.EditorSteps(ScriptedNeovim.BUFNR, push, view));
+        keys.leaveInsertMode(sync, key, new KeyInput.EditorSteps(ScriptedNeovim.BUFNR, push, view), () -> { });
     }
 
     private void syncInsertThenInput(InsertReplay.SyncPoint sync, String key) throws Exception {

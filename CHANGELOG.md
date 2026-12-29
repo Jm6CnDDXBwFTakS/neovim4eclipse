@@ -97,7 +97,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - Neovim mode switched off and on while a macro waits for a key no longer loses what the macro did.
 - The changes of a macro that runs longer than a minute all come when it ends. The ones made after the
   first minute landed on the wrong lines.
-- When Eclipse's own change could not be sent to Neovim (a busy Neovim did not answer in time), the
+- A change Eclipse makes (a refactoring, a paste) while a Neovim command works for more than ten seconds
+  no longer undoes what the command changed, in Neovim only: the next `dd` could then delete one line in
+  Eclipse and another in Neovim. Keys typed near the end of such a wait are no longer lost.
+- When Eclipse's own change could not be sent to Neovim (a plug-in held it up), the
   next `dd` or other change no longer lands on the wrong line. Below lines that Eclipse added or
   removed it does nothing, and Eclipse's text is sent again.
 - Text typed just before `Esc` and a switch to another editor stays right when Neovim is busy (a slow

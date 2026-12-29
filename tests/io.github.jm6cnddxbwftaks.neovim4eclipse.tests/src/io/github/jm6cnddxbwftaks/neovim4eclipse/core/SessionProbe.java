@@ -75,16 +75,16 @@ public final class SessionProbe {
     }
 
     /**
-     * How long an editor's show waits before it asks whether Neovim is busy or a plug-in waits
-     * ({@code Rpc.awaitWhileBusy}); returns the value before, to put back.
+     * How long the input thread waits before it asks whether Neovim is busy or a plug-in waits
+     * ({@code BusyWait}); returns the value before, to put back.
      */
     public static long checkBusyAfter(NeovimSession session, long ms) {
-        return session.buffers().checkBusyAfter(ms);
+        return session.busyWait().checkAfter(ms);
     }
 
-    /** Whether an editor's show waits for a busy Neovim ({@link DocumentBuffers#isShowHeldUp}). */
-    public static boolean showHeldUp(NeovimSession session) {
-        return session.buffers().isShowHeldUp();
+    /** Whether the input thread waits for a busy Neovim ({@link BusyWait#isLong}). */
+    public static boolean waitsForBusyNeovim(NeovimSession session) {
+        return session.busyWait().isLong();
     }
 
     /**

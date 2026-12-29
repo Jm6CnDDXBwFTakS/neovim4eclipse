@@ -46,6 +46,8 @@
  *             command line it draws itself, ui2: {@code LuaScripts.UI2});</li>
  *         <li>{@code InputThread}: the single thread for all blocking RPC, which keeps keys in order;</li>
  *         <li>{@code Rpc}: waiting for answers, and Neovim's error text from a failed call;</li>
+ *         <li>{@code BusyWait}: that thread's waits for a Neovim that is busy, and the {@code <C-c>} that
+ *             gets past them;</li>
  *         <li>{@code BoundedSend}: a message written on a thread of its own, for the few callers
  *             (closing, leaving a folder) whose wait must be bounded even when the write blocks.</li>
  *       </ul></li>

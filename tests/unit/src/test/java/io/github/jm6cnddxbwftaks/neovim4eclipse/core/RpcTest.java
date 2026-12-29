@@ -25,6 +25,8 @@ class RpcTest {
 
     private final CompletableFuture<String> call = new CompletableFuture<>();
     private int asked;
+    /** How often Neovim was found busy. */
+    private int busy;
 
     /** Neovim is busy and answers nothing, three times over; then the call is over. */
     @Test
@@ -34,8 +36,9 @@ class RpcTest {
                 call.complete("done");
             }
             return new CompletableFuture<>();
-        }, LIMIT_MS));
+        }, () -> busy++, LIMIT_MS));
         assertEquals(3, asked);
+        assertEquals(3, busy);
     }
 
     /** Neovim gets free between the limit and the question, and answers both, the call first. */
@@ -44,14 +47,16 @@ class RpcTest {
         assertEquals("done", Rpc.awaitWhileBusy(call, () -> {
             call.complete("done");
             return CompletableFuture.completedFuture("mode");
-        }, LIMIT_MS));
+        }, () -> busy++, LIMIT_MS));
     }
 
     /** Neovim answers the question but not the call: a handler waits, and the caller may go on when it is over. */
     @Test
     void aCallThatWaitsInNeovimIsLate() {
         LateAnswerException late = assertThrows(LateAnswerException.class,
-                () -> Rpc.awaitWhileBusy(call, () -> CompletableFuture.completedFuture("mode"), LIMIT_MS));
+                () -> Rpc.awaitWhileBusy(call, () -> CompletableFuture.completedFuture("mode"), () -> busy++,
+                        LIMIT_MS));
+        assertEquals(0, busy);
         List<String> ran = new ArrayList<>();
         late.whenAnswered(() -> ran.add("again"));
         assertEquals(List.of(), ran);
@@ -83,6 +88,6 @@ class RpcTest {
         assertThrows(ExecutionException.class, () -> Rpc.awaitWhileBusy(call, () -> {
             call.completeExceptionally(new NeovimConnectionClosedException("closed"));
             return new CompletableFuture<>();
-        }, LIMIT_MS));
+        }, () -> busy++, LIMIT_MS));
     }
 }

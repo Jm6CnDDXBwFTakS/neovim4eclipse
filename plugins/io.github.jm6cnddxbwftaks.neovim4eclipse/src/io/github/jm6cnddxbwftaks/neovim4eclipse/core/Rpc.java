@@ -42,25 +42,25 @@ final class Rpc {
      * opens b.txt's window; the {@code x} typed in b.txt waits for that, and does not delete a
      * character in a.txt, where Neovim still was after five.
      *
-     * <p>A Neovim that never answers again holds the input thread here, and the keys with it. Only a
-     * {@code <C-c>}, which can interrupt what Neovim does, is sent past it
-     * ({@code NeovimSession.inputAsync}); <i>Restart Neovim</i> ends the wait in any case, as the
-     * connection's end fails every open call.
+     * <p>A Neovim that never answers again holds the input thread here, and the keys with it. What
+     * gets past it: {@link BusyWait}, through which the session waits.
      *
      * @param question asks Neovim something it answers even while it waits for a key
      *                 ({@code nvim_get_mode}). Neovim answers in order, so once it answers this, the
      *                 answer to a call that is over has come too
+     * @param whenBusy run each time neither was answered in time
      * @param limitMs  how long to wait for either before looking at the other
      * @throws LateAnswerException if Neovim is not busy, and the call waits for something else
      */
     static <T> T awaitWhileBusy(CompletableFuture<T> call, Supplier<? extends CompletableFuture<?>> question,
-            long limitMs) throws Exception {
+            Runnable whenBusy, long limitMs) throws Exception {
         while (true) {
             try {
                 return call.get(limitMs, TimeUnit.MILLISECONDS);
             } catch (TimeoutException e) {
                 if (!answers(question.get(), limitMs)) {
                     LOG.info("Neovim is busy; waiting on for its answer");
+                    whenBusy.run();
                 } else if (!call.isDone()) {
                     throw new LateAnswerException(call);
                 }

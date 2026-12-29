@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
@@ -140,6 +141,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /** One Neovim buffer per Eclipse document, and which one is attached. */
     private final DocumentBuffers buffers;
+    /** The input thread's waits for a busy Neovim, which only a {@code <C-c>} gets past. */
+    private final BusyWait busy;
     /** Who hears of Neovim's changes to each document buffer that is not attached. */
     private final Map<DocumentBuffer, Consumer<BufferChange>> unattachedListeners = new ConcurrentHashMap<>();
     /**
@@ -363,7 +366,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         this.connection = connection;
         this.api = connection.api();
         connection.onRanOn(this::ranOn);
-        this.buffers = new DocumentBuffers(api, homeBuffer, homeWin);
+        this.busy = new BusyWait(api);
+        this.buffers = new DocumentBuffers(api, busy, homeBuffer, homeWin);
         // StateSync tells KeyInput about every mode change, and KeyInput uses StateSync. So StateSync is
         // built first and given this::modeChanged, which reaches keyInput only when a mode arrives.
         this.state = new StateSync(new StateSyncNeovim(), events, status, buffers::isAttached,
@@ -1303,7 +1307,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             throws Exception {
         // The mode first: its answer comes after any 'mouse' report Neovim sent before it, so a
         // mapping on the press that changed 'mouse' counts for its release.
-        Mode mode = await(api.getMode());
+        Mode mode = awaitWhileBusy(api.getMode());
         if (!mode.blocking() && MouseOption.allows(mouseOption, mode.mode())) {
             keyInput.noteInput(); // the user's click, as one in the text (tookInput)
             await(api.inputMouse(button, action, modifier, grid, row, col));
@@ -1655,7 +1659,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             return loadFirst(buffer, lines, written);
         }
         // Read, compared and set in one script, which marks its own echo (see SET_DOCUMENT_LINES).
-        Object outcome = await(api.execLua(LuaScripts.SET_DOCUMENT_LINES,
+        Object outcome = awaitWrite(api.execLua(LuaScripts.SET_DOCUMENT_LINES,
                 List.of(String.valueOf(buffer.bufnr), List.copyOf(lines)), written));
         if ("gone".equals(outcome)) {
             return false; // wiped in Neovim meanwhile
@@ -1809,7 +1813,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private boolean loadFirst(DocumentBuffer document, List<String> lines, Runnable written) throws Exception {
         List<String> target = lines.isEmpty() ? List.of("") : List.copyOf(lines); // a buffer always has one line
         // By number: Neovim may be in a plug-in's float, or in another editor. One list, however long.
-        Object outcome = await(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER,
+        Object outcome = awaitWrite(api.execLua(LuaScripts.RELOAD_DOCUMENT_BUFFER,
                 List.of(String.valueOf(document.bufnr), target, document.shownOnly),
                 () -> {
                     document.markLoaded(); // here, in order with Neovim's changes: the next one is to this text
@@ -1848,7 +1852,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private List<?> setAttachedLines(int first, int keep, List<String> lines, boolean wantOld, Runnable written)
             throws Exception {
         int bufnr = buffers.attachedBufnr();
-        Object answer = await(api.execLua(LuaScripts.SET_LINES_MARKED,
+        Object answer = awaitWrite(api.execLua(LuaScripts.SET_LINES_MARKED,
                 List.of(bufnr, first, keep, lines, wantOld), written));
         if (answer instanceof List<?> list && !list.isEmpty()) {
             if ("changed".equals(list.get(0))) {
@@ -1876,7 +1880,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         int bufnr = DocumentBuffers.bufnr(handle);
         List<List<Object>> splits = new ArrayList<>(parts.size());
         parts.forEach((line0, lines) -> splits.add(List.of(line0 + 1, lines))); // Lua's lines are 1-based
-        Object cursor = await(api.execLua(LuaScripts.SPLIT_LINE_BREAKS, List.of(
+        Object cursor = awaitWrite(api.execLua(LuaScripts.SPLIT_LINE_BREAKS, List.of(
                 String.valueOf(bufnr), String.valueOf(buffers.attachedWin()), splits)));
         if (bufnr == buffers.attachedBufnr()) {
             events.linesPushed(bufnr); // a line split as Eclipse splits it moves folds as a push does
@@ -2612,21 +2616,35 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     /**
      * Queues one key (Neovim notation) for ordered processing. One goes past the queue: a
-     * {@code <C-c>} while Neovim is busy as an editor is shown. The queue waits for Neovim then
-     * ({@link DocumentBuffers#isShowHeldUp}), and the key would come too late for what it is meant
-     * for. Example: a plug-in's {@code TabNew} handler runs a {@code git} that never ends;
-     * {@code Ctrl-C} ends it, as in a terminal.
+     * {@code <C-c>} while Neovim is busy. The queue waits for Neovim then ({@link BusyWait}), and the
+     * key would come too late for what it is meant for. Example: a mapping runs a {@code git} that never
+     * ends; {@code Ctrl-C} ends it, as in a terminal.
      */
     public void inputAsync(String keys) {
-        if (CTRL_C.equals(keys) && buffers.isShowHeldUp()) {
-            LOG.fine("Neovim is busy showing an editor; <C-c> sent at once");
-            api.input(keys); // not waited for: this may be the UI thread
+        if (CTRL_C.equals(keys)) {
+            interruptAsync();
             return;
         }
         keyInput.keyQueued(); // before the submit, so a hand-back sees it (KeyInput#handBackToEclipse)
         // No key in the label: a failure logs it at WARNING, into Eclipse's Error Log, and the key
         // may be part of a password typed into inputsecret() (KeyInput#input logs it at FINE).
         submitPastHeld("input of a key", Level.WARNING, () -> keyInput.inputQueued(keys));
+    }
+
+    /** {@link #inputAsync} for {@code <C-c>}: at once if Neovim is busy, else in its place among the keys. */
+    private void interruptAsync() {
+        AtomicBoolean key = busy.pressed();
+        if (key.get()) {
+            return; // Neovim is busy, and has it
+        }
+        keyInput.keyQueued(); // before the submit, as for inputAsync
+        submitPastHeld("input of a key", Level.WARNING, () -> {
+            if (busy.takeQueued(key)) {
+                keyInput.inputQueued(CTRL_C);
+            } else {
+                keyInput.keyDropped(); // Neovim was found busy meanwhile, and has it
+            }
+        });
     }
 
     /**
@@ -2864,12 +2882,22 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * task, and reach Neovim in Normal mode. The mode change ends the Neovim-driven insert again
      * ({@code KeyInput#onModeChanged}).
      *
+     * <p>A {@code <C-c>} interrupts a busy Neovim first, as one in {@link #inputAsync} does: the typed text
+     * waits for Neovim, and the key is behind that text. It is sent again in its place, since the first one
+     * is used up by what it interrupts, and the insert stays open.
+     *
      * @param sync what to hand over, or {@code null} for nothing but the document
      * @param key  the key that ends the insert, {@code <Esc>} or {@code <C-c>}
      */
     @Override
     public void leaveInsertModeAsync(InsertReplay.SyncPoint sync, String key) {
-        handOver("leave insert mode", editor -> keyInput.leaveInsertMode(sync, key, editor));
+        Runnable beforeKey = () -> { };
+        if (CTRL_C.equalsIgnoreCase(key)) {
+            AtomicBoolean interrupt = busy.pressed();
+            beforeKey = () -> busy.takeQueued(interrupt);
+        }
+        Runnable before = beforeKey;
+        handOver("leave insert mode", editor -> keyInput.leaveInsertMode(sync, key, editor, before));
     }
 
     /**
@@ -3247,6 +3275,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     /** The per-document buffer registry, for {@link DocumentBuffer#isOpenIn}. */
     DocumentBuffers buffers() {
         return buffers;
+    }
+
+    /** The waits for a busy Neovim, for tests ({@link BusyWait#checkAfter}, {@link BusyWait#isLong}). */
+    BusyWait busyWait() {
+        return busy;
     }
 
     /** Whether a change of buffer {@code bufnr} is for the attached editor, not for {@link #mirrorUnattached}. */
@@ -3771,6 +3804,31 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         return Rpc.await(future);
     }
 
+    /**
+     * Waits for the answer as long as Neovim is busy ({@link BusyWait}, which says for what). On another
+     * thread than the input thread no longer than {@link #await}: a start reads the mode on the UI
+     * thread, which must not hang with Neovim.
+     */
+    private <T> T awaitWhileBusy(CompletableFuture<T> call) throws Exception {
+        return inputThread.isCurrent() ? busy.await(call) : await(call);
+    }
+
+    /**
+     * {@link #awaitWhileBusy} for a script that writes Eclipse's text. A plug-in's handler that waits in the
+     * middle of it, when Neovim is not busy, is not waited out: as the handler may be waiting for a key.
+     *
+     * @throws TimeoutException then; the text still arrives, later
+     */
+    private <T> T awaitWrite(CompletableFuture<T> write) throws Exception {
+        try {
+            return awaitWhileBusy(write);
+        } catch (LateAnswerException e) {
+            TimeoutException given = new TimeoutException("Eclipse's text is not in Neovim yet: a plug-in's handler waits");
+            given.initCause(e);
+            throw given;
+        }
+    }
+
     /** Gives {@link CommandRunner} the Neovim calls it needs. */
     private final class CommandRunnerNeovim implements CommandRunner.Neovim {
         @Override
@@ -3803,7 +3861,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private final class StateSyncNeovim implements StateSync.Neovim {
         @Override
         public Mode getMode() throws Exception {
-            return await(api.getMode());
+            return awaitWhileBusy(api.getMode());
         }
 
         @Override

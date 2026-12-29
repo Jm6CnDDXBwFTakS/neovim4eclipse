@@ -9,22 +9,29 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.Future;
 import java.util.logging.Level;
 
+import org.eclipse.jface.text.IDocument;
 import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.DocumentPush;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
 
 /**
- * A file is opened while a Neovim plug-in's event handler takes its time. The keys typed in the new
- * editor must not change the previous file, whose window Neovim still is in.
+ * A Neovim plug-in takes its time. When that is as a file is opened, the keys typed in the new editor
+ * must not change the previous file, whose window Neovim still is in. When Eclipse changes the text
+ * meanwhile, both texts must be the same afterward.
  *
  * <p>The two kinds of slow are told apart after {@link #CHECK_MS} here, not after the plug-in's five
  * seconds, so that the tests are short; {@code RpcTest} and {@code DocumentBuffersTest} test the
@@ -229,9 +236,90 @@ class SlowPluginEndToEndTest extends EndToEndTestBase {
         expectCtrlCToInterrupt("BufEnter");
     }
 
+    /**
+     * The command adds two lines on top as it ends, and Eclipse edits a line below meanwhile (a refactoring,
+     * a paste). Eclipse's edit is sent after Neovim's change has come: sent before, it would take the
+     * two lines out of Neovim, and {@code dd} on one side would delete another line than on the other.
+     */
+    @Test
+    void aLongCommandAndAnEditInEclipseMeanwhileAreBothKept(@TempDir Path dir) throws Exception {
+        Path over = dir.resolve("over");
+        SessionProbe.lua(session, "vim.api.nvim_create_user_command('Slow', function() while not vim.uv.fs_stat([["
+                + over + "]]) do vim.uv.sleep(5) end vim.api.nvim_buf_set_lines(0, 0, 0, false, { 'one', 'two' }) end, {})"
+                + " return 0");
+        try {
+            type(widget, ":Slow\r");
+            IDocument document = documentOf(editor);
+            document.replace(document.getLength(), 0, "delta\n");
+            waitUntil("the wait for a busy Neovim", TIMEOUT_MS, () -> SessionProbe.waitsForBusyNeovim(session));
+            type(widget, "4Gdd");
+        } finally {
+            Files.createFile(over);
+        }
+        expectText("one\ntwo\nalpha\ngamma\ndelta\n");
+        settle();
+        assertEquals("one two alpha gamma delta",
+                SessionProbe.lua(session, "return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), ' ')"));
+    }
+
+    /** A command that never ends, and a Ctrl-C pressed right after it, before anything knows that Neovim is busy. */
+    @Test
+    void ctrlCInterruptsACommandThatNeverEnds() throws Exception {
+        type(widget, ":while 1 | endwhile\r");
+        session.inputAsync("<C-c>");
+        type(widget, "x");
+        expectText("lpha\nbeta\ngamma\n");
+        // The key that went past the queue is no key that waits: an insert Neovim types goes back to Eclipse.
+        type(widget, "i");
+        waitUntil("the insert", TIMEOUT_MS, () -> session.isTypingMode() && session.isEclipseTypingReady());
+        session.syncInsertThenInputAsync(null, "<C-w>");
+        waitUntil("Eclipse typing again", TIMEOUT_MS,
+                () -> session.isEclipseTypingReady() && !session.isNeovimDrivenInsert());
+        type(widget, "\u001b");
+        settle();
+    }
+
+    /**
+     * Ctrl-C ends an insert Eclipse types while a plug-in never ends: the typed text goes to Neovim before the
+     * key and waits for it, so the key has to end the plug-in first, and then the insert.
+     */
+    @Test
+    void ctrlCInterruptsAPluginThatNeverEndsInAnInsert() throws Exception {
+        type(widget, "i");
+        // Letters still on their way to Neovim are dropped by a Ctrl-C, as in a terminal: these are Eclipse's.
+        waitUntil("Eclipse to type the insert", TIMEOUT_MS, () -> session.isTypingMode() && session.isEclipseTypingReady());
+        type(widget, "new");
+        SessionProbe.lua(session, "vim.schedule(function() vim.cmd('while 1 | endwhile') end) return 0");
+        // As Ctrl+C sends it where the user gave it to Neovim.
+        session.leaveInsertModeAsync(
+                new InsertReplay.SyncPoint(new InsertReplay.Plan(List.of("new"), 1, 0), 1, 3), "<C-c>");
+        type(widget, "."); // the typed text reached Neovim's insert: the dot repeats it
+        waitUntil("the dot to be a command", TIMEOUT_MS, () -> documentOf(editor).get().startsWith("nenewwalpha\n"));
+        settle();
+        assertEquals("n", SessionProbe.lua(session, "return vim.api.nvim_get_mode().mode"));
+        assertEquals("nenewwalpha", SessionProbe.lua(session, "return vim.fn.getline(1)"));
+    }
+
+    /** A Ctrl-C that ended an insert is over: it does not interrupt a long command typed after it. */
+    @Test
+    void ctrlCThatEndedAnInsertLeavesTheNextCommandAlone() throws Exception {
+        type(widget, "i");
+        waitUntil("Eclipse to type the insert", TIMEOUT_MS, () -> session.isTypingMode() && session.isEclipseTypingReady());
+        session.leaveInsertModeAsync(null, "<C-c>");
+        settle();
+        long check = SessionProbe.checkBusyAfter(session, 50); // far less than the command takes
+        try {
+            type(widget, ":let t = reltime() | while reltimefloat(reltime(t)) < 1 | endwhile | call setline(1, 'done')\r");
+            type(widget, "x");
+            expectText("one\nbeta\ngamma\n");
+        } finally {
+            SessionProbe.checkBusyAfter(session, check);
+        }
+    }
+
     private void expectCtrlCToInterrupt(String event) throws Exception {
         ITextEditor other = openOtherWith(event, "vim.cmd('while 1 | endwhile')");
-        waitUntil("the show to be held up", TIMEOUT_MS, () -> SessionProbe.showHeldUp(session));
+        waitUntil("the show to be held up", TIMEOUT_MS, () -> SessionProbe.waitsForBusyNeovim(session));
         type(widgetOf(other), "x");
         session.inputAsync("<C-c>"); // as Ctrl+C sends it where the user gave it to Neovim
         expectText(other, "ne\ntwo\n");

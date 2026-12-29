@@ -842,8 +842,10 @@ final class KeyInput {
      * @param sync   what to hand over, or {@code null} for nothing but the document
      * @param key    the key that ends the insert: {@code <Esc>}, or {@code <C-c>}
      * @param editor of the editor the insert was typed in
+     * @param beforeKey run once the text is handed over, or could not be, and the key is next
      */
-    void leaveInsertMode(InsertReplay.SyncPoint sync, String key, EditorSteps editor) throws Exception {
+    void leaveInsertMode(InsertReplay.SyncPoint sync, String key, EditorSteps editor, Runnable beforeKey)
+            throws Exception {
         leavingInsert = true;
         handOverStarted();
         try {
@@ -859,6 +861,7 @@ final class KeyInput {
                 // insert ends with the mode Neovim reports. And
                 // sent when the hand-over failed (a request timed out): Neovim would otherwise stay
                 // in insert mode with Eclipse's typing paused, until the next Esc.
+                beforeKey.run();
                 awaitIdleBeforeCtrlC(key);
                 type(key);
             }
@@ -1229,6 +1232,9 @@ final class KeyInput {
         try {
             InsertReplay.Plan typed = sync == null ? null : sync.typed();
             if (typed != null) {
+                // Waits as long as Neovim is busy (BusyWait): each step below gives up after a few seconds, so
+                // without this a plug-in at work would cost '.' the typed text, and hold a Ctrl-C up for them all.
+                state.readMode();
                 try {
                     inInsert = typeAtBase(typed, editor.bufnr());
                 } catch (InterruptedException e) {

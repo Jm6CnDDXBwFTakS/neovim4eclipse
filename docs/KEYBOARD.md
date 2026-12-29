@@ -136,6 +136,11 @@ there, and Vim's meanings for two of them have other keys (`Esc` for `Ctrl+C`; `
 page. On macOS, where Eclipse's shortcuts use Command, every letter with a Vim insert-mode meaning
 goes to Neovim, `Ctrl+A`, `Ctrl+C` and `Ctrl+V` included.
 
+**`Ctrl+C` while Neovim is busy.** Where `Ctrl+C` is Neovim's, it also interrupts a command or a plug-in that
+does not end, as in a terminal: at once if Neovim has been busy for five seconds, else within ten seconds.
+Keys typed before it still run afterward. Where it is Eclipse's (Copy), or if a plug-in does not let itself be
+interrupted, *Neovim → Restart Neovim...* ends it.
+
 **The Eclipse commands these keys had, while you type.** They are all still there in normal mode
 when the letter's Normal box is cleared. In insert mode each has another key or a place in the
 menus; the menu keys (`Alt+E`, then `T`) are Windows' and Linux's, as Eclipse's English menus have

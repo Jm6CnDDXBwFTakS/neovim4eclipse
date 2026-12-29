@@ -59,7 +59,7 @@ class DocumentBuffersTest {
     private Object firstStepAnswer = false;
 
     @SuppressWarnings("unchecked") // the Function answers take the call's argument list
-    private final DocumentBuffers buffers = new DocumentBuffers(new MsgpackNeovimApi((method, params) -> {
+    private final MsgpackNeovimApi api = new MsgpackNeovimApi((method, params) -> {
         String name = method;
         List<Object> args = new ArrayList<>(List.of(params));
         if (method.equals("nvim_exec_lua")) {
@@ -84,7 +84,9 @@ class DocumentBuffersTest {
         }
         return answer instanceof Exception e ? CompletableFuture.failedFuture(e)
                 : CompletableFuture.completedFuture(answer);
-    }), Handle.buffer(1), 1000);
+    });
+    private final BusyWait busy = new BusyWait(api);
+    private final DocumentBuffers buffers = new DocumentBuffers(api, busy, Handle.buffer(1), 1000);
 
     DocumentBuffersTest() {
         answers.put("SHOW_WINDOW", 1000L);
@@ -402,7 +404,7 @@ class DocumentBuffersTest {
         answers.put("OPEN_WINDOW", opening);
         answers.put("nvim_get_mode", Map.of("mode", "n", "blocking", false)); // Neovim is not busy
         answers.put("CREATE_DOCUMENT_BUFFER", List.of(5L, true, false));
-        buffers.checkBusyAfter(1);
+        busy.checkAfter(1);
         assertThrows(LateAnswerException.class, () -> buffers.show(document, window, "/ws"));
         return opening;
     }
@@ -450,16 +452,16 @@ class DocumentBuffersTest {
         boolean[] heldUp = { false };
         answers.put("nvim_get_mode", (Function<List<Object>, Object>) args -> {
             if (++asked[0] == 3) {
-                heldUp[0] = buffers.isShowHeldUp(); // a <C-c> now goes past the queue
+                heldUp[0] = busy.isLong(); // a <C-c> now goes past the queue
                 opening.complete(1001L);
             }
             return new CompletableFuture<>();
         });
-        buffers.checkBusyAfter(1);
+        busy.checkAfter(1);
         buffers.show(new DocumentBuffer("/ws/a.txt"), new EditorWindow(), "/ws");
         assertEquals(1001, buffers.attachedWin());
         assertTrue(heldUp[0]);
-        assertFalse(buffers.isShowHeldUp());
+        assertFalse(busy.isLong());
         assertTrue(buffers.isWhereShown());
     }
 
@@ -494,7 +496,7 @@ class DocumentBuffersTest {
         CompletableFuture<Object> creating = new CompletableFuture<>();
         answers.put(call, creating);
         answers.put("nvim_get_mode", Map.of("mode", "n", "blocking", false));
-        buffers.checkBusyAfter(1);
+        busy.checkAfter(1);
         assertThrows(LateAnswerException.class, () -> buffers.show(document));
         return creating;
     }

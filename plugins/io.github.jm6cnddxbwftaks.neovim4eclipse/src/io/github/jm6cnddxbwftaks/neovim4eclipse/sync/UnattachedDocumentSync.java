@@ -71,7 +71,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.UnpushedEdits;
  *
  * <p>From a push's reading of the document to Neovim's answer there are two texts that a change can be of:
  * the one before the push and the one it brings. One that comes before the answer is of the first
- * ({@link Write}). A busy Neovim may answer after the push gave up waiting: until then its text is still the
+ * ({@link Write}). Neovim may answer after the push gave up waiting (a plug-in's handler waits in it): until then its text is still the
  * first, and from then on the one that push brought ({@link #lateWrites}).
  *
  * <p>A push sends the text as it was when the push read it, so it writes over a change Neovim makes
@@ -123,7 +123,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     private final AtomicBoolean pushAgainPending = new AtomicBoolean(false);
     /**
      * How many pushes in a row may go unanswered (each waits five seconds) before none follows by itself. A
-     * Neovim that hangs for good must not be asked for ever: each one holds up the keys, and is logged.
+     * plug-in's handler that waits in each must not be asked for ever: each one holds up the keys, and is logged.
      */
     private static final int UNANSWERED_PUSHES = 5;
     /** The pushes in a row that Neovim did not answer in time. Input thread only. */
@@ -168,8 +168,8 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     /** The push on its way, or {@code null}. UI thread only. */
     private Write onItsWay;
     /**
-     * The pushes Neovim did not answer in time, in the order they were sent: a busy Neovim carries them out
-     * later. Example: a plug-in is told of each push, works for six seconds and then changes line 1 itself.
+     * The pushes Neovim did not answer in time, in the order they were sent: it carries them out
+     * later. Example: a plug-in is told of each push, waits for six seconds and then changes line 1 itself.
      * The push waits for five. Without this record Neovim's line numbers were unknown after the late answer,
      * so the plug-in's change was dropped and the text pushed again, which set the plug-in to work again.
      * UI thread only.
@@ -630,7 +630,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             LOG.log(Level.WARNING, "Could not push " + describe() + " to Neovim", e);
             maybeLater = e instanceof TimeoutException;
             if (maybeLater && ++unansweredPushes < UNANSWERED_PUSHES) {
-                pushAgain(); // Neovim is busy, and gets this one later: maybe over a change of its own
+                pushAgain(); // Neovim carries this one out later: maybe over a change of its own
             }
         } finally {
             if (!done) {
@@ -657,7 +657,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             lateWrites.clear(); // sent before this one: Neovim carried them out, or never will
             return;
         }
-        // A busy Neovim carried it out after the push gave up waiting (notWritten). It has the text of back
+        // Neovim carried it out after the push gave up waiting (notWritten). It has the text of back
         // then now, without what it changed since.
         int at = lateWrites.indexOf(write);
         if (at < 0) {
@@ -698,7 +698,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
 
     /**
      * Queues another push, behind the keys queued by now, since a change of Neovim's may have come between
-     * the last one's reading of the document and its arrival. Also after a push that a busy Neovim did not
+     * the last one's reading of the document and its arrival. Also after a push that Neovim did not
      * answer in time, which arrives all the same, later. Neovim writes nothing if the two agree. Not once
      * the document is attached, as {@link #pushSoon} says.
      */
