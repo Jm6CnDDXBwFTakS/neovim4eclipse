@@ -344,7 +344,7 @@ t.test('text a plug-in puts aside for a question is still looked at after it', f
 end)
 
 -- The same question, but the text comes back only after Neovim has waited for a key outside it.
-t.test('text a plug-in gives back too late is thrown away, up to the next key', function()
+t.test('text a plug-in gives back too late is thrown away', function()
   for name, over in pairs({ ['the insert is over'] = 'vim.cmd.stopinsert()', ['the insert goes on'] = '' }) do
     local child = in_an_insert(false)
     child.lua(([[
@@ -423,7 +423,7 @@ t.test("the text does not answer a plug-in's second question", function()
   end
 end)
 
--- getchar() takes a key without vim.on_key hearing of it: here the one that says that the text begins.
+-- getchar() takes a key without vim.on_key hearing of it: here a mark of the text's first letter.
 t.test('text whose first key a plug-in takes for itself never runs as commands', function()
   local child = in_an_insert()
   child.lua(([[
@@ -472,5 +472,103 @@ t.test("a handler's getchar() behind the text costs no key", function()
   child.settle()
   child.type('<Esc>x')
   t.eq({ 'akeep' }, child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'))
+  child.stop()
+end)
+
+-- The user has typed something else by then: their keys count, and the text is still too late.
+t.test('text given back after the next key is thrown away too', function()
+  for name, case in pairs({
+    ['the insert is over'] = { 'vim.cmd.stopinsert()', 'j', { 'akeep', 'two', 'three' }, 'x', { 'akeep', 'wo', 'three' } },
+    ['the insert goes on'] = { '', 'Q', { 'aQkeep', 'two', 'three' }, 'R<Esc>', { 'aQRkeep', 'two', 'three' } },
+    ['another insert is open'] = { 'vim.cmd.stopinsert()', 'jiQ', { 'akeep', 'Qtwo', 'three' }, 'R<Esc>', { 'akeep', 'QRtwo', 'three' } },
+    -- <F2> is mapped to <Ignore>, the key behind the text, as an <expr> mapping that does nothing is.
+    ['after an <Ignore>'] = { 'vim.cmd.stopinsert()', '<F2>', { 'akeep', 'two', 'three' }, '0jx', { 'akeep', 'wo', 'three' } },
+    ['after an <Ignore>, in the insert'] = { '', '<F2>', { 'akeep', 'two', 'three' }, 'R<Esc>', { 'aRkeep', 'two', 'three' } },
+    -- <F3> gives another text, <F4> ends the insert too.
+    ['after another text'] = { '', '<F3>', { 'anewkeep', 'two', 'three' }, 'R<Esc>', { 'anewRkeep', 'two', 'three' } },
+    ['after another text and the end'] = { '', '<F4>', { 'anewkeep', 'two', 'three' }, '0jx', { 'anewkeep', 'wo', 'three' } },
+  }) do
+    local child = in_an_insert(false)
+    child.lua(([[
+      vim.api.nvim_buf_set_lines(0, 1, -1, false, { 'two', 'three' })
+      vim.api.nvim_create_autocmd('InsertCharPre', { once = true, callback = function() -- at the text's `a`
+        local char = vim.v.char
+        vim.fn.inputsave()
+        vim.fn.input('')
+        vim.v.char = char
+        %s
+      end })
+      local function give(text) (function(...) %s end)(text, 0) end
+      vim.schedule(function() give(%s) end)
+      vim.keymap.set({ 'n', 'i' }, '<F2>', '"<Ignore>"', { expr = true, replace_keycodes = false })
+      vim.keymap.set('i', '<F3>', function() give('new') end)
+      vim.keymap.set('i', '<F4>', function() give('new') vim.schedule(vim.cmd.stopinsert) end)
+    ]]):format(case[1], t.script('TYPE_TEXT'), vim.inspect('a' .. COMMAND)))
+    t.wait_for('the question', function() return child.mode() == 'c' end)
+    child.type('yes<CR>')
+    child.type(name == 'the insert is over' and '0' .. case[2] or case[2])
+    child.lua('vim.schedule(function() vim.fn.inputrestore() vim.g.back = 1 end)')
+    t.wait_for('the late inputrestore()', function() return child.lua('return vim.g.back') == 1 end)
+    child.settle()
+    local lines = child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)')
+    t.eq({ 0, case[3] }, { child.lua('return vim.g.ran'), lines }, name)
+    child.type(case[4])
+    t.eq(case[5], child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'), name .. ': the next key counts')
+    child.stop()
+  end
+end)
+
+-- The way back over the text (BACK_OVER) is as late as the text: its `U` would undo the line in Normal mode.
+t.test('a way back that is read outside the insert does nothing', function()
+  local child = in_an_insert()
+  child.type('Z<Esc>i')
+  child.lua(([[
+    vim.schedule(function() vim.cmd.stopinsert() (function(...) %s end)('ab', 0) end)
+  ]]):format(t.script('BACK_OVER')))
+  child.settle()
+  t.eq({ { 'Zkeep' }, 'n' }, { child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'), child.mode() })
+  child.stop()
+end)
+
+-- The marks in front of each letter come between Enter's `0` and its Ctrl-D (InsertReplay.ENTER), and must not part them.
+t.test("a line break takes Neovim's own indent away, in a count's copies and the dot too", function()
+  setup()
+  vim.bo.autoindent = true
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { '    foo' })
+  t.during('2A', function() return t.run('TYPE_TEXT', '\r0\4  é’', 0) end)
+  t.eq({ '    foo', '  é’', '  é’' }, lines())
+  t.type('.')
+  t.eq({ '    foo', '  é’', '  é’', '  é’', '  é’' }, lines())
+  vim.bo.autoindent = false
+end)
+
+-- A plug-in's own vim.on_key. If it ends the insert at a letter, Neovim reads that letter again, in Normal mode.
+t.test('a letter at which a plug-in ends the insert is no command', function()
+  for text, want in pairs({ ['D'] = 'keep', ['aDD'] = 'akeep', ['xx'] = 'keep' }) do
+    local child = in_an_insert()
+    child.lua(([[
+      vim.on_key(function(key) if key == %q then vim.cmd.stopinsert() end end)
+      vim.schedule(function() (function(...) %s end)(%q, 0) end)
+    ]]):format(text:sub(-1), t.script('TYPE_TEXT'), text))
+    child.settle()
+    t.eq({ { want }, 'n' }, { child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'), child.mode() }, text)
+    child.stop()
+  end
+end)
+
+-- An error in a plug-in's vim.on_key throws away the keys that wait. A mark was heard then, its letter was not.
+t.test("the key after an error at a mark is a plug-in's own", function()
+  local child = in_an_insert()
+  child.lua(([[
+    vim.on_key(function(key) if vim.fn.keytrans(key):find('X1Release') then error('at a mark') end end)
+    vim.schedule(function() (function(...) %s end)('ab', 0) end)
+  ]]):format(t.script('TYPE_TEXT')))
+  child.settle()
+  child.lua('vim.schedule(vim.cmd.stopinsert)')
+  child.settle()
+  local before = #child.lua('return vim.api.nvim_get_current_line()')
+  child.lua("vim.api.nvim_feedkeys('x', 'n', false)")
+  child.settle()
+  t.eq(before - 1, #child.lua('return vim.api.nvim_get_current_line()'))
   child.stop()
 end)

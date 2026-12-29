@@ -1937,10 +1937,12 @@ controller for the sync point:
    Neovim waits for an answer in `InsertLeavePre`. So each key is looked at again as Neovim reads it (`vim.on_key`),
    and one of the text that is read outside an insert is thrown away. So is one read in another buffer than the
    editor's: in a prompt a plug-in has entered meanwhile (`'buftype'` "prompt"), a line break would hand the plug-in
-   the line as the user's answer. A plug-in that asks with `inputsave()` and `input()` or `confirm()` puts the
+   the line as the user's answer. Which keys are the text's, a mark in front of each letter says (a key that does
+   nothing, another one for each text); all others are the user's or a plug-in's, and stay.
+   A plug-in that asks with `inputsave()` and `input()` or `confirm()` puts the
    waiting text aside, and Neovim waits for a key with that text still to come; the look at the keys goes on then. A
    plug-in that gives the text back only after that (`inputrestore()` in a timer) does so too late to say whose insert
-   is open, so it is thrown away, up to the user's next key. If
+   is open, so it is thrown away. If
    a timer or autocommand of the user's config ended the insert meanwhile, the push still makes the text right, and
    `.` misses it. At a `Ctrl` key's sync point the mode is asked again before the key, which is not sent then.
 
