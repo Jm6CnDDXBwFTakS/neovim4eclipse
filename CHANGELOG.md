@@ -49,6 +49,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   for. A click in the text while composing moves the cursor there and drops what was being composed.
   The same goes for Replace mode and an insert recorded into a macro; an insert Eclipse types
   composes into the text as before.
+- Once an input method's composition is over, it leaves no underline on the file's own letters. When the
+  file's first line was drawn anew while you composed on Neovim's `:` line (new search highlights, say), its
+  first letters were underlined, as many as were composed, and could stay so.
 - On Windows, switching to another application while composing no longer sends the composition to
   Neovim. The Microsoft IME commits it as the window loses the focus: on the command line `:abc`
   became `:abcか`, and in Normal mode it ran as keys. Now it is dropped, as on macOS and, unless the

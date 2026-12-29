@@ -88,6 +88,9 @@ final class CompositionLeftover {
         if (widget.isDisposed() || e.widget != widget && e.widget != widget.getIME()) {
             return;
         }
+        if (e.detail == SWT.COMPOSITION_CHANGED) {
+            CompositionUnderline.changed(widget); // here too: the controller may be gone
+        }
         if (!placeHeld(widget)) {
             release(); // SWT asks for a new composition's place: the widget's
         } else if (e.detail == SWT.COMPOSITION_CHANGED) {

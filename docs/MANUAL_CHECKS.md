@@ -411,7 +411,7 @@ it: closing the page editors at Eclipse's exit as well would avoid it.
 
 - **On:** linux, macos, windows
 - **Launch:** checks
-- **Areas:** core/lua/windows/floats.lua, editor/FloatingWindows.java, editor/LineInputMethod.java, editor/ComposingText.java, editor/CompositionLeftover.java, util/LineComposition.java, editor/EditorKeyContext.java, util/KeyContextRule.java, editor/GridCanvas.java, editor/CursorStyleController.java, editor/LineOnFocusLoss.java, util/Grids.java, util/FloatWindow.java, util/FloatPlacement.java, util/EnterDecision.java
+- **Areas:** core/lua/windows/floats.lua, editor/FloatingWindows.java, editor/LineInputMethod.java, editor/ComposingText.java, editor/CompositionLeftover.java, editor/CompositionUnderline.java, util/LineComposition.java, editor/EditorKeyContext.java, util/KeyContextRule.java, editor/GridCanvas.java, editor/CursorStyleController.java, editor/LineOnFocusLoss.java, util/Grids.java, util/FloatWindow.java, util/FloatPlacement.java, util/EnterDecision.java
 
 Pickers are tested at pinned commits: Telescope, snacks.nvim and fzf-lua (`PickersEndToEndTest`,
 `SnacksPicker*Test`, `FzfLua*Test`; fzf-lua only where `fzf` is on `PATH`, `live_grep` and snacks'
@@ -506,7 +506,7 @@ Japanese input method first, as for `ime-compose`.
 
 - **On:** macos
 - **Launch:** normal
-- **Areas:** editor/LineInputMethod.java, editor/ComposingText.java, editor/CompositionLeftover.java, util/LineComposition.java, /pom.xml
+- **Areas:** editor/LineInputMethod.java, editor/ComposingText.java, editor/CompositionLeftover.java, editor/CompositionUnderline.java, util/LineComposition.java, /pom.xml
 
 The input method's events come from the system itself. The decisions behind them are tested
 (`LineCompositionTest`), and the SWT side with synthetic events (`LineInputMethodTest`). Add a
@@ -551,6 +551,10 @@ Japanese input method first: *Japanese – Romaji* in *System Settings → Keybo
    word, and press <kbd>Ctrl+Cmd+D</kbd> (*Look Up*).
    ⇒ Its window shows `alpaca` (the first time, macOS may ask about privacy and dictionaries
    instead: answer, and press the keys again). <kbd>Esc</kbd> closes it, and the text is as it was.
+9. In direct input, press <kbd>Cmd+Shift+F2</kbd> (Eclipse mode) and click in the middle of `alpaca`.
+   Switch to Japanese, type `kyou` without <kbd>Enter</kbd>, and press the tool bar's Neovim button
+   (Neovim mode).
+   ⇒ The text being composed goes, and none of `alpaca`'s letters is underlined.
 
 **Expect:** each step's result, after its ⇒.
 
@@ -558,7 +562,7 @@ Japanese input method first: *Japanese – Romaji* in *System Settings → Keybo
 
 - **On:** macos
 - **Launch:** normal
-- **Areas:** editor/LineInputMethod.java, editor/ComposingText.java, editor/CompositionLeftover.java, util/LineComposition.java, editor/CommandLineEditHandlers.java, editor/LineOnFocusLoss.java, /pom.xml
+- **Areas:** editor/LineInputMethod.java, editor/ComposingText.java, editor/CompositionLeftover.java, editor/CompositionUnderline.java, util/LineComposition.java, editor/CommandLineEditHandlers.java, editor/LineOnFocusLoss.java, /pom.xml
 
 1. `:` `abc`, switch to Japanese, type `ka`, press <kbd>Esc</kbd> (twice if the input method
    needs it to drop the text).

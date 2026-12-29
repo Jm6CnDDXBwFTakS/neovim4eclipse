@@ -124,6 +124,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * began it; the plug-in need not know when an input method has done what it was asked (it runs in a
  * process of its own).
  *
+ * <p>{@code StyledText} still underlines what SWT's {@link IME} speaks of, on the user's own characters then:
+ * {@link CompositionUnderline}.
+ *
  * <p>UI thread only.
  */
 final class LineInputMethod {
@@ -187,6 +190,7 @@ final class LineInputMethod {
         this.neovimsNow = neovimsNow;
         this.inText = new ComposingText(widget);
         inText.adopt();
+        CompositionUnderline.changed(widget); // composed before this object was made
         watched = widget.getDisplay();
         watched.addFilter(SWT.ImeComposition, watchFilter);
         // Also when the owner never gets to dispose it (its constructor failed later): a display
@@ -215,6 +219,9 @@ final class LineInputMethod {
      * cancel it sends on Windows comes back as an event at once, which the input method filter must take.
      */
     private void onWatch(Event e) {
+        if (ours(e) && e.detail == SWT.COMPOSITION_CHANGED) {
+            CompositionUnderline.changed(widget);
+        }
         if (!ours(e) || switching || composing()) {
             return;
         }

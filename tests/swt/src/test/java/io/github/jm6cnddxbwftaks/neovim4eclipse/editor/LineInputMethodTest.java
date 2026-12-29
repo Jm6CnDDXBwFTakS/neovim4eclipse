@@ -23,6 +23,8 @@ import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.graphics.TextLayout;
+import org.eclipse.swt.graphics.TextStyle;
 import org.eclipse.swt.widgets.Caret;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
@@ -647,6 +649,171 @@ class LineInputMethodTest {
         assertEquals(before - 1, filters());
     }
 
+    /**
+     * {@code StyledText} draws SWT's composition underlined, also one the filter keeps from it: a line drawn
+     * anew meanwhile (new highlights) has the user's own characters underlined, where SWT holds it. Once it is
+     * over, committed or emptied, no line has.
+     */
+    @Test
+    void aCompositionOfNeovimsLeavesNoUnderlineInTheText() throws Exception {
+        for (int committed : new int[] { 2, 0 }) {
+            line.lineOpen(true);
+            asksForItsPlace();
+            swtComposesUnderlined("今日", 0);
+            replacing("今日", 0, 0);
+            widget.setStyleRange(new StyleRange(4, 3, widget.getDisplay().getSystemColor(SWT.COLOR_RED), null));
+            assertEquals("th", underlined(0), "drawn anew while composing");
+            swtComposes(committed > 0 ? "今日" : "", 0, committed);
+            replacing(committed > 0 ? "今日" : "", 0, 2);
+            assertEquals("", underlined(0), "over, " + committed + " committed");
+            assertEquals("the document", widget.getText());
+            assertNotNull(widget.getStyleRangeAtOffset(4), "the highlight stays");
+            swtComposes("", -1, 0);
+        }
+    }
+
+    /**
+     * The composing text of the widget's own leaves the document, as the keys become Neovim's or typed text is
+     * handed over, while SWT still holds the composition: the letters after it take its underline. Once the
+     * input method has answered, they have none.
+     */
+    @Test
+    void aCompositionOfTheWidgetsLeavesNoUnderlineOnTheLettersAfterIt() throws Exception {
+        for (Runnable ending : List.<Runnable>of(() -> line.lineOpen(true), () -> line.beforeHandOver())) {
+            widget.setCaretOffset(3);
+            asksForItsPlace();
+            swtComposesUnderlined("か", 3);
+            replacing("か", 3, 3);
+            assertEquals("か", underlined(0));
+            ending.run();
+            assertEquals("the document", widget.getText());
+            swtComposes("", 3, 0);
+            replacing("", 3, 4); // the input method's answer; on macOS it has come already
+            assertEquals("", underlined(0));
+            swtComposes("", -1, 0);
+            line.lineOpen(false);
+        }
+    }
+
+    /** Input methods report an empty composition also when nothing was composed: that redraws nothing. */
+    @Test
+    void anEmptyCompositionWhereNoneWasRedrawsNothing() throws Exception {
+        line.lineOpen(true);
+        asksForItsPlace();
+        swtComposesUnderlined("か", 0);
+        replacing("か", 0, 0);
+        assertFalse(anEmptyCompositionKeepsTheLineAsDrawn(), "the end of one redraws");
+        assertTrue(anEmptyCompositionKeepsTheLineAsDrawn(), "nothing was composed");
+    }
+
+    /** The first line is half scrolled away, or a screen away, when the composition ends: it has no underline either. */
+    @Test
+    void aLineScrolledAwayMeanwhileKeepsNoUnderline() throws Exception {
+        widget.setText("the document\n".repeat(60));
+        for (int pixels : new int[] { widget.getLineHeight() / 2, widget.getLineHeight() }) {
+            widget.setTopPixel(0);
+            line.lineOpen(true);
+            asksForItsPlace();
+            swtComposesUnderlined("今日", 0);
+            replacing("今日", 0, 0);
+            widget.setStyleRange(new StyleRange(4, 3, widget.getDisplay().getSystemColor(SWT.COLOR_RED), null));
+            assertEquals("th", underlined(0));
+            widget.setTopPixel(pixels);
+            assertEquals("th", underlined(0), "kept as laid out, " + pixels + " pixels down");
+            swtComposes("", 0, 0);
+            replacing("", 0, 2);
+            assertEquals("", underlined(0), pixels + " pixels down");
+            swtComposes("", -1, 0);
+        }
+    }
+
+    /**
+     * Text above changes twice while the widget composes (a plug-in's timer): SWT looks for the composing text on
+     * the next line then, which gets the underline if it is laid out anew. Not once the text is committed.
+     */
+    @Test
+    void theNextLineKeepsNoUnderlineWhenTextAboveChangesMeanwhile() throws Exception {
+        widget.setText("ab\nsecond");
+        widget.setCaretOffset(2);
+        asksForItsPlace();
+        swtComposesUnderlined("きょう", 2);
+        replacing("きょう", 2, 2);
+        widget.replaceTextRange(0, 0, "x");
+        widget.replaceTextRange(0, 0, "x");
+        widget.setStyleRange(new StyleRange(widget.getOffsetAtLine(1), 1, widget.getDisplay().getSystemColor(SWT.COLOR_RED), null));
+        assertNotEquals("", underlined(1), "where SWT looks for it");
+        int place = widget.getIME().getCompositionOffset();
+        swtComposes("きょう", place, 3);
+        replacing("きょう", place, place + 3);
+        assertEquals("xxab\nsecond", widget.getText(), "the key presses that follow type it");
+        assertEquals("", underlined(0) + underlined(1));
+    }
+
+    /** GTK keeps the place of an emptied composition: a plain key after the switch to Eclipse mode redraws nothing. */
+    @Test
+    void aKeyAfterAnEmptiedCompositionRedrawsNothing() throws Exception {
+        line.lineOpen(true);
+        asksForItsPlace();
+        swtComposesUnderlined("か", 0);
+        replacing("か", 0, 0);
+        swtComposes("", 0, 0);
+        replacing("", 0, 1);
+        line.lineOpen(false);
+        TextStyle mark = new TextStyle();
+        mark.underline = true;
+        layoutOf(0).setStyle(mark, 4, 4);
+        swtComposes("x", 0, 1);
+        replacing("x", 0, 0);
+        assertEquals("d", underlined(0), "as drawn before");
+    }
+
+    /** The line as drawn is marked with a style of the test's: it goes with a redraw. */
+    private boolean anEmptyCompositionKeepsTheLineAsDrawn() throws Exception {
+        TextStyle mark = new TextStyle();
+        mark.underline = true;
+        layoutOf(0).setStyle(mark, 4, 4);
+        swtComposes("", 0, 0);
+        replacing("", 0, 0);
+        return "d".equals(underlined(0));
+    }
+
+    /** {@link #swtComposes}, {@code text} at {@code start}, underlined as an input method has it drawn. */
+    private void swtComposesUnderlined(String text, int start) throws Exception {
+        swtComposes(text, start, 0);
+        TextStyle underline = new TextStyle();
+        underline.underline = true;
+        for (var value : java.util.Map.of("ranges", new int[] { 0, text.length() - 1 }, "styles", new TextStyle[] { underline }).entrySet()) {
+            var field = IME.class.getDeclaredField(value.getKey());
+            field.setAccessible(true);
+            field.set(widget.getIME(), value.getValue());
+        }
+    }
+
+    /** The characters of a line that are drawn underlined. */
+    private String underlined(int line) throws Exception {
+        TextLayout layout = layoutOf(line);
+        StringBuilder result = new StringBuilder();
+        for (int i = 0; i < layout.getText().length(); i++) {
+            TextStyle style = layout.getStyle(i);
+            if (style != null && style.underline) {
+                result.append(layout.getText().charAt(i));
+            }
+        }
+        return result.toString();
+    }
+
+    /**
+     * What {@code StyledText} draws a line from. It keeps it until something changes the line, and
+     * says so nowhere: read from its renderer, which every system shares.
+     */
+    private TextLayout layoutOf(int line) throws Exception {
+        var renderer = StyledText.class.getDeclaredField("renderer");
+        renderer.setAccessible(true);
+        var layout = renderer.getType().getDeclaredMethod("getTextLayout", int.class);
+        layout.setAccessible(true);
+        return (TextLayout) layout.invoke(renderer.get(widget), line);
+    }
+
     /** か composed into the document by the widget itself, at offset 3: "theか document". */
     private void widgetComposesAt3() throws Exception {
         widget.setCaretOffset(3);
@@ -821,6 +988,59 @@ class LineInputMethodTest {
         assertEquals(0, cocoa("hasMarkedText"), "ended with the float, the filters still on");
         line.lineOpen(false);
         assertSwtsCompositionIsOverAndTheNextKeyDeletesNothing();
+    }
+
+    /** macOS: as {@link #aCompositionOfTheWidgetsLeavesNoUnderlineOnTheLettersAfterIt}, with SWT's own IME, through Cocoa. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacACompositionThePlugInEndsLeavesNoUnderline() throws Exception {
+        for (Runnable ending : List.<Runnable>of(() -> line.lineOpen(true), () -> line.beforeHandOver())) {
+            cocoaComposesInTheWidgetAt3();
+            ending.run();
+            assertEquals("the document", widget.getText());
+            assertFalse(drawnDifferentlyAnew(), "the letters after it");
+            line.lineOpen(false);
+        }
+        line.lineOpen(true);
+        for (Runnable ending : List.<Runnable>of(this::clickInTheText, () -> line.lineOpen(false))) {
+            line.lineOpen(true);
+            cocoa("setMarkedText:selectedRange:", "今日", 2);
+            widget.setStyleRange(new StyleRange(4, 3, widget.getDisplay().getSystemColor(SWT.COLOR_RED), null));
+            assertTrue(drawnAsComposing(), "drawn anew while composing");
+            ending.run();
+            assertFalse(drawnDifferentlyAnew(), "where SWT held it");
+        }
+    }
+
+    private void clickInTheText() {
+        Event click = new Event();
+        click.button = 1;
+        widget.notifyListeners(SWT.MouseDown, click);
+    }
+
+    /** Whether the first characters have another style than the text's: SWT's for a composition. */
+    private boolean drawnAsComposing() {
+        try {
+            return layoutOf(0).getStyle(0) != null;
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /** Whether the first line's styles, as drawn, are others than those it has when it is drawn anew. */
+    private boolean drawnDifferentlyAnew() throws Exception {
+        List<TextStyle> drawn = stylesOfLine1();
+        widget.redraw();
+        return !drawn.equals(stylesOfLine1());
+    }
+
+    private List<TextStyle> stylesOfLine1() throws Exception {
+        TextLayout layout = layoutOf(0);
+        List<TextStyle> styles = new ArrayList<>();
+        for (int i = 0; i < layout.getText().length(); i++) {
+            styles.add(layout.getStyle(i));
+        }
+        return styles;
     }
 
     /** macOS: the keys become Neovim's while the widget composes, then Eclipse's again. */
