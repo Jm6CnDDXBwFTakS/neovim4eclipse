@@ -233,7 +233,8 @@ renames the buffer, then writes it under the new name: kind `"saveas"`, which `O
 carries out as Eclipse's Save As without the dialog (the document provider saves to the new input,
 then `replaceInputKeepingBuffer` moves the editor, keeping the Neovim buffer). A `BufFilePost` check
 puts the old name back after a rename Neovim made by itself (a script's `:file`, a plug-in's
-`nvim_buf_set_name()`) or a refused `:saveas`. A `:file new.txt` on a `:` line in an editor's own
+`nvim_buf_set_name()`) or a refused `:saveas` (which had swapped names with a buffer of the new name, a quickfix
+entry's, say: that one gets its name back too). A `:file new.txt` on a `:` line in an editor's own
 document buffer (typed, a `:` mapping, a macro) never renames the buffer: `LuaScripts.HOST_COMMANDS`
 hands it to Eclipse (elsewhere, in a float or a plug-in's buffer, it stays Neovim's) (`util/HostCommand` kind
 `RENAME`), and `editor/FileRenames` runs Eclipse's resource Rename or Move refactoring on the file

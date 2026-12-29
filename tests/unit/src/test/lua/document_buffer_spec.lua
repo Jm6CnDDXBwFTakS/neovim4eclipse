@@ -701,6 +701,113 @@ t.test('a :saveas Eclipse refused puts the old name back, with Eclipse\'s error 
   t.ok(not vim.fn.execute('messages'):find('file: Eclipse', 1, true), 'no :file message on top')
 end)
 
+-- A buffer left behind there is listed at the next :saveas, and `:bufdo update` writes it to a file of its name.
+t.test('a refused :saveas leaves no buffer behind, nor does the next one that works', function()
+  t.setup()
+  for _, bang in ipairs({ '', '!' }) do
+    local buf, name = t.document('refused' .. #bang .. '.txt', { 'a' })
+    local new = vim.fn.tempname() .. '.txt'
+    local before = #vim.api.nvim_list_bufs()
+    eclipse({ [buf] = 'E212: refused' })
+    t.eq(false, (pcall(vim.cmd, 'saveas' .. bang .. ' ' .. vim.fn.fnameescape(new))))
+    t.wait_for('the old name', function() return vim.api.nvim_buf_get_name(buf) == name end)
+    t.wait_for('no buffer left behind', function() return #vim.api.nvim_list_bufs() == before end)
+    eclipse()
+    vim.cmd('saveas' .. bang .. ' ' .. vim.fn.fnameescape(new))
+    t.wait_for('none after the one that works', function() return #vim.api.nvim_list_bufs() == before end)
+    t.eq(buf, vim.fn.bufnr(new))
+  end
+end)
+
+-- The buffer that had the new name has the editor's old one then, listed by Neovim.
+t.test('a :saveas! that works leaves no listed buffer of the old name behind', function()
+  t.setup()
+  local function at_rest() -- the checks after a rename schedule one another
+    for _ = 1, 3 do
+      local over = false
+      vim.schedule(function() over = true end)
+      t.wait_for('what is scheduled', function() return over end)
+    end
+  end
+  local new
+  local cases = {
+    ['after E13'] = function(buf)
+      t.eq(false, (pcall(vim.cmd.saveas, vim.fn.fnameescape(new))))
+      t.eq(buf, vim.api.nvim_get_current_buf())
+    end,
+    badd = function() vim.cmd.badd(vim.fn.fnameescape(new)) end,
+    quickfix = function() vim.fn.setqflist({ { filename = new, lnum = 1, text = 'one' } }) end,
+    ['closed editor'] = function(buf)
+      vim.cmd.badd(vim.fn.fnameescape(new))
+      vim.b[vim.fn.bufnr(new)].neovim4eclipse_file = new -- kept with its number (BUFFER_NUMBERS.md)
+      vim.bo[vim.fn.bufnr(new)].buflisted = false
+    end,
+  }
+  for what, prepare in pairs(cases) do
+    local buf, name = t.document('Untitled ' .. what:len(), { 'a' })
+    new = vim.fn.tempname() .. '.txt'
+    vim.fn.writefile({ 'one' }, new)
+    eclipse()
+    prepare(buf)
+    at_rest()
+    local before = #vim.api.nvim_list_bufs()
+    local other = vim.fn.bufnr(new)
+    t.ok(other > 0 and other ~= buf, what .. ': a buffer of the new name')
+    vim.cmd('saveas! ' .. vim.fn.fnameescape(new))
+    at_rest()
+    t.eq(buf, vim.fn.bufnr(new), what)
+    if what == 'quickfix' then
+      t.eq({ true, false }, { vim.api.nvim_buf_is_valid(other), vim.bo[other].buflisted }, what)
+    else
+      t.eq({ false, before - 1 }, { vim.api.nvim_buf_is_valid(other), #vim.api.nvim_list_bufs() }, what)
+    end
+  end
+end)
+
+-- Neovim swaps the names of the two buffers at such a :saveas.
+t.test('a refused :saveas leaves the buffer that had the new name as it was', function()
+  t.setup()
+  for _, case in ipairs({ { 'badd', true }, { 'quickfix', false } }) do
+    for _, own in ipairs({ 'A', '' }) do
+      local buf, name
+      if own == '' then -- an untitled editor's
+        vim.cmd.enew()
+        buf, name = vim.api.nvim_get_current_buf(), ''
+        t.run('DOCUMENT_BUFFER', tostring(buf))
+      else
+        buf, name = t.document(own .. case[1] .. '.txt', { 'a' })
+      end
+      local new = vim.fn.tempname() .. '.txt'
+      vim.fn.writefile({ 'one', 'two' }, new)
+      if case[1] == 'badd' then
+        vim.cmd.badd(vim.fn.fnameescape(new))
+      else
+        vim.fn.setqflist({ { filename = new, lnum = 2, text = 'two' } })
+      end
+      local other = vim.fn.bufnr(new)
+      eclipse({ [buf] = 'E139: File is loaded in another buffer' })
+      t.eq(false, (pcall(vim.cmd, 'saveas! ' .. vim.fn.fnameescape(new))))
+      local what = case[1] .. ' from "' .. own .. '"'
+      local heard = {} -- by a plug-in, while the names are put back
+      local listener = vim.api.nvim_create_autocmd({ 'BufAdd', 'BufDelete', 'BufFilePre', 'BufFilePost', 'OptionSet' }, {
+        callback = function(ev)
+          if ev.event ~= 'OptionSet' or ev.match == 'buflisted' then -- of the options, what plug-ins list buffers by
+            heard[#heard + 1] = ev.event .. ' ' .. ev.match
+          end
+        end,
+      })
+      t.wait_for('the old name', function() return vim.api.nvim_buf_get_name(buf) == name end)
+      vim.api.nvim_del_autocmd(listener)
+      t.eq({}, heard, what)
+      t.eq({ other, case[2] }, { vim.fn.bufnr(new), vim.bo[other].buflisted }, what)
+      if case[1] == 'quickfix' then
+        t.eq({ other, 1 }, { vim.fn.getqflist()[1].bufnr, vim.fn.getqflist()[1].valid }, what)
+      end
+      vim.cmd.bwipeout({ other, bang = true })
+    end
+  end
+end)
+
 t.test('a rename Neovim makes itself (a script\'s :file) is undone: the buffer keeps the editor\'s name', function()
   t.setup()
   local asked = eclipse()

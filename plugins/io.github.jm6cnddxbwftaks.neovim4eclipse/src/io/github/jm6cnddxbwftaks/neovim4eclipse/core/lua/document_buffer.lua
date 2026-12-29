@@ -427,14 +427,59 @@ end
 -- would still show the old one), and so does a :saveas that Eclipse could not carry out:
 -- once the command is over (scheduled), the old name is put back; only :file says why.
 -- A rename also leaves a buffer behind under the other name (wipe_left_over).
+--
+-- A buffer that already had the new name, of a :badd or a quickfix entry, gets the editor's name from a :saveas: Neovim
+-- swaps the two, and lists it. If :saveas is undone, the swap is too. The rename back alone would have Neovim wipe that
+-- buffer, since its name is wanted, and the quickfix entry would lead to "E92: Buffer 2 not found". If :saveas worked, the
+-- other buffer stands for nothing any more, and is wiped, or only taken off the buffer list while a quickfix list points
+-- to it. Left listed, `:bufdo %s/a/b/e | update` would write a file `Untitled 1`. Example: `:saveas b.txt` ends in E13,
+-- having made a buffer of that name, and then `:saveas! b.txt`.
 local function before_rename(ev)
-  state_of(ev.buf).name_before = vim.api.nvim_buf_get_name(ev.buf)
+  local st = state_of(ev.buf)
+  st.name_before = vim.api.nvim_buf_get_name(ev.buf)
+  st.others_before = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if b ~= ev.buf then
+      st.others_before[b] = { name = vim.api.nvim_buf_get_name(b), listed = vim.bo[b].buflisted }
+    end
+  end
 end
+
+--- Names buffer b, "" for no name, without a word to any plug-in and with the alternate file (`#`) kept.
+local function name_quietly(b, name)
+  vim.api.nvim_buf_call(b, function()
+    if name:find('[\r\n]') then
+      -- Not through :file: a line break would split the command in two (see the
+      -- read hook in PROJECT_FILES); the API takes the name as it is.
+      pcall(vim.api.nvim_buf_set_name, b, name)
+    elseif name == '' then
+      vim.cmd('silent keepalt noautocmd 0file') -- `:file` without a name would only show it
+    else
+      vim.cmd('keepalt noautocmd file ' .. vim.fn.fnameescape(name))
+    end
+  end)
+end
+
+--- Puts buffer b on the buffer list or takes it off, quietly too: a plug-in hears BufDelete when a buffer leaves the
+--- list, and takes the file for deleted.
+local function list_quietly(b, listed)
+  vim.cmd(('noautocmd call setbufvar(%d, "&buflisted", %d)'):format(b, listed and 1 or 0))
+end
+
 local function after_rename(ev)
   local b = ev.buf
   local st = state_of(b)
   local names = { st.name_before, vim.api.nvim_buf_get_name(b) }
-  st.name_before = nil
+  local swapped, was -- the buffer the names were swapped with, and how it was
+  for o, before in pairs(st.others_before or {}) do
+    -- Not the buffer :saveas made for a new name itself, just before the rename (`made`): it is one the command leaves
+    -- behind, wiped below. One made earlier on the same line is listed (:badd) or in a list (:vimgrep).
+    if vim.api.nvim_buf_is_valid(o) and vim.api.nvim_buf_get_name(o) ~= before.name
+        and (not made[o] or before.listed or in_a_list(o)) then
+      swapped, was = o, before
+    end
+  end
+  st.name_before, st.others_before = nil, nil
   local new = vim.deepcopy(made) -- now: cleared before the scheduled work runs
   vim.schedule(function()
     if not vim.api.nvim_buf_is_valid(b) then
@@ -443,19 +488,29 @@ local function after_rename(ev)
     local quiet = st.saveas_tried
     st.saveas_tried = nil
     local file = vim.b[b].neovim4eclipse_file
-    if canonical(vim.api.nvim_buf_get_name(b)) ~= canonical(file) then
-      local function name_back()
-        if file:find('[\r\n]') then
-          -- Not through :file: a line break would split the command in two (see the
-          -- read hook in PROJECT_FILES); the API takes the name as it is.
-          pcall(vim.api.nvim_buf_set_name, b, file)
-        elseif file == '' then
-          vim.cmd('keepalt noautocmd 0file') -- no name: `:file` without one would only show it
-        else
-          vim.cmd('keepalt noautocmd file ' .. vim.fn.fnameescape(file))
+    local other_there = swapped ~= nil and vim.api.nvim_buf_is_valid(swapped)
+    if canonical(vim.api.nvim_buf_get_name(b)) == canonical(file) then
+      if other_there and not vim.api.nvim_buf_is_loaded(swapped) then
+        new[swapped] = true
+        vim.b[swapped].neovim4eclipse_file = nil -- of a closed editor: the file is this one's now
+        if in_a_list(swapped) then
+          list_quietly(swapped, false)
         end
       end
-      local ok, err = noting(new, function() vim.api.nvim_buf_call(b, name_back) end)
+    else
+      if other_there then
+        new[swapped] = nil -- `:badd b.txt | saveas! b.txt`: it keeps its name, so it is not one left behind
+      end
+      local ok, err = noting(new, function()
+        if other_there then
+          name_quietly(swapped, '') -- the editor's name is free again
+        end
+        name_quietly(b, file)
+        if other_there then
+          name_quietly(swapped, was.name)
+          list_quietly(swapped, was.listed)
+        end
+      end)
       if not ok then
         error(err, 0)
       end

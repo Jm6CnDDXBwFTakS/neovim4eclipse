@@ -195,6 +195,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   After *Cancel* the same question came again.
 - After *Restart Neovim*, or when a new Neovim takes the place of one that crashed, a command over many
   files (`:cfdo %s/old/new/ | update`) changes the text of the open editors you have not been to since,
+- `:saveas!` that Eclipse refuses no longer takes a file out of Neovim's lists. A file added with `:badd`, or one of the
+  quickfix list's, was gone after it (`:cfirst`: "E92: Buffer 2 not found").
   too. It changed their files on disk instead, without the editor's unsaved changes, and the editor did
   not show it.
 - A file changed by `:cfdo` that no editor shows no longer loses its change without a word. Until `:wa`
