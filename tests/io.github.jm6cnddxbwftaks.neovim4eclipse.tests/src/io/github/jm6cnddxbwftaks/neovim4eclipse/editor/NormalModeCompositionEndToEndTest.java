@@ -10,8 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
@@ -243,16 +241,12 @@ class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
 
     /**
      * Runs {@code lua} in Neovim and waits until {@code known} holds in the session, while the editor deals with none
-     * of it: no event of the display runs meanwhile, so {@code lua} goes from a thread of its own
-     * ({@code SessionProbe.lua} runs them while it waits). The moment between the two is too short to meet otherwise.
+     * of it: no event of the display runs meanwhile, so not through {@code SessionProbe.lua},
+     * which runs them while it waits. The moment between the two is too short to meet otherwise.
      */
     private void knownToTheSessionAlone(String lua, BooleanSupplier known) throws Exception {
-        inNeovimOnly(lua);
+        SessionProbe.luaWithEventLoopHeld(session, lua);
         TestWait.until("the session to know of " + lua, known::getAsBoolean, () -> "mode " + session.getMode());
-    }
-
-    private Object inNeovimOnly(String lua) throws Exception {
-        return CompletableFuture.supplyAsync(() -> SessionProbe.lua(session, lua)).get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
     }
 
     /** A plug-in ends the insert while a word is composed in it, and the word is committed before the editor heard. */
@@ -297,8 +291,8 @@ class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
     /** The same after a line a mapping opened and closed at once: the report of its opening comes later still. */
     @Test
     void aWordBegunAfterAMappingsLineGoesOn() throws Exception {
-        inNeovimOnly("vim.api.nvim_feedkeys(vim.keycode(':let g:n4e_ran = 1<CR>'), 'nt', false)");
-        TestWait.until("the line to run", () -> Long.valueOf(1).equals(inNeovimOnly("return vim.g.n4e_ran"))
+        SessionProbe.luaWithEventLoopHeld(session, "vim.api.nvim_feedkeys(vim.keycode(':let g:n4e_ran = 1<CR>'), 'nt', false)");
+        TestWait.until("the line to run", () -> Long.valueOf(1).equals(SessionProbe.luaWithEventLoopHeld(session, "return vim.g.n4e_ran"))
                 && !session.commandLineOpen(), () -> "line open: " + session.commandLineOpen());
         lineInput().composed("k", 0);
         settle();

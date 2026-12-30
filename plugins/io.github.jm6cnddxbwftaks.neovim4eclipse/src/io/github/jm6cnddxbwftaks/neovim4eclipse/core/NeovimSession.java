@@ -3740,12 +3740,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
          * into an undrawn float ends at a redraw, so this one place covers them all. Reader thread.
          */
         private void sendFloatsIfChanged() {
-            grids.floatsIfChanged().ifPresent(floats -> {
+            Optional<List<FloatWindow>> changed = grids.floatsIfChanged();
+            int floatBefore = focusedFloat;
+            focusedFloat = grids.focusedFloat(); // before the listeners are told: they ask for it (pluginFloat)
+            changed.ifPresent(floats -> {
                 floatingWindows = floats;
                 events.floatingWindows(floats);
             });
-            int floatBefore = focusedFloat;
-            focusedFloat = grids.focusedFloat();
             if (floatBefore != -1 && focusedFloat == -1 && VimModes.isTerminal(getMode())) {
                 // A plug-in may close its terminal float with 'eventignore' set (fzf-lua does), and
                 // Neovim then leaves Terminal mode without a ModeChanged. Read at the float's closing,

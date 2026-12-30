@@ -180,7 +180,8 @@ final class LineInputMethod {
      * @param neovimsNow whether a composition is Neovim's now, asked at each of the widget's
      *                   {@code ImeComposition} events ({@link #onWatch}); {@code null}: only
      *                   {@link #lineOpen} decides (tests)
-     * @param placeNow   where Neovim's cursor is now, asked as a composition of Neovim's begins; {@code null}: only
+     * @param placeNow   where Neovim's cursor is now, asked as a composition of Neovim's begins, and
+     *                   at each commit; {@code null}: only
      *                   {@link #follow} tells (tests)
      */
     LineInputMethod(StyledText widget, Supplier<Rectangle> cursorCell, Consumer<String> commit, Consumer<Boolean> composingCaret,
