@@ -155,6 +155,10 @@ Follow [docs/UPGRADING.md](docs/UPGRADING.md). In short:
   `NeovimBarrier.pass`, not a sleep. A test that must depend on the machine's speed is tagged
   `timeoutReliant` (left out of -Pui, -Pintegration and CI), only when no rewrite helps. See
   CONTRIBUTING.md, "Tests on a loaded machine".
+- Every blocking wait in a Java test has TestWait's limit: no `waitFor()`, `join()`, `await()` or a
+  future's `get()` without one, and no sleep outside the shared waits (`TestWait`, `EventLoop`,
+  `UiTestSupport`); better, wait for a state the code reports. One that must have none says why
+  on its line, after `// waits:`; `BoundedWaitsTest` checks (CONTRIBUTING.md, "Guards against a hang").
 - No test reads the developer's own Neovim config (`--clean`; for the UI tests `NVIM_APPNAME` and
   the `XDG_*` folders in their `pom.xml`). A test about a Neovim setting sets it itself. See
   CONTRIBUTING.md, "Your Neovim config and the UI tests".

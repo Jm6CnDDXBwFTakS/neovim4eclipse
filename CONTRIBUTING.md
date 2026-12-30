@@ -416,7 +416,11 @@ No mocking framework is used; tests use real JFace objects and small hand-writte
 - `TestWait` (`tests/io...tests/shared`, used by every test module): how long a test waits for something it
   expects, 15 s unless `-Dtest.wait.seconds=N` says otherwise. Every wait uses it (`TestWait.millis()`,
   or `EndToEndTestBase.TIMEOUT_MS` in the UI tests), never a number of its own; see
-  [Tests on a loaded machine](#tests-on-a-loaded-machine).
+  [Tests on a loaded machine](#tests-on-a-loaded-machine). Its waits: `until` (a condition),
+  `await` (a latch), `join` (a thread), `get` (a future), `ran` (a process and its output), and
+  `hold`, the one without a limit, for work that keeps a thread busy on purpose. `EventLoop.until`
+  (`tests/io...tests/shared-swt`, for `tests/swt` and the UI tests) runs the event loop until a
+  condition holds, with the same limit.
 - `ExpectedLog` (`tests/io...tests/shared`, used by every test module): for a test that makes the
   code fail on purpose. `try (ExpectedLog log = ExpectedLog.of(DocumentPush.class)) { ... }` keeps
   that class's log records off the console while the block runs, and
@@ -506,7 +510,19 @@ The same limit holds everywhere a test waits, so that no wait gives up before th
   limit to the harness in `$TEST_WAIT_MS`), not a limit of its own; it had 5 s, a third of the rest.
 - **Guards against a hang.** A read that could block forever is bounded by `TestWait` too
   (`RpcChannelTest.receive`), not by a shorter `@Timeout` of the class: with 10 s around waits of
-  15 s, the guard ran out first.
+  15 s, the guard ran out first. And no wait in a Java test may last for ever: a test that waited
+  with no limit (`process.waitFor()`, `thread.join()`, `latch.await()`, a `Display.sleep()` that
+  nothing wakes) did not fail when what it waited for never came, it hung the run, on CI until the
+  job's own limit, with no word of which test. The waits with a limit are few and shared:
+  `TestWait.until`, `await`, `join`, `get` and `ran` (a process, its output read meanwhile), and
+  `EventLoop.until` on the UI thread (`tests/io...tests/shared-swt`), beside the UI tests'
+  `waitUntil` and `settle`. Better still, a test waits for a state the code reports and sleeps for
+  none: the tests that hold the workspace as a build does end the hold once the plug-in waits for it,
+  read from the threads (`UiTestSupport.releaseOnceWaitedFor`), not after a time. `BoundedWaitsTest`
+  (`tests/unit`) refuses the rest in every test source: a blocking call with no limit, and a sleep
+  outside those shared waits. The few waits that must have no limit or must sleep say why on their
+  line, after `// waits:`. Example: `TestWait.hold`, the work that keeps Neovim's input thread busy
+  until the test lets it go, since a limit would let Neovim go on in the middle of a slow run.
 - **No fixed waits.** A UI test does not run the event loop for 100 ms and then check: that fails
   when the step takes longer. Where the step is done before it returns (a host command or Undo on
   the UI thread), the wait only hides that: a later change that makes the step queue its work goes
