@@ -30,8 +30,8 @@ Neovim plug-ins the tests run (`releng/test-plugins.properties`; without a netwo
 are left out and those tests skipped), runs the tests with it (on Linux under `xvfb-run`, as CI), and
 lists what each module skipped. A failure that only CI would show shows up here first, a change
 that does not compile included. It runs CI's test groups and three that CI leaves out: the Java editor
-tests and those that measure time (`-PbeforePush`, "Running the tests before a push" below), and on
-Linux and Windows those that type through a real input method ("[The input method tests](#the-input-method-tests)"); on a
+tests and those that measure time (`-PbeforePush`, "Running the tests before a push" below), and
+those that type through a real input method ("[The input method tests](#the-input-method-tests)"); on a
 machine with four processors or more the unit tests run beside the other modules
 ("[What runs at the same time](#what-runs-at-the-same-time)"). `--ci-only` runs CI's groups alone,
 with CI's own Maven commands. `--download` adds the test that downloads the pinned Neovim from GitHub:
@@ -76,7 +76,7 @@ xvfb-run -a ./mvnw verify -Pgallery -Dnvim.path=/usr/bin/nvim   # draw the dialo
 xvfb-run -a ./mvnw verify -PtimeoutReliant -Dnvim.path=...   # only the tests that depend on the machine's speed
 xvfb-run -a ./mvnw verify -PbeforePush -Dnvim.path=...   # the groups LikeCi runs, but the input method's, in one Maven run (see below)
 releng/input-method-session.sh ./mvnw verify -PinputMethod -pl '!tests/unit,!tests/text,!tests/swt' -Dnvim.path=...   # Linux: only the input method tests
-./mvnw verify -PinputMethod -pl '!tests/unit,!tests/text,!tests/swt' -Dnvim.path=...   # Windows: the same, on your desktop (keyboard and mouse alone for ~10 s)
+./mvnw verify -PinputMethod -pl '!tests/unit,!tests/text,!tests/swt' -Dnvim.path=...   # Windows, macOS: the same, on your desktop (keyboard and mouse alone for ~10 s; macOS under a minute)
 taskset -c 0,1 ./mvnw verify -Pui               # any of these on two cores, as a CI runner (Linux; Windows and macOS below)
 ```
 
@@ -115,18 +115,18 @@ own JVM. Every other run tests the same code without GitHub: the download agains
 and a proxy, the installer with archives of the tests' own.
 
 <a id="the-input-method-tests"></a>
-**The input method tests, on Linux and Windows.** `InputMethodEndToEndTest`, tagged `inputMethod`, types Japanese as a
+**The input method tests.** `InputMethodEndToEndTest`, tagged `inputMethod`, types Japanese as a
 person does: `kyou`, Space until the list of candidates opens, Enter. It checks that the list opens at
 the cursor of Neovim's `:` line (or of a float's prompt), that the word arrives once, and what Esc, a
 click, Paste, another application and a change of the text do meanwhile; and in Normal mode, that the
 file and its undo history stay as they were, that `r` takes the committed character, and that switching
 between Eclipse mode and Neovim mode, activating another editor or detaching Neovim while composing
 leaves the file as it was. Before it, a person checked
-that before a release; macOS still has the cards `ime-quick`, `ime-compose` and `ime-keys`
-([docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md)), since its input method is another. The steps are
-the same on both systems; how a key is pressed and where the candidate list is found is each
-system's `InputMethodDriver` (`IbusDriver`, `MicrosoftImeDriver`), so a test reaches the keyboard only
-through it.
+that before a release; the card `ime-keys` ([docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md)) has the
+few steps macOS leaves to one. The steps are
+the same on each system; how a key is pressed and where the candidate list is found is each
+system's `InputMethodDriver` (`IbusDriver`, `MicrosoftImeDriver`, `MacInputMethodDriver`), so a test
+reaches the keyboard only through it.
 
 On Linux, `releng/input-method-session.sh` runs a command in a small desktop session made for it: a screen
 (Xvfb), a message bus (D-Bus), a window manager (metacity) and an input method (IBus with Anthy),
@@ -138,8 +138,8 @@ sudo apt-get install procps xvfb xauth dbus-daemon metacity ibus ibus-gtk3 ibus-
 ```
 
 `LikeCi` runs them after the other tests (about 12 s), in a Maven run of their own: the session's window
-manager would change what every other UI test sees, and CI has none. Where a program is missing, and on
-macOS, LikeCi goes on and says at the end "the input method tests did not run" and why.
+manager would change what every other UI test sees, and CI has none. Where a program is missing,
+LikeCi goes on and says at the end "the input method tests did not run" and why.
 GitHub's runner does not have these programs, so CI does not run them. Not covered: Wayland, where GTK
 reaches the input method another way.
 
@@ -158,6 +158,20 @@ settings clear that history. By hand:
 
 ```powershell
 .\mvnw.cmd verify -PinputMethod -pl '!tests/unit,!tests/text,!tests/swt' "-Dnvim.path=$(Resolve-Path .tool-cache\like-ci\nvim-win*\bin\nvim.exe)"
+```
+
+On macOS they use Apple's own Japanese input method: add *Japanese – Romaji* in *System Settings →
+Keyboard → Input Sources* (without it they skip, as on Windows). They need no Accessibility permission,
+unlike the [real keys and clicks](#real-keys-and-clicks-on-macos): the keys and clicks go into the test
+Eclipse's own event queue, where Cocoa hands them to the input method, so no other program can get one,
+and the pointer does not move. What does reach further is the input source, which macOS switches for the
+whole Mac: leave the keyboard alone for the minute they take. Each test puts back the one the run found, also
+a failed one; a run you kill in the middle can leave another one on, and the menu bar's input menu switches
+it back. The input method learns the words they keep, as on Windows.
+By hand:
+
+```bash
+./mvnw verify -PinputMethod -pl '!tests/unit,!tests/text,!tests/swt' -Dnvim.path="$(ls -d "$PWD"/.tool-cache/like-ci/nvim-macos-*/bin/nvim)"
 ```
 
 The UI tests in `tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests` run only with `-Pui`. They
@@ -860,7 +874,7 @@ text that tests do not always catch.
   preference key, a `plugin.xml` command, an Ex command) goes into that table, or is marked
   internal. `SettingsNamesTest` fails on a promised name gone from the code and on a new one in
   neither list.
-- Something only a person can check (a real download, a system dialog, an input method on macOS)
+- Something only a person can check (a real download, a system dialog, macOS's Look Up)
   gets a
   card in [docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md), in the same commit, with the files it
   depends on; anything a test can check gets the test instead.

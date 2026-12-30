@@ -8,10 +8,6 @@ import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.wait
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Point;
@@ -48,8 +44,8 @@ import com.sun.jna.win32.StdCallLibrary;
  * ({@code com.sun.jna}), which
  * Eclipse ships (5.15 in the release the build uses); the module compiles on every system, and JNA
  * is loaded only when this driver runs, on Windows. The test fragment's {@code MANIFEST.MF} imports
- * JNA's packages for this class alone (a manifest holds no comments): no other class of the tests
- * names a JNA type, so Linux and macOS never load it. The editor's window is found by {@code
+ * JNA's packages for this class and {@link MacInputMethodDriver} (a manifest holds no comments): no other
+ * class of the tests names a JNA type, so Linux never loads it. The editor's window is found by {@code
  * GetFocus} while it has the focus, not by SWT's {@code Control.handle}, which only some systems'
  * SWT have.
  *
@@ -86,26 +82,6 @@ final class MicrosoftImeDriver implements InputMethodDriver {
     private static final int VK_RETURN = 0x0D;
     private static final int VK_ESCAPE = 0x1B;
     private static final int VK_DELETE = 0x2E;
-
-    /** Another application: a window that takes the keyboard, in a JVM of its own, for 30 s at most. */
-    private static final String OTHER_APPLICATION = """
-            import javax.swing.JFrame;
-            import javax.swing.SwingUtilities;
-
-            public class OtherApplication {
-                public static void main(String[] arguments) throws Exception {
-                    SwingUtilities.invokeAndWait(() -> {
-                        JFrame frame = new JFrame("Another application");
-                        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-                        frame.setBounds(40, 40, 300, 150);
-                        frame.setVisible(true);
-                        frame.toFront();
-                    });
-                    Thread.sleep(30_000); // the test ends it long before
-                    System.exit(0);
-                }
-            }
-            """;
 
     private final StyledText widget;
     private final Display display;
@@ -486,30 +462,11 @@ final class MicrosoftImeDriver implements InputMethodDriver {
 
     @Override
     public Process startAnotherApplication() {
-        Process other;
-        try {
-            Path folder = Files.createTempDirectory("n4e-other-application");
-            Path source = folder.resolve("OtherApplication.java");
-            // deleteOnExit deletes the last registered first: the file, then its folder.
-            folder.toFile().deleteOnExit();
-            source.toFile().deleteOnExit();
-            Files.writeString(source, OTHER_APPLICATION);
-            other = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), source.toString())
-                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-        } catch (IOException e) {
-            return fail("could not start another application", e);
-        }
-        try {
-            // Started by the program in front, it may take the foreground (Windows' foreground rules).
-            waitUntil("the other application with the keyboard", TIMEOUT_MS, () -> {
-                HWND front = User32.INSTANCE.GetForegroundWindow();
-                return front != null && processOf(front) == other.pid();
-            });
-        } catch (RuntimeException | Error e) {
-            other.destroy(); // or its window would come to the front in a later test
-            throw e;
-        }
-        return other;
+        // Started by the program in front, it may take the foreground (Windows' foreground rules).
+        return OtherApplication.start(other -> {
+            HWND front = User32.INSTANCE.GetForegroundWindow();
+            return front != null && processOf(front) == other.pid();
+        });
     }
 
     @Override

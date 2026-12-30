@@ -18,8 +18,8 @@ import java.util.stream.Stream;
 /**
  * Runs the tests the way GitHub's Build workflow ({@code .github/workflows/build.yml}) runs them, on
  * this machine, so a failure that only CI would see shows up before a push. It also runs three test
- * groups CI leaves out (the Java editor's, those that measure time and, on Linux and Windows, those
- * that type through a real input method); {@code --ci-only} does not.
+ * groups CI leaves out (the Java editor's, those that measure time and those that type through a
+ * real input method); {@code --ci-only} does not.
  * The check to run before pushing (AGENTS.md, CONTRIBUTING.md).
  *
  * <h2>Usage</h2>
@@ -55,10 +55,12 @@ import java.util.stream.Stream;
  * clipboard of its own. A release passes the switch on every system.
  *
  * <p>The input method tests ({@link #INPUT_METHOD}) need, on Linux, programs of a desktop (IBus,
- * Anthy, a window manager, ...), and on Windows the Japanese language with its Microsoft IME. Where
- * one is missing a line says that they did not run (on Windows they skip themselves, and the list of
- * skips says so), as on macOS, and the run can still pass: a machine without them tests everything
- * else. On Windows they press real keys on your desktop for about ten seconds, in Eclipse's test
+ * Anthy, a window manager, ...), on Windows the Japanese language with its Microsoft IME, and on macOS
+ * the input source <i>Japanese - Romaji</i>. Where one is missing a line says that they did not run (on
+ * Windows and macOS they skip themselves, and the list of skips says so), and the run can still pass: a
+ * machine without them tests everything else. On macOS they type into Eclipse's test window alone, for
+ * under a minute, but the input source they switch to is the whole Mac's: type elsewhere meanwhile, and
+ * it may be Japanese. On Windows they press real keys on your desktop for about ten seconds, in Eclipse's test
  * window: leave the keyboard and the mouse alone meanwhile (a key goes out only while that window
  * is in front, so typing elsewhere fails those tests, and touches nothing else).
  *
@@ -98,7 +100,7 @@ import java.util.stream.Stream;
  *   <li><b>Runs the input method tests</b> ({@link #INPUT_METHOD}) after those, on Linux in the
  *       session {@link #INPUT_METHOD_SESSION} makes: in a run of their own, since the window manager
  *       and the input method in it would change what every other UI test sees, and CI has neither.
- *       On Windows on the desktop, in a step of its own too, so that the real keys they press come
+ *       On Windows and macOS on the desktop, in a step of its own too, so that the keys they press come
  *       while nothing else runs.</li>
  *   <li><b>Prints what was skipped</b>, per module, from the test reports: a skip hides a test, and
  *       one that is skipped here but not in CI (or the other way round) is a difference to know.</li>
@@ -208,6 +210,7 @@ public final class LikeCi {
     public static final String CLEAN = "-B -ntp clean";
 
     private static final boolean WINDOWS = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows");
+    private static final boolean MAC = System.getProperty("os.name").startsWith("Mac");
 
     /**
      * Where the pinned Neovim is installed: {@code common.ToolCache.LIKE_CI}, copied here because
@@ -328,6 +331,9 @@ public final class LikeCi {
             if (WINDOWS && step.contains(INPUT_METHOD)) {
                 System.out.println("LikeCi: the input method tests press real keys for about ten seconds:"
                         + " leave the keyboard and the mouse alone");
+            } else if (MAC && step.contains(INPUT_METHOD)) {
+                System.out.println("LikeCi: the input method tests type Japanese in Eclipse's test window for under a"
+                        + " minute, with the Mac's input source switched to it: leave the keyboard and the mouse alone");
             }
             failed.addAll(runTogether(root, step, nvim, options.clipboard()));
         }
@@ -405,17 +411,14 @@ public final class LikeCi {
     }
 
     /**
-     * Why the input method tests cannot run here, or nothing when they can: on macOS (no driver; the
-     * cards stand), on Linux the script's own list of what is missing (its error output is not the
-     * answer, so it goes to the user). On Windows they always run: without a Japanese input method
-     * they skip themselves, which the list of skips shows, since only the test asks Windows.
+     * Why the input method tests cannot run here, or nothing when they can: on Linux the script's own
+     * list of what is missing (its error output is not the answer, so it goes to the user). On Windows and
+     * macOS they always run: without a Japanese input method they skip themselves, which the list of skips
+     * shows, since only the test asks the system.
      */
     private static Optional<String> noInputMethodSession(Path root) throws Exception {
-        if (WINDOWS) {
-            return Optional.empty();
-        }
         if (!System.getProperty("os.name").startsWith("Linux")) {
-            return Optional.of("they need Linux or Windows (on macOS the cards ime-quick, ime-compose and ime-keys stand for them)");
+            return Optional.empty();
         }
         Process p = new ProcessBuilder("bash", INPUT_METHOD_SESSION, "--check").directory(root.toFile())
                 .redirectError(ProcessBuilder.Redirect.INHERIT).start();

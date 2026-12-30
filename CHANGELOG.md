@@ -31,8 +31,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `-PbeforePush`: other switches add tests that neither name covered (`--download`, `--clipboard`).
 - For contributors: `LikeCi` also types Japanese through a real input method: on Linux in a session of
   its own, where IBus, Anthy and a few more programs are installed, on Windows with the Microsoft IME
-  where Japanese is installed, on your desktop for about ten seconds (CONTRIBUTING.md, "The input
-  method tests"). The manual checks of the input method are left for macOS.
+  and on macOS with Apple's input method where Japanese is installed, on your desktop, for about ten
+  seconds and under a minute (CONTRIBUTING.md, "The input method tests"). One short manual check of the
+  input method is left, `ime-keys`, for macOS.
 - For contributors: a Maven profile that does not exist (`-Pall`, a misspelled `-Pintegraton`) stops the
   build. Maven only warned, and the build passed without that profile's tests.
 

@@ -236,7 +236,7 @@ class ManualChecksTest {
      * The card fl-prompt's float-prompt.lua, sourced in a headless Neovim, opens a focused floating
      * prompt buffer; Enter closes it and shows the text typed. Example: typing {@code abc} and
      * Enter shows {@code float prompt: abc}. The person checks only what no test sees (an app
-     * switch; on macOS an input method).
+     * switch).
      */
     @Test
     @Tag("integration")
@@ -248,32 +248,6 @@ class ManualChecksTest {
                 io.stdout:write(tostring(opened), ' ', tostring(vim.api.nvim_win_is_valid(win)), ' ', vim.fn.execute('messages'):match('float prompt: %w+') or 'none', '\\n')
                 """);
         assertTrue(out.contains("true false float prompt: abc"), "a float with a prompt, closed by Enter, the text shown: " + out);
-    }
-
-    /**
-     * The card ime-compose's blink.lua highlights words in the window and takes the highlight away
-     * again, over and over, so that the text is redrawn while a person composes on the {@code :}
-     * line; sourced a second time it stops, leaving no highlight and no timer running.
-     */
-    @Test
-    @Tag("integration")
-    void blinkHighlightsUntilSourcedAgain(@TempDir Path root) throws Exception {
-        String out = sourcedInAlpha(root, "blink.lua", """
-                local function timers()
-                  local n = 0
-                  vim.uv.walk(function(h)
-                    if h:get_type() == 'timer' and h:is_active() then n = n + 1 end
-                  end)
-                  return n
-                end
-                local limit = tonumber(os.getenv('TEST_WAIT_MS'))
-                local on = vim.wait(limit, function() return #vim.fn.getmatches() > 0 end)
-                local off = vim.wait(limit, function() return #vim.fn.getmatches() == 0 end)
-                local running = timers()
-                vim.cmd.source('blink.lua') -- stops it
-                io.stdout:write('on ', tostring(on), ' off ', tostring(off), ' ran ', running, ' then ', timers(), ' ', #vim.fn.getmatches(), '\\n')
-                """);
-        assertTrue(out.contains("on true off true ran 1 then 0 0"), "blinking, then stopped with nothing left: " + out);
     }
 
     /**

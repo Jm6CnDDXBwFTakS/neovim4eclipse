@@ -13,12 +13,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 import org.eclipse.jface.text.link.ILinkedModeListener;
 import org.eclipse.jface.text.link.LinkedModeModel;
 import org.eclipse.jface.text.link.LinkedPosition;
 import org.eclipse.jface.text.link.LinkedPositionGroup;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.IME;
 import org.junit.jupiter.api.AfterEach;
@@ -30,6 +32,8 @@ import org.junit.jupiter.api.Test;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PageKind;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
 
 /**
  * Japanese typed through a real input method, on Neovim's {@code :} line, in a plug-in's float and
@@ -42,7 +46,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
  * the <em>candidate list</em>, a window of the input method's own. Enter <em>commits</em>: only now
  * does the program get the text.
  *
- * <p><b>Where it runs.</b> On Linux inside {@code releng/input-method-session.sh}, which starts IBus
+ * <p><b>Where it runs.</b> On macOS with Apple's Japanese input method ({@link MacInputMethodDriver};
+ * skipped where it is not added). On Linux inside {@code releng/input-method-session.sh}, which starts IBus
  * with the Japanese input method Anthy on a screen of its own (outside it the class fails at once:
  * the keys would go to whatever window has the keyboard); on Windows with the Microsoft IME, where
  * Japanese is installed (skipped where it is not). Each system's keys and list come from its {@link
@@ -50,8 +55,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
  * and {@code -PbeforePush} leave out and {@code LikeCi} runs in a Maven run of its own
  * (CONTRIBUTING.md, "The input method tests").
  *
- * <p>These tests are the Linux and Windows side of the cards {@code ime-quick}, {@code ime-compose}
- * and {@code ime-keys} (docs/MANUAL_CHECKS.md); macOS has an input method of its own.
+ * <p>What no test does stays for a person on macOS, on the card {@code ime-keys} (docs/MANUAL_CHECKS.md).
  */
 @Tag("inputMethod")
 class InputMethodEndToEndTest extends EndToEndTestBase {
@@ -110,7 +114,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         expectCommandLine(":echo \""); // Neovim has none of it yet
         openTheList("きょう", "the candidate list at the line's cursor");
         String chosen = anotherWordThan("きょう");
-        input.press("Return");
+        input.keep();
         expectCommandLine(":echo \"" + chosen);
         await("the composition over", () -> !composing());
 
@@ -128,9 +132,9 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     void kanaAreCommittedWithoutTheirKeys() {
         openLine(":");
         input.japanese();
-        compose("konnnichiha", "こんにちは"); // nn is ん, then ni
-        input.press("Return");
-        expectCommandLine(":こんにちは");
+        String word = compose("konnnichiha", "こんにちは"); // nn is ん, then ni
+        input.keep();
+        expectCommandLine(":" + word);
         input.direct();
         input.press("Escape");
         expectCommandLine("");
@@ -143,7 +147,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         openLine(":abc");
         input.japanese();
         compose("ka", "か");
-        input.press("Escape");
+        input.drop();
         await("the composition dropped", () -> !composing());
         expectCommandLine(":abc");
         input.direct();
@@ -161,7 +165,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         compose("kyou", "きょう");
         openTheList("きょう", "the candidate list at the prompt's cursor");
         String chosen = anotherWordThan("きょう");
-        input.press("Return");
+        input.keep();
         await("the word in the prompt, once", () -> ("> " + chosen).equals(
                 SessionProbe.lua(session, "return vim.api.nvim_buf_get_lines(vim.g.n4e_prompt, 0, -1, false)[1]")));
         assertEquals(text, document.get());
@@ -241,11 +245,11 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         SystemClipboard.INSTANCE.copy(ClipboardPort.Selection.CLIPBOARD, "src");
         openLine(":");
         input.japanese();
-        compose("kaka", "かか");
-        input.press("Return");
-        expectCommandLine(":かか");
+        String word = compose("kaka", "かか");
+        input.keep();
+        expectCommandLine(":" + word);
         input.press("shift+Insert");
-        expectCommandLine(":かかsrc");
+        expectCommandLine(":" + word + "src");
         assertEquals(text, document.get());
     }
 
@@ -263,7 +267,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         openTheList("きょう", "the candidate list at the cursor");
         anotherWordThan("きょう");
         assertEquals(text, document.get(), "nor does converting change the text");
-        input.press("Return");
+        input.keep();
         await("the composition over", () -> !composing());
         assertEquals(text, document.get());
         assertFalse(editor.isDirty(), "not marked changed");
@@ -281,7 +285,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         waitForACharacter();
         input.japanese();
         compose("ka", "か");
-        input.press("Return");
+        input.keep();
         expectText("alpha\nbeかa\ngamma\n");
         input.direct();
         input.type("u");
@@ -339,9 +343,9 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         try {
             await("the composition over", () -> !composing());
             input.type("ima");
-            await("Eclipse's own composition", () -> composition().equals("いま"));
-            input.press("Return");
-            expectText("alpha\nbeいまta\ngamma\n");
+            String word = shown("Eclipse's own composition", "いま");
+            input.keep();
+            expectText("alpha\nbe" + word + "ta\ngamma\n");
         } finally {
             input.direct();
             controller.setNeovimModeActive(true);
@@ -385,7 +389,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
             controller.setNeovimModeActive(true);
             assertEquals(text, document.get(), "at once, whenever the input method answers");
             compose("ki", "き"); // Neovim's: a new one, not かき
-            input.press("Escape");
+            input.drop();
             await("the composition dropped", () -> !composing());
             input.direct();
             input.type("x");
@@ -413,12 +417,12 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
                 controller.setNeovimModeActive(true);
                 if (!between.isEmpty()) {
                     input.type(between);
-                    await("composed for Neovim", () -> composition().equals("きく"));
+                    shown("composed for Neovim", "きく");
                 }
                 controller.setNeovimModeActive(false);
                 input.type("ke");
                 await("Eclipse's new composition", () -> composition().equals("け"));
-                input.press("Return");
+                input.keep();
                 expectText("alpha\nbeけta\ngamma\n");
                 input.press("BackSpace");
                 expectText(text);
@@ -444,7 +448,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         await("Normal mode", () -> "n".equals(session.getMode())); // か leaves the text before that
         input.type("ki");
         await("a composition of Neovim's", () -> composing() && composition().equals("き"));
-        input.press("Return"); // き is no command
+        input.keep(); // き is no command
         await("the composition over", () -> !composing());
         assertEquals(text, document.get());
     }
@@ -467,8 +471,8 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         composeInTheText("ka", "か");
         stampFirstLine("one");
         input.type("ki");
-        await("it goes on", () -> composition().equals("かき"));
-        assertEquals("one\n書いかきたか、と\ngamma\n", document.get());
+        String word = shown("it goes on", "かき");
+        assertEquals("one\n書い" + word + "たか、と\ngamma\n", document.get());
         input.press("BackSpace");
         await("か alone again", () -> composition().equals("か"));
         stampFirstLine("two");
@@ -619,7 +623,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         await("Eclipse typing again", session::isEclipseTypingReady);
         assertEquals("i", session.getMode());
         composeInTheText("ki", "き");
-        input.press("Return");
+        input.keep();
         expectText("alpha\nbeきta\ngamma\n");
         input.direct();
         input.press("Escape");
@@ -642,7 +646,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         try {
             for (String[] word : new String[][] { { "ki", "き" }, { "ku", "く" } }) {
                 composedMeanwhile(word[0], word[1]);
-                input.press("Return");
+                input.keep();
                 waitUntil(word[1] + " committed", TIMEOUT_MS, () -> !composing());
             }
         } finally {
@@ -652,7 +656,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         expectNeovimText(document.get());
         await("Eclipse typing again", () -> session.isEclipseTypingReady() && !session.isNeovimDrivenInsert());
         composeInTheTextOf(document.get(), "ke", "け"); // the widget's again
-        input.press("Return");
+        input.keep();
         expectText("alpha\nbeきくけta\ngamma\n");
         input.direct();
         input.press("Escape");
@@ -672,10 +676,11 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         expectText(text);
         await("Eclipse's turn put off", () -> session.isEclipseTypingReady() && session.isNeovimDrivenInsert());
         input.type("ku");
-        await("one word", () -> composition().equals("きく") && composing());
+        String word = shown("one word", "きく");
+        assertTrue(composing(), "drawn at the cursor");
         assertEquals(text, document.get());
-        input.press("Return");
-        expectText("alpha\nbeきくta\ngamma\n");
+        input.keep();
+        expectText("alpha\nbe" + word + "ta\ngamma\n");
         expectNeovimText(document.get());
         await("Eclipse typing again", () -> session.isEclipseTypingReady() && !session.isNeovimDrivenInsert());
     }
@@ -689,10 +694,11 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         SessionProbe.lua(session, "vim.cmd.startinsert()");
         await("the insert", () -> "i".equals(session.getMode()));
         input.type("ki");
-        await("one word", () -> composition().equals("かき") && composing());
+        String word = shown("one word", "かき");
+        assertTrue(composing(), "drawn at the cursor");
         assertEquals(text, document.get());
-        input.press("Return");
-        expectText("alpha\nbeかきta\ngamma\n");
+        input.keep();
+        expectText("alpha\nbe" + word + "ta\ngamma\n");
         expectNeovimText(document.get());
     }
 
@@ -752,11 +758,16 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         waitUntil("an insert in the command-line window", TIMEOUT_MS, () -> ":i".equals(
                 SessionProbe.lua(session, "return vim.fn.getcmdwintype() .. vim.fn.mode()")));
         try {
+            if (PlatformUtil.isMac()) {
+                GridCanvas window = (GridCanvas) widget.getDisplay().getFocusControl();
+                aWordIsShownAndListedOver(widget, () -> widget.getDisplay().map(window, widget, window.cursorCell()));
+            }
             input.japanese();
             input.type("ka"); // composed out of the editor's sight: the window has the keyboard
-            input.press("Return");
+            input.keep();
             waitUntil("か typed there", TIMEOUT_MS, () -> "か".equals(
-                    SessionProbe.lua(session, "return vim.api.nvim_get_current_line()")));
+                    SessionProbe.lua(session, "return vim.api.nvim_get_current_line()")),
+                    () -> "; the line is \"" + SessionProbe.lua(session, "return vim.api.nvim_get_current_line()") + "\"");
             assertEquals(text, document.get(), "not into the file");
         } finally {
             input.direct();
@@ -766,7 +777,79 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /** A page editor ({@code :messages}) has the keyboard itself too: a line typed in it takes the commit once. */
+    @Test
+    void aPageEditorTakesTheCommit() {
+        SessionProbe.lua(session, "vim.cmd.echomsg(\"'for the page'\") return 0");
+        openCommandLine(widget, "messages");
+        pressEnter(widget);
+        NeovimPageEditor[] opened = new NeovimPageEditor[1];
+        waitUntil("the messages page", TIMEOUT_MS, () -> {
+            settle();
+            return page().findEditor(new NeovimPageInput(PageKind.MESSAGES)) instanceof NeovimPageEditor found
+                    && (opened[0] = found).canvasForTests().grid() != null;
+        });
+        try {
+            requireKeyboardFocus(opened[0].canvasForTests(), TIMEOUT_MS);
+            input.type(":");
+            expectCommandLine(":");
+            if (PlatformUtil.isMac()) {
+                GridCanvas page = opened[0].canvasForTests();
+                // Behind the :, on the page's last row, which ends at its bottom edge.
+                aWordIsShownAndListedOver(page, () -> new Rectangle(page.cellX(1), page.getSize().y - page.cellHeight(),
+                        page.metrics().cellWidth(1), page.cellHeight()));
+                expectCommandLine(":");
+            }
+            input.japanese();
+            input.type("ka");
+            input.keep();
+            expectCommandLine(":か");
+            input.direct();
+            input.press("Escape");
+            expectCommandLine("");
+            assertEquals(text, document.get(), "not into the file");
+        } finally {
+            input.direct();
+            page().closeEditor(opened[0], false);
+            settle();
+            KeyboardHandBack.stopAllForTests();
+        }
+    }
+
     // --- the steps -----------------------------------------------------------------------------
+
+    /**
+     * macOS, where the plug-in draws what is composed in a window of Neovim's that has the keyboard: きょう
+     * (or the word macOS makes of it) stands at Neovim's cursor, over everything there, and the candidate list
+     * opens under it. Dropped again, nothing of it stays.
+     *
+     * @param cursor Neovim's cell in {@code host}
+     */
+    private void aWordIsShownAndListedOver(Canvas host, Supplier<Rectangle> cursor) {
+        input.japanese();
+        input.type("kyou");
+        Canvas[] box = new Canvas[1];
+        waitUntil("the composing text at Neovim's cursor", TIMEOUT_MS, () -> {
+            settle();
+            return host.getChildren()[0] instanceof Canvas top && !(top instanceof GridCanvas) && top.getVisible()
+                    && at(cursor.get()).equals(at((box[0] = top).getBounds()));
+        }, () -> "; the cursor at " + cursor.get() + ", on top " + host.getChildren()[0].getBounds());
+        input.press("space", "space");
+        waitUntil("the candidate list under it", TIMEOUT_MS, () -> {
+            settle();
+            return input.listIsAt(box[0]);
+        }, () -> "; " + input.describeList(box[0]));
+        input.drop();
+        waitUntil("the composing text gone, and its list", TIMEOUT_MS, () -> {
+            settle();
+            return !box[0].getVisible() && !input.listIsOpen(box[0]);
+        });
+        input.direct();
+    }
+
+    private static Point at(Rectangle bounds) {
+        return new Point(bounds.x, bounds.y);
+    }
 
     /** Puts Neovim's cursor, and with it the editor's caret, on a character of {@code word}, counted from 0. */
     private void cursorTo(String word, int character) {
@@ -831,11 +914,21 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         }
     }
 
-    /** Types {@code keys} and waits until the input method shows them as {@code kana}, the document unchanged. */
-    private void compose(String keys, String kana) {
+    /**
+     * Types {@code keys} and waits until the input method shows them as {@code kana}, the document unchanged.
+     * Answers what it shows, which on macOS may be a word already ({@link InputMethodDriver#shows}).
+     */
+    private String compose(String keys, String kana) {
         input.type(keys);
-        await("the composition " + kana, () -> composition().equals(kana) && composing());
+        await("the composition " + kana, () -> input.shows(kana, composition()) && composing());
         assertEquals(text, document.get());
+        return composition();
+    }
+
+    /** Waits until the input method shows what was typed for {@code kana}; what it shows, as {@link #compose}. */
+    private String shown(String what, String kana) {
+        await(what, () -> input.shows(kana, composition()));
+        return composition();
     }
 
     /** The same where Eclipse types: the input method composes into the text itself, at the caret. */
@@ -891,12 +984,14 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     /**
      * The candidate chosen in the open list, the next one if it is {@code kana} itself, which the list
      * offers too: a converted word shows more, and the input method learns what is committed. After
-     * a committed きょう its first conversion of {@code kyou} would be きょう, in every later test.
+     * a committed きょう its first conversion of {@code kyou} would be きょう, in every later test. Nor one with
+     * ASCII in it: macOS offers today's date for きょう, and in Normal mode the {@code /} of 12/29 is a search.
      */
     private String anotherWordThan(String kana) {
-        if (composition().equals(kana)) {
+        for (int i = 0; i < 9 && (composition().equals(kana) || composition().chars().anyMatch(c -> c < 0x80)); i++) {
+            String before = composition();
             input.press("space");
-            await("another candidate than " + kana, () -> !composition().isEmpty() && !composition().equals(kana));
+            await("another candidate than " + before, () -> !composition().isEmpty() && !composition().equals(before));
         }
         return composition();
     }
@@ -935,7 +1030,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
                 return true;
             }
         }
-        return false;
+        return input.converted(kana, box());
     }
 
     /** Whether the composing text is drawn at the cursor. */

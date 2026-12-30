@@ -1101,8 +1101,8 @@ of the file), all through SWT's internal classes, guarded. Eclipse mode, chosen
 while composing, ends it too; what SWT still reports of it afterwards would replace the start of the
 document, so `editor/CompositionLeftover` keeps that from the editor. Tests:
 `LineCompositionTest` (the decisions), `LineInputMethodTest` (`tests/swt`, synthetic events) and, with a
-real input method on Linux and Windows, `InputMethodEndToEndTest` (CONTRIBUTING.md, "The input method
-tests"); on macOS a real one is a manual check (docs/MANUAL_CHECKS.md, `ime-compose`).
+real input method, `InputMethodEndToEndTest` (CONTRIBUTING.md, "The input method
+tests"); what it cannot do on macOS is a manual check (docs/MANUAL_CHECKS.md, `ime-keys`).
 
 ### 3.3 Insert mode
 

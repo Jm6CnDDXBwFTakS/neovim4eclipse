@@ -45,8 +45,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
  * input method's events do not reach the text widget (the document stays as it was), the committed
  * text goes to Neovim's line once, its echo as a key press is dropped, and the composing text is
  * drawn at the line's cursor. The events are synthetic: a real input method composes in
- * {@code InputMethodEndToEndTest} on Linux and Windows, and for a person on macOS
- * (docs/MANUAL_CHECKS.md, the {@code ime-*} cards).
+ * {@code InputMethodEndToEndTest}.
  */
 class LineInputMethodTest {
 
@@ -987,7 +986,7 @@ class LineInputMethodTest {
      * reflection on this SWT, and run without throwing (this window has no composition, so they
      * cancel nothing). A later SWT without them makes this fail, not the plug-in: there it only
      * leaves the composition open, as before. Whether a click closes the Microsoft IME's candidate
-     * list needs a real input method (docs/MANUAL_CHECKS.md, {@code ime-keys} step 2).
+     * list needs a real input method ({@code InputMethodEndToEndTest}).
      */
     @Test
     @EnabledOnOs(OS.WINDOWS)

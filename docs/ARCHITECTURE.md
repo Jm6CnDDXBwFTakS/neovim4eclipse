@@ -1406,10 +1406,10 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   open on the drawn line; dead keys (Option+E, E) are ordinary key presses and work. SWT's side is
   checked with synthetic events on each system (`LineInputMethodTest`; on macOS also through Cocoa's
   own `setMarkedText:selectedRange:` and `insertText:` on the widget's view, as an input method calls
-  them); on Linux and Windows the whole
+  them); the whole
   way is, with a real input method (`InputMethodEndToEndTest`: IBus in a session of its own, the
-  Microsoft IME on the desktop; CONTRIBUTING.md, "The input method tests"); on macOS a person checks
-  it (docs/MANUAL_CHECKS.md, `ime-compose`, `ime-keys`).
+  Microsoft IME and Apple's on the desktop; CONTRIBUTING.md, "The input method tests"). On macOS a person
+  checks what no test does, Look Up and a dead key among it (docs/MANUAL_CHECKS.md, `ime-keys`).
 - **Candidates** for Tab are Neovim's own popup menu (the UI is attached without `ext_popupmenu`),
   drawn by Neovim into a grid of its own, which the editor draws as a float over the text above the
   line ("Neovim's windows drawn from their grids").
