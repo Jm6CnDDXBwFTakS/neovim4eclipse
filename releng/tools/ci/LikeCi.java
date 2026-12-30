@@ -185,7 +185,8 @@ public final class LikeCi {
 
     /**
      * Runs a command on a screen, a message bus and an input method of its own; {@link #INPUT_METHOD}
-     * runs in it. With {@code --check} it only looks for the programs it needs and names the missing.
+     * runs in it on Linux ({@link #inSession}). With {@code --check} it only looks for the programs it needs
+     * and names the missing.
      */
     public static final String INPUT_METHOD_SESSION = "releng/input-method-session.sh";
 
@@ -411,13 +412,23 @@ public final class LikeCi {
     }
 
     /**
+     * Whether the Maven run with {@code arguments} goes through {@link #INPUT_METHOD_SESSION} on the
+     * system {@code osName} (as in {@code os.name}): {@link #INPUT_METHOD}, and only on Linux, whose
+     * programs the script needs. Windows and macOS have their input method on the desktop, so there the
+     * same run starts as every other one does.
+     */
+    public static boolean inSession(String osName, String arguments) {
+        return osName.startsWith("Linux") && arguments.equals(INPUT_METHOD);
+    }
+
+    /**
      * Why the input method tests cannot run here, or nothing when they can: on Linux the script's own
      * list of what is missing (its error output is not the answer, so it goes to the user). On Windows and
      * macOS they always run: without a Japanese input method they skip themselves, which the list of skips
      * shows, since only the test asks the system.
      */
     private static Optional<String> noInputMethodSession(Path root) throws Exception {
-        if (!System.getProperty("os.name").startsWith("Linux")) {
+        if (!inSession(System.getProperty("os.name"), INPUT_METHOD)) {
             return Optional.empty();
         }
         Process p = new ProcessBuilder("bash", INPUT_METHOD_SESSION, "--check").directory(root.toFile())
@@ -473,7 +484,7 @@ public final class LikeCi {
             // Code's does). Not root.resolve("mvnw.cmd"): cmd would quote it once the path has a space.
             command.addAll(List.of("cmd", "/c", ".\\mvnw.cmd"));
         } else {
-            if (arguments.equals(INPUT_METHOD)) {
+            if (inSession(System.getProperty("os.name"), arguments)) {
                 command.addAll(List.of("bash", INPUT_METHOD_SESSION)); // with a virtual screen of its own
             }
             // As the Linux build job: the UI tests (and -PbeforePush, which has them) under xvfb-run.

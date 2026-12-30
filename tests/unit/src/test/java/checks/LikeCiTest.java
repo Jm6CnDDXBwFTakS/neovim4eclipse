@@ -121,6 +121,21 @@ class LikeCiTest {
     }
 
     /**
+     * Only Linux runs the input method tests in the session script: it needs Linux's programs, and stops
+     * before Maven starts where they are missing, so on macOS the run would fail without a test having run.
+     */
+    @Test
+    void onlyLinuxRunsTheInputMethodTestsInTheSession() {
+        assertTrue(LikeCi.inSession("Linux", LikeCi.INPUT_METHOD));
+        assertFalse(LikeCi.inSession("Mac OS X", LikeCi.INPUT_METHOD));
+        assertFalse(LikeCi.inSession("Windows 11", LikeCi.INPUT_METHOD));
+        for (String other : List.of(LikeCi.UI, LikeCi.INTEGRATION, LikeCi.BEFORE_PUSH, LikeCi.BEFORE_PUSH_BUT_UNIT, LikeCi.UNIT,
+                LikeCi.TIMED, LikeCi.DOWNLOAD, LikeCi.CLEAN)) {
+            assertFalse(LikeCi.inSession("Linux", other), other);
+        }
+    }
+
+    /**
      * What runs at the same time, and where: LikeCi with processors to spare runs the unit module
      * beside the others and its time-measuring tests after them, alone; on fewer, and with {@code
      * --ci-only} always, one Maven run follows another.
