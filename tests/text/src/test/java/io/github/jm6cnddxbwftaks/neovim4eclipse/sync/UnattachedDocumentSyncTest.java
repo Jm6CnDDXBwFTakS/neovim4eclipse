@@ -20,6 +20,7 @@ import java.util.logging.Level;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.IDocument;
+import org.eclipse.jface.text.IDocumentExtension4;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -760,6 +761,30 @@ class UnattachedDocumentSyncTest {
         int pushes = neovim.pushed.size();
         neovim.runQueued();
         assertEquals(pushes, neovim.pushed.size(), "Neovim has the text: no line of its own is split");
+    }
+
+    /** The same for a text that Eclipse put in place of all without a last line break, undone in Neovim or in Eclipse. */
+    @Test
+    void anUndoneReplacementOfTheWholeTextGivesTheFinalNewlineBack() {
+        sync.start();
+        document.set("one\ntwo\n");
+        neovim.runQueued();
+        for (boolean inNeovim : new boolean[] { true, false }) {
+            long stamp = ((IDocumentExtension4) document).getModificationStamp();
+            document.set("x");
+            neovim.runQueued();
+            assertEquals(List.of("x"), neovim.pushed.get(neovim.pushed.size() - 1));
+            if (inNeovim) {
+                neovim.neovimChanged(buffer, new BufferChange(0, 1, List.of("one", "two")));
+            } else {
+                ((IDocumentExtension4) document).set("one\ntwo\n", stamp); // Ctrl+Z
+                neovim.runQueued();
+                assertEquals(List.of("one", "two"), neovim.pushed.get(neovim.pushed.size() - 1));
+            }
+            assertEquals("one\ntwo\n", document.get());
+        }
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of()));
+        assertEquals("one\n", document.get());
     }
 
     /** An editor of the document, now of four lines, that hands over to {@link #sync} as it closes. */

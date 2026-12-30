@@ -2278,7 +2278,11 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   the final newline again. The same after `ggdG`, and an insert into the empty text begins with it: the full
   sync at the insert's start makes the document `"\n"`, one empty line in Neovim, and the text typed goes before
   that line break. Text that Eclipse pastes into it in normal mode decides anew, by whether it ends with a line
-  break.
+  break. An undo of an Eclipse edit that took the final newline brings it back. Eclipse's Ctrl+Z
+  goes back to an earlier state of the document (its modification stamp), one that had it. Neovim's `u` brings only
+  lines, so the lines the text had before that edit are kept, and the same lines again end as they did; a `Ctrl-R`
+  after it keeps the final newline, as in Vim. Not where only the last line break was deleted: the lines are the
+  same with it and without it, so `x` and `u` leave it deleted, and Ctrl+Z alone brings it back.
   With a final newline, Eclipse shows one line more than Neovim has, an empty one after it
   (`FinalNewlines.neovimLineCount`). A caret Eclipse puts there (a click below the text, `Ctrl+End`)
   becomes Neovim's cursor at the end of its last line (`editor/DocumentPositions.offsetToCursor`, used

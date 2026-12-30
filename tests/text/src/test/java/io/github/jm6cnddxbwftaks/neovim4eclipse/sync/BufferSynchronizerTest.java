@@ -1147,6 +1147,41 @@ class BufferSynchronizerTest {
     }
 
     /**
+     * A text without a last line break pasted over the whole file, then {@code u} (as line events or as the
+     * whole text) or Ctrl+Z: the file's own last line break is back, Neovim has no line more than the
+     * document shows, and the next change lands on its line.
+     */
+    @Test
+    void anUndoneTextPastedOverAllGivesTheFinalNewlineBack() {
+        List<String> back = List.of("one", "two");
+        for (List<BufferChange> undo : List.of(List.of(new BufferChange(0, 1, back)), List.of(new BufferChange(0, -1, back)),
+                List.of(new BufferChange(0, 0, back), new BufferChange(2, 3, List.of())), List.<BufferChange>of())) {
+            FakeBufferPort port = new FakeBufferPort();
+            IDocument doc = new Document("one\ntwo\n");
+            try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+                s.pushLocalChanges(() -> true, null);
+                s.pushDocumentToNeovim();
+                long stamp = ((IDocumentExtension4) doc).getModificationStamp();
+                doc.set("x");
+                port.runQueued();
+                assertEquals(List.of("x"), port.pushed.get(port.pushed.size() - 1));
+
+                undo.forEach(port::neovimChanged);
+                if (undo.isEmpty()) {
+                    ((IDocumentExtension4) doc).set("one\ntwo\n", stamp); // Ctrl+Z
+                    port.runQueued();
+                    assertEquals(back, port.pushed.get(port.pushed.size() - 1));
+                }
+                assertEquals("one\ntwo\n", doc.get(), undo.toString());
+                port.runQueued();
+                assertEquals(List.of(), port.splits, undo.toString());
+                port.neovimChanged(new BufferChange(1, 2, List.of())); // Gdd
+                assertEquals("one\n", doc.get(), undo.toString());
+            }
+        }
+    }
+
+    /**
      * The split names the synchronizer's own buffer, not "the attached one": it runs on the input
      * thread after the keys before it, and by then the user may have switched to another editor,
      * whose buffer would be tried instead (and this one never split).

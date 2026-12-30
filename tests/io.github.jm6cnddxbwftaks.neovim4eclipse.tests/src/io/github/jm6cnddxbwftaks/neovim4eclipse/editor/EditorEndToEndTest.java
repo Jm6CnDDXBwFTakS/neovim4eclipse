@@ -1530,6 +1530,31 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A text without a last line break pasted over all of the file, then {@code u}, and again with Ctrl+Z: the
+     * file is as it was, and {@code Gdd} deletes its last line, not an empty one only Neovim has.
+     */
+    @Test
+    void anUndonePasteOverAllGivesTheFilesLastLineBreakBack() {
+        type(widget, "gg"); // Neovim has the text
+        settle();
+        for (boolean inNeovim : new boolean[] { true, false }) {
+            widget.selectAll();
+            widget.insert("x\ny"); // one change, as Eclipse's Paste makes
+            expectText("x\ny");
+            settle(); // let the push reach Neovim
+            if (inNeovim) {
+                type(widget, "u");
+            } else {
+                editor.getAdapter(ITextOperationTarget.class).doOperation(ITextOperationTarget.UNDO);
+            }
+            expectText("alpha\nbeta\ngamma\n");
+            settle();
+        }
+        type(widget, "Gdd");
+        expectText("alpha\nbeta\n");
+    }
+
+    /**
      * New text typed in place of all of it ends with a line break, as the file did, whoever deleted the old one.
      * {@code dd} on the empty line an Enter typed last leaves deletes that line, not the text above.
      */

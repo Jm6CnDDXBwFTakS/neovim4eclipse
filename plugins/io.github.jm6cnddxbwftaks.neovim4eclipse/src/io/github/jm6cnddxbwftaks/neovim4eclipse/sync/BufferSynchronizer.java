@@ -136,6 +136,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         @Override
         public void documentAboutToBeChanged(DocumentEvent event) {
             eclipseEditing = !applyingRemote.get() && isPushingLocalChanges();
+            if (!applyingRemote.get()) {
+                FinalNewlines.beforeEclipseEdit(document, event);
+            }
             editedLines = EditedLines.of(document, event.getOffset(), event.getLength(), event.getText());
             if (applyingRemote.get() && changesWhileApplying > 0) {
                 try {
@@ -172,6 +175,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                     recordUnpushed();
                 }
                 return;
+            }
+            if (FinalNewlines.afterEclipseEdit(document, event)) {
+                changedLines.forget(); // Neovim may have an empty last line more: the next push writes everything
             }
             // Also what no push follows at once, since the gate is closed: typing in insert mode or with
             // Neovim mode off, and a change of Eclipse's as an insert begins, before the whole text that
@@ -1142,6 +1148,12 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 }
                 splitLines.replaced(change.firstLine(), change.lastLine(), change.newLines(), delimiter);
                 eclipseSpan = last - first;
+            }
+            Edit withFinalNewline = editKeepsCopies ? null
+                    : FinalNewlines.withFinalNewlineAgain(document, edit, delimiter);
+            if (withFinalNewline != null) {
+                edit = withFinalNewline;
+                newline = true;
             }
             caretAfterwards = caretBeforeChange(edit, eclipseAhead);
             if (edit != null) {

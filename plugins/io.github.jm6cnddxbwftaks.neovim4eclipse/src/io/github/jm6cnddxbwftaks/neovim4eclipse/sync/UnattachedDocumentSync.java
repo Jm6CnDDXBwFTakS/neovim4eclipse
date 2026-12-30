@@ -99,11 +99,17 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         public void documentAboutToBeChanged(DocumentEvent event) {
             if (!applyingNeovim && !closed) {
                 eclipseEdit = EditedLines.ofDifference(document, event.getOffset(), event.getLength(), event.getText());
+                if (!attached) { // else its editor's synchronizer does this
+                    FinalNewlines.beforeEclipseEdit(document, event);
+                }
             }
         }
 
         @Override
         public void documentChanged(DocumentEvent event) {
+            if (!applyingNeovim && !closed && !attached) {
+                FinalNewlines.afterEclipseEdit(document, event);
+            }
             onEclipseChange();
         }
     };
@@ -464,6 +470,11 @@ public final class UnattachedDocumentSync implements AutoCloseable {
                         new BufferChange(first, last, change.newLines()), finalNewline);
                 splitLines.replaced(change.firstLine(), change.lastLine(), change.newLines(), delimiter);
                 eclipseSpan = last - first;
+            }
+            Edit withFinalNewline = FinalNewlines.withFinalNewlineAgain(document, edit, delimiter);
+            if (withFinalNewline != null) {
+                edit = withFinalNewline;
+                finalNewline = true;
             }
             if (edit != null) {
                 UndoSteps.beforeChangeOnItsOwn(document); // see UndoSteps: Ctrl+Z back to the save clears the marker
