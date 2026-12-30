@@ -196,7 +196,7 @@ class LineInputMethodTest {
     void whoseTheCompositionIsIsAskedAtEachEvent() throws Exception {
         boolean[] neovims = { true };
         int before = filters();
-        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0]);
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0], null);
         try {
             Event e = composition("か");
             assertEquals(SWT.None, e.type, "taken without lineOpen: the state said Neovim's");
@@ -239,7 +239,7 @@ class LineInputMethodTest {
                 answering[0] = false;
             }
         };
-        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, cancelAnswered, () -> neovims[0]);
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, cancelAnswered, () -> neovims[0], null);
         try {
             assertEquals(SWT.None, composition("か").type, "Neovim's");
             neovims[0] = false;
@@ -274,7 +274,7 @@ class LineInputMethodTest {
                 answering[0] = false;
             }
         };
-        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, cancelAnswered, () -> neovims[0]);
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, cancelAnswered, () -> neovims[0], null);
         try {
             composition("か");
             neovims[0] = false;
@@ -497,6 +497,37 @@ class LineInputMethodTest {
     }
 
     /**
+     * A word begun after an insert has ended, but before that was reported here, is not the insert's: it goes on when
+     * the report comes. It ended with the insert, and the next letter ran as a command.
+     */
+    @Test
+    void aWordBegunAsAnInsertEndsIsNotTheInserts() {
+        LineComposition.Place insert = LineComposition.Place.of(false, -1, true);
+        LineComposition.Place[] now = { insert };
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, null, () -> now[0]);
+        try {
+            asking.follow(true, insert);
+            now[0] = LineComposition.Place.TEXT; // a plug-in's stopinsert; its report is still on its way
+            asking.composed("k", 0);
+            asking.follow(true, now[0]);
+            assertTrue(asking.composing(), "Normal mode's word goes on");
+            asking.composed("き", 0);
+            asking.composed("き", 1);
+            assertEquals(List.of("き"), pasted);
+
+            now[0] = insert;
+            asking.follow(true, insert);
+            asking.composed("k", 0);
+            now[0] = LineComposition.Place.TEXT;
+            asking.composed("き", 0); // the same word: it stays the insert's
+            asking.follow(true, now[0]);
+            assertFalse(asking.composing(), "a word begun in the insert ends with it");
+        } finally {
+            asking.dispose();
+        }
+    }
+
+    /**
      * An insert Eclipse types is over while a word is composed in it, and the input method commits that word:
      * neither the commit nor the key presses that repeat it go anywhere. The next key does.
      */
@@ -564,7 +595,7 @@ class LineInputMethodTest {
     @Test
     void aCompositionOfTheWidgetsIsNotTakenDuringAnEvent() throws Exception {
         boolean[] neovims = { false };
-        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0]);
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0], null);
         try {
             widgetComposesAt3();
             neovims[0] = true;
@@ -590,7 +621,7 @@ class LineInputMethodTest {
     @EnabledOnOs(OS.LINUX)
     void aPlaceLeftByAnEmptiedCompositionKeepsNoKeyFromNeovim() throws Exception {
         boolean[] neovims = { false };
-        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0]);
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> neovims[0], null);
         try {
             widgetComposesAt3();
             swtComposes("", 3, 0);
@@ -874,7 +905,7 @@ class LineInputMethodTest {
     @Test
     void disposedItLeavesNoListenerOnTheWidget() {
         int before = widget.getListeners(SWT.Dispose).length;
-        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> true);
+        LineInputMethod asking = new LineInputMethod(widget, () -> CURSOR, pasted::add, on -> { }, () -> true, null);
         assertEquals(before + 1, widget.getListeners(SWT.Dispose).length);
         asking.dispose();
         assertEquals(before, widget.getListeners(SWT.Dispose).length);
@@ -1332,7 +1363,7 @@ class LineInputMethodTest {
     @Test
     void inAFloatTheStandInIsAtTheCursorWhileComposing() {
         CursorStyleController style = new CursorStyleController(widget);
-        LineInputMethod inFloat = new LineInputMethod(widget, () -> CURSOR, pasted::add, style::composing, null);
+        LineInputMethod inFloat = new LineInputMethod(widget, () -> CURSOR, pasted::add, style::composing, null, null);
         Caret eclipses = widget.getCaret();
         Point before = eclipses.getLocation();
         style.setHidden(true); // a float has the keys
@@ -1359,7 +1390,7 @@ class LineInputMethodTest {
     @Test
     void withoutACursorCellAFloatGetsNoStandIn() {
         CursorStyleController style = new CursorStyleController(widget);
-        LineInputMethod noCell = new LineInputMethod(widget, () -> null, pasted::add, style::composing, null);
+        LineInputMethod noCell = new LineInputMethod(widget, () -> null, pasted::add, style::composing, null, null);
         style.setHidden(true);
         noCell.lineOpen(true);
         noCell.composed("か", 0);

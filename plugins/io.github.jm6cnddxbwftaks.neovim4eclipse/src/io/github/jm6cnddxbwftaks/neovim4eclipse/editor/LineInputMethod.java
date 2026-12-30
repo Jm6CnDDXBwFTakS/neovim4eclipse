@@ -140,9 +140,10 @@ final class LineInputMethod {
     private final LineComposition composition = new LineComposition();
     /** What the input method composes in the widget itself, while the keys are Eclipse's. */
     private final ComposingText inText;
-    /** Where a composition of Neovim's goes, as {@link #follow} was last told. */
+    /** Where a composition of Neovim's goes: as {@link #follow} was last told, or where Neovim was when it began ({@link #composed}). */
     private LineComposition.Place place = LineComposition.Place.TEXT;
     private final BooleanSupplier neovimsNow;
+    private final Supplier<LineComposition.Place> placeNow;
     private final Listener watchFilter = this::onWatch;
     private final Listener disposeListener = e -> dispose();
     /** The display {@link #watchFilter} is on, or {@code null}. */
@@ -180,14 +181,17 @@ final class LineInputMethod {
      * @param neovimsNow whether a composition is Neovim's now, asked at each of the widget's
      *                   {@code ImeComposition} events ({@link #onWatch}); {@code null}: only
      *                   {@link #lineOpen} decides (tests)
+     * @param placeNow   where Neovim's cursor is now, asked as a composition of Neovim's begins; {@code null}: only
+     *                   {@link #follow} tells (tests)
      */
     LineInputMethod(StyledText widget, Supplier<Rectangle> cursorCell, Consumer<String> commit, Consumer<Boolean> composingCaret,
-            BooleanSupplier neovimsNow) {
+            BooleanSupplier neovimsNow, Supplier<LineComposition.Place> placeNow) {
         this.widget = widget;
         this.cursorCell = cursorCell;
         this.commit = commit;
         this.composingCaret = composingCaret;
         this.neovimsNow = neovimsNow;
+        this.placeNow = placeNow;
         this.inText = new ComposingText(widget);
         inText.adopt();
         CompositionUnderline.changed(widget); // composed before this object was made
@@ -200,7 +204,7 @@ final class LineInputMethod {
 
     /** Without a caret of its own for a float (the widget always has one): for tests of the command line. */
     LineInputMethod(StyledText widget, Supplier<Rectangle> cursorCell, Consumer<String> commit) {
-        this(widget, cursorCell, commit, on -> { }, null);
+        this(widget, cursorCell, commit, on -> { }, null, null);
     }
 
     /**
@@ -476,6 +480,12 @@ final class LineInputMethod {
 
     /** {@link #composed(String, int)}; {@code send} false: a commit that ends the composition unsent. */
     private void composed(String text, int committed, boolean send) {
+        if (placeNow != null && !text.isEmpty() && composition.composing().isEmpty()) {
+            // A new word is for where Neovim is now, not for where the last report left it. Example: a plug-in ends
+            // the insert (stopinsert), and "k" is composed before that report gets here. Taken for the old insert's,
+            // the word ended with it when the report came (follow), and the "i" of "ki" was a command in Normal mode.
+            place = placeNow.get();
+        }
         if (!text.isEmpty() && cursorCell.get() != null) {
             // A caret to place, also in a float; only with a cell to put it at, or the stand-in
             // would stay where StyledText put it, in the text, with no box over it.

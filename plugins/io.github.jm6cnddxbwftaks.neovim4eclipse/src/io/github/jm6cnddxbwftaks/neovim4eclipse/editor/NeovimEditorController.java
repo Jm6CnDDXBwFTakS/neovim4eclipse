@@ -335,7 +335,8 @@ public final class NeovimEditorController implements AutoCloseable {
         commandWindowPanel.lieUnder(floatingWindows);
         floatingWindows.keepUnder(statusLineRow::control, false);
         this.lineInput = new LineInputMethod(styledText, this::compositionCell, this::commitComposition,
-                cursorStyle::composing, () -> !closed && composesInNeovim(session.commandLineOpen()));
+                cursorStyle::composing, () -> !closed && composesInNeovim(session.commandLineOpen()),
+                () -> compositionPlace(session.commandLineOpen()));
         // A press NeovimMouse takes for Neovim no other display filter sees: it also ends the
         // keyboard watch a closed page editor started (KeyboardHandBack, whose own filter misses it).
         this.mouse = new NeovimMouse(styledText, offsets::toModel, () -> documentOf(editor),
@@ -1220,8 +1221,12 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /** Tells the input method's handling whose a composition is now, and where Neovim's cursor is. UI thread. */
     private void compositionsFollow(boolean lineOpen) {
-        lineInput.follow(composesInNeovim(lineOpen), LineComposition.Place.of(lineOpen,
-                floatingWindows.focusedFloat(), VimModes.isTyping(session.getMode())));
+        lineInput.follow(composesInNeovim(lineOpen), compositionPlace(lineOpen));
+    }
+
+    /** Where Neovim's cursor is now, for an input method's composition. */
+    private LineComposition.Place compositionPlace(boolean lineOpen) {
+        return LineComposition.Place.of(lineOpen, floatingWindows.focusedFloat(), VimModes.isTyping(session.getMode()));
     }
 
     /** Whether an input method's composition is Neovim's now ({@link LineComposition#composesInNeovim}). */

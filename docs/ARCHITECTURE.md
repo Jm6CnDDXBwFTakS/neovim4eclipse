@@ -1309,7 +1309,9 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   The line or float it is composed for closing, or its insert ending (a plug-in's `stopinsert`), ends a
   composition too. An input method that commits its text then does so late on Linux, where it runs in a process of
   its own: the word would be commands in Normal mode, so one commit of just that word, with nothing composed since,
-  is dropped (`LineComposition.abandon`).
+  is dropped (`LineComposition.abandon`). A new word is for where Neovim is as it begins, asked of the session then
+  (`LineInputMethod.composed`): the report that the insert is over may still be on its way, and the word would end
+  with an insert it was never in.
 
   A click or the focus leaving ends a composition, unsent. On Linux the input method ends it
   itself; one set to commit then (IBus's "commit" mode, usual for Korean) has its text sent, since GTK
