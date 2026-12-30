@@ -246,9 +246,23 @@ class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
      */
     @Test
     void aCommittedWordIsNotCutByTheInsertsEnd() {
+        aCommittedWordIsNotCut(() -> { });
+    }
+
+    /** The same while Neovim waits for a key in the insert: {@code Ctrl-V} takes the word's first letter. */
+    @Test
+    void aCommittedWordAfterCtrlVIsNotCutByTheInsertsEnd() {
+        aCommittedWordIsNotCut(() -> {
+            session.inputAsync("<C-v>");
+            waitUntil("Neovim to wait for Ctrl-V's character", TIMEOUT_MS, session::isWaitingForArgument);
+        });
+    }
+
+    private void aCommittedWordIsNotCut(Runnable before) {
         SessionProbe.lua(session, "vim.api.nvim_create_autocmd('TextChangedI', { buffer = 0, once = true, command = 'stopinsert' })");
         type(widget, 'R');
         expectMode("R");
+        before.run();
         composing("ddd");
         lineInput().composed("ddd", 3);
         expectMode("n");

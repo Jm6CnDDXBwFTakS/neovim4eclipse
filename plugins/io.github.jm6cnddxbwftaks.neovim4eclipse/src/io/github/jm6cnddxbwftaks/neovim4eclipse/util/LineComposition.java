@@ -127,9 +127,10 @@ public final class LineComposition {
     }
 
     /**
-     * Committed text as the keys that type it into Neovim one by one, for text that is commands (Normal mode),
-     * or the character a command waits for: {@code <} is escaped, so that text can never be read as key notation.
-     * (In the text's insert it goes in one piece: {@code NeovimEditorController.commitComposition}.) Example:
+     * Committed text as the keys that type it into Neovim one by one: {@code <} is escaped, so that text can never
+     * be read as key notation. For the text in Normal mode, where it is commands, and for {@code q:} and the pages on
+     * macOS, in an insert too. (An insert in the text gets a word in one piece, so that it cannot end inside the word:
+     * {@code NeovimEditorController.commitComposition}.) Example:
      * {@code "a<Esc>"} is {@code ["a", "<lt>", "E", "s", "c", ">"]}.
      */
     public static List<String> asKeys(String text) {

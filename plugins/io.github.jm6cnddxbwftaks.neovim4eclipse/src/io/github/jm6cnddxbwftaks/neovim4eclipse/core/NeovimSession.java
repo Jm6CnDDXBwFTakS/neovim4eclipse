@@ -2615,7 +2615,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     /**
-     * Queues one key (Neovim notation) for ordered processing. One goes past the queue: a
+     * Queues one key (Neovim notation) for ordered processing, or in an insert a whole word of an input
+     * method's, which nothing may come between. One goes past the queue: a
      * {@code <C-c>} while Neovim is busy. The queue waits for Neovim then ({@link BusyWait}), and the
      * key would come too late for what it is meant for. Example: a mapping runs a {@code git} that never
      * ends; {@code Ctrl-C} ends it, as in a terminal.

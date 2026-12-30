@@ -1206,11 +1206,13 @@ public final class NeovimEditorController implements AutoCloseable {
      * key of {@code r}. Example: か committed after {@code r} in the text replaces the character under
      * the cursor.
      *
-     * <p>In an insert the keys go to Neovim in one input: it reads them all before it deals with anything else,
-     * so that no plug-in can end the insert inside the word. Sent one by one, {@code ddd} composed in Replace mode
-     * could be a {@code d} and then, after a plug-in's {@code stopinsert}, {@code dd}: a line gone. (Neovim takes
-     * 16 KB at a time, thousands of characters.) In Normal mode each character is a key of its own, as if typed:
-     * the session looks at each one ({@code @} and the register, {@code x}).
+     * <p>In an insert the keys go to Neovim in one input, as a terminal sends them: it reads them all before it runs
+     * a timer, a scheduled function or a {@code TextChangedI} handler, so none of these can end the insert inside the
+     * word. Sent one by one, {@code ddd} composed in Replace mode could be a {@code d} and then, after a plug-in's
+     * {@code stopinsert}, {@code dd}: a line gone. (What runs at each letter still can, as in a terminal: an
+     * {@code InsertCharPre} handler, an insert mapping. And Neovim drops what is over 16 KB, some 5,000 Japanese
+     * characters in one commit.) In Normal mode each character is a key of its own, as if typed: the session looks
+     * at each one ({@code @} and the register, {@code x}).
      *
      * <p>In an insert Eclipse may not type in yet (Neovim's answer to a {@code Ctrl-W} is still on its way),
      * Neovim types until it has these keys, as after any other key typed then ({@link KeyRouter}).
@@ -1218,11 +1220,11 @@ public final class NeovimEditorController implements AutoCloseable {
     private void commitComposition(String text) {
         if (session.commandLineOpen()) {
             session.pasteAsync(text);
+        } else if (session.isNeovimDrivenInsert()) {
+            session.inputAsync(NvimKeys.escapeLiteral(text)); // also while the insert waits for a key (Ctrl-V)
         } else if (session.isTypingMode() && !session.isWaitingForArgument()) {
             // Not for the character r waits for, which Neovim reports as Replace mode.
-            if (!session.isNeovimDrivenInsert()) {
-                session.driveInsertFromNeovim();
-            }
+            session.driveInsertFromNeovim();
             session.inputAsync(NvimKeys.escapeLiteral(text));
         } else {
             LineComposition.asKeys(text).forEach(session::inputAsync);

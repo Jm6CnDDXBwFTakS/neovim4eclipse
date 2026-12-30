@@ -84,7 +84,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - A word still being composed when a Neovim plug-in ends the insert, or when the `:` line or float it was for closes, no
   longer runs as commands in Normal mode: on Linux, where some input methods (Korean ones, say) commit it a moment
   later, and in Replace mode with every input method, at the `Enter` meant for the word. Nor is a word cut in two
-  there: its first letters typed, the rest run as commands.
+  in the text or a plug-in's prompt over it: its first letters typed, the rest run as commands.
 - Changing between Neovim mode and Eclipse mode while an input method is composing no longer damages the
   file. On Linux, after Eclipse mode was chosen the next key replaced the file's first characters, also
   when another editor was activated in between, and detaching Neovim deleted the first one. The other

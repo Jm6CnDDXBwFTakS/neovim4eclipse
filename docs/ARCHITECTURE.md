@@ -1314,7 +1314,8 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   (`LineInputMethod.composed`): the report that the insert is over may still be on its way, and the word would end
   with an insert it was never in. A commit asks again, so that a word whose insert is over is not sent. One that is
   sent into an insert goes to Neovim in one input, as a terminal sends it: letter by letter, the insert could end inside
-  the word, and the rest was commands (`NeovimEditorController.commitComposition`). What the
+  the word, and the rest was commands (`NeovimEditorController.commitComposition`). `q:` and the pages still send it
+  letter by letter: there a word comes as key presses on Linux and Windows, and `GridInputMethod` sends it so on macOS. What the
   session does not know yet stays: while a user's slow `InsertLeavePre` handler runs, Neovim is still in the
   insert, and a word begun then ends with it.
 

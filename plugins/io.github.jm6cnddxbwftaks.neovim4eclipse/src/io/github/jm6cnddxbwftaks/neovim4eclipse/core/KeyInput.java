@@ -506,7 +506,7 @@ final class KeyInput {
     }
 
     /**
-     * Sends one key to Neovim and refreshes Eclipse.
+     * Sends one key to Neovim, or a word an input method committed in an insert, and refreshes Eclipse.
      *
      * <p>Every key, including digits (counts), {@code p}, {@code P} and {@code .}, is a plain
      * {@code nvim_input}: Neovim does all the editing, Enter on a {@code :} line too. A command
