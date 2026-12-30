@@ -423,15 +423,74 @@ t.test("the text does not answer a plug-in's second question", function()
   end
 end)
 
--- getchar() takes a key without vim.on_key hearing of it: here a mark of the text's first letter.
-t.test('text whose first key a plug-in takes for itself never runs as commands', function()
+-- getchar() takes keys without vim.on_key hearing of them. However many it takes, no letter of the text is left that the
+-- plug-in does not know: each one here would change the lines (`D`, `J`, `x`) or move the cursor (`G`) as a command.
+t.test('text whose first keys a plug-in takes for itself never runs as commands', function()
+  for taken = 0, 9 do
+    local child = in_an_insert()
+    child.lua(([[
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'keep', 'two', 'three' })
+      local function give() (function(...) %s end)('DJGxDJG', 0) end
+      vim.schedule(function()
+        give()
+        for _ = 1, %d do vim.fn.getchar(0) end
+        vim.cmd.stopinsert()
+      end)
+    ]]):format(t.script('TYPE_TEXT'), taken))
+    child.settle()
+    t.eq({ { 'keep', 'two', 'three' }, 1, 'n' }, { child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'),
+      child.lua("return vim.fn.line('.')"), child.mode() }, taken .. ' keys taken')
+    child.stop()
+  end
+end)
+
+-- Neovim has four keys to read for `abc`: one for each letter and one for the end.
+t.test('keys a plug-in takes while the insert goes on cost the text its last letters, no more', function()
+  for taken, want in pairs({ [1] = 'abckeep', [2] = 'abkeep', [3] = 'akeep', [4] = 'keep' }) do
+    local child = in_an_insert()
+    child.lua(([[
+      vim.schedule(function()
+        (function(...) %s end)('abc', 0)
+        for _ = 1, %d do vim.fn.getchar(0) end
+      end)
+    ]]):format(t.script('TYPE_TEXT'), taken))
+    child.settle()
+    t.eq(want, child.lua('return vim.api.nvim_get_current_line()'), taken .. ' keys taken')
+    child.stop()
+  end
+end)
+
+-- There are 16 marks (typed_keys.lua), so the later texts have a mark an earlier one has, too.
+t.test('many texts given at once are typed in their order', function()
+  setup()
+  local want = {}
+  t.during('i', function()
+    for i = 1, 40 do
+      want[i] = ('<%d>'):format(i)
+      t.run('TYPE_TEXT', want[i], 0)
+    end
+  end)
+  t.eq({ table.concat(want) }, lines())
+end)
+
+-- An error in a plug-in's vim.on_key throws away the keys that wait, the text's marks too. Its letters must not come with
+-- the later text that has the same mark.
+t.test('the rest of a text an error threw away does not come back', function()
   local child = in_an_insert()
   child.lua(([[
-    (function(...) %s end)(%s, 0)
-    vim.schedule(function() vim.fn.getchar(0) vim.cmd.stopinsert() end)
-  ]]):format(t.script('TYPE_TEXT'), vim.inspect(COMMAND)))
+    function _G.give(text) (function(...) %s end)(text, 0) end
+    vim.on_key(function(key) if key == '!' then error('at the !') end end)
+    vim.schedule(function() give('a!OLD') end)
+  ]]):format(t.script('TYPE_TEXT')))
   child.settle()
-  t.eq({ 0, { 'keep' } }, child.lua('return { vim.g.ran, vim.api.nvim_buf_get_lines(0, 0, -1, false) }'))
+  child.type('<Esc>ccx') -- away with the error's message, and a line of its own
+  local want = 'x'
+  for i = 1, 20 do
+    child.lua(('give("<%d>")'):format(i))
+    child.settle()
+    want = want .. ('<%d>'):format(i)
+  end
+  t.eq(want, child.lua('return vim.api.nvim_get_current_line()'))
   child.stop()
 end)
 
@@ -530,7 +589,7 @@ t.test('a way back that is read outside the insert does nothing', function()
   child.stop()
 end)
 
--- The marks in front of each letter come between Enter's `0` and its Ctrl-D (InsertReplay.ENTER), and must not part them.
+-- The marks (typed_keys.lua) come between Enter's `0` and its Ctrl-D (InsertReplay.ENTER), and must not part them.
 t.test("a line break takes Neovim's own indent away, in a count's copies and the dot too", function()
   setup()
   vim.bo.autoindent = true
@@ -554,6 +613,94 @@ t.test('a letter at which a plug-in ends the insert is no command', function()
     t.eq({ { want }, 'n' }, { child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'), child.mode() }, text)
     child.stop()
   end
+end)
+
+-- The same, with a key of the plug-in's own read between a mark and the letter it brings, or with that letter put aside.
+t.test('a letter is still looked at when a plug-in puts something in front of it', function()
+  for code, text in pairs({
+    ["keys('<Esc>')"] = 'DJG',
+    ["keys('<C-o>')"] = 'DJG', -- it stays in the insert's Normal mode (`niI`): no key comes for it
+    ["keys('<Cmd>lua enter()<CR>')"] = '\r',
+    ["vim.cmd.stopinsert() aside()"] = 'DJG',
+  }) do
+    local child = in_an_insert()
+    child.lua(([[
+      vim.api.nvim_buf_set_lines(0, 1, -1, false, { 'two' })
+      vim.g.home = vim.api.nvim_get_current_buf()
+      local prompt = vim.api.nvim_create_buf(false, true)
+      vim.bo[prompt].buftype = 'prompt'
+      vim.fn.prompt_setcallback(prompt, function() vim.g.answered = true end)
+      function _G.enter()
+        vim.api.nvim_open_win(prompt, true, { relative = 'editor', row = 1, col = 1, width = 9, height = 1 })
+      end
+      local function keys(k) vim.api.nvim_feedkeys(vim.keycode(k), 'in', false) end
+      local function aside()
+        vim.fn.inputsave()
+        vim.defer_fn(function() vim.fn.inputrestore() vim.g.back = 1 end, 20)
+      end
+      local function give() (function(...) %s end)(%s, 0) end
+      give() -- the plug-in's watcher comes behind the text's own, so it has the letter in front already
+      local done = false
+      vim.on_key(function(key)
+        if not done and vim.fn.keytrans(key):find('X%%dRelease') then
+          done = true
+          %s
+        end
+      end)
+    ]]):format(t.script('TYPE_TEXT'), vim.inspect(text), code))
+    if code:find('aside()', 1, true) then
+      t.wait_for('the late inputrestore()', function() return child.lua('return vim.g.back') == 1 end)
+    end
+    child.settle()
+    t.eq({ { 'keep', 'two' } }, child.lua('return { vim.api.nvim_buf_get_lines(vim.g.home, 0, -1, false), vim.g.answered }'), code)
+    child.stop()
+  end
+end)
+
+-- The first text is put aside with its `D` in front. It comes back in Normal mode; the later text has a `D` of its own.
+t.test('a letter put aside is not taken for the same letter of a later text', function()
+  for _ = 1, 4 do -- the texts are kept in a table without an order
+    local child = in_an_insert()
+    child.lua(([[
+      function _G.give(text) (function(...) %s end)(text, 0) end
+      give('DD')
+      local done = false
+      vim.on_key(function(key)
+        if not done and vim.fn.keytrans(key):find('X%%dRelease') then
+          done = true
+          vim.fn.inputsave()
+        end
+      end)
+    ]]):format(t.script('TYPE_TEXT')))
+    child.settle()
+    child.lua("give('xDy')")
+    child.settle()
+    child.lua('vim.schedule(vim.cmd.stopinsert)')
+    child.settle()
+    child.lua('vim.schedule(vim.fn.inputrestore)')
+    child.settle()
+    t.eq({ 'xDykeep' }, child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'))
+    child.stop()
+  end
+end)
+
+t.test("a letter an error threw away does not cost the user's next insert that letter", function()
+  local child = in_an_insert()
+  child.lua(([[
+    local failed = false
+    vim.on_key(function(key)
+      if not failed and vim.fn.keytrans(key):find('X%%dRelease') then
+        failed = true
+        error('at a mark')
+      end
+    end)
+    vim.keymap.set('i', 'Q', 'axa')
+    vim.schedule(function() (function(...) %s end)('x', 0) end)
+  ]]):format(t.script('TYPE_TEXT')))
+  child.settle()
+  child.type('<Esc>ccQ')
+  t.eq('axa', child.lua('return vim.api.nvim_get_current_line()'))
+  child.stop()
 end)
 
 -- An error in a plug-in's vim.on_key throws away the keys that wait. A mark was heard then, its letter was not.
