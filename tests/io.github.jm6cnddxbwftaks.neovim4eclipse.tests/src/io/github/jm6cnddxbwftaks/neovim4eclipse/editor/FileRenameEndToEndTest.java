@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -215,6 +216,21 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
         waitUntil("the editor on todo.txt", TIMEOUT_MS, () -> "todo.txt".equals(editor.getTitle()));
     }
 
+    /**
+     * What a test does during the wait may fail itself, as the search for the <i>Cancel</i> button above can: that
+     * failure is the one reported, with its own message, not "only 1 of 1 commands waited for the build".
+     */
+    @Test
+    void aFailureDuringTheWaitIsTheOneReported() throws Exception {
+        String reported = "nothing";
+        try {
+            duringABuild(":file todo.txt<CR>", () -> fail("no Cancel button"));
+        } catch (AssertionError e) {
+            reported = e.getMessage();
+        }
+        assertTrue(reported.contains("no Cancel button"), "reported: " + reported);
+    }
+
     /** The visible, enabled <i>Cancel</i> button below one of {@code controls}, or {@code null}. */
     private static Button cancelButton(Control[] controls) {
         for (Control control : controls) {
@@ -253,7 +269,7 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
             });
             SessionProbe.lua(session, "vim.api.nvim_input('" + keys + "')");
             waitUntil("the build to end", TIMEOUT_MS, () -> build.getState() == Job.NONE);
-            assertTrue(seen.released(), seen::unmet);
+            seen.check();
             settle();
             return uiWentOn[0];
         } finally {

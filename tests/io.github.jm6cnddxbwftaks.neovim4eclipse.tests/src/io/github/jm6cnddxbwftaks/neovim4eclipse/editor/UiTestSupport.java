@@ -625,26 +625,31 @@ final class UiTestSupport {
     }
 
     /**
-     * What {@link #releaseOnceWaitedFor} saw, read on the UI thread after the build: whether it ended the hold, and the
-     * most threads it saw waiting at once. A test whose commands did not all wait says so with {@link #unmet}, not
-     * with the "UI went on" check it would fail next (the build then ends by its own limit).
+     * What {@link #releaseOnceWaitedFor} saw, read on the UI thread after the build: whether the commands waited, the
+     * most threads it saw waiting at once, and what {@code meanwhile} threw. A test asks {@link #check} before its own
+     * checks: the "UI went on" one, say, would fail next, and name the wrong cause.
      */
     static final class Release {
         private final int waiters;
-        private boolean released;
+        private boolean waited;
         private long most;
+        private Throwable failure;
 
         private Release(int waiters) {
             this.waiters = waiters;
         }
 
-        boolean released() {
-            return released;
-        }
-
-        /** Why the hold was not ended, or {@code null} when it was. Example: "only 1 of 2 commands waited for the build". */
-        String unmet() {
-            return released ? null : "only " + most + " of " + waiters + " commands waited for the build";
+        /**
+         * Fails when {@code meanwhile} did, with its message and with it as the cause, or when the commands did not
+         * all wait: "only 1 of 2 commands waited for the build" (which then ended by its own limit).
+         */
+        void check() {
+            if (failure != null) {
+                fail("during the wait for the build: " + failure.getMessage(), failure);
+            }
+            if (!waited) {
+                fail("only " + most + " of " + waiters + " commands waited for the build");
+            }
         }
     }
 
@@ -655,6 +660,10 @@ final class UiTestSupport {
      * event loop of its own, inside the command, where the test's own code does not run (a timer does). It stops
      * looking when the job has ended. Example: 2 for a mapping of two commands that both wait, so that the second
      * surely waits inside the first one's wait, as the test means it to.
+     *
+     * <p>When {@code meanwhile} throws, the hold ends too, and {@link Release#check} reports it. Thrown on from here
+     * it would end in the command's event loop and not reach the test, which would only see that the build went on to
+     * its limit.
      */
     static Release releaseOnceWaitedFor(Job build, CountDownLatch release, int waiters, Runnable meanwhile) {
         Display display = Display.getCurrent();
@@ -665,9 +674,14 @@ final class UiTestSupport {
                 long now = waitersForTheWorkspace();
                 seen.most = Math.max(seen.most, now);
                 if (now >= waiters) {
-                    meanwhile.run();
-                    seen.released = true;
-                    release.countDown();
+                    seen.waited = true;
+                    try {
+                        meanwhile.run();
+                    } catch (RuntimeException | Error e) { // an Error too: a failed assertion is one
+                        seen.failure = e;
+                    } finally {
+                        release.countDown();
+                    }
                 } else if (build.getState() != Job.NONE) {
                     display.timerExec(10, this);
                 }
