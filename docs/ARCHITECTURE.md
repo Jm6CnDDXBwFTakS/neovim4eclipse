@@ -1925,8 +1925,8 @@ controller for the sync point:
    both it is asked again, for 25 seconds. A handler that takes longer still doubles the text.
    Once Neovim has no fed text left (`state('m')` is empty) it waits two seconds at most, since a handler that
    asks for a key itself (`getchar()`) lets no `SafeState` come; whether text is left is asked every second.
-   One more key that does nothing is fed behind the text (`core/lua/typed_keys.lua`): while a `vim.on_key`
-   holds the last letter, that key is still left, so the push waits for the letter too.
+   Keys that do nothing are fed behind the text (`core/lua/typed_keys.lua`): while a `vim.on_key` holds the last
+   letter, some of them are still left, so the push waits for the letter too.
 4. While re-typing and pushing, Neovim's own buffer events are suppressed (`suppressBufferEvents`) because
    the document already contains the text, also when its editor has let go of it meanwhile
    (`NeovimSession.isTypedText`). Then they are on again, and `<Esc>` is sent: Neovim does all
@@ -1941,17 +1941,20 @@ controller for the sync point:
    whatever Eclipse typed (a paste from a web page, say), and in Normal mode it would be commands: a pasted
    `:!cmd` and a line break would run. The mode alone does not say it: it is still `i` right after a plug-in's
    `stopinsert`, and while Neovim waits for an answer in `InsertLeavePre`. So Neovim gets no letter in advance:
-   it gets one key that does nothing, a mark, for each. As it reads a mark (`vim.on_key`), the next letter is
-   put in front, only if an insert is open then, and else thrown away. So it is when Neovim is in another buffer
-   than the editor's: in a prompt a plug-in has entered meanwhile (`'buftype'` "prompt"), a line break would
-   hand the plug-in the line as the user's answer. All other keys are the user's or a plug-in's, and stay. A
-   handler that takes keys for itself (`getchar()`, which `vim.on_key` does not hear) takes marks, not letters.
-   A plug-in that asks with `inputsave()` and `input()` or `confirm()` puts the waiting marks aside, and Neovim
-   waits for a key with that text still to come; its marks still bring it then. A plug-in that gives the text
-   back only after that (`inputrestore()` in a timer) does so too late to say whose insert is open, so it is
-   thrown away. If a timer or autocommand of the user's config ended the insert meanwhile, the push still makes
-   the text right, and `.` misses it. At a `Ctrl` key's sync point the mode is asked again before the key, which
-   is not sent then.
+   it gets keys that do nothing, marks, one for each letter and as many to spare. As it reads a mark
+   (`vim.on_key`), the next letter is put in front, only if an insert is open then, and else thrown away. So it
+   is when Neovim is in another buffer than the editor's: in a prompt a plug-in has entered meanwhile
+   (`'buftype'` "prompt"), a line break would hand the plug-in the line as the user's answer. All other keys are
+   the user's or a plug-in's, and stay. A handler that takes keys for itself (`getchar()`, which `vim.on_key`
+   does not hear) takes marks, not letters, and the spare ones make up for them. Keys that mean something only
+   together, the `<C-g>U<Left>` of a move back, or Enter and its `0 Ctrl-D`, have one mark together, so that
+   they are not cut in half when it takes one or two: a lone `<C-g>` would take the user's Esc. A plug-in that
+   asks with `inputsave()` and `input()` or `confirm()` puts the waiting marks aside, and Neovim waits for a key
+   with that text still to come; its marks still bring it then. A plug-in that gives the text back only after
+   that (`inputrestore()` in a timer) does so too late to say whose insert is open, so it is thrown away. If a
+   timer or autocommand of the user's config ended the insert meanwhile, the push still makes the text right,
+   and `.` misses it. At a `Ctrl` key's sync point the mode is asked again before the key, which is not sent
+   then.
 
 An insert a plug-in ends (`stopinsert`) has no sync point: it is over before anything could be typed into it, and
 Neovim has the text as written lines ("When a plug-in ends the insert", above). No API sets the redo buffer, but

@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -65,6 +66,12 @@ final class KeyInput {
     private static final long SLOW_KEY_WARNING_MS = 250;
     /** {@code CTRL-X CTRL-Z} as raw characters: stops a completion without changing the text. */
     private static final String END_COMPLETION = "\u0018\u001a";
+    /**
+     * The keys in a typed text that mean something only together, for {@link LuaScripts#TYPED_KEYS}: Neovim gets
+     * them in one go, so that a plug-in that takes keys leaves no half of them ({@code core/lua/typed_keys.lua} says
+     * how far that holds). A {@code CTRL-X} alone would take the user's next key.
+     */
+    static final List<String> KEYS_TOGETHER = List.of(InsertReplay.ENTER, END_COMPLETION);
     /** Neovim's name of the key that ends an insert as Vim's {@code Ctrl-C} (case ignored: {@code <C-C>} too). */
     private static final String CTRL_C = NeovimSession.CTRL_C;
     /**

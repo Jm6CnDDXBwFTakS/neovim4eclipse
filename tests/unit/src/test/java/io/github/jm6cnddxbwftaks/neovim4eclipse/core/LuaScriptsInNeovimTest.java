@@ -24,6 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -282,6 +283,10 @@ class LuaScriptsInNeovimTest {
         lua.append(" },\n  kernel_folders = {");
         for (String folder : EditPath.KERNEL_FOLDERS) {
             lua.append(' ').append(LuaModules.longString(folder)).append(',');
+        }
+        lua.append(" },\n  keys_together = {");
+        for (String keys : KeyInput.KEYS_TOGETHER) { // by their bytes: Lua reads the \r of a long string as \n
+            lua.append(" string.char(").append(keys.chars().mapToObj(String::valueOf).collect(Collectors.joining(", "))).append("),");
         }
         lua.append(" },\n  scripts = {\n");
         for (Field field : LuaScripts.class.getDeclaredFields()) {

@@ -105,6 +105,8 @@ local t = {
   host_rules = generated.host_rules,
   --- JumpLabels.BUILT_IN_PREFIXES: HIGHLIGHTS's argument, as the session passes it.
   jump_label_prefixes = generated.jump_label_prefixes,
+  --- KeyInput.KEYS_TOGETHER: TYPED_KEYS' arguments, as the session passes them. The first is InsertReplay.ENTER.
+  keys_together = generated.keys_together,
   --- The folder of the spec being run, for files beside it (../resources/path-cases.tsv).
   spec_dir = vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(spec_path, ':p'))),
   --- The channel number the scripts send to (any number: nothing is sent).

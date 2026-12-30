@@ -9,7 +9,7 @@ local t = ...
 
 local function setup()
   t.setup()
-  t.run('TYPED_KEYS')
+  t.run('TYPED_KEYS', unpack(t.keys_together))
 end
 
 local function lines()
@@ -233,9 +233,9 @@ local function in_an_insert(in_terminal)
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'keep' })
     vim.cmd(%s)
     assert(load(%s))(%d)
-    assert(load(%s))()
+    assert(load(%s))(unpack(%s))
   ]]):format(vim.inspect(t.insert_end_hook), vim.inspect(t.script('SETUP')), child.channel,
-    vim.inspect(t.script('TYPED_KEYS'))))
+    vim.inspect(t.script('TYPED_KEYS')), vim.inspect(t.keys_together)))
   child.type('i')
   return child
 end
@@ -444,9 +444,9 @@ t.test('text whose first keys a plug-in takes for itself never runs as commands'
   end
 end)
 
--- Neovim has four keys to read for `abc`: one for each letter and one for the end.
-t.test('keys a plug-in takes while the insert goes on cost the text its last letters, no more', function()
-  for taken, want in pairs({ [1] = 'abckeep', [2] = 'abkeep', [3] = 'akeep', [4] = 'keep' }) do
+-- Neovim has eight keys to read for `abc`: one for each letter, one for the end, and as many to spare.
+t.test('keys a plug-in takes while the insert goes on cost the text nothing up to half, then its last letters', function()
+  for taken, want in pairs({ [4] = 'abckeep', [5] = 'abckeep', [6] = 'abkeep', [7] = 'akeep', [8] = 'keep' }) do
     local child = in_an_insert()
     child.lua(([[
       vim.schedule(function()
@@ -460,7 +460,81 @@ t.test('keys a plug-in takes while the insert goes on cost the text its last let
   end
 end)
 
--- There are 16 marks (typed_keys.lua), so the later texts have a mark an earlier one has, too.
+t.test('a plug-in that takes a key at every letter costs the text, its copies and the dot nothing', function()
+  local child = in_an_insert()
+  child.type('<Esc>2A')
+  child.lua(([[
+    vim.bo.autoindent = true
+    vim.api.nvim_create_autocmd('InsertCharPre', { callback = function()
+      if vim.fn.state('m') ~= '' then vim.fn.getchar(0) end -- not with the copies: they come from elsewhere
+    end })
+    vim.schedule(function() (function(...) %s end)(%s, 0) end)
+  ]]):format(t.script('TYPE_TEXT'), vim.inspect('hello' .. t.keys_together[1] .. '  b')))
+  child.settle()
+  child.type('<Esc>.')
+  t.eq({ 'keephello', '  bhello', '  bhello', '  bhello', '  b' }, child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'))
+  child.stop()
+end)
+
+-- Some of the text's keys mean something only together. A lone <C-g> would wait for the user's next key, an Esc say; a `U`,
+-- or the `0` of a line break without its Ctrl-D, would be typed. The third text ends a completion (Ctrl-X Ctrl-Z): a
+-- Ctrl-X alone would wait for a key too.
+t.test('keys a plug-in takes do not cut in half what belongs together', function()
+  for taken, want in pairs({
+    [0] = { 'a(Zep)', { 'a', '  bZ' } },
+    [4] = { 'a(Zep)', { 'a', '  bZ' } }, -- the last of a move's marks but one
+    [5] = { 'a(eZp)', { 'a', '  bZ' } },
+    [6] = { 'a(epZ)', { 'a', '  bZ' } },
+    [7] = { 'a(epZ)', { 'a', '  bZ' } }, -- the last of a line break's
+    [8] = { 'a(epZ)', { 'a', '  Z' } },
+    [9] = { 'a(epZ)', { 'a', ' Z' } },
+    [10] = { 'a(epZ)', { 'a', 'Z' } },
+    [11] = { 'a(epZ)', { 'aZ' } },
+    [12] = { 'a(epZ)', { 'Z' } },
+  }) do
+    for i, call in ipairs({ { 'BACK_OVER', 'ep' }, { 'TYPE_TEXT', 'a' .. t.keys_together[1] .. '  b' },
+      { 'TYPE_TEXT', t.keys_together[2] } }) do
+      local child = in_an_insert()
+      child.lua(([[
+        vim.bo.autoindent = true
+        vim.api.nvim_buf_set_lines(0, 0, -1, false, { %q })
+        vim.api.nvim_win_set_cursor(0, { 1, %d })
+        vim.schedule(function()
+          (function(...) %s end)(%s, 0)
+          for _ = 1, %d do vim.fn.getchar(0) end
+        end)
+      ]]):format(i == 1 and 'a(ep)' or '', i == 1 and 4 or 0, t.script(call[1]), vim.inspect(call[2]), taken))
+      child.settle()
+      child.type('Z<Esc>')
+      local lines = i == 1 and { want[1] } or i == 2 and want[2] or { 'Z' }
+      t.eq({ lines, 'n' }, { child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'), child.mode() },
+        call[1] .. ', ' .. taken .. ' keys taken')
+      child.stop()
+    end
+  end
+end)
+
+-- The insert ends in the middle of such keys, and the rest must not run as commands. Example: `D` would delete `ep`.
+t.test('the rest of a move back or a line break is no command', function()
+  for at, want in pairs({
+    ['<C-G>'] = { 'keep' }, ['U'] = { 'keep' }, ['<Left>'] = { 'keep' }, -- a move back over `ee`
+    ['<CR>'] = { 'keep' }, ['0'] = { 'ke', 'ep' }, ['<C-D>'] = { 'ke', '0ep' }, -- Enter and `D`
+  }) do
+    local child = in_an_insert()
+    local move = at:find('G') or at == 'U' or at == '<Left>'
+    child.lua(([[
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'keep' })
+      vim.api.nvim_win_set_cursor(0, { 1, 2 })
+      vim.on_key(function(key) if vim.fn.keytrans(key) == %q then vim.cmd.stopinsert() end end)
+      vim.schedule(function() (function(...) %s end)(%s, 0) end)
+    ]]):format(at, t.script(move and 'BACK_OVER' or 'TYPE_TEXT'), vim.inspect(move and 'ee' or t.keys_together[1] .. 'D')))
+    child.settle()
+    t.eq({ want, 'n' }, { child.lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)'), child.mode() }, at)
+    child.stop()
+  end
+end)
+
+-- There are 16 marks (typed_keys.lua), so the later texts have the last one's mark.
 t.test('many texts given at once are typed in their order', function()
   setup()
   local want = {}
@@ -589,7 +663,7 @@ t.test('a way back that is read outside the insert does nothing', function()
   child.stop()
 end)
 
--- The marks (typed_keys.lua) come between Enter's `0` and its Ctrl-D (InsertReplay.ENTER), and must not part them.
+-- Enter's `0` and its Ctrl-D (InsertReplay.ENTER).
 t.test("a line break takes Neovim's own indent away, in a count's copies and the dot too", function()
   setup()
   vim.bo.autoindent = true

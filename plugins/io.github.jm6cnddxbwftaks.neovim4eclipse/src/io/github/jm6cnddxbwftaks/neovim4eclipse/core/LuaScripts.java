@@ -2069,7 +2069,7 @@ final class LuaScripts {
     /**
      * Installs the module {@code package.loaded['neovim4eclipse.typed_keys']}: text of the user's is given to Neovim as
      * keys, and only an open insert takes it ({@link #TYPE_TEXT}, {@link #BACK_OVER}). The code and its comments:
-     * {@code core/lua/typed_keys.lua}.
+     * {@code core/lua/typed_keys.lua}. Its arguments are {@link KeyInput#KEYS_TOGETHER}.
      */
     static final String TYPED_KEYS = LuaModules.script("typed_keys.lua");
 
