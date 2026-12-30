@@ -1396,8 +1396,8 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   committed text is typed into Neovim. On Linux and Windows the plug-in does not show what is still composed. On macOS SWT keeps the keys of a
   composition from a canvas only if it has an `IME` object, and the key press that brings the commit carries
   the key that ended it (Enter, for か): without more, the Enter ran the line. `editor/GridInputMethod`
-  gives the canvas that object, types the commit from it, and ends a composition at a click anywhere in Eclipse or when the focus
-  leaves. Linux and Windows need none of it. With that object the plug-in also learns what is composed, and
+  gives the canvas that object, types the commit from it, and ends a composition at a click anywhere in Eclipse, when the focus
+  leaves, or when the line, float or insert it is composed for is gone (`LineComposition.Place.goneAt`, as in the editor). Linux and Windows need none of it. With that object the plug-in also learns what is composed, and
   draws it at Neovim's cursor in the same box as on the `:` line (`editor/ComposingBox`). The canvas gets a
   `Caret` that is never visible, put at that cursor meanwhile: macOS opens the candidate list under the caret, and
   in the corner of the screen when the canvas has none.

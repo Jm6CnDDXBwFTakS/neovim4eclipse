@@ -597,7 +597,7 @@ cursor on a history line, a double click selects a word, dragging selects, and t
 (your `'mouse'`, `'mousescroll'` and mouse mappings apply; with `'mouse'` empty, a click there
 does nothing). The right and middle buttons do nothing there. Text an input method commits (Japanese, say) is typed
 into it. On macOS the text you are still composing is shown at the cursor and the list of candidates
-opens there, as on the `:` line, and a click, or leaving the window, drops what you are composing. On
+opens there, as on the `:` line, and a click, leaving the window, or the line, floating window or insert ending drops what you are composing. On
 Linux and Windows the plug-in does not show that text there. The same goes for the page editors
 (`:help`, `:messages`).
 

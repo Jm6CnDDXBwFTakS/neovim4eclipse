@@ -111,6 +111,8 @@ final class WindowPane {
     private final FloatingWindows floats;
     /** Neovim's command-line window ({@code q:} typed in the page), drawn over the page's bottom. */
     private final NeovimWindowPanel commandWindowPanel;
+    /** Puts what an input method composes in the page at Neovim's cursor, or ends it ({@link GridInputMethod#install}). */
+    private final Runnable composingFollows;
     private final Consumer<Integer> closedListener = this::onPageClosed;
     /** The mode in Eclipse's status bar, one item for all page editors ({@link PageStatus}). */
     private final PageStatus status;
@@ -131,7 +133,13 @@ final class WindowPane {
             onUi(() -> {
                 status.setMode(mode);
                 floats.setInsertMode(VimModes.isTyping(mode)); // a float's cursor over the page: a bar in an insert
+                compositionsFollow();
             });
+        }
+
+        @Override
+        public void onCmdlineType(String type) {
+            onUi(WindowPane.this::compositionsFollow);
         }
 
         @Override
@@ -214,7 +222,9 @@ final class WindowPane {
         // the command line's row, where ui2 draws its line and messages (placeRows).
         statusRow = new GridCanvas(canvas, look, SWT.NO_FOCUS);
         statusRow.setVisible(false);
-        Runnable composingFollows = GridInputMethod.install(canvas, canvas, this::cursorCell, this::type); // before the key listener
+        NeovimWindowPanel.Commands commands = new NeovimEditorController.PanelCommands(session);
+        composingFollows = GridInputMethod.install(canvas, canvas, this::cursorCell,
+                () -> commands.place(focusedFloat()), this::type); // before the key listener
         canvas.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
@@ -259,7 +269,7 @@ final class WindowPane {
                 session.pageMouseAsync(window, button, action, modifier, cell[0], cell[1]);
             }
         });
-        commandWindowPanel = new NeovimWindowPanel(canvas, new NeovimEditorController.PanelCommands(session),
+        commandWindowPanel = new NeovimWindowPanel(canvas, commands,
                 () -> session.bottomRows().command(), () -> {
             // nothing to update: a page has no Ctrl-key context of its own
         });
@@ -516,6 +526,17 @@ final class WindowPane {
             takeFocus();
             session.inputAsync(key);
         }
+    }
+
+    /** The float over this page that Neovim's cursor is in, or -1. */
+    private int focusedFloat() {
+        return floats.focusedFloat();
+    }
+
+    /** Neovim's mode changed, or a line opened or closed: what is composed in the page or its {@code q:} may be over. */
+    private void compositionsFollow() {
+        composingFollows.run();
+        commandWindowPanel.compositionFollows();
     }
 
     /** Where Neovim's cursor is: in a float over the page (its {@code :} line), else in the page; {@code null} for neither. */

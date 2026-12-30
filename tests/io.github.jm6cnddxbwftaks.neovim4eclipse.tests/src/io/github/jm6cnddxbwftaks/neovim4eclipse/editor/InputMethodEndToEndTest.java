@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.eclipse.jface.text.link.ILinkedModeListener;
@@ -22,12 +23,15 @@ import org.eclipse.jface.text.link.LinkedPositionGroup;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Canvas;
+import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.IME;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
@@ -777,24 +781,47 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * macOS: a plug-in ends the insert in the command-line window while something is composed there. The
+     * composition goes with it: its commit would be keys in Normal mode, and {@code dd} deleted a line.
+     */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void anInsertThatEndsInTheCommandLineWindowTakesItsCompositionAlong() {
+        SessionProbe.lua(session, "vim.api.nvim_feedkeys('q:i', 'n', false)");
+        waitUntil("an insert in the command-line window", TIMEOUT_MS, () -> ":i".equals(
+                SessionProbe.lua(session, "return vim.fn.getcmdwintype() .. vim.fn.mode()")));
+        try {
+            settle();
+            overWithTheCompositionIn(widget, "vim.cmd.stopinsert()");
+            assertEquals(":n", SessionProbe.lua(session, "return vim.fn.getcmdwintype() .. vim.fn.mode()"), "the window stays open");
+        } finally {
+            input.direct();
+            session.closeCommandWindowAsync();
+            waitUntil("the command-line window closed", TIMEOUT_MS, () -> "".equals(
+                    SessionProbe.lua(session, "return vim.fn.getcmdwintype()")));
+        }
+    }
+
+    /** macOS: the same for a page's {@code :} line that Neovim closes. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void aPagesLineThatClosesTakesItsCompositionAlong() {
+        onTheMessagesPage(page -> {
+            input.type(":");
+            expectCommandLine(":");
+            overWithTheCompositionIn(page, "vim.api.nvim_input('<C-c>')");
+            expectCommandLine("");
+        });
+    }
+
     /** A page editor ({@code :messages}) has the keyboard itself too: a line typed in it takes the commit once. */
     @Test
     void aPageEditorTakesTheCommit() {
-        SessionProbe.lua(session, "vim.cmd.echomsg(\"'for the page'\") return 0");
-        openCommandLine(widget, "messages");
-        pressEnter(widget);
-        NeovimPageEditor[] opened = new NeovimPageEditor[1];
-        waitUntil("the messages page", TIMEOUT_MS, () -> {
-            settle();
-            return page().findEditor(new NeovimPageInput(PageKind.MESSAGES)) instanceof NeovimPageEditor found
-                    && (opened[0] = found).canvasForTests().grid() != null;
-        });
-        try {
-            requireKeyboardFocus(opened[0].canvasForTests(), TIMEOUT_MS);
+        onTheMessagesPage(page -> {
             input.type(":");
             expectCommandLine(":");
             if (PlatformUtil.isMac()) {
-                GridCanvas page = opened[0].canvasForTests();
                 // Behind the :, on the page's last row, which ends at its bottom edge.
                 aWordIsShownAndListedOver(page, () -> new Rectangle(page.cellX(1), page.getSize().y - page.cellHeight(),
                         page.metrics().cellWidth(1), page.cellHeight()));
@@ -808,6 +835,25 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
             input.press("Escape");
             expectCommandLine("");
             assertEquals(text, document.get(), "not into the file");
+        });
+    }
+
+    // --- the steps -----------------------------------------------------------------------------
+
+    /** Does {@code work} on the {@code :messages} page, which has the keyboard, and closes it. */
+    private void onTheMessagesPage(Consumer<GridCanvas> work) {
+        SessionProbe.lua(session, "vim.cmd.echomsg(\"'for the page'\") return 0");
+        openCommandLine(widget, "messages");
+        pressEnter(widget);
+        NeovimPageEditor[] opened = new NeovimPageEditor[1];
+        waitUntil("the messages page", TIMEOUT_MS, () -> {
+            settle();
+            return page().findEditor(new NeovimPageInput(PageKind.MESSAGES)) instanceof NeovimPageEditor found
+                    && (opened[0] = found).canvasForTests().grid() != null;
+        });
+        try {
+            requireKeyboardFocus(opened[0].canvasForTests(), TIMEOUT_MS);
+            work.accept(opened[0].canvasForTests());
         } finally {
             input.direct();
             page().closeEditor(opened[0], false);
@@ -816,7 +862,30 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         }
     }
 
-    // --- the steps -----------------------------------------------------------------------------
+    /**
+     * か is composed in the window of Neovim's that has the keyboard, and {@code closing} (Lua) ends the line or
+     * the insert it is for: it is drawn no more, and nothing of it is sent.
+     */
+    private void overWithTheCompositionIn(Canvas host, String closing) {
+        IME ime = ((Canvas) widget.getDisplay().getFocusControl()).getIME();
+        input.japanese();
+        input.type("ka");
+        Control[] box = new Control[1];
+        waitUntil("か composed and drawn", TIMEOUT_MS, () -> {
+            settle();
+            box[0] = host.getChildren()[0];
+            return "か".equals(ime.getText()) && !(box[0] instanceof GridCanvas) && box[0].getVisible();
+        }, () -> "; composing \"" + ime.getText() + "\"");
+        countKeysSent();
+        SessionProbe.lua(session, closing);
+        waitUntil("the composition over", TIMEOUT_MS, () -> {
+            settle();
+            return !box[0].getVisible() && ime.getCompositionOffset() == -1;
+        });
+        settle();
+        assertEquals(0L, keysSent(), "nothing of the composition was sent");
+        assertEquals(text, document.get());
+    }
 
     /**
      * macOS, where the plug-in draws what is composed in a window of Neovim's that has the keyboard: きょう

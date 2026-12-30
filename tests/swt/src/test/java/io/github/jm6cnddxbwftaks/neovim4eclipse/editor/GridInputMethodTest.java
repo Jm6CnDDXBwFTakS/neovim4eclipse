@@ -31,6 +31,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
 
 /**
  * {@link GridInputMethod}: on macOS, what an input method commits in a canvas with the keyboard is typed
@@ -38,6 +39,10 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
  * are made here on SWT's own view; a real one types in {@code InputMethodEndToEndTest}.
  */
 class GridInputMethodTest {
+
+    private static final LineComposition.Place INSERT = LineComposition.Place.of(false, -1, true);
+    private static final LineComposition.Place LINE = LineComposition.Place.of(true, -1, false);
+    private static final LineComposition.Place FLOAT = LineComposition.Place.of(false, 1002, false);
 
     private final List<String> typed = new ArrayList<>();
     private final List<Character> keys = new ArrayList<>();
@@ -47,6 +52,8 @@ class GridInputMethodTest {
     private Runnable follow;
     /** Neovim's cursor, in the host's coordinates. */
     private Rectangle cursor = new Rectangle(60, 120, 8, 16);
+    /** Where Neovim is now. */
+    private LineComposition.Place neovim = INSERT;
 
     @BeforeEach
     void create() {
@@ -55,7 +62,7 @@ class GridInputMethodTest {
         host.setSize(400, 200);
         canvas = new GridCanvas(host, host); // over the text, as the command-line window
         canvas.setBounds(20, 100, 300, 80);
-        follow = GridInputMethod.install(canvas, host, () -> cursor, typed::add);
+        follow = GridInputMethod.install(canvas, host, () -> cursor, () -> neovim, typed::add);
         canvas.addKeyListener(KeyListener.keyPressedAdapter(e -> { // the owner's, after it
             keys.add(e.character);
             GridInputMethod.handled(e);
@@ -153,6 +160,54 @@ class GridInputMethodTest {
             assertEquals(-1, canvas.getIME().getCompositionOffset(), "SWT holds no key back any more");
         }
         assertEquals(List.of(), typed, "nothing of it was sent");
+    }
+
+    /** What is composed for a line, a float or an insert goes with it: as keys in Normal mode it would be commands. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacWhatNeovimClosesTakesItsCompositionAlong() throws Exception {
+        for (LineComposition.Place gone : List.of(INSERT, LINE, FLOAT)) {
+            neovim = gone;
+            compose("dd");
+            follow.run(); // a report that changes nothing
+            assertEquals(1, composing(), "still open: " + gone);
+            neovim = LineComposition.Place.TEXT;
+            follow.run();
+            assertEquals(0, composing(), "over with " + gone);
+            assertFalse(box().getVisible());
+        }
+        assertEquals(List.of(), typed);
+    }
+
+    /** The Enter that keeps the text can come before Neovim's report is dealt with: the text and its keys are dropped. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacACommitForWhatIsGoneIsDropped() throws Exception {
+        neovim = LINE;
+        compose("dd");
+        neovim = LineComposition.Place.TEXT;
+        commitWithAKey("dd");
+        assertEquals(List.of(), typed);
+        assertEquals(List.of(), keys);
+
+        compose("j"); // a new word is Normal mode's own
+        commit("j");
+        assertEquals(List.of("j"), typed);
+    }
+
+    /** The first letters after {@code :} are composed before Neovim has reported its line: they are for it. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacALineThatOpensMeanwhileTakesTheComposition() throws Exception {
+        neovim = LineComposition.Place.TEXT;
+        compose("か");
+        neovim = LINE;
+        follow.run();
+        assertEquals(1, composing());
+        neovim = LineComposition.Place.TEXT; // and it goes with that line
+        follow.run();
+        assertEquals(0, composing());
+        assertEquals(List.of(), typed);
     }
 
     /** macOS asks these of the view with the keyboard at any time (<em>Look Up</em>): SWT throws without an answer. */

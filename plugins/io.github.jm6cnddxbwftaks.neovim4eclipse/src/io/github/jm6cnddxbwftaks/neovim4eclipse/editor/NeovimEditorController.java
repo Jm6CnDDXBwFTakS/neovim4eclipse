@@ -1224,6 +1224,7 @@ public final class NeovimEditorController implements AutoCloseable {
     /** Tells the input method's handling whose a composition is now, and where Neovim's cursor is. UI thread. */
     private void compositionsFollow(boolean lineOpen) {
         lineInput.follow(composesInNeovim(lineOpen), compositionPlace(lineOpen));
+        commandWindowPanel.compositionFollows();
     }
 
     /**
@@ -1792,6 +1793,11 @@ public final class NeovimEditorController implements AutoCloseable {
         @Override
         public void close() {
             session.closeCommandWindowAsync();
+        }
+
+        @Override
+        public LineComposition.Place place(int focusedFloat) {
+            return LineComposition.Place.of(session.commandLineOpen(), focusedFloat, VimModes.isTyping(session.getMode()));
         }
     }
 

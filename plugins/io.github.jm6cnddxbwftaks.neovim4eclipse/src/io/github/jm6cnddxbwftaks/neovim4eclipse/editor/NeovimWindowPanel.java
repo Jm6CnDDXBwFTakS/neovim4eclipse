@@ -22,6 +22,7 @@ import org.eclipse.swt.widgets.Listener;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.KeyMapping;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
 
 /**
  * Neovim's command-line window ({@code q:}, {@code q/}, {@code q?}, {@code Ctrl-F} on the command
@@ -78,6 +79,9 @@ final class NeovimWindowPanel {
 
         /** Closes the command-line window without running its line. */
         void close();
+
+        /** Where Neovim's cursor is now, {@code focusedFloat} being the float it is in, or -1 (for {@link GridInputMethod}). */
+        LineComposition.Place place(int focusedFloat);
     }
 
     private final Canvas host;
@@ -93,7 +97,9 @@ final class NeovimWindowPanel {
     };
     /** The cell of Neovim's cursor in a float over the same host, or {@code null} ({@link #lieUnder}). */
     private Supplier<Rectangle> cursorInFloat = () -> null;
-    /** Puts what an input method composes in the panel at Neovim's cursor again ({@link GridInputMethod#install}). */
+    /** The float over the same host that Neovim's cursor is in, or -1 ({@link #lieUnder}). */
+    private IntSupplier focusedFloat = () -> -1;
+    /** Puts what an input method composes in the panel at Neovim's cursor again, or ends it ({@link GridInputMethod#install}). */
     private Runnable composingFollows = () -> {
     };
     private final Listener abandonOnFocusElsewhere = this::onFocusAnywhere;
@@ -174,7 +180,13 @@ final class NeovimWindowPanel {
         opened = floats::restack;
         moved = floats::placeAgain;
         cursorInFloat = floats::cursorCell;
-        floats.afterShow(() -> composingFollows.run());
+        focusedFloat = floats::focusedFloat;
+        floats.afterShow(this::compositionFollows);
+    }
+
+    /** Neovim's mode changed, or a line opened or closed: what is composed in the panel may be over ({@link GridInputMethod}). */
+    void compositionFollows() {
+        composingFollows.run();
     }
 
     /**
@@ -229,7 +241,8 @@ final class NeovimWindowPanel {
         frame = new OverlayFrame<>(host, parent -> new GridCanvas(parent, GridCanvas.lookOf(host), SWT.NONE));
         canvas = frame.content();
         canvas.setInsertCursor(insert);
-        composingFollows = GridInputMethod.install(canvas, host, this::cursorCell, commands::type); // before the key listener
+        composingFollows = GridInputMethod.install(canvas, host, this::cursorCell,
+                () -> commands.place(focusedFloat.getAsInt()), commands::type); // before the key listener
         canvas.addKeyListener(KeyListener.keyPressedAdapter(this::onKey));
         canvas.addTraverseListener(this::onTraverse);
         new GridMouse(canvas, commands::mouse); // the left button and the wheel are Neovim's, in every mode

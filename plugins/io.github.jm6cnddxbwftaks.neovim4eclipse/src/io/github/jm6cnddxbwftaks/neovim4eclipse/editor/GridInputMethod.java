@@ -51,6 +51,10 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * While SWT holds a composition it keeps every key from the canvas that types no text, Esc and Enter among
  * them, and on macOS neither a click nor the focus leaving ends one. So both do here, a click anywhere in
  * Eclipse (a float over the canvas takes it without the focus), and nothing is sent, as on the {@code :} line ({@link LineInputMethod}, "Ending a composition").
+ * So does Neovim closing the line, float or insert it is composed for ({@link LineComposition.Place#goneAt}):
+ * the text would be commands in Normal mode. Example: {@code q:}, {@code i}, Pinyin {@code dd}, and a plug-in's timer
+ * ends the insert: Enter then deleted a line. Neovim's reports end it, and a commit that comes before them is
+ * dropped, since where Neovim is now is asked again for each.
  *
  * <p>UI thread only.
  */
@@ -59,6 +63,7 @@ final class GridInputMethod {
     private final Canvas canvas;
     private final Canvas host;
     private final Supplier<Rectangle> cursorCell;
+    private final Supplier<LineComposition.Place> now;
     private final IME ime;
     private final Caret caret;
     private final ComposingBox box;
@@ -66,11 +71,15 @@ final class GridInputMethod {
     private final LineComposition composition = new LineComposition();
     /** The first half of a character SWT presses as two keys, until the second comes; 0 for none. */
     private char firstHalf;
+    /** Where what is composed belongs: Neovim's cursor as it began, then as Neovim opened a line or an insert for it. */
+    private LineComposition.Place place = LineComposition.Place.TEXT;
 
-    private GridInputMethod(Canvas canvas, Canvas host, Supplier<Rectangle> cursorCell, Consumer<String> type) {
+    private GridInputMethod(Canvas canvas, Canvas host, Supplier<Rectangle> cursorCell, Supplier<LineComposition.Place> now,
+            Consumer<String> type) {
         this.canvas = canvas;
         this.host = host;
         this.cursorCell = cursorCell;
+        this.now = now;
         this.type = type;
         this.box = new ComposingBox(host);
         this.caret = new Caret(canvas, SWT.NONE);
@@ -83,7 +92,7 @@ final class GridInputMethod {
         Display display = canvas.getDisplay();
         Listener click = e -> end();
         display.addFilter(SWT.MouseDown, click);
-        Listener paint = e -> follow();
+        Listener paint = e -> toTheCursor();
         host.addListener(SWT.Paint, paint); // it scrolled, was resized, or Neovim's windows on it moved
         if (canvas != host) {
             canvas.addListener(SWT.Paint, paint); // Neovim's cursor moved in it
@@ -105,12 +114,14 @@ final class GridInputMethod {
      * @param host       what Neovim's windows are drawn over: the page's canvas itself, or the editor or page the
      *                   command-line window lies on; the composing text is drawn over all of it
      * @param cursorCell the cell of Neovim's cursor, in the host's coordinates; {@code null} while not known
+     * @param now        where Neovim's cursor is, and whether in an insert, as last reported; read at each check
      * @param type types one key into Neovim (Neovim notation), as the owner does for a key press
-     * @return to run whenever Neovim's floats over the host were drawn ({@link FloatingWindows#afterShow}):
-     *         its cursor may have moved in one
+     * @return to run at each report of Neovim's that may have moved its cursor or ended a line or an insert:
+     *         its floats were drawn ({@link FloatingWindows#afterShow}), its mode changed, a line opened or closed
      */
-    static Runnable install(Canvas canvas, Canvas host, Supplier<Rectangle> cursorCell, Consumer<String> type) {
-        return PlatformUtil.isMac() ? new GridInputMethod(canvas, host, cursorCell, type)::follow : () -> { };
+    static Runnable install(Canvas canvas, Canvas host, Supplier<Rectangle> cursorCell, Supplier<LineComposition.Place> now,
+            Consumer<String> type) {
+        return PlatformUtil.isMac() ? new GridInputMethod(canvas, host, cursorCell, now, type)::follow : () -> { };
     }
 
     /**
@@ -140,13 +151,20 @@ final class GridInputMethod {
                 e.count = 0;
             }
             case SWT.COMPOSITION_CHANGED -> {
+                LineComposition.Place current = now.get();
+                boolean gone = !composition.composing().isEmpty() && place.goneAt(current);
+                if (!gone) {
+                    place = current; // of a word that goes on after its line closed, the report ends the rest
+                }
                 String committed = composition.changed(ime.getText(), ime.getCommitCount());
                 if (!committed.isEmpty()) {
                     // Its key presses come at once, before SWT goes on, or never (a candidate picked with the
                     // mouse): a later one is the user's own.
                     canvas.getDisplay().asyncExec(() -> composition.forgetEcho());
                 }
-                LineComposition.asKeys(committed).forEach(type);
+                if (!gone) {
+                    LineComposition.asKeys(committed).forEach(type);
+                }
                 Rectangle cell = cursorCell.get();
                 placeCaret(cell);
                 box.show(composition.composing(), cell);
@@ -179,8 +197,21 @@ final class GridInputMethod {
         box.hide();
     }
 
-    /** Neovim's cursor may be elsewhere now: what is composed goes there. */
+    /** Neovim's cursor may be elsewhere now: what is composed goes there, or ends if what it was for is gone. */
     private void follow() {
+        if (composition.composing().isEmpty() || canvas.isDisposed()) {
+            return;
+        }
+        LineComposition.Place current = now.get();
+        if (place.goneAt(current)) {
+            end();
+        } else {
+            place = current;
+            toTheCursor();
+        }
+    }
+
+    private void toTheCursor() {
         if (!composition.composing().isEmpty() && !canvas.isDisposed()) {
             Rectangle cell = cursorCell.get();
             placeCaret(cell);

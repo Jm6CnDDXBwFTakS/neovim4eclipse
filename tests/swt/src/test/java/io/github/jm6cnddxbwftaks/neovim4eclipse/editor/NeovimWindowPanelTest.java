@@ -25,12 +25,15 @@ import org.eclipse.swt.widgets.Text;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
 
 /** {@link NeovimWindowPanel} on a real editor widget, with Neovim replaced by a recorder. */
 class NeovimWindowPanelTest {
@@ -45,6 +48,8 @@ class NeovimWindowPanelTest {
     private NeovimWindowPanel panel;
     /** The command line's rows the editor keeps at its bottom ({@code 'cmdheight'}); 1 by default. */
     private int commandRows = 1;
+    /** Whether Neovim is in an insert in the window. */
+    private boolean inserting = true;
 
     @BeforeEach
     void create() {
@@ -68,6 +73,11 @@ class NeovimWindowPanelTest {
             @Override
             public void close() {
                 calls.add("close");
+            }
+
+            @Override
+            public LineComposition.Place place(int focusedFloat) {
+                return LineComposition.Place.of(false, focusedFloat, inserting);
             }
         }, () -> commandRows, () -> stateChanges++);
     }
@@ -105,6 +115,20 @@ class NeovimWindowPanelTest {
         } finally {
             floats.clear();
         }
+    }
+
+    /** macOS: Neovim leaves the window's insert while something is composed for it: the composition ends, unsent. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void anInsertThatEndsTakesItsCompositionAlong() throws Exception {
+        panel.show(window());
+        LineInputMethodTest.cocoa(panel.canvas(), "setMarkedText:selectedRange:", "か", 1);
+        panel.compositionFollows();
+        assertEquals(0, panel.canvas().getIME().getCompositionOffset(), "the insert goes on");
+        inserting = false;
+        panel.compositionFollows();
+        assertEquals(-1, panel.canvas().getIME().getCompositionOffset());
+        assertTrue(calls.isEmpty(), "nothing typed: " + calls);
     }
 
     /**

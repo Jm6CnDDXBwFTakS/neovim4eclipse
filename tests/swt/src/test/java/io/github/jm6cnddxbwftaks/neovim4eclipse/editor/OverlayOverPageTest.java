@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
 
 /**
  * The overlays a text editor shows (the message line, the frame of the {@code :} box) over a
@@ -71,6 +72,7 @@ class OverlayOverPageTest {
             @Override public void type(String keys) { }
             @Override public void mouse(String button, String action, String modifier, int row, int col) { }
             @Override public void close() { }
+            @Override public LineComposition.Place place(int focusedFloat) { return LineComposition.Place.TEXT; }
         }, () -> 1, () -> { });
         try {
             panel.show(NeovimWindowPanelTest.window());
@@ -95,6 +97,7 @@ class OverlayOverPageTest {
             @Override public void type(String keys) { }
             @Override public void mouse(String button, String action, String modifier, int row, int col) { }
             @Override public void close() { }
+            @Override public LineComposition.Place place(int focusedFloat) { return LineComposition.Place.TEXT; }
         }, () -> 1, () -> { });
         GridCanvas statusRow = new GridCanvas(page, GridCanvas.lookOf(page), SWT.NO_FOCUS);
         try {
