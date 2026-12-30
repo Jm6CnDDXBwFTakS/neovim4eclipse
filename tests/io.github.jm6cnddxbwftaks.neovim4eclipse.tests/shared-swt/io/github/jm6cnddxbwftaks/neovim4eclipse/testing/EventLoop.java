@@ -38,14 +38,22 @@ public final class EventLoop {
 
     /** {@link #until(String, BooleanSupplier)}, adding {@code state} (read only then) to the failure's message. */
     public static void until(String what, BooleanSupplier condition, Supplier<String> state) {
+        until(what, TestWait.millis(), condition, state);
+    }
+
+    /**
+     * {@link #until(String, BooleanSupplier, Supplier)} with a limit of the caller's: for a helper that takes one
+     * ({@code KeyboardFocus}), whose callers pass {@link TestWait#millis()} or a share of it.
+     */
+    public static void until(String what, long timeoutMs, BooleanSupplier condition, Supplier<String> state) {
         Display display = Display.getCurrent();
         if (display == null) {
             throw new IllegalStateException("the event loop runs on the UI thread only");
         }
-        long deadline = System.currentTimeMillis() + TestWait.millis();
+        long deadline = System.currentTimeMillis() + timeoutMs;
         while (!condition.getAsBoolean()) {
             if (System.currentTimeMillis() > deadline) {
-                throw new AssertionError("timed out after " + TestWait.millis() + " ms waiting for " + what + state.get());
+                throw new AssertionError("timed out after " + timeoutMs + " ms waiting for " + what + state.get());
             }
             if (!display.readAndDispatch()) {
                 display.timerExec(10, WAKE);

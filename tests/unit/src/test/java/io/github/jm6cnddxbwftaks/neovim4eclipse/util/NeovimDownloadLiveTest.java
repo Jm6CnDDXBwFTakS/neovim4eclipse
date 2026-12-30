@@ -8,10 +8,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.ProxySelector;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -86,10 +86,11 @@ class NeovimDownloadLiveTest {
      * runs the system's programs: not whatever a {@code PATH} finds first.
      */
     private static void assertNotQuarantined(Path program) throws Exception {
-        Process xattr = new ProcessBuilder("/usr/bin/xattr", program.toString()).redirectErrorStream(true).start();
-        String output = new String(xattr.getInputStream().readAllBytes()); // until xattr closes its output
-        assertTrue(xattr.waitFor(TestWait.millis(), TimeUnit.MILLISECONDS), "xattr ended");
-        assertEquals(0, xattr.exitValue(), "xattr " + program + ": " + output);
+        TestWait.Ran xattr = TestWait.ran(
+                new ProcessBuilder("/usr/bin/xattr", program.toString()).redirectErrorStream(true).start(),
+                Charset.defaultCharset());
+        String output = xattr.output();
+        assertEquals(0, xattr.exit(), "xattr " + program + ": " + output);
         assertFalse(output.contains("com.apple.quarantine"), "no quarantine mark on " + program + ": " + output);
     }
 }

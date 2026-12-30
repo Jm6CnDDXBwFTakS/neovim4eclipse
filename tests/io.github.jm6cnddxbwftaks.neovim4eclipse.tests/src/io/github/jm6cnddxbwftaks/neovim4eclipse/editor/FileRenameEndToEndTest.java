@@ -179,7 +179,7 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
      */
     @Test
     void aSecondCommandThatWaitsForTheBuildDoesNotLockUpEclipse() throws Exception {
-        assertTrue(duringABuild(":file todo.txt<CR>:w copy.txt<CR>", () -> { }), "the UI went on");
+        assertTrue(duringABuild(":file todo.txt<CR>:w copy.txt<CR>", 2, () -> { }), "the UI went on");
         waitUntil("the editor on todo.txt", TIMEOUT_MS, () -> "todo.txt".equals(editor.getTitle()),
                 () -> "; it is " + editor.getTitle());
         waitUntil("the copy", TIMEOUT_MS, () -> project.getFile("copy.txt").exists());
@@ -190,7 +190,7 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
     /** Of two {@code :file} in one mapping the later one stands, as without a build. */
     @Test
     void theLaterOfTwoRenamesDuringABuildStands() throws Exception {
-        assertTrue(duringABuild(":file one.txt<CR>:file two.txt<CR>", () -> { }), "the UI went on");
+        assertTrue(duringABuild(":file one.txt<CR>:file two.txt<CR>", 2, () -> { }), "the UI went on");
         waitUntil("the editor on two.txt", TIMEOUT_MS, () -> "two.txt".equals(editor.getTitle()),
                 () -> "; it is " + editor.getTitle());
         settle();
@@ -230,11 +230,16 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
         return null;
     }
 
+    /** {@link #duringABuild(String, int, Runnable)} for keys of which one command waits. */
+    private boolean duringABuild(String keys, Runnable meanwhile) throws Exception {
+        return duringABuild(keys, 1, meanwhile);
+    }
+
     /**
      * Neovim is given {@code keys} (as {@code nvim_input} takes them) in a build that ends after
-     * {@code meanwhile}; whether that ran before the build ended.
+     * {@code meanwhile}, once {@code waiters} of their commands wait for it; whether the UI went on then.
      */
-    private boolean duringABuild(String keys, Runnable meanwhile) throws Exception {
+    private boolean duringABuild(String keys, int waiters, Runnable meanwhile) throws Exception {
         CountDownLatch holding = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         Job build = holdTheWorkspace(holding, release);
@@ -242,7 +247,7 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
         try {
             build.schedule();
             UiTestSupport.waitForTheHold(holding);
-            UiTestSupport.releaseOnceWaitedFor(build, release, () -> {
+            UiTestSupport.releaseOnceWaitedFor(build, release, waiters, () -> {
                 uiWentOn[0] = build.getState() == Job.RUNNING && UiTestSupport.theUiGoesOnDuringTheWait();
                 meanwhile.run();
             });

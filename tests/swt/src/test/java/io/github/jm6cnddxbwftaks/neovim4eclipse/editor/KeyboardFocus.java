@@ -11,7 +11,6 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.EventLoop;
-import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
 /**
  * Keyboard focus for SWT widget tests: makes sure a control has it, and says where it went when it
@@ -139,13 +138,13 @@ final class KeyboardFocus {
 
     /**
      * The event loop of {@link #give} and {@link #whileActive}: runs {@code retry} at once and then
-     * every {@value #RETRY_MS} ms until {@code done} holds. The loop is {@link EventLoop}'s, whose
-     * limit is {@link TestWait#millis()}: what every caller passes as {@code timeoutMs}.
+     * every {@value #RETRY_MS} ms until {@code done} holds, at most {@code timeoutMs}. The loop is
+     * {@link EventLoop}'s.
      */
     private static void loop(Shell shell, BooleanSupplier done, Supplier<String> what, long timeoutMs, Runnable retry) {
         Display display = shell.getDisplay();
         long[] nextRequest = { 0 };
-        EventLoop.until("the keyboard focus", () -> {
+        EventLoop.until("the keyboard focus", timeoutMs, () -> {
             if (done.getAsBoolean()) {
                 return true;
             }

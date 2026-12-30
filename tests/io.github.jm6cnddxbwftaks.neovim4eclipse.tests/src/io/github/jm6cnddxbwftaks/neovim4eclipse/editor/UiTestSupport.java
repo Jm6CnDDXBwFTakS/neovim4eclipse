@@ -585,23 +585,33 @@ final class UiTestSupport {
     }
 
     /**
-     * Whether the plug-in waits for the workspace now, in {@code WorkspaceRefresh}: one of its threads is inside
-     * {@code IJobManager.beginRule}. Read from the threads, since Eclipse tells nobody who waits for a rule.
+     * How many threads wait for the workspace now in {@code WorkspaceRefresh}: inside {@code IJobManager.beginRule},
+     * with a frame of that class on their stack. Read from the threads, since Eclipse tells nobody who waits for a
+     * rule. Two when a mapping's second command waits in the event loop of the first one's wait.
      */
-    static boolean waitsForTheWorkspace() {
-        return Thread.getAllStackTraces().values().stream().anyMatch(frames ->
+    static long waitersForTheWorkspace() {
+        return Thread.getAllStackTraces().values().stream().filter(frames ->
                 Stream.of(frames).anyMatch(frame -> frame.getMethodName().equals("beginRule"))
-                        && Stream.of(frames).anyMatch(frame -> frame.getClassName().startsWith(WorkspaceRefresh.class.getName())));
+                        && Stream.of(frames).anyMatch(UiTestSupport::inWorkspaceRefresh))
+                .count();
+    }
+
+    private static boolean inWorkspaceRefresh(StackTraceElement frame) {
+        return frame.getClassName().startsWith(WorkspaceRefresh.class.getName());
     }
 
     /**
      * Whether the UI thread goes on while the plug-in waits for the workspace: called from a timer on the UI thread,
-     * whether this thread is outside {@code IJobManager.beginRule}. A wait for a rule on the UI thread itself
-     * ({@code runInUI}) still lets a few events through, about four a second, a timer's among them, so that the timer
-     * ran is not enough.
+     * whether the timer runs in the event loop of {@code WorkspaceRefresh}'s wait (a frame of it below) and outside
+     * {@code IJobManager.beginRule}. A wait for a rule on the UI thread itself ({@code runInUI}) still lets a few
+     * events through, about four a second, a timer's among them, so that the timer ran is not enough. And the wait
+     * seen by {@link #waitersForTheWorkspace} may be another thread's (a lookup's {@code WorkspaceRefresh.now}): the
+     * frame shows that the command under test is the one waiting.
      */
     static boolean theUiGoesOnDuringTheWait() {
-        return Stream.of(Thread.currentThread().getStackTrace()).noneMatch(frame -> frame.getMethodName().equals("beginRule"));
+        StackTraceElement[] frames = Thread.currentThread().getStackTrace();
+        return Stream.of(frames).anyMatch(UiTestSupport::inWorkspaceRefresh)
+                && Stream.of(frames).noneMatch(frame -> frame.getMethodName().equals("beginRule"));
     }
 
     /** Runs the event loop until the job of {@link #holdTheWorkspace} holds it ({@code holding} counted down). */
@@ -609,19 +619,25 @@ final class UiTestSupport {
         waitUntil("the job to hold the workspace", EndToEndTestBase.TIMEOUT_MS, () -> holding.getCount() == 0);
     }
 
+    /** {@link #releaseOnceWaitedFor(Job, CountDownLatch, int, Runnable)} once one command waits. */
+    static void releaseOnceWaitedFor(Job build, CountDownLatch release, Runnable meanwhile) {
+        releaseOnceWaitedFor(build, release, 1, meanwhile);
+    }
+
     /**
-     * Ends {@code build}'s hold ({@code release}) once the plug-in waits for the workspace
-     * ({@link #waitsForTheWorkspace}), right after {@code meanwhile}, which runs then, during the wait. Decided by
+     * Ends {@code build}'s hold ({@code release}) once {@code waiters} threads of the plug-in wait for the workspace
+     * ({@link #waitersForTheWorkspace}), right after {@code meanwhile}, which runs then, during the wait. Decided by
      * what the threads show, not by a time: a timer on the UI thread looks every 10 ms, since the wait runs an
      * event loop of its own, inside the command, where the test's own code does not run (a timer does). It stops
-     * looking when the job has ended.
+     * looking when the job has ended. Example: 2 for a mapping of two commands that both wait, so that the second
+     * surely waits inside the first one's wait, as the test means it to.
      */
-    static void releaseOnceWaitedFor(Job build, CountDownLatch release, Runnable meanwhile) {
+    static void releaseOnceWaitedFor(Job build, CountDownLatch release, int waiters, Runnable meanwhile) {
         Display display = Display.getCurrent();
         display.timerExec(10, new Runnable() {
             @Override
             public void run() {
-                if (waitsForTheWorkspace()) {
+                if (waitersForTheWorkspace() >= waiters) {
                     meanwhile.run();
                     release.countDown();
                 } else if (build.getState() != Job.NONE) {
@@ -632,13 +648,25 @@ final class UiTestSupport {
     }
 
     /**
-     * Ends the hold of {@link #holdTheWorkspace} and runs the event loop until its job has ended, for a test's
-     * {@code finally}: it does not fail, so that a test's own failure is the one reported (the job's own wait
-     * ends by the time limit anyway, so it does end).
+     * Ends the hold of {@link #holdTheWorkspace} and runs the event loop until its job has ended, at most
+     * {@link EndToEndTestBase#TIMEOUT_MS}, for a test's {@code finally}. It never fails, not even on an error dialog
+     * (unlike {@link #waitUntilOrGiveUp}), so that a test's own failure is the one reported; the job's own wait ends
+     * by its time limit anyway.
      */
     static void endTheHold(Job build, CountDownLatch release) {
         release.countDown();
-        waitUntilOrGiveUp(EndToEndTestBase.TIMEOUT_MS, () -> build.getState() == Job.NONE);
+        Display display = Display.getCurrent();
+        long deadline = System.currentTimeMillis() + EndToEndTestBase.TIMEOUT_MS;
+        while (build.getState() != Job.NONE && System.currentTimeMillis() < deadline) {
+            if (!display.readAndDispatch()) {
+                try {
+                    Thread.sleep(10);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
     }
 
     /** What a job does to files, as a {@code git pull} does. */

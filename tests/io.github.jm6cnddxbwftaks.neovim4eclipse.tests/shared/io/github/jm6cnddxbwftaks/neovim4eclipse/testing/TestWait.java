@@ -174,6 +174,7 @@ public final class TestWait {
      *
      * @throws AssertionError when it still runs then; it is ended by force first
      * @throws IOException when its output could not be read
+     * @throws InterruptedException when this thread is interrupted meanwhile; the process is ended by force first
      */
     public static Ran ran(Process process, Charset charset) throws IOException, InterruptedException {
         CompletableFuture<byte[]> read = CompletableFuture.supplyAsync(() -> {
@@ -183,7 +184,14 @@ public final class TestWait {
                 throw new UncheckedIOException(e);
             }
         });
-        if (!process.waitFor(millis(), TimeUnit.MILLISECONDS)) {
+        boolean ended;
+        try {
+            ended = process.waitFor(millis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            process.destroyForcibly(); // no process outlives the test that started it
+            throw e;
+        }
+        if (!ended) {
             process.destroyForcibly();
             throw new AssertionError("timed out waiting for the process " + process.info().command().orElse("") + " to end");
         }
@@ -200,7 +208,8 @@ public final class TestWait {
      * plug-in would). A limit would let the thread go on in the middle of a slow run, and the test would then
      * check a thread that is no longer busy. The test counts {@code release} down in a {@code finally}, or
      * closing what owns the thread interrupts it. Example: {@code session.runAsync("a long piece of work",
-     * () -> TestWait.hold(busy))}. The one wait without a limit in the tests ({@code BoundedWaitsTest}).
+     * () -> TestWait.hold(busy))}. The one shared wait without a limit; the few others say why on their line
+     * ({@code BoundedWaitsTest}).
      */
     public static void hold(CountDownLatch release) {
         try {

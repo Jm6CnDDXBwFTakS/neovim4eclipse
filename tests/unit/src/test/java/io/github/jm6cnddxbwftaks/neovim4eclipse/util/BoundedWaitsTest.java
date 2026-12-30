@@ -13,7 +13,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,17 +40,19 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.RepositoryFiles;
  * may sleep as it likes), these are refused:
  * <ul>
  * <li>a call with no limit that can block: {@code join()}, {@code waitFor()}, {@code await()} (but
- * {@code ProcessorProbe.await()}, which has one), {@code wait()} and their uninterruptible kinds;</li>
+ * {@code ProcessorProbe.await()}, which has one), {@code wait()} and their uninterruptible kinds, and
+ * {@code join(0)} and {@code wait(0)}, which wait for ever too;</li>
  * <li>{@code get()} or {@code join()} on a name the same file declares as a future, or right after a call whose name
  * ends in {@code Async}; {@code take()}, {@code put(...)} and {@code acquire()} on a name declared as a blocking
  * queue or a semaphore;</li>
  * <li>{@code Thread.sleep}, {@code TimeUnit.X.sleep}, {@code LockSupport.park} and {@code Display.sleep()}, outside
  * the files of the shared waits ({@link #WAIT_HELPERS}).</li>
  * </ul>
- * A line that ends with {@code // waits: <why>} is accepted: the few waits that must have no limit, or must sleep, say
+ * A line that holds {@code // waits: <why>} is accepted: the few waits that must have no limit, or must sleep, say
  * why there (example: {@code TestWait.hold}, which keeps Neovim's input thread busy until the test lets it go). The
  * checks read names, not types: a future that a method of another file returns, called {@code answer.get()} here, is
- * not seen, and {@code document.get()} is not refused.
+ * not seen, nor is one declared with {@code var}, and {@code document.get()} is not refused. Nor does the check see
+ * a read of a process's output on the test's thread ({@code readAllBytes()}): {@code TestWait.ran} is the way.
  */
 class BoundedWaitsTest {
 
@@ -63,7 +67,8 @@ class BoundedWaitsTest {
 
     /** A call with no argument that blocks until something happens; {@code ProcessorProbe.await()} has its own limit. */
     private static final Pattern NO_LIMIT = Pattern.compile(
-            "(?<!ProcessorProbe)\\s*\\.\\s*(?:join|waitFor|wait|await|awaitUninterruptibly|acquireUninterruptibly)\\s*\\(\\s*\\)"
+            "(?<!ProcessorProbe)(?<!\\s)\\s*\\.\\s*(?:join|waitFor|wait|await|awaitUninterruptibly|acquireUninterruptibly)\\s*\\(\\s*\\)"
+                    + "|\\.\\s*(?:join|wait)\\s*\\(\\s*0[lL]?\\s*\\)"
                     + "|(?<![\\w.$])wait\\s*\\(\\s*\\)");
 
     /** A sleep, which only the shared waits may do. */
@@ -119,8 +124,7 @@ class BoundedWaitsTest {
             String any = String.join("|", blocking);
             patterns.add(Pattern.compile("\\b(?:" + any + ")\\s*\\.\\s*(?:take\\s*\\(\\s*\\)|acquire\\s*\\(\\s*\\)|put\\s*\\()"));
         }
-        Set<Integer> seen = new LinkedHashSet<>();
-        List<String> found = new ArrayList<>();
+        Map<Integer, String> found = new TreeMap<>(); // by line, each line once
         for (Pattern pattern : patterns) {
             Matcher m = pattern.matcher(code);
             while (m.find()) {
@@ -128,13 +132,12 @@ class BoundedWaitsTest {
                         - code.substring(m.start(), m.end()).stripLeading().length());
                 int line = 1 + (int) code.substring(0, start).chars().filter(c -> c == '\n').count();
                 String text = lines[line - 1];
-                if (!text.contains(WAITS) && seen.add(line)) {
-                    found.add(file + ":" + line + ": " + text.strip());
+                if (!text.contains(WAITS)) {
+                    found.put(line, file + ":" + line + ": " + text.strip());
                 }
             }
         }
-        found.sort(null);
-        return found;
+        return List.copyOf(found.values());
     }
 
     private static Set<String> names(String code, Pattern declaration) {
@@ -158,16 +161,16 @@ class BoundedWaitsTest {
         while (i < n) {
             char c = code.charAt(i);
             if (code.startsWith("\"\"\"", i)) {
-                int end = code.indexOf("\"\"\"", i + 3);
-                end = end < 0 ? n : end;
                 out.append("\"\"\"");
-                for (int j = i + 3; j < end; j++) {
+                int j = i + 3;
+                while (j < n && !code.startsWith("\"\"\"", j)) {
                     if (code.charAt(j) == '\n') {
                         out.append('\n');
                     }
+                    j += code.charAt(j) == '\\' && j + 1 < n && code.charAt(j + 1) != '\n' ? 2 : 1; // \" ends nothing
                 }
                 out.append("\"\"\"");
-                i = Math.min(n, end + 3);
+                i = Math.min(n, j + 3);
             } else if (c == '"' || c == '\'') {
                 out.append(c);
                 i++;
@@ -197,8 +200,10 @@ class BoundedWaitsTest {
                 lock.wait();
                 wait();
                 job.join(); done.awaitUninterruptibly();
+                thread.join(0);
                 """;
-        assertEquals(List.of("F:1", "F:3", "F:4", "F:5", "F:6", "F:7", "F:8"), lineNumbers(waitsIn("F", source)));
+        assertEquals(List.of("F:1", "F:3", "F:4", "F:5", "F:6", "F:7", "F:8", "F:9"), lineNumbers(waitsIn("F", source)),
+                "join(0) waits for ever too");
     }
 
     @Test
@@ -209,6 +214,8 @@ class BoundedWaitsTest {
                 latch.await(5, TimeUnit.SECONDS);
                 future.get(TestWait.millis(), TimeUnit.MILLISECONDS);
                 ProcessorProbe.await();
+                ProcessorProbe
+                        .await();
                 String.join(", ", words);
                 document.get();
                 value.get();
@@ -271,9 +278,10 @@ class BoundedWaitsTest {
                 + "// thread.join(); in a comment\n"
                 + "/* Thread.sleep(5) */ String s = \"Thread.sleep(5); p.waitFor();\";\n"
                 + "String program = " + q + "\n    Thread.sleep(30_000);\n    " + q + "; p.waitFor();\n"
-                + "char c = '\\''; p.waitFor();\n";
-        assertEquals(List.of("F:6", "F:7"), lineNumbers(waitsIn("F", source)),
-                "code after a text block, and after an escaped quote, is read");
+                + "char c = '\\''; p.waitFor();\n"
+                + "String quoted = " + q + "\n    \\" + q + " Thread.sleep(5);\n    " + q + "; p.waitFor();\n";
+        assertEquals(List.of("F:6", "F:7", "F:10"), lineNumbers(waitsIn("F", source)),
+                "code after a text block, after an escaped quote, and after a text block holding \\\"\"\" is read");
     }
 
     /** The Java sources of the tests, relative to {@code root}. */
