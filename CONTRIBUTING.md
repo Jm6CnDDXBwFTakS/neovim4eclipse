@@ -520,9 +520,12 @@ The same limit holds everywhere a test waits, so that no wait gives up before th
   none: the tests that hold the workspace as a build does end the hold once the plug-in waits for it,
   read from the threads (`UiTestSupport.releaseOnceWaitedFor`), not after a time. `BoundedWaitsTest`
   (`tests/unit`) refuses the rest in every test source: a blocking call with no limit, and a sleep
-  outside those shared waits. The few waits that must have no limit or must sleep say why on their
-  line, after `// waits:`. Example: `TestWait.hold`, the work that keeps Neovim's input thread busy
-  until the test lets it go, since a limit would let Neovim go on in the middle of a slow run.
+  outside those shared waits. It judges a call by the type it is made on, as javac works it out
+  (`WaitFinder`): `pool.submit(work).get()` is refused, `map.get(key)` is not. `tests/unit` does not
+  have Eclipse's types, so for those the name decides (`job.join()`, `display.sleep()`). The few
+  waits that must have no limit or must sleep say why on their line, after `// waits:`. Example:
+  `TestWait.hold`, the work that keeps Neovim's input thread busy until the test lets it go, since a
+  limit would let Neovim go on in the middle of a slow run.
 - **No fixed waits.** A UI test does not run the event loop for 100 ms and then check: that fails
   when the step takes longer. Where the step is done before it returns (a host command or Undo on
   the UI thread), the wait only hides that: a later change that makes the step queue its work goes

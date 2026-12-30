@@ -8,48 +8,18 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
-import java.util.regex.Pattern;
-
-import javax.tools.Diagnostic;
-import javax.tools.DiagnosticCollector;
-import javax.tools.JavaCompiler;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
 
 import org.junit.jupiter.api.Test;
 
-import com.sun.source.tree.CompilationUnitTree;
-import com.sun.source.tree.ExpressionTree;
-import com.sun.source.tree.IdentifierTree;
-import com.sun.source.tree.ImportTree;
-import com.sun.source.tree.LiteralTree;
-import com.sun.source.tree.MemberReferenceTree;
-import com.sun.source.tree.MemberSelectTree;
-import com.sun.source.tree.MethodInvocationTree;
-import com.sun.source.tree.NewClassTree;
-import com.sun.source.tree.ParameterizedTypeTree;
-import com.sun.source.tree.Tree;
-import com.sun.source.tree.VariableTree;
-import com.sun.source.util.JavacTask;
-import com.sun.source.util.SourcePositions;
-import com.sun.source.util.TreeScanner;
-import com.sun.source.util.Trees;
-
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.RepositoryFiles;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WaitFinder.WaitKind;
 
 /**
  * Every wait in the Java tests ends: it waits for a state with {@code TestWait}'s limit, or says on its own line why
@@ -63,30 +33,20 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.RepositoryFiles;
  * {@code join}, {@code get} and {@code ran} (the test modules' {@code shared/}), {@code EventLoop.until} on the UI
  * thread ({@code shared-swt/}), and the UI tests' {@code UiTestSupport.waitUntil} and {@code settle}.
  *
- * <p><b>How.</b> Every Java source under {@code tests/} (git's list, {@link RepositoryFiles}) is parsed by javac's
- * own parser (the JDK's {@code com.sun.source} API, no types resolved), so what is code, a comment, a string or a
- * text block is what the compiler says, and a call is a call however it is spread over lines. A program a test writes
- * for a child process, or Lua it sends Neovim, is a string, and may sleep as it likes. These are refused:
+ * <p><b>How.</b> {@link WaitFinder} reads every Java source under {@code tests/} (git's list, {@link RepositoryFiles})
+ * with javac, together with the plug-in's own sources, so that the types are known: a program a test writes for a child
+ * process, or Lua it sends Neovim, is a string, and may sleep as it likes, and {@code get()} on a {@code Map} is no
+ * wait. These are refused:
  * <ul>
- * <li>a call with no limit that can block: {@code join()}, {@code waitFor()}, {@code await()} (but
- * {@code ProcessorProbe.await()}, which has one), {@code wait()} and their uninterruptible kinds, and
- * {@code join(0)}, {@code wait(0)} and their {@code (0, 0)}, which wait for ever too;</li>
- * <li>{@code get()} or {@code join()} on a name the same file declares as a future (also with {@code var} and a
- * {@code new} or {@code *Async} call after it), or right on a call whose name ends in {@code Async}; a method
- * reference to a future's, a thread's, a process's, a job's or a latch's blocking call
- * ({@code CompletableFuture::join}, {@code answer::get}); {@code take()}, {@code put(...)} and {@code acquire()} on a
- * name declared as a blocking queue or a semaphore. A receiver is read by its last name: {@code this.answer} and
- * {@code obj.answer} are {@code answer}, {@code java.lang.Thread} is {@code Thread};</li>
- * <li>{@code Thread.sleep}, {@code TimeUnit.X.sleep}, {@code LockSupport.park}, a {@code sleep} or {@code park}
- * imported statically from them, and {@code Display.sleep()}, outside the files of the shared waits
- * ({@link #WAIT_HELPERS}).</li>
+ * <li>a call with no limit that can block: {@code thread.join()}, {@code process.waitFor()}, {@code latch.await()},
+ * {@code future.get()}, {@code queue.take()}, the end of a {@code try (var pool = ...)}, and {@code join(0)} and
+ * {@code wait(0)}, which wait for ever too, also as a method reference ({@code CompletableFuture::join});</li>
+ * <li>a sleep ({@code Thread.sleep}, {@code TimeUnit.X.sleep}, {@code LockSupport.park}, {@code Display.sleep()})
+ * outside the files of the shared waits ({@link #WAIT_HELPERS}).</li>
  * </ul>
  * A call whose name stands on a line that holds {@code // waits: <why>} is accepted: the few waits that must have no
  * limit, or must sleep, say why there (example: {@code TestWait.hold}, which keeps Neovim's input thread busy until
- * the test lets it go). Without types, the checks read names: a future that a method of another file returns, called
- * {@code answer.get()} here, is not seen, and {@code document.get()} is not refused. Nor does the check see a read of
- * a process's output on the test's thread ({@code readAllBytes()}): {@code TestWait.ran} is the way. A source javac
- * cannot parse fails the check, since a part of it would go unread.
+ * the test lets it go). What the check cannot see is listed at {@link WaitFinder}, "Not seen".
  */
 class BoundedWaitsTest {
 
@@ -99,285 +59,54 @@ class BoundedWaitsTest {
     /** What a line says to keep a wait without a limit. */
     static final String WAITS = "// waits:";
 
-    /** Calls that block until something happens when given no argument. */
-    private static final Set<String> NO_LIMIT = Set.of("join", "waitFor", "wait", "await", "awaitUninterruptibly",
-            "acquireUninterruptibly");
+    /**
+     * The packages of the test snippets below, and the values they use, on the line of their first statement:
+     * {@code job}, {@code display} and {@code document} are Eclipse's, whose types javac does not know here.
+     */
+    private static final String SNIPPET = "import java.util.*; import java.util.concurrent.*; import java.util.function.*;"
+            + " import java.util.stream.*; import java.util.concurrent.locks.*; import org.eclipse.core.runtime.jobs.Job;"
+            + " import org.eclipse.jface.text.IDocument; import org.eclipse.swt.widgets.Display; class F { void m(Process p,"
+            + " Thread thread, CountDownLatch latch, Condition done, Object lock, ExecutorService pool, Job job, Display"
+            + " display, IDocument document) throws Exception { ";
 
-    /** The type names whose declared variables are futures. */
-    private static final Pattern FUTURE_TYPE = Pattern.compile("\\w*Future|FutureTask");
-
-    /** The type names whose declared variables block in take(), put(...) and acquire(). */
-    private static final Pattern BLOCKING_TYPE = Pattern.compile(
-            "\\w*Blocking(?:Queue|Deque)|SynchronousQueue|LinkedTransferQueue|TransferQueue|Semaphore");
-
-    /** The types whose blocking calls a method reference may name ({@code Thread::join}). */
-    private static final Pattern BLOCKING_REFERENCE_TYPE = Pattern.compile(
-            "\\w*Future|FutureTask|Thread|Process|Job|CountDownLatch");
-
+    /**
+     * About four seconds, most of them javac's: it works out the types of all the tests and of the plug-in.
+     */
     @Test
     void everyWaitInTheTestsHasALimitOrSaysWhyNot() throws IOException {
         Path root = repoRoot();
         Map<String, String> sources = new LinkedHashMap<>();
-        for (String file : testSources(root)) {
+        for (String file : javaSources(root)) {
             sources.put(file, Files.readString(root.resolve(file), StandardCharsets.UTF_8));
         }
         assertEquals(List.of(), waitsIn(sources), "a wait without a limit hangs the run when what it waits for never"
                 + " comes, and a sleep guesses at the machine's speed: wait for a state with TestWait (until, await,"
                 + " join, get, ran), EventLoop.until on the UI thread or UiTestSupport.waitUntil; a wait that must"
-                + " have no limit says why on its line, after " + WAITS + " (BoundedWaitsTest)");
+                + " have no limit says why on its line, after " + WAITS + "; if it is no wait but Eclipse's own get()"
+                + " or close(), declare the variable with its type instead of var (WaitFinder)");
     }
 
-    /** The refused waits of one source, as {@code file:line: text}. */
-    static List<String> waitsIn(String file, String source) {
+    /**
+     * The refused waits of {@code sources} (file name to text), as {@code file:line: text}. The plug-in's own sources
+     * are there for their types alone: its waits are the plug-in's matter.
+     */
+    private static List<String> waitsIn(Map<String, String> sources) {
+        return WaitFinder.find(sources).stream()
+                .filter(w -> !w.file().startsWith("plugins/"))
+                .filter(w -> w.kind() != WaitKind.SLEEP || !WAIT_HELPERS.contains(w.file()))
+                .filter(w -> !w.text().contains(WAITS))
+                .map(w -> w.file() + ":" + w.line() + ": " + w.text())
+                .distinct()
+                .toList();
+    }
+
+    private static List<String> waitsIn(String file, String source) {
         return waitsIn(Map.of(file, source));
     }
 
-    /**
-     * The refused waits of {@code sources} (file name to text), as {@code file:line: text}, in the order given and by
-     * line.
-     *
-     * @throws AssertionError when javac cannot parse one of them
-     */
-    static List<String> waitsIn(Map<String, String> sources) {
-        JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
-        if (javac == null) {
-            throw new AssertionError("no Java compiler here (module jdk.compiler): run the tests with a JDK, not a JRE");
-        }
-        List<Source> units = sources.entrySet().stream().map(e -> new Source(e.getKey(), e.getValue())).toList();
-        Map<URI, Source> byUri = new HashMap<>(); // javac hands its own wrapper of each back, with the same URI
-        units.forEach(u -> byUri.put(u.toUri(), u));
-        DiagnosticCollector<JavaFileObject> problems = new DiagnosticCollector<>();
-        JavacTask task = (JavacTask) javac.getTask(null, null, problems, List.of("-proc:none"), null, units);
-        Iterable<? extends CompilationUnitTree> trees;
-        try {
-            trees = task.parse();
-        } catch (IOException e) {
-            throw new AssertionError("could not read the sources", e);
-        }
-        List<String> errors = problems.getDiagnostics().stream().filter(d -> d.getKind() == Diagnostic.Kind.ERROR)
-                .map(d -> (d.getSource() != null && byUri.containsKey(d.getSource().toUri())
-                        ? byUri.get(d.getSource().toUri()).file : "javac") + ":" + d.getLineNumber() + ": "
-                        + d.getMessage(null))
-                .toList();
-        if (!errors.isEmpty()) {
-            throw new AssertionError("javac cannot parse, so part would go unread: " + errors);
-        }
-        SourcePositions positions = Trees.instance(task).getSourcePositions();
-        List<String> found = new ArrayList<>();
-        for (CompilationUnitTree unit : trees) {
-            Source source = byUri.get(unit.getSourceFile().toUri());
-            Map<Integer, String> lines = new TreeMap<>(); // by line, each line once
-            new Waits(unit, positions, !WAIT_HELPERS.contains(source.file), (line, tree) -> {
-                String text = source.lines[line - 1];
-                if (!text.contains(WAITS)) {
-                    lines.put(line, source.file + ":" + line + ": " + text.strip());
-                }
-            }).scanAll();
-            found.addAll(lines.values());
-        }
-        return found;
-    }
-
-    /** What {@link Waits} reports: a refused call, by the line of its name. */
-    @FunctionalInterface
-    private interface Refusal {
-        void at(int line, Tree call);
-    }
-
-    /** One source's refused waits, found by walking its tree. */
-    private static final class Waits extends TreeScanner<Void, Void> {
-        private final CompilationUnitTree unit;
-        private final SourcePositions positions;
-        private final boolean sleepsRefused;
-        private final Refusal refusal;
-        private final Set<String> futures = new HashSet<>();
-        private final Set<String> blocking = new HashSet<>();
-        private final Set<String> sleepsImported = new HashSet<>();
-
-        Waits(CompilationUnitTree unit, SourcePositions positions, boolean sleepsRefused, Refusal refusal) {
-            this.unit = unit;
-            this.positions = positions;
-            this.sleepsRefused = sleepsRefused;
-            this.refusal = refusal;
-        }
-
-        /** Two walks: the declared names first (a field may be declared below its use), then the calls. */
-        void scanAll() {
-            new TreeScanner<Void, Void>() {
-                @Override
-                public Void visitVariable(VariableTree node, Void unused) {
-                    String type = node.getType() != null ? simpleName(node.getType()) : initializedType(node.getInitializer());
-                    if (type != null && FUTURE_TYPE.matcher(type).matches()) {
-                        futures.add(node.getName().toString());
-                    } else if (type != null && BLOCKING_TYPE.matcher(type).matches()) {
-                        blocking.add(node.getName().toString());
-                    }
-                    return super.visitVariable(node, unused);
-                }
-
-                @Override
-                public Void visitImport(ImportTree node, Void unused) {
-                    String name = node.getQualifiedIdentifier().toString();
-                    if (node.isStatic() && name.matches("java\\.lang\\.Thread\\.(?:sleep|\\*)")) {
-                        sleepsImported.add("sleep");
-                    } else if (node.isStatic() && name.matches("java\\.util\\.concurrent\\.locks\\.LockSupport\\.(?:park\\w*|\\*)")) {
-                        sleepsImported.add("park");
-                    }
-                    return super.visitImport(node, unused);
-                }
-            }.scan(unit, null);
-            scan(unit, null);
-        }
-
-        @Override
-        public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
-            ExpressionTree select = node.getMethodSelect();
-            List<? extends ExpressionTree> args = node.getArguments();
-            if (select instanceof MemberSelectTree member) {
-                String name = member.getIdentifier().toString();
-                ExpressionTree receiver = member.getExpression();
-                if (refusedOn(receiver, name, args)) {
-                    refusal.at(lineOfName(member), node);
-                }
-            } else if (select instanceof IdentifierTree identifier) {
-                String name = identifier.getName().toString();
-                boolean refused = name.equals("wait") && (args.isEmpty() || zeros(args))
-                        || name.equals("join") && zeros(args)
-                        || sleepsRefused && name.equals("sleep") && sleepsImported.contains("sleep")
-                        || sleepsRefused && name.startsWith("park") && sleepsImported.contains("park");
-                if (refused) {
-                    refusal.at(lineOfName(identifier), node);
-                }
-            }
-            return super.visitMethodInvocation(node, unused);
-        }
-
-        private boolean refusedOn(ExpressionTree receiver, String name, List<? extends ExpressionTree> args) {
-            String on = lastName(receiver);
-            if (NO_LIMIT.contains(name) && args.isEmpty()) {
-                return !(name.equals("await") && "ProcessorProbe".equals(on));
-            }
-            if ((name.equals("join") || name.equals("wait")) && zeros(args)) {
-                return true;
-            }
-            if ((name.equals("get") || name.equals("join")) && args.isEmpty()) {
-                return on != null && futures.contains(on) || receiver instanceof MethodInvocationTree call && isAsync(call);
-            }
-            if (on != null && blocking.contains(on)) {
-                return (name.equals("take") || name.equals("acquire")) && args.isEmpty() || name.equals("put") && args.size() == 1;
-            }
-            if (!sleepsRefused) {
-                return false;
-            }
-            return name.equals("sleep") && ("Thread".equals(on) || isTimeUnit(receiver) || args.isEmpty())
-                    || name.startsWith("park") && "LockSupport".equals(on);
-        }
-
-        @Override
-        public Void visitMemberReference(MemberReferenceTree node, Void unused) {
-            String name = node.getName().toString();
-            String on = node.getQualifierExpression() instanceof ParameterizedTypeTree generic ? simpleName(generic)
-                    : lastName(node.getQualifierExpression());
-            boolean blockingCall = Set.of("get", "join", "waitFor", "await").contains(name);
-            boolean refused = blockingCall && on != null && (BLOCKING_REFERENCE_TYPE.matcher(on).matches() || futures.contains(on))
-                    || sleepsRefused && name.equals("sleep") && "Thread".equals(on);
-            if (refused) {
-                refusal.at(lineOfName(node), node); // the reference ends with the name
-            }
-            return super.visitMemberReference(node, unused);
-        }
-
-        /** The line of a call's or a reference's name, where the tree ends: in {@code a\n    .waitFor()}, the second. */
-        private int lineOfName(ExpressionTree select) {
-            long end = positions.getEndPosition(unit, select);
-            return line(end >= 0 ? end : positions.getStartPosition(unit, select));
-        }
-
-        private int line(long position) {
-            return (int) unit.getLineMap().getLineNumber(position);
-        }
-    }
-
-    /** Whether {@code args} are one or two literal zeros: {@code join(0)}, {@code wait(0L, 0)}. */
-    private static boolean zeros(List<? extends ExpressionTree> args) {
-        return !args.isEmpty() && args.size() <= 2 && args.stream().allMatch(a -> a instanceof LiteralTree literal
-                && literal.getValue() instanceof Number number && number.longValue() == 0);
-    }
-
-    private static boolean isAsync(MethodInvocationTree call) {
-        ExpressionTree select = call.getMethodSelect();
-        String name = select instanceof MemberSelectTree member ? member.getIdentifier().toString()
-                : select instanceof IdentifierTree id ? id.getName().toString() : "";
-        return name.endsWith("Async");
-    }
-
-    /** {@code TimeUnit.SECONDS} or {@code java.util.concurrent.TimeUnit.SECONDS}, as the receiver of {@code sleep}. */
-    private static boolean isTimeUnit(ExpressionTree receiver) {
-        return receiver instanceof MemberSelectTree member && "TimeUnit".equals(lastName(member.getExpression()));
-    }
-
-    /**
-     * The last name of a receiver: {@code answer} for {@code answer}, {@code this.answer} and {@code obj.answer};
-     * {@code Thread} for {@code java.lang.Thread}. {@code null} for anything else (a call, a {@code new}).
-     */
-    private static String lastName(ExpressionTree receiver) {
-        return receiver instanceof IdentifierTree id ? id.getName().toString()
-                : receiver instanceof MemberSelectTree member ? member.getIdentifier().toString() : null;
-    }
-
-    /** The type a {@code var} gets from its initializer, where the tree shows it: {@code new X<>()}, {@code fooAsync()}. */
-    private static String initializedType(ExpressionTree initializer) {
-        if (initializer instanceof NewClassTree created) {
-            return simpleName(created.getIdentifier());
-        }
-        if (initializer instanceof MethodInvocationTree call && isAsync(call)) {
-            return "CompletableFuture";
-        }
-        return null;
-    }
-
-    /** {@code java.util.concurrent.Future<String>} → {@code Future}. */
-    private static String simpleName(Tree type) {
-        Tree raw = type instanceof ParameterizedTypeTree generic ? generic.getType() : type;
-        String name = raw.toString();
-        return name.substring(name.lastIndexOf('.') + 1);
-    }
-
-    /** A source given as text, under its repository path. */
-    private static final class Source extends SimpleJavaFileObject {
-        final String file;
-        final String text;
-        final String[] lines;
-
-        Source(String file, String text) {
-            super(uri(file), Kind.SOURCE);
-            this.file = file;
-            this.text = text;
-            this.lines = text.split("\r?\n", -1);
-        }
-
-        /** One URI per path, any character in it escaped: {@code a b/X.java} and {@code a_b/X.java} stay apart. */
-        private static URI uri(String file) {
-            try {
-                return new URI("string", null, "/" + file, null);
-            } catch (URISyntaxException e) {
-                throw new IllegalArgumentException(file, e);
-            }
-        }
-
-        @Override
-        public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-            return text;
-        }
-    }
-
-    /** {@code statements} as the body of a method, on the same lines, so that line 1 is the first statement's. */
-    private static String inAMethod(String statements) {
-        return "class F { void m() throws Exception { " + statements + "\n} }\n";
-    }
-
+    /** The refused waits of {@code statements} as the body of a method; line 1 is the first statement's. */
     private static List<String> waitsInStatements(String file, String statements) {
-        return waitsIn(file, inAMethod(statements));
+        return waitsIn(file, SNIPPET + statements + "\n} }\n");
     }
 
     @Test
@@ -390,7 +119,7 @@ class BoundedWaitsTest {
                 latch.await();
                 lock.wait();
                 wait();
-                job.join(); done.awaitUninterruptibly();
+                done.awaitUninterruptibly();
                 thread.join(0);
                 wait(0);
                 thread.join(0, 0);
@@ -403,72 +132,85 @@ class BoundedWaitsTest {
     @Test
     void aWaitWithALimitIsNot() {
         String source = """
-                p.waitFor(TestWait.millis(), TimeUnit.MILLISECONDS);
-                thread.join(TestWait.duration());
+                p.waitFor(5, TimeUnit.SECONDS);
+                thread.join(java.time.Duration.ofSeconds(5));
                 latch.await(5, TimeUnit.SECONDS);
-                future.get(TestWait.millis(), TimeUnit.MILLISECONDS);
-                ProcessorProbe.await();
-                ProcessorProbe
-                        .await();
-                String.join(", ", words);
-                document.get();
-                value.get();
-                waitForAttach(editor, "a.txt");
+                pool.submit(() -> 1).get(5, TimeUnit.SECONDS);
                 thread.join(1);
+                lock.wait(5);
+                new CompletableFuture<String>().getNow(null);
+                new LinkedBlockingQueue<String>().poll(1, TimeUnit.SECONDS);
                 """;
         assertEquals(List.of(), waitsInStatements("F", source));
     }
 
     @Test
-    void aFuturesGetIsFoundByItsDeclaredName() {
+    void theSameNameOnAnotherTypeIsNoWait() {
+        String source = """
+                Supplier<String> answer = () -> "x";
+                answer.get();
+                Map.of("a", "b").get("a");
+                String.join(", ", List.of("a"));
+                Stream.of(answer).map(Supplier::get);
+                class Probe { static void await() { } void take() { } void sleep() { } void close() { } }
+                Probe.await(); new Probe().take(); new Probe().sleep(); new Probe().close();
+                """;
+        assertEquals(List.of(), waitsInStatements("F", source));
+    }
+
+    @Test
+    void aFutureIsFoundWhereverItComesFrom() {
         String source = """
                 CompletableFuture<Map<String, List<Object>>> answer = new CompletableFuture<>();
-                Future<?> run, other;
-                answer.get();
+                var made = answer.thenApply(x -> x);
+                answer.get(); // comment
                 answer.join();
-                run.get();
+                made.get();
+                pool.submit(() -> 1).get();
+                p.onExit().get();
+                CompletableFuture.allOf(answer, made).get();
+                List.of(answer).get(0).get();
+                new Object() { Future<String> later() { return null; } }.later().get();
                 Stream.of(answer).map(CompletableFuture::join);
-                requests.forEach(answer::get);
-                s.luaAsync("return 1", x -> { }).get();
-                answer.getNow(null);
-                answer.get(TestWait.millis(), TimeUnit.MILLISECONDS);
-                var made = new CompletableFuture<String>();
-                var queued = s.runAsync("work", () -> { });
-                made.join(); queued.get();
-                s.luaAsync(String.format("return %d", Math.max(1, 2))).join();
+                List.of(1).forEach(x -> { Supplier<Object> s = answer::join; });
                 """;
-        assertEquals(List.of("F:3", "F:4", "F:5", "F:6", "F:7", "F:8", "F:13", "F:14"),
-                lineNumbers(waitsInStatements("F", source)), "a future's name (var too), a method reference to a"
-                        + " future's join or get, and a get right on an *Async call, nested parentheses and all");
+        assertEquals(List.of("F:3", "F:4", "F:5", "F:6", "F:7", "F:8", "F:9", "F:10", "F:11", "F:12"),
+                lineNumbers(waitsInStatements("F", source)));
     }
 
     @Test
-    void aFieldDeclaredBelowItsUseIsKnown() {
-        String source = """
-                class F {
-                    void m() throws Exception {
-                        pending.get();
+    void aFutureFromAnotherFileIsFound() {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("plugins/Session.java", """
+                class Session { java.util.concurrent.CompletableFuture<String> mode() { return null; } }
+                """);
+        sources.put("tests/SessionTest.java", """
+                class SessionTest {
+                    void m(Session session) throws Exception {
+                        session.mode().get();
                     }
-
-                    private final CompletableFuture<String> pending = new CompletableFuture<>();
                 }
-                """;
-        assertEquals(List.of("F:3"), lineNumbers(waitsIn("F", source)));
+                """);
+        assertEquals(List.of("tests/SessionTest.java:3"), lineNumbers(waitsIn(sources)));
     }
 
     @Test
-    void aQueueOrASemaphoreIsFoundByItsDeclaredName() {
+    void queuesPermitsAndPoolsAreFoundByTheirTypes() {
         String source = """
-                BlockingQueue<String> lines = new LinkedBlockingQueue<>();
+                LinkedBlockingDeque<String> lines = new LinkedBlockingDeque<>();
                 Semaphore permits = new Semaphore(1);
                 lines.take();
                 lines.put("x");
-                permits.acquire();
-                lines.poll(1, TimeUnit.SECONDS);
-                edits.take();
+                permits.acquire(2);
+                List.of("a").forEach(x -> { Callable<String> c = lines::takeFirst; });
+                try (var own = Executors.newCachedThreadPool()) { own.submit(() -> 1); }
+                try (pool) { pool.submit(() -> 1); }
+                pool.close();
+                pool.invokeAll(List.of(() -> 1));
+                lines.add("x");
                 """;
-        assertEquals(List.of("F:3", "F:4", "F:5"), lineNumbers(waitsInStatements("F", source)),
-                "edits is no blocking queue here (UnpushedEdits.take() does not wait)");
+        assertEquals(List.of("F:3", "F:4", "F:5", "F:6", "F:7", "F:8", "F:9", "F:10"),
+                lineNumbers(waitsInStatements("F", source)), "a pool's close() waits for its work");
     }
 
     @Test
@@ -480,87 +222,134 @@ class BoundedWaitsTest {
                 display.sleep();
                 Display.getDefault()
                         .sleep();
-                list.forEach(Thread::sleep);
+                Stream.of(5L).forEach(x -> { Callable<Object> c = () -> { Thread.sleep(x); return null; }; });
                 """;
         assertEquals(List.of("F:1", "F:2", "F:3", "F:4", "F:6", "F:7"), lineNumbers(waitsInStatements("F", source)));
         assertEquals(List.of(), waitsInStatements(WAIT_HELPERS.iterator().next(), source), "the shared waits may sleep");
-    }
-
-    @Test
-    void aQualifiedReceiverIsReadByItsLastName() {
-        String source = """
-                CompletableFuture<String> answer = new CompletableFuture<>();
-                BlockingQueue<String> queue = new LinkedBlockingQueue<>();
-                java.lang.Thread.sleep(5);
-                java.util.concurrent.TimeUnit.SECONDS.sleep(1);
-                java.util.concurrent.locks.LockSupport.park();
-                this.answer.get();
-                other.queue.take();
-                Stream.of(t).forEach(java.lang.Thread::join);
-                list.stream().map(java.util.concurrent.CompletableFuture::join);
-                join(0);
-                io.github.x.ProcessorProbe.await();
-                Stream.of(answer)
-                        .map(CompletableFuture::join);
-                """;
-        assertEquals(List.of("F:3", "F:4", "F:5", "F:6", "F:7", "F:8", "F:9", "F:10", "F:13"),
-                lineNumbers(waitsInStatements("F", source)),
-                "a qualified class or field, a qualified method reference (on the line of its name), and a bare join(0)");
-    }
-
-    @Test
-    void twoPathsThatDifferOnlyInASpaceStayApart() {
-        Map<String, String> sources = new LinkedHashMap<>();
-        sources.put("a b/X.java", inAMethod("p.waitFor();"));
-        sources.put("a_b/X.java", inAMethod("\np.waitFor();"));
-        assertEquals(List.of("a b/X.java:1: class F { void m() throws Exception { p.waitFor();", "a_b/X.java:2: p.waitFor();"),
-                waitsIn(sources));
+        assertEquals(1, waitsInStatements(WAIT_HELPERS.iterator().next(), "latch.await();").size(),
+                "but not wait without a limit");
     }
 
     @Test
     void aStaticallyImportedSleepIsFound() {
         String source = """
                 import static java.lang.Thread.sleep;
+                import static java.util.concurrent.TimeUnit.SECONDS;
                 import static java.util.concurrent.locks.LockSupport.*;
                 class F {
                     void m() throws Exception {
                         sleep(5);
+                        SECONDS.sleep(5);
                         parkNanos(5);
                     }
                 }
                 """;
-        assertEquals(List.of("F:5", "F:6"), lineNumbers(waitsIn("F", source)));
-        assertEquals(List.of(), waitsIn("F", source.replace("import static", "// import static")),
-                "a sleep of the class's own is not refused");
+        assertEquals(List.of("F:6", "F:7", "F:8"), lineNumbers(waitsIn("F", source)));
+    }
+
+    /** Eclipse's own types are unknown here, so the name decides (see {@link WaitFinder}). */
+    @Test
+    void theWaitsOfEclipsesTypesAreFoundByName() {
+        String source = """
+                job.join();
+                job.join(0, null);
+                Job.getJobManager().join(this, null);
+                job.join(5000, null);
+                document.get();
+                Stream.of(job).forEach(Job::join);
+                job.wait(0);
+                """;
+        assertEquals(List.of("F:1", "F:2", "F:3", "F:6", "F:7"), lineNumbers(waitsInStatements("F", source)));
+    }
+
+    /** What stands beside or inside a call of an unknown type is still judged by its own. */
+    @Test
+    void theTypesAreKnownBesideEclipses() {
+        String source = """
+                display.asyncExec(() -> pool.submit(() -> 1).get());
+                document.addDocumentListener(event -> { latch.await(); });
+                display.asyncExec(latch::await);
+                Future<IDocument> later = null; later.get();
+                var made = pool.submit(() -> document); made.get();
+                class Page extends Display { Future<String> f; void n() throws Exception { f.get(); } }
+                """;
+        assertEquals(List.of("F:1", "F:2", "F:3", "F:4", "F:5", "F:6"), lineNumbers(waitsInStatements("F", source)));
+    }
+
+    /** An argument of an Eclipse type can leave a call without a type for javac; it is refused unless surely no wait. */
+    @Test
+    void aFutureMadeFromEclipsesTypesIsFound() {
+        String source = """
+                CompletableFuture.supplyAsync(() -> document.get(), Display.getDefault()::asyncExec).get();
+                var task = new FutureTask<>(document::get); task.get();
+                pool.submit(document::get).get();
+                CompletableFuture.completedFuture(job).get();
+                Map<Job, Future<String>> byJob = Map.of(); byJob.get(job).get();
+                List<Future<Job>> later = List.of(); for (var f : later) f.get();
+                CompletableFuture.supplyAsync(document::get).thenApply(x -> x).get();
+                try (var own = Executors.newFixedThreadPool(job.hashCode())) { }
+                pool.invokeAll(List.of(document::get));
+                display.asyncExec(pool.submit(document::get)::get);
+                var queue = new LinkedBlockingQueue<>(List.of(document)); job.listen(queue::put);
+                """;
+        assertEquals(List.of("F:1", "F:2", "F:3", "F:4", "F:5", "F:6", "F:7", "F:8", "F:9", "F:10",
+                "F:11"), lineNumbers(waitsInStatements("F", source)));
+    }
+
+    @Test
+    void whatCannotBeAFutureIsNoWaitBesideEclipsesTypes() {
+        String source = """
+                class Page { IDocument documentOf(Job of) { return null; } void n() { documentOf(job.next()).get(); } }
+                display.getProvider().getDocument(job.next()).get();
+                new Object() { Supplier<String> name(Job of) { return null; } }.name(job.next()).get();
+                job.wait(5);
+                new org.eclipse.swt.widgets.Shell(display).close();
+                new java.util.concurrent.atomic.AtomicReference<>(document).get();
+                for (org.eclipse.swt.widgets.Shell shell : display.getShells()) { shell.close(); }
+                """;
+        assertEquals(List.of(), waitsInStatements("F", source));
     }
 
     @Test
     void aLineThatSaysWhyIsAcceptedAndStringsCommentsAndTextBlocksAreNotRead() {
         String q = "\"\"\""; // a text block's quotes, written so that this file stays one Java source
-        String source = "release.await(); // waits: the test lets it go in a finally\n"
+        String source = "latch.await(); // waits: the test lets it go in a finally\n"
                 + "// thread.join(); in a comment\n"
                 + "/* Thread.sleep(5) */ String s = \"Thread.sleep(5); p.waitFor();\";\n"
-                + "String program = " + q + "\n    Thread.sleep(30_000);\n    " + q + "; p.waitFor();\n"
-                + "char c = '\\''; p.waitFor();\n"
-                + "String quoted = " + q + "\n    \\" + q + " b /* c\n    " + q + "; p.waitFor();\n"
-                + "thread.join(); // */\n";
-        assertEquals(List.of("F:6", "F:7", "F:10", "F:11"), lineNumbers(waitsInStatements("F", source)),
-                "code after a text block, after an escaped quote, and after a text block holding \\\"\"\" and /* is"
-                        + " read");
+                + "String program = " + q + "\n    Thread.sleep(30_000);\n    " + q + "; p.waitFor();\n";
+        assertEquals(List.of("F:6"), lineNumbers(waitsInStatements("F", source)), "code after a text block is read");
     }
 
     @Test
-    void aSourceJavacCannotParseFailsTheCheck() {
-        AssertionError failure = assertThrows(AssertionError.class, () -> waitsInStatements("F", "p.waitFor(;"));
-        assertTrue(failure.getMessage().contains("F:1"), failure.getMessage());
+    void twoPathsThatDifferOnlyInASpaceStayApart() {
+        Map<String, String> sources = new LinkedHashMap<>();
+        sources.put("a b/X.java", "class X { void m(Process p) throws Exception { p.waitFor(); } }");
+        sources.put("a_b/X.java", "\nclass Y { void m(Process p) throws Exception { p.waitFor(); } }");
+        assertEquals(List.of("a b/X.java:1", "a_b/X.java:2"), lineNumbers(waitsIn(sources)));
     }
 
-    /** The Java sources of the tests, relative to {@code root}. */
-    private static List<String> testSources(Path root) throws IOException {
+    @Test
+    void aSourceJavacCannotReadWhollyFailsTheCheck() {
+        assertFails("F:1", () -> waitsInStatements("F", "p.waitFor(;"));
+        assertFails("javac does not find org.example.Missing", () -> waitsIn("F", "import org.example.Missing; class F { }"));
+        Map<String, String> twice = new LinkedHashMap<>();
+        twice.put("a/X.java", "class X { }");
+        twice.put("b/X.java", "class X { }");
+        assertFails("b/X.java: the class X is in another source too", () -> waitsIn(twice));
+    }
+
+    private static void assertFails(String message, Runnable check) {
+        AssertionError failure = assertThrows(AssertionError.class, check::run);
+        assertTrue(failure.getMessage().contains(message), failure.getMessage());
+    }
+
+    /** The Java sources of the tests and of the plug-in, relative to {@code root}. */
+    private static List<String> javaSources(Path root) throws IOException {
         List<String> sources = RepositoryFiles.list(root).stream()
-                .filter(f -> f.startsWith("tests/") && f.endsWith(".java") && !f.contains("/target/"))
+                .filter(f -> (f.startsWith("tests/") || f.startsWith("plugins/")) && f.endsWith(".java")
+                        && !f.contains("/target/"))
                 .toList();
-        assertTrue(sources.size() > 100, "the tests' sources were not found under " + root);
+        assertTrue(sources.size() > 100, "the sources were not found under " + root);
         assertTrue(sources.containsAll(WAIT_HELPERS), "a shared wait moved: " + WAIT_HELPERS);
         return sources;
     }
