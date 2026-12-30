@@ -60,6 +60,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimKeys;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimCtrlKeys;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.OverlayColors;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
@@ -1202,9 +1203,14 @@ public final class NeovimEditorController implements AutoCloseable {
      * that it is text whatever it holds; elsewhere (the text in Normal mode, an insert Neovim types,
      * a plug-in's float) as typed keys, as a terminal sends a commit, because Neovim may be in
      * Normal mode, where a paste would change its buffer and keys are commands, or waiting for the
-     * key of {@code r}. One key per character, as {@code inputAsync} takes them. Example: two
-     * characters committed in Telescope's prompt go in as two typed keys; か committed after
-     * {@code r} in the text replaces the character under the cursor.
+     * key of {@code r}. Example: か committed after {@code r} in the text replaces the character under
+     * the cursor.
+     *
+     * <p>In an insert the keys go to Neovim in one input: it reads them all before it deals with anything else,
+     * so that no plug-in can end the insert inside the word. Sent one by one, {@code ddd} composed in Replace mode
+     * could be a {@code d} and then, after a plug-in's {@code stopinsert}, {@code dd}: a line gone. (Neovim takes
+     * 16 KB at a time, thousands of characters.) In Normal mode each character is a key of its own, as if typed:
+     * the session looks at each one ({@code @} and the register, {@code x}).
      *
      * <p>In an insert Eclipse may not type in yet (Neovim's answer to a {@code Ctrl-W} is still on its way),
      * Neovim types until it has these keys, as after any other key typed then ({@link KeyRouter}).
@@ -1212,11 +1218,13 @@ public final class NeovimEditorController implements AutoCloseable {
     private void commitComposition(String text) {
         if (session.commandLineOpen()) {
             session.pasteAsync(text);
-        } else {
+        } else if (session.isTypingMode() && !session.isWaitingForArgument()) {
             // Not for the character r waits for, which Neovim reports as Replace mode.
-            if (session.isTypingMode() && !session.isNeovimDrivenInsert() && !session.isWaitingForArgument()) {
+            if (!session.isNeovimDrivenInsert()) {
                 session.driveInsertFromNeovim();
             }
+            session.inputAsync(NvimKeys.escapeLiteral(text));
+        } else {
             LineComposition.asKeys(text).forEach(session::inputAsync);
         }
     }

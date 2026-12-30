@@ -127,9 +127,9 @@ public final class LineComposition {
     }
 
     /**
-     * Committed text as the keys that type it into Neovim (in the text outside an insert Eclipse
-     * types, or in a float), one per character, as a terminal sends
-     * a commit: {@code <} is escaped, so that text can never be read as key notation. Example:
+     * Committed text as the keys that type it into Neovim one by one, for text that is commands (Normal mode),
+     * or the character a command waits for: {@code <} is escaped, so that text can never be read as key notation.
+     * (In the text's insert it goes in one piece: {@code NeovimEditorController.commitComposition}.) Example:
      * {@code "a<Esc>"} is {@code ["a", "<lt>", "E", "s", "c", ">"]}.
      */
     public static List<String> asKeys(String text) {

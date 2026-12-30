@@ -240,6 +240,24 @@ class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A committed word reaches Neovim whole, so that no plug-in can end the insert inside it. This one ends it as
+     * soon as Neovim has typed all it was given ({@code TextChangedI} fires with no key left to read): sent letter by
+     * letter, the first {@code d} was text, and the other two deleted the line.
+     */
+    @Test
+    void aCommittedWordIsNotCutByTheInsertsEnd() {
+        SessionProbe.lua(session, "vim.api.nvim_create_autocmd('TextChangedI', { buffer = 0, once = true, command = 'stopinsert' })");
+        type(widget, 'R');
+        expectMode("R");
+        composing("ddd");
+        lineInput().composed("ddd", 3);
+        expectMode("n");
+        settle();
+        assertEquals("alpha\nbeddd\ngamma", buffer());
+        assertEquals("alpha\nbeddd\ngamma\n", document.get());
+    }
+
+    /**
      * Runs {@code lua} in Neovim and waits until {@code known} holds in the session, while the editor deals with none
      * of it: no event of the display runs meanwhile, so not through {@code SessionProbe.lua},
      * which runs them while it waits. The moment between the two is too short to meet otherwise.
