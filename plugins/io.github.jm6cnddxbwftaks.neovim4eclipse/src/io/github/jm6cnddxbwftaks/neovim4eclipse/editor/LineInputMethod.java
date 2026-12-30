@@ -498,6 +498,9 @@ final class LineInputMethod {
         if (!sent.isEmpty() && send) {
             commit.accept(sent);
         }
+        if (!sent.isEmpty() && PlatformUtil.isMac()) {
+            widget.getDisplay().asyncExec(this::echoIsPast);
+        }
         showComposing();
         if (composition.composing().isEmpty()) {
             composingCaret.accept(false); // committed or cleared: nothing for a list to stand at
@@ -524,10 +527,24 @@ final class LineInputMethod {
         }
         if (composition.dropKey(e.character)) {
             e.type = SWT.None; // the commit's echo: sent already, as text
-            e.doit = false;
+            // Not refused on macOS: SWT leaves out the echo of the characters after a refused one
+            // (Control.insertText), and the next key of the user's own was then taken for it. Example:
+            // ls committed with Enter, the keyboard switched to English, s: lost.
+            e.doit &= PlatformUtil.isMac();
         }
         if (filtered == null && !composition.expectsEcho()) {
             removeKeyFilter(); // kept past lineOpen(false) only for the echo, which is now past
+        }
+    }
+
+    /**
+     * macOS: the echo came at once, before SWT went on, or it never comes (a candidate picked with the
+     * mouse). A key press from now on is the user's own, though it may be the same character.
+     */
+    private void echoIsPast() {
+        composition.forgetEcho();
+        if (filtered == null) {
+            removeKeyFilter();
         }
     }
 

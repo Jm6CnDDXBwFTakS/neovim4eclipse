@@ -1296,7 +1296,8 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   type but leaves `doit` true: on macOS a refused commit tells Cocoa no key input happened, and
   Cocoa then sends the Enter that ended the composition, which would run the line. Every system also delivers a commit as key presses (on macOS with
   Enter's key code, which would run the line), so a second filter drops the presses that repeat a
-  commit. The decisions are `util/LineComposition`, plain and unit-tested:
+  commit (on macOS without refusing them, too: SWT leaves out the presses after a refused one, and the plug-in,
+  still waiting for them, took the user's own next key for one). The decisions are `util/LineComposition`, plain and unit-tested:
 
   ```
   changed("k", 0)    composing "k"    send nothing

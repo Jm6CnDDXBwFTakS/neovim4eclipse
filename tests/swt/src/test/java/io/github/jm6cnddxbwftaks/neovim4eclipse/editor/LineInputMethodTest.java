@@ -144,6 +144,36 @@ class LineInputMethodTest {
     }
 
     /**
+     * macOS: a commit of several characters comes as as many key presses, all of them dropped, and then the
+     * user's own next key is kept, whatever it is. Example: Pinyin, {@code ls} and Enter, English, {@code s}.
+     */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacTheKeyAfterALongerCommitIsTheUsers() throws Exception {
+        line.lineOpen(true);
+        cocoa("setMarkedText:selectedRange:", "ls", 2);
+        GridInputMethodTest.commitWithAKey(widget, "ls");
+        assertEquals(List.of("ls"), pasted);
+        assertEquals(List.of(), keysSeen, "both repeat the commit");
+        key('s');
+        assertEquals(List.of('s'), keysSeen);
+    }
+
+    /** macOS: a candidate picked with the mouse comes with no key press, so the next one is the user's own. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacACommitWithoutAKeyTakesNoLaterOne() throws Exception {
+        line.lineOpen(true);
+        cocoa("setMarkedText:selectedRange:", "ls", 2);
+        cocoa("insertText:", "ls", -1);
+        while (Display.getDefault().readAndDispatch()) { // the mouse, then a key: two turns of the event loop
+        }
+        key('l');
+        assertEquals(List.of("ls"), pasted);
+        assertEquals(List.of('l'), keysSeen);
+    }
+
+    /**
      * The editor closed with the line open: its widget is gone when it is disposed. The display's
      * filters go all the same; left on, they would keep the closed editor in memory until Eclipse exits.
      */

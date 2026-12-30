@@ -25,6 +25,7 @@ import org.junit.jupiter.api.condition.OS;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
 
 /**
  * An input method's composition in the text outside an insert Eclipse types ({@link LineInputMethod},
@@ -37,7 +38,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
  * {@code ImeComposition} event sent to the text widget, which reaches the display's filters as a
  * real one does; a commit is {@code LineInputMethod.composed} with a committed count, which no
  * synthetic event carries (the count is the IME object's). A real input method composes in
- * {@code InputMethodEndToEndTest} (on macOS for a person: docs/MANUAL_CHECKS.md, the {@code ime-*} cards). The file is
+ * {@code InputMethodEndToEndTest}. The file is
  * "alpha\nbeta\ngamma\n", the cursor on beta's t.
  */
 class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
@@ -173,13 +174,17 @@ class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
     /**
      * A committed {@code i} (raw letters, as Pinyin commits them on Enter) starts an insert that
      * Eclipse types. The commit's own key press comes after the insert began here, the latest it
-     * can: it is still dropped, not typed as a second {@code i}.
+     * can: it is still dropped, not typed as a second {@code i}. On macOS the latest is at once: SWT presses
+     * it in the call that brings the commit, and a later {@code i} is the user's own.
      */
     @Test
     void aCommittedIStartsAnInsertEclipseTypes() {
         lineInput().composed("i", 1);
-        expectMode("i");
+        if (!PlatformUtil.isMac()) {
+            expectMode("i");
+        }
         type(widget, 'i'); // the commit's echo
+        expectMode("i");
         type(widget, "x");
         type(widget, "\u001b");
         expectMode("n");

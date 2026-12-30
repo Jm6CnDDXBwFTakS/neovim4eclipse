@@ -58,6 +58,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   on the `:` line, and the list of candidates opens under it instead of in the corner of the screen.
 - Korean typed on Neovim's `:` line: a new syllable stands behind the one before it. Example: 한글. Until the
   next key, its ㄱ was drawn over the 한.
+- On macOS, the first key after an input method's committed text is no longer lost when it repeats the
+  text's second character. Example: on the `:` line, Pinyin, `ls` and Enter, the keyboard switched to
+  English, `s`: the line stayed `:ls`. In Normal mode the same key was lost as a command.
 - On Windows, switching to another application while composing no longer sends the composition to
   Neovim. The Microsoft IME commits it as the window loses the focus: on the command line `:abc`
   became `:abcか`, and in Normal mode it ran as keys. Now it is dropped, as on macOS and, unless the
