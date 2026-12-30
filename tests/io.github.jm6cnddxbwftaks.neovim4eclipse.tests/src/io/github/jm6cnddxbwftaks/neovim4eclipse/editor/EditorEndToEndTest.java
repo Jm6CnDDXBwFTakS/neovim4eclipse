@@ -1476,11 +1476,17 @@ class EditorEndToEndTest extends EndToEndTestBase {
      * After Eclipse's undo brings back a deleted line, Neovim's cursor is where Eclipse's caret is,
      * on that line. Otherwise inserting the line above Neovim's cursor would push the cursor one
      * line down, and {@code j dd} would delete the wrong line.
+     *
+     * <p>Neovim is done with the {@code dd} before the undo: the text arrives before its report of the
+     * cursor, and the caret follows a report that comes after the undo to "beta", the line it is about. The
+     * undo's own selection then puts the caret back, but Eclipse makes one only while the editor has the
+     * keyboard focus, which a desktop can take away for a moment.
      */
     @Test
     void afterEclipsesUndoNeovimsCursorIsOnTheRestoredLine() {
         type(widget, "ggdd");
         expectText("beta\ngamma\n");
+        settle(); // see above: the text alone does not say that Neovim's cursor has been reported
         ITextOperationTarget target = editor.getAdapter(ITextOperationTarget.class);
         target.doOperation(ITextOperationTarget.UNDO);
         expectText("alpha\nbeta\ngamma\n");
