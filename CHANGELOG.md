@@ -274,6 +274,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   file (`:w! other.txt`). A copy in plain ASCII no longer gets an encoding setting, which it does not need.
 - On Windows and macOS, a block copied with `Ctrl-V` and `y` pastes as a block with `"*p` too. It came back as
   whole lines; `p` and `"+p` were right.
+- After *Select All* and *Delete*, `u` brings back the line break at the file's end too. Text typed in place of the old
+  one, in an insert begun after the deletion, gets one, as after `ggdG`. The file was saved without it.
 - `:file name` no longer makes Eclipse stutter for as long as a build runs: the rename waits in the background,
   and Eclipse shows that, with *Cancel*. A change made meanwhile, by a mapping say, stops the rename, as unsaved
   changes do.

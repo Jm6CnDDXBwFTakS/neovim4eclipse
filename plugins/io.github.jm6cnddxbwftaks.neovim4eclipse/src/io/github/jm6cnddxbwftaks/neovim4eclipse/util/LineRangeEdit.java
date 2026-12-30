@@ -78,13 +78,16 @@ public final class LineRangeEdit {
      * @param delim    line delimiter to insert
      * @param finalNewline whether the document's last line break is a final newline after Neovim's
      *                 last line (see the class comment); ignored when the document does not end
-     *                 with a line break
+     *                 with a line break, unless it is empty: then what comes into it ends with one
      * @param ownBreaks whether a line that stays keeps its own line break ({@link #endings}); else every line of {@code newLines} gets {@code delim}. False where
      *                 Neovim's lines hold carriage returns ({@code sync/OwnLineBreaks})
      */
     public static Edit compute(LineSource doc, int first, int last, List<String> newLines, String delim,
             boolean finalNewline, boolean ownBreaks) {
         List<String> lines = newLines == null ? List.of() : newLines;
+        if (finalNewline && doc.length() == 0) {
+            return intoEmpty(first, last, lines, delim);
+        }
         boolean finalLineBreak = finalNewline && endsWithLineBreak(doc);
         // Neovim's line count: Eclipse's phantom empty last line is not a Neovim line.
         int count = finalLineBreak ? doc.lineCount() - 1 : doc.lineCount();
@@ -127,6 +130,22 @@ public final class LineRangeEdit {
         String text = doc.text(start, end - start);
         Edit inSpan = TextDiff.documentEdit(text, replacement.toString());
         return inSpan == null ? null : new Edit(start + inSpan.offset(), inSpan.length(), inSpan.text());
+    }
+
+    /**
+     * Neovim's lines for a document whose whole text was deleted, final newline included: that comes back
+     * with them. Example: {@code u} after Ctrl+A and Delete in {@code "a\nb\n"}. An empty document is one
+     * empty line in Neovim, which the new lines replace, follow or go before.
+     */
+    private static Edit intoEmpty(int first, int last, List<String> lines, String delim) {
+        List<String> all = new ArrayList<>(lines);
+        if (first >= 1) {
+            all.add(0, "");
+        } else if (last == 0) {
+            all.add("");
+        }
+        boolean stillEmpty = all.isEmpty() || all.equals(List.of(""));
+        return stillEmpty ? null : new Edit(0, 0, LineTextUtil.linesToDocumentText(all, delim, true));
     }
 
     /** Up to this many pairs of lines are compared to find the ones that stay ({@link #endings}): a few MB. */

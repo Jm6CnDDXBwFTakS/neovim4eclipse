@@ -1119,12 +1119,13 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             }
             Edit edit;
             int linesBefore = document.getNumberOfLines();
+            int neovimLinesBefore = FinalNewlines.neovimLineCount(document, newline);
             int eclipseSpan; // how many document lines Neovim's new lines take, before the edit
             if (fullBuffer) {
                 // Neovim's text as it is, carriage returns too: right even while lines are split.
                 edit = skipped ? null : fullBufferEdit(document, change.newLines(), newline);
                 splitLines.replacedAll(change.newLines(), delimiter);
-                eclipseSpan = UnattachedDocumentSync.neovimLineCount(document, newline);
+                eclipseSpan = neovimLinesBefore;
                 if (skipped) { // counted with the empty line after a final line break, as the document counts
                     unpushed.skippedText(change.newLines().size() + linesBefore - eclipseSpan, linesBefore);
                 }
@@ -1147,10 +1148,12 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 undoSteps.beforeRemoteChange(); // one undo step per Neovim command (see UndoSteps)
                 document.replace(edit.offset(), edit.length(), edit.text());
             }
-            // The lines the new text takes now, as the document counts them (SplitLines.correct).
+            // The lines the new text takes now, as the document counts them (SplitLines.correct), less the empty
+            // one after a final newline: u in a text Ctrl+A and Delete emptied brings the final newline back
+            // too, and its empty line is no part of Neovim's last line.
             if (!skipped) { // a skipped full sync says nothing about the document
                 splitLines.correct(fullBuffer ? 0 : change.firstLine(), change.newLines().size(),
-                        eclipseSpan + document.getNumberOfLines() - linesBefore);
+                        eclipseSpan + FinalNewlines.neovimLineCount(document, newline) - neovimLinesBefore);
             }
         } catch (Exception e) {
             changedLines.forget(); // the document lacks Neovim's change, wherever it was
@@ -1309,6 +1312,10 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * The edit that makes {@code document} read {@code newLines} (Neovim's whole buffer), or
      * {@code null} when it already does. Also used by {@link UnattachedDocumentSync}. Lines that read
      * the same keep their own line breaks, in a file with both kinds ({@link LineRangeEdit}).
+     *
+     * <p>A final newline the document lacks is put back, in an empty text too: {@code ggdG} removes every line
+     * of {@code "one\ntwo\n"}, and the full sync at the start of an insert makes the text {@code "\n"}, one empty
+     * line, as Vim has it. What Eclipse then types stands before that line break, and the file keeps it.
      *
      * @param finalNewline whether the text ends with a final newline after the last line, as
      *                     remembered for the document ({@link FinalNewlines})

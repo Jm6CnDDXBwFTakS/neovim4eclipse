@@ -4,6 +4,9 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.sync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.util.List;
 
 import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.IDocument;
@@ -31,6 +34,23 @@ class FinalNewlinesTest {
         FinalNewlines.linesToPush(document); // decides: no final newline
         document.set("a\n");
         assertEquals(2, FinalNewlines.neovimLineCount(document));
+    }
+
+    /** Ctrl+A, Delete, then {@code u}: the empty text in between does not end the final newline. */
+    @Test
+    void anEmptiedTextKeepsItsFinalNewlineForWhatComesBack() {
+        IDocument document = new Document("one\ntwo\n");
+        FinalNewlines.linesToPush(document);
+        document.set("");
+        assertEquals(List.of(""), FinalNewlines.linesToPush(document));
+        assertEquals("\n", BufferSynchronizer.fullBufferEdit(document, List.of(""), FinalNewlines.of(document)).text(),
+                "Neovim's one empty line has it too");
+        assertEquals("one\ntwo\n",
+                BufferSynchronizer.fullBufferEdit(document, List.of("one", "two"), FinalNewlines.of(document)).text());
+
+        document.set("one\ntwo"); // Eclipse deleted the last line break alone
+        FinalNewlines.linesToPush(document);
+        assertFalse(FinalNewlines.of(document));
     }
 
     @Test

@@ -202,7 +202,7 @@ class LineRangeEditTest {
 
     @Test
     void emptyDocumentReceivesFirstLine() {
-        assertEquals("hello", apply("", 0, 1, List.of("hello"), "\n"));
+        assertEquals("hello", apply("", false, 0, 1, List.of("hello"), "\n")); // a file opened empty has none
     }
 
     // ---- randomized: result must EXACTLY equal the model edit on the line list ----
@@ -256,6 +256,17 @@ class LineRangeEditTest {
         String doc = "a\n  int count = 1;\nb\n";
         Edit edit = LineRangeEdit.compute(new StringLineSource(doc), 1, 2, List.of("  int  = 1;"), "\n", true, true);
         assertEquals(new Edit(8, 5, ""), edit);
+    }
+
+    /** After Ctrl+A and Delete: what Neovim puts into the empty text ends with the final newline it had. */
+    @Test
+    void linesForAnEmptiedDocumentBringItsFinalNewlineBack() {
+        assertEquals("a\nb\n", apply("", true, 0, 1, List.of("a", "b"), "\n"));
+        assertEquals("a\r\n", apply("", true, 0, -1, List.of("a"), "\r\n"), "one line too");
+        assertEquals("a\n\n", apply("", true, 0, 0, List.of("a"), "\n"), "O: the empty line stays below");
+        assertEquals("\na\n", apply("", true, 1, 1, List.of("a"), "\n"), "o: it stays above");
+        assertEquals("", apply("", true, 0, 1, List.of(""), "\n"), "still empty");
+        assertEquals("a", apply("", false, 0, 1, List.of("a"), "\n"), "it had none");
     }
 
     /** Deleting a line still removes the line and its line break, and nothing else. */

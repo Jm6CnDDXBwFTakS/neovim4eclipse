@@ -440,7 +440,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             first += shift.getAsInt();
             last += shift.getAsInt();
         }
-        if (last > neovimLineCount(document, FinalNewlines.of(document))) {
+        if (last > FinalNewlines.neovimLineCount(document)) {
             // LineRangeEdit would clamp the range to the end of the document and apply it there.
             LOG.warning("Neovim's change of " + describe() + " does not fit the document (did Eclipse change it "
                     + "at the same time?); Neovim gets Eclipse's text instead: " + change);
@@ -453,11 +453,12 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             String delimiter = BufferSynchronizer.lineDelimiter(document);
             Edit edit;
             int linesBefore = document.getNumberOfLines();
+            int neovimLinesBefore = FinalNewlines.neovimLineCount(document, finalNewline);
             int eclipseSpan; // how many document lines Neovim's new lines take, before the edit
             if (last < 0) {
                 edit = BufferSynchronizer.fullBufferEdit(document, change.newLines(), finalNewline);
                 splitLines.replacedAll(change.newLines(), delimiter);
-                eclipseSpan = neovimLineCount(document, finalNewline);
+                eclipseSpan = neovimLinesBefore;
             } else {
                 edit = BufferSynchronizer.rangeEdit(document,
                         new BufferChange(first, last, change.newLines()), finalNewline);
@@ -475,7 +476,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             // document's "\n" is two lines there); the next change before the push would then land
             // a line off.
             splitLines.correct(last < 0 ? 0 : change.firstLine(), change.newLines().size(),
-                    eclipseSpan + document.getNumberOfLines() - linesBefore);
+                    eclipseSpan + FinalNewlines.neovimLineCount(document, finalNewline) - neovimLinesBefore);
             if (!splitLines.isEmpty()) {
                 // Eclipse split a line of Neovim's at a "\r" (see SplitLines): Neovim gets the split
                 // lines, or its line numbers stay off by one below it.
@@ -534,16 +535,6 @@ public final class UnattachedDocumentSync implements AutoCloseable {
             onItsWay.before.edited(edit.first(), edit.after(), edit.linesBefore(), linesNow);
         }
         lateWrites.forEach(write -> write.after.edited(edit.first(), edit.after(), edit.linesBefore(), linesNow));
-    }
-
-    /**
-     * How many lines Neovim's buffer would have for this text: Neovim has no empty line after a final
-     * line break, JFace counts one. Example: {@code "a\nb\n"} is 3 JFace lines, 2 Neovim lines; but
-     * 3 Neovim lines when {@code finalNewline} is false (the last one empty, see {@code LineTextUtil}).
-     */
-    static int neovimLineCount(IDocument document, boolean finalNewline) {
-        int lines = document.getNumberOfLines();
-        return finalNewline && LineTextUtil.endsWithLineBreak(document.get()) ? lines - 1 : lines;
     }
 
     // ---- Eclipse to Neovim ----

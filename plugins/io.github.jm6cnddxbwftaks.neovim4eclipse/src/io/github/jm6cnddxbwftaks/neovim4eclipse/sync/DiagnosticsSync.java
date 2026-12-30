@@ -183,7 +183,7 @@ public final class DiagnosticsSync implements AutoCloseable {
      * for {@code editor/QuickfixLists}, which places task markers with it. UI thread.
      */
     public static DiagnosticPositions.Lines lines(IDocument document) {
-        int neovimLines = UnattachedDocumentSync.neovimLineCount(document, FinalNewlines.of(document));
+        int neovimLines = FinalNewlines.neovimLineCount(document);
         return new DiagnosticPositions.Lines() {
             @Override
             public int length() {

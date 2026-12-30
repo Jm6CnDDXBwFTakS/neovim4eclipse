@@ -219,7 +219,7 @@ class UnattachedDocumentSyncTest {
         sync.start();
         neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("\rbeta")));
         assertEquals("alpha\n\rbeta\ngamma\n", document.get());
-        assertEquals(4, UnattachedDocumentSync.neovimLineCount(document, true));
+        assertEquals(4, FinalNewlines.neovimLineCount(document, true));
 
         neovim.runQueued();
 
@@ -744,6 +744,24 @@ class UnattachedDocumentSyncTest {
         assertEquals(List.of("import", "alpha", "beta", "gamma", "delta"), neovim.pushed.get(neovim.pushed.size() - 1));
     }
 
+    /** As in an editor ({@code BufferSynchronizerTest}): an emptied text that comes back ends as it did. */
+    @Test
+    void anUndoneDeleteOfTheWholeTextBringsTheFinalNewlineBack() {
+        sync.start();
+        document.set("one\ntwo\n");
+        neovim.runQueued();
+        document.set(""); // Eclipse's Replace All, say
+        neovim.runQueued();
+
+        neovim.neovimChanged(buffer, new BufferChange(0, 1, List.of("alpha", "beta"))); // :bufdo undo
+        assertEquals("alpha\nbeta\n", document.get());
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("BETA", "gamma")));
+        assertEquals("alpha\nBETA\ngamma\n", document.get(), "the next change lands on its line");
+        int pushes = neovim.pushed.size();
+        neovim.runQueued();
+        assertEquals(pushes, neovim.pushed.size(), "Neovim has the text: no line of its own is split");
+    }
+
     /** An editor of the document, now of four lines, that hands over to {@link #sync} as it closes. */
     private BufferSynchronizer attachedEditor(BufferSynchronizerTest.FakeBufferPort port) {
         document.set("alpha\nbeta\ngamma\ndelta\n");
@@ -1206,10 +1224,10 @@ class UnattachedDocumentSyncTest {
 
     @Test
     void neovimCountsNoLineAfterAFinalLineBreak() {
-        assertEquals(1, UnattachedDocumentSync.neovimLineCount(new Document(""), true), "an empty buffer has one line");
-        assertEquals(1, UnattachedDocumentSync.neovimLineCount(new Document("a\n"), true));
-        assertEquals(2, UnattachedDocumentSync.neovimLineCount(new Document("a\r\nb"), false));
-        assertEquals(2, UnattachedDocumentSync.neovimLineCount(new Document("a\n"), false),
+        assertEquals(1, FinalNewlines.neovimLineCount(new Document(""), true), "an empty buffer has one line");
+        assertEquals(1, FinalNewlines.neovimLineCount(new Document("a\n"), true));
+        assertEquals(2, FinalNewlines.neovimLineCount(new Document("a\r\nb"), false));
+        assertEquals(2, FinalNewlines.neovimLineCount(new Document("a\n"), false),
                 "without a final newline the line break starts an empty last line");
     }
 

@@ -36,7 +36,8 @@ import java.util.List;
  * appended a second empty line. Remembered, it stays "no final newline", and a later push sends
  * {@code ["a", ""]} again, so the empty last line stays a line that motions reach ({@code Go},
  * Esc, {@code Go} adds a second one, as in Vim). The one change: text that no longer ends with a
- * line break (the last line break deleted in Eclipse) has no final newline from then on.
+ * line break (the last line break deleted in Eclipse) has no final newline from then on. An empty
+ * text does not count as such: all of it was deleted, and what comes into it ends as the text did.
  *
  * <p>Round trip: {@code linesToDocumentText(splitDocumentLines(t), d, endsWithLineBreak(t))} equals
  * {@code t} whenever {@code t} uses the single delimiter {@code d}.
@@ -52,7 +53,8 @@ public final class LineTextUtil {
      *
      * @param lines        Neovim's lines; with {@code finalNewline} false and text ending in a line
      *                     break, the last one is the empty line that break starts
-     * @param finalNewline whether the text's last line break is a final newline
+     * @param finalNewline whether the text's last line break is a final newline; for an empty text, whether
+     *                     the lines that come into it get one
      */
     public record NeovimLines(List<String> lines, boolean finalNewline) {
     }
@@ -63,7 +65,9 @@ public final class LineTextUtil {
      *
      * <p>Examples: {@code "a\n"} first pushed is {@code ["a"]} with a final newline. Pushed again
      * after {@code "a"} was known to have none, it is {@code ["a", ""]} still without one. Text
-     * without a final line break never has a final newline.
+     * without a final line break never has a final newline, except empty text: it says nothing about one, so
+     * what was decided stays. Example: Ctrl+A, Delete, then {@code u} in a file that ends with a line break;
+     * the lines come back into the empty text, and the file still ends with one.
      *
      * @param text  the document's text
      * @param known the final newline decided at earlier pushes, or {@code null} at the first
@@ -71,7 +75,7 @@ public final class LineTextUtil {
     public static NeovimLines toNeovim(String text, Boolean known) {
         List<String> lines = splitDocumentLines(text);
         boolean endsWithBreak = endsWithLineBreak(text);
-        boolean finalNewline = endsWithBreak && (known == null || known);
+        boolean finalNewline = text.isEmpty() ? Boolean.TRUE.equals(known) : endsWithBreak && (known == null || known);
         if (endsWithBreak && !finalNewline) {
             lines.add(""); // the last line break starts an empty last line
         }

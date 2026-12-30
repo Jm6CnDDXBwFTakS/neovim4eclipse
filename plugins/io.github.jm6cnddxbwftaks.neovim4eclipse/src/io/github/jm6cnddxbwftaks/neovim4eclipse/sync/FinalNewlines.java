@@ -56,6 +56,16 @@ public final class FinalNewlines {
      * empty second line is a line in Neovim too, so the count is 2.
      */
     public static int neovimLineCount(IDocument document) {
+        Boolean known = KNOWN.get(document);
+        return neovimLineCount(document, known == null || known);
+    }
+
+    /**
+     * The same, for a caller that has read {@link #of} already.
+     *
+     * @param finalNewline whether a line break the text ends with is its final newline
+     */
+    static int neovimLineCount(IDocument document, boolean finalNewline) {
         int lines = document.getNumberOfLines();
         int length = document.getLength();
         if (length == 0) {
@@ -64,9 +74,7 @@ public final class FinalNewlines {
         try {
             char last = document.getChar(length - 1);
             boolean endsWithBreak = last == '\n' || last == '\r';
-            Boolean known = KNOWN.get(document);
-            boolean finalNewline = endsWithBreak && (known == null || known);
-            return finalNewline ? Math.max(1, lines - 1) : lines;
+            return endsWithBreak && finalNewline ? Math.max(1, lines - 1) : lines;
         } catch (BadLocationException e) {
             return lines; // the length was just read; cannot happen on the UI thread
         }

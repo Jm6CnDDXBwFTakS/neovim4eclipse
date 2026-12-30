@@ -1511,6 +1511,54 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * Ctrl+A, Delete and {@code u}: the file's last line break is back too, and the saved file is as
+     * it was. {@code Gdd} deletes the last line on both sides, so no line was added on either.
+     */
+    @Test
+    void anUndoneDeleteOfTheWholeTextKeepsTheFilesLastLineBreak() throws Exception {
+        type(widget, "gg"); // Neovim has the text
+        settle();
+        ITextOperationTarget target = editor.getAdapter(ITextOperationTarget.class);
+        target.doOperation(ITextOperationTarget.SELECT_ALL);
+        target.doOperation(ITextOperationTarget.DELETE);
+        expectText("");
+        settle(); // let the push reach Neovim
+        type(widget, "u");
+        expectText("alpha\nbeta\ngamma\n");
+        type(widget, "Gdd");
+        expectText("alpha\nbeta\n");
+    }
+
+    /**
+     * New text typed in place of all of it ends with a line break, as the file did, whoever deleted the old one.
+     * {@code dd} on the empty line an Enter typed last leaves deletes that line, not the text above.
+     */
+    @Test
+    void textTypedInPlaceOfAllKeepsTheFilesLastLineBreak() {
+        type(widget, "ggdG");
+        expectText("");
+        type(widget, "i");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "new");
+        escape(widget);
+        expectText("new\n");
+        settle();
+
+        ITextOperationTarget target = editor.getAdapter(ITextOperationTarget.class);
+        target.doOperation(ITextOperationTarget.SELECT_ALL);
+        target.doOperation(ITextOperationTarget.DELETE);
+        expectText("");
+        settle();
+        type(widget, "i");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "newer\r");
+        escape(widget);
+        expectText("newer\n\n");
+        type(widget, "dd");
+        expectText("newer\n");
+    }
+
+    /**
      * Eclipse adds or removes lines above the caret (Organize Imports, a formatter): the caret stays on its
      * line, and Neovim's cursor with it. The caret's move during the edit used to be sent to Neovim
      * before the lines were, and the caret then went as many lines too far.

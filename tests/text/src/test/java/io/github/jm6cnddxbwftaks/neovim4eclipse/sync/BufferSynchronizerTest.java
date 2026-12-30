@@ -1077,6 +1077,76 @@ class BufferSynchronizerTest {
     }
 
     /**
+     * Ctrl+A, Delete, then {@code u}, as line events and as the whole text: the text comes back with its final
+     * newline. The empty line Eclipse shows after that is no part of Neovim's last line; taken for one,
+     * Neovim would be told to split "two" and get a line that is not in the document. Later changes land
+     * on their lines.
+     */
+    @Test
+    void anUndoneDeleteOfTheWholeTextBringsTheFinalNewlineBackAndSplitsNothing() {
+        for (BufferChange undo : List.of(new BufferChange(0, 1, List.of("one", "two")),
+                new BufferChange(0, -1, List.of("one", "two")))) {
+            FakeBufferPort port = new FakeBufferPort();
+            IDocument doc = new Document("one\ntwo\n");
+            try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+                s.pushLocalChanges(() -> true, null);
+                s.pushDocumentToNeovim();
+                doc.set(""); // Ctrl+A, Delete
+                port.runQueued();
+                assertEquals(List.of(""), port.pushed.get(port.pushed.size() - 1));
+
+                port.neovimChanged(undo);
+                assertEquals("one\ntwo\n", doc.get(), undo.toString());
+                port.runQueued();
+                assertEquals(List.of(), port.splits, undo.toString());
+                port.neovimChanged(new BufferChange(0, -1, List.of("one", "two")));
+                assertEquals("one\ntwo\n", doc.get(), "a full sync changes nothing");
+                port.neovimChanged(new BufferChange(2, 2, List.of("three"))); // Go
+                assertEquals("one\ntwo\nthree\n", doc.get());
+            }
+        }
+    }
+
+    /**
+     * The whole text is deleted, in Neovim ({@code ggdG}) or in Eclipse (Ctrl+A, Delete), and typed anew in an insert,
+     * which begins with a full sync: the file keeps its final newline. An Enter typed last leaves an empty line
+     * in Neovim too, so the caret on it has a place there.
+     */
+    @Test
+    void textTypedInPlaceOfAllKeepsTheFinalNewline() {
+        for (boolean inNeovim : new boolean[] { true, false }) {
+            for (Map.Entry<String, List<String>> typed : Map.of("abc", List.of("abc"), "abc\ndef", List.of("abc", "def"),
+                    "abc\n", List.of("abc", "")).entrySet()) {
+                FakeBufferPort port = new FakeBufferPort();
+                IDocument doc = new Document("one\ntwo\n");
+                try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+                    boolean[] typing = { false };
+                    s.pushLocalChanges(() -> !typing[0], null);
+                    s.pushDocumentToNeovim();
+                    if (inNeovim) {
+                        port.neovimChanged(new BufferChange(0, 2, List.of()));
+                    } else {
+                        doc.set("");
+                        port.runQueued();
+                    }
+                    assertEquals("", doc.get());
+                    typing[0] = true;
+                    port.neovimChanged(new BufferChange(0, -1, List.of(""))); // i
+                    doc.replace(0, 0, typed.getKey());
+                    s.pushDocumentToNeovim(); // Esc
+
+                    String what = typed + (inNeovim ? " after ggdG" : " after Delete");
+                    assertEquals(typed.getKey() + "\n", doc.get(), what);
+                    assertEquals(typed.getValue(), port.pushed.get(port.pushed.size() - 1), what);
+                    assertEquals(List.of(), port.splits, what);
+                } catch (BadLocationException e) {
+                    fail(e);
+                }
+            }
+        }
+    }
+
+    /**
      * The split names the synchronizer's own buffer, not "the attached one": it runs on the input
      * thread after the keys before it, and by then the user may have switched to another editor,
      * whose buffer would be tried instead (and this one never split).

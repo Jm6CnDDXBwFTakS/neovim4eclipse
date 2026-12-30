@@ -158,6 +158,8 @@ class LineTextUtilTest {
         NeovimLinesCheck.check("a\n", true, List.of("a"), true, "a final newline stays one");
         NeovimLinesCheck.check("a", true, List.of("a"), false, "the last line break deleted in Eclipse");
         NeovimLinesCheck.check("", null, List.of(""), false, "an empty document");
+        NeovimLinesCheck.check("", true, List.of(""), true, "all of it deleted: what comes back ends as it did");
+        NeovimLinesCheck.check("", false, List.of(""), false, "and without one, if it had none");
     }
 
     private static final class NeovimLinesCheck {
