@@ -17,6 +17,7 @@ import org.eclipse.swt.events.TraverseEvent;
 import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.layout.GridData;
 import org.eclipse.swt.layout.GridLayout;
 import org.eclipse.swt.widgets.Composite;
@@ -213,6 +214,7 @@ final class WindowPane {
         // the command line's row, where ui2 draws its line and messages (placeRows).
         statusRow = new GridCanvas(canvas, look, SWT.NO_FOCUS);
         statusRow.setVisible(false);
+        Runnable composingFollows = GridInputMethod.install(canvas, canvas, this::cursorCell, this::type); // before the key listener
         canvas.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
@@ -264,6 +266,7 @@ final class WindowPane {
         // Under Neovim's floats, highest first: the q: panel, then the status line's row.
         commandWindowPanel.lieUnder(floats);
         floats.keepUnder(() -> statusRow, false);
+        floats.afterShow(composingFollows); // the cursor moved on along the page's : line
         session.addPageGridListener(gridListener);
         session.addPageStatusListener(statusListener);
         session.addPageClosedListener(closedListener);
@@ -475,7 +478,7 @@ final class WindowPane {
     }
 
     private void onKey(KeyEvent e) {
-        e.doit = false;
+        GridInputMethod.handled(e);
         if (e.keyCode == SWT.TAB || window == EditorWindow.UNKNOWN) {
             return; // Tab is sent by onTraverse
         }
@@ -484,6 +487,12 @@ final class WindowPane {
         }
         String key = KeyMapping.toNeovimKey(e.keyCode, e.stateMask, e.character);
         if (key != null) {
+            type(key);
+        }
+    }
+
+    private void type(String key) {
+        if (window != EditorWindow.UNKNOWN) {
             takeFocus(); // a key typed before the FocusIn came (a test's, a fast typist's)
             session.inputAsync(key);
         }
@@ -507,6 +516,12 @@ final class WindowPane {
             takeFocus();
             session.inputAsync(key);
         }
+    }
+
+    /** Where Neovim's cursor is: in a float over the page (its {@code :} line), else in the page; {@code null} for neither. */
+    private Rectangle cursorCell() {
+        Rectangle inFloat = floats.cursorCell();
+        return inFloat != null ? inFloat : canvas.cursorCell();
     }
 
     /** The cursor's cell, its middle, in display pixels: {@code Ctrl-W h j k l} keep its row or column. */

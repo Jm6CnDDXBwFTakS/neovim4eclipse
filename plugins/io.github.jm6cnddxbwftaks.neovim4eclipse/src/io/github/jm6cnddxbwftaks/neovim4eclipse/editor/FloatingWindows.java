@@ -137,6 +137,8 @@ final class FloatingWindows {
      */
     private final List<Under> under = new ArrayList<>();
 
+    private final List<Runnable> afterShow = new ArrayList<>();
+
     /** The command-line window's canvas, or a {@code null} while it is closed ({@link #commandWindow(Supplier)}). */
     private Supplier<GridCanvas> commandWindow = () -> null;
 
@@ -271,6 +273,12 @@ final class FloatingWindows {
         }
         place();
         stack();
+        afterShow.forEach(Runnable::run);
+    }
+
+    /** Runs {@code then} after each {@link #show}, the windows in place: Neovim's cursor may have moved in one. */
+    void afterShow(Runnable then) {
+        afterShow.add(then);
     }
 
     /**
@@ -435,13 +443,11 @@ final class FloatingWindows {
     Rectangle cursorCell() {
         for (FloatWindow window : shown) {
             GridCanvas canvas = canvases.get(window.grid().window());
-            if (canvas == null || canvas.isDisposed() || window.grid().cursorRow() < 0) {
-                continue;
+            Rectangle cell = canvas == null || canvas.isDisposed() ? null : canvas.cursorCell();
+            if (cell != null) {
+                Point at = canvas.getLocation();
+                return new Rectangle(at.x + cell.x, at.y + cell.y, cell.width, cell.height);
             }
-            Rectangle at = canvas.getBounds();
-            int col = window.grid().cursorCol();
-            return new Rectangle(at.x + canvas.cellX(col), at.y + window.grid().cursorRow() * canvas.cellHeight(),
-                    canvas.metrics().cellWidth(col), canvas.cellHeight());
         }
         return null;
     }

@@ -110,6 +110,19 @@ class LineCompositionTest {
         assertFalse(line.dropKey('可'), "the echo is past: this one is typed");
     }
 
+    /** Told that no key press will come, it drops none, the same character included; what is composed since goes on. */
+    @Test
+    void aForgottenEchoTakesNoKey() {
+        line.changed("ls", 2);
+        assertTrue(line.dropKey('l'));
+        line.changed("か", 0);
+        line.changed("ls", 2);
+        line.changed("か", 0);
+        line.forgetEcho();
+        assertFalse(line.dropKey('l'));
+        assertEquals("か", line.composing());
+    }
+
     /** Part of the text committed, the rest still composing (a phrase converted in pieces). */
     @Test
     void aPartialCommitSendsItsPartAndKeepsTheRestComposing() {

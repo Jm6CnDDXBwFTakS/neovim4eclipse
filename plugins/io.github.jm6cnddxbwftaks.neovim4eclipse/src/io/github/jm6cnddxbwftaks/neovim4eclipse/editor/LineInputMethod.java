@@ -11,7 +11,6 @@ import java.util.logging.Logger;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
-import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Canvas;
@@ -154,8 +153,8 @@ final class LineInputMethod {
     private final Listener keyFilter = this::onKey;
     private final Listener endFilter = this::onEnd;
     private final Listener paintListener = this::onPaint;
-    /** The composing text, drawn over the line; {@code null} until the first composition. */
-    private Canvas box;
+    /** The composing text, drawn over the line. */
+    private final ComposingBox box;
     /** The display the filters are on, or {@code null} while they are off: the widget may be gone when they come off. */
     private Display filtered;
     /**
@@ -187,6 +186,7 @@ final class LineInputMethod {
     LineInputMethod(StyledText widget, Supplier<Rectangle> cursorCell, Consumer<String> commit, Consumer<Boolean> composingCaret,
             BooleanSupplier neovimsNow, Supplier<LineComposition.Place> placeNow) {
         this.widget = widget;
+        this.box = new ComposingBox(widget);
         this.cursorCell = cursorCell;
         this.commit = commit;
         this.composingCaret = composingCaret;
@@ -428,9 +428,7 @@ final class LineInputMethod {
             watched.removeFilter(SWT.ImeComposition, watchFilter);
         }
         watched = null;
-        if (box != null && !box.isDisposed()) {
-            box.dispose();
-        }
+        box.dispose();
     }
 
     private boolean ours(Event e) {
@@ -517,7 +515,7 @@ final class LineInputMethod {
 
     /** The composing text's box, for tests; {@code null} before the first composition. */
     Canvas boxForTests() {
-        return box;
+        return box.control();
     }
 
     private void onKey(Event e) {
@@ -644,57 +642,14 @@ final class LineInputMethod {
         caretPlaced = null;
     }
 
-    /** Draws the composing text in a box over the line's cursor, or hides the box when there is none. */
+    /** Draws the composing text over the line's cursor, or nothing when there is none. */
     private void showComposing() {
-        String text = composition.composing();
-        Rectangle cell = cursorCell.get();
-        if (text.isEmpty() || cell == null) {
-            if (box != null && !box.isDisposed()) {
-                box.setVisible(false);
-            }
-            return;
-        }
-        if (box == null || box.isDisposed()) {
-            box = new Canvas(widget, SWT.NO_FOCUS | SWT.NO_BACKGROUND);
-            box.addListener(SWT.Paint, this::paintBox);
-        }
-        GC gc = new GC(widget);
-        Point size;
-        try {
-            gc.setFont(widget.getFont());
-            size = gc.textExtent(text);
-        } finally {
-            gc.dispose();
-        }
-        box.setBounds(cell.x, cell.y, size.x + 2, Math.max(size.y, cell.height));
-        box.moveAbove(null);
-        box.setVisible(true);
-        box.redraw();
+        box.show(composition.composing(), cursorCell.get());
     }
 
-    /**
-     * Puts the composing text back over Neovim's windows, after they were stacked
-     * ({@code FloatingWindows}). Why: under Wayland, SWT raises a control asked to lie above one
-     * sibling over all of them, so a window drawn while the user composes would cover the text.
-     * Elsewhere it is on top already.
-     */
+    /** Neovim's windows were stacked: the composing text goes back over them ({@link ComposingBox#raise}). */
     void raise() {
-        if (box != null && !box.isDisposed() && box.getVisible()) {
-            box.moveAbove(null);
-        }
-    }
-
-    /** The composing text, in the editor's colors and font, underlined as input methods mark it. */
-    private void paintBox(Event e) {
-        Rectangle area = box.getClientArea();
-        e.gc.setBackground(widget.getBackground());
-        e.gc.fillRectangle(area);
-        e.gc.setForeground(widget.getForeground());
-        e.gc.setFont(widget.getFont());
-        String text = composition.composing();
-        e.gc.drawString(text, 1, 0, true);
-        int baseline = area.height - 1;
-        e.gc.drawLine(1, baseline, area.width - 1, baseline);
+        box.raise();
     }
 
     /**
@@ -720,7 +675,8 @@ final class LineInputMethod {
     }
 
     /**
-     * macOS: ends the input method's composition on {@code widget} through Cocoa's
+     * macOS: ends the input method's composition on {@code widget} (the editor's text, or a
+     * {@link GridInputMethod}'s canvas) through Cocoa's
      * {@code [[view inputContext] discardMarkedText]}, then SWT's own with an empty composing text,
      * {@code [view setMarkedText:@"" selectedRange:{0, 0}]} (the class comment says why), by
      * reflection on SWT's internal classes. SWT's {@code IME} ends its composition on an empty
@@ -735,7 +691,7 @@ final class LineInputMethod {
      * as it was told to drop it, SWT would take one more empty text for a new composition: it asks where
      * that stands, the widget may answer with the user's selection, and the selected text would go.
      */
-    static void discardMarkedText(StyledText widget) {
+    static void discardMarkedText(Canvas widget) {
         try {
             Object view = Control.class.getField("view").get(widget);
             long id = view.getClass().getField("id").getLong(view);

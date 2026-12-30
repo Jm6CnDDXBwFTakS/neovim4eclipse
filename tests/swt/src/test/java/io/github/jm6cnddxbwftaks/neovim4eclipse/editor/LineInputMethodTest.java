@@ -1258,7 +1258,13 @@ class LineInputMethodTest {
      * SWT's internal classes: by reflection, since this module compiles on every system.
      */
     private long cocoa(String selector, String string, int selected) throws ReflectiveOperationException {
-        Object view = org.eclipse.swt.widgets.Control.class.getField("view").get(widget);
+        return cocoa(widget, selector, string, selected);
+    }
+
+    /** The same on any control's view. */
+    static long cocoa(org.eclipse.swt.widgets.Control control, String selector, String string, int selected)
+            throws ReflectiveOperationException {
+        Object view = org.eclipse.swt.widgets.Control.class.getField("view").get(control);
         long id = view.getClass().getField("id").getLong(view);
         Class<?> os = Class.forName("org.eclipse.swt.internal.cocoa.OS");
         long sel = (long) os.getMethod("sel_registerName", String.class).invoke(null, selector);

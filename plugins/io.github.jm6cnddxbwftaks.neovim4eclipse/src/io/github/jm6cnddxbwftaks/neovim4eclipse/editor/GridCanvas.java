@@ -13,6 +13,7 @@ import org.eclipse.swt.graphics.Font;
 import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
+import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Composite;
 
@@ -213,6 +214,15 @@ final class GridCanvas extends Canvas {
         return new int[] { row, col };
     }
 
+    /** The cell Neovim's cursor is on, in the canvas's coordinates; {@code null} when it is not on this grid. */
+    Rectangle cursorCell() {
+        if (grid == null || grid.cursorRow() < 0) {
+            return null;
+        }
+        int col = grid.cursorCol();
+        return new Rectangle(cellX(col), grid.cursorRow() * cellHeight(), metrics().cellWidth(col), cellHeight());
+    }
+
     /** One cell's height: the editor's line height. */
     int cellHeight() {
         return Math.max(1, look.lineHeight());
@@ -347,7 +357,7 @@ final class GridCanvas extends Canvas {
     }
 
     /** SWT 4.17+: a {@link Color} from RGB values holds no system resource and needs no dispose. */
-    private static Color color(int rgb) {
+    static Color color(int rgb) {
         return new Color((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
     }
 

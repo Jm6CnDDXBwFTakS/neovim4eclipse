@@ -5,6 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
+import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.IME;
@@ -54,8 +55,8 @@ final class CompositionLeftover {
         widget.setData(KEY, this);
     }
 
-    /** Whether SWT holds a place in {@code widget}'s text for a composition, whoever composes it. */
-    static boolean placeHeld(StyledText widget) {
+    /** Whether SWT holds a place in {@code widget} (in an editor, in its text) for a composition, whoever composes it. */
+    static boolean placeHeld(Canvas widget) {
         IME ime = widget.getIME();
         return ime != null && ime.getCompositionOffset() != -1;
     }

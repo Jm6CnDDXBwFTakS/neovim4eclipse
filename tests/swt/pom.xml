@@ -208,6 +208,8 @@
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/BlockOverlay.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/OverlayFrame.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/GridCanvas.java</include>
+            <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/ComposingBox.java</include>
+            <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/GridInputMethod.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/TextColumns.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/NeovimWindowPanel.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/GridMouse.java</include>

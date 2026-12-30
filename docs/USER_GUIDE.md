@@ -596,8 +596,10 @@ keep them). The left button and the wheel are Neovim's inside it, in the modes `
 cursor on a history line, a double click selects a word, dragging selects, and the wheel scrolls
 (your `'mouse'`, `'mousescroll'` and mouse mappings apply; with `'mouse'` empty, a click there
 does nothing). The right and middle buttons do nothing there. Text an input method commits (Japanese, say) is typed
-into it, but the plug-in does not show the text you are still composing there, as it does on the
-`:` line.
+into it. On macOS the text you are still composing is shown at the cursor and the list of candidates
+opens there, as on the `:` line, and a click, or leaving the window, drops what you are composing. On
+Linux and Windows the plug-in does not show that text there. The same goes for the page editors
+(`:help`, `:messages`).
 
 Ex mode (`1q:` or `:exmode`) is Neovim's command-line window too, and opens the same way: Enter
 runs the line in the editor and leaves the window open for the next one, until `:vi` (or a click

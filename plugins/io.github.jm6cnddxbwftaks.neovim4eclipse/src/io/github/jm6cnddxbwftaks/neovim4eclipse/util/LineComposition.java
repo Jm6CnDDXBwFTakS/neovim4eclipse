@@ -212,6 +212,11 @@ public final class LineComposition {
         return !unechoed.isEmpty();
     }
 
+    /** No key press repeats the last commit any more: the next one is the user's own, whatever it is. */
+    public void forgetEcho() {
+        unechoed = "";
+    }
+
     /**
      * The composition is over without a commit (the line closed, a click, the focus left): nothing
      * is sent. The echo of a commit already sent is not part of it: its key presses still come, and

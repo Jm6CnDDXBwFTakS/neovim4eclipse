@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.events.ControlListener;
@@ -90,6 +91,11 @@ final class NeovimWindowPanel {
     /** Told when the panel lies elsewhere, so that the floats that hang on it follow ({@link #lieUnder}). */
     private Runnable moved = () -> {
     };
+    /** The cell of Neovim's cursor in a float over the same host, or {@code null} ({@link #lieUnder}). */
+    private Supplier<Rectangle> cursorInFloat = () -> null;
+    /** Puts what an input method composes in the panel at Neovim's cursor again ({@link GridInputMethod#install}). */
+    private Runnable composingFollows = () -> {
+    };
     private final Listener abandonOnFocusElsewhere = this::onFocusAnywhere;
     private final ControlListener repositionOnResize = ControlListener.controlResizedAdapter(e -> reposition());
     /**
@@ -167,6 +173,21 @@ final class NeovimWindowPanel {
         floats.commandWindow(this::canvas);
         opened = floats::restack;
         moved = floats::placeAgain;
+        cursorInFloat = floats::cursorCell;
+        floats.afterShow(() -> composingFollows.run());
+    }
+
+    /**
+     * Where Neovim's cursor is while the panel has the keyboard, in the host's coordinates: in a float (a
+     * {@code :} line typed here), else in the panel; {@code null} for neither.
+     */
+    private Rectangle cursorCell() {
+        Rectangle inFloat = cursorInFloat.get();
+        if (inFloat != null) {
+            return inFloat;
+        }
+        Rectangle cell = canvas == null || canvas.isDisposed() ? null : canvas.cursorCell();
+        return cell == null ? null : display.map(canvas, host, cell);
     }
 
     /** The panel's frame, a child of the host, or {@code null} while closed: what Neovim's floats lie over. */
@@ -208,6 +229,7 @@ final class NeovimWindowPanel {
         frame = new OverlayFrame<>(host, parent -> new GridCanvas(parent, GridCanvas.lookOf(host), SWT.NONE));
         canvas = frame.content();
         canvas.setInsertCursor(insert);
+        composingFollows = GridInputMethod.install(canvas, host, this::cursorCell, commands::type); // before the key listener
         canvas.addKeyListener(KeyListener.keyPressedAdapter(this::onKey));
         canvas.addTraverseListener(this::onTraverse);
         new GridMouse(canvas, commands::mouse); // the left button and the wheel are Neovim's, in every mode
@@ -224,7 +246,7 @@ final class NeovimWindowPanel {
     }
 
     private void onKey(KeyEvent e) {
-        e.doit = false;
+        GridInputMethod.handled(e);
         if (e.keyCode == SWT.TAB) {
             return; // sent by onTraverse
         }
@@ -330,6 +352,8 @@ final class NeovimWindowPanel {
         OverlayFrame<GridCanvas> old = frame;
         frame = null;
         canvas = null;
+        composingFollows = () -> {
+        };
         old.dispose();
         if (refocusEditor && hadFocus && !host.isDisposed()) {
             host.setFocus();
