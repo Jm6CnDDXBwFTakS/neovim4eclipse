@@ -44,7 +44,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
  *       the workspace while a build runs, so this part runs off the UI thread
  *       ({@link #workspaceFile}).</li>
  *   <li><b>Not a dangling link.</b> A symbolic link to a missing file has no file to show, even
- *       where the workspace lists it as existing (Windows; {@link DanglingLinkInput}).</li>
+ *       where the workspace lists it as existing (Windows; {@link DanglingLinkInput}). Nor has a
+ *       Windows junction to a missing target ({@link DanglingLinks#leadsNowhere}).</li>
  *   <li><b>Only Eclipse's own editors.</b> {@code IDE.getEditorDescriptor} names the editor Eclipse
  *       would open; for a {@code .zip}, or a {@code .py} on a desktop with a program for it, that is the
  *       system's program, which would start outside Eclipse. The Text Editor opens instead, as for
@@ -201,11 +202,13 @@ final class ProjectFileEditors {
      * project's), refreshed when Eclipse does not know it yet, or {@code null}.
      */
     private static IFile existing(Path path) {
-        if (DanglingLinks.isDangling(path)) {
+        if (DanglingLinks.leadsNowhere(path)) {
             // No file to open: decided from the file system, since Windows lists a link to a missing
             // file as an existing workspace file, and an editor on it shows "File not found"
             // instead of its text (DanglingLinkInput). Linux and macOS never list it. Neovim keeps
-            // the buffer, as for any missing file; :e opens it as a new file (NewFiles.open).
+            // the buffer, as for any missing file; :e opens a symbolic link as a new file
+            // (NewFiles.open). A Windows junction to a missing target is refused here too, which is
+            // no symbolic link to Java; :e and :w do not treat it as a link (DanglingLinks.isDangling).
             return null;
         }
         IFile file = NewFiles.workspaceFileAt(path);

@@ -10,15 +10,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
+
 /**
  * {@link DanglingLinks} on real links in a temporary folder. Skipped where this user may not make
- * symbolic links (Windows without Developer Mode or the privilege).
+ * symbolic links (Windows without Developer Mode or the privilege), except the junction's test.
  */
 class DanglingLinksTest {
 
@@ -40,6 +43,43 @@ class DanglingLinksTest {
         link(link, dir.resolve("gone.txt"));
         assertFalse(Files.exists(link), "Files.exists follows the link: it counts as missing");
         assertTrue(DanglingLinks.isDangling(link));
+    }
+
+    @Test
+    void aDanglingLinkLeadsNowhere() {
+        Path link = dir.resolve("notes.local");
+        link(link, dir.resolve("gone.txt"));
+        assertTrue(DanglingLinks.leadsNowhere(link));
+    }
+
+    /**
+     * A Windows junction to a missing folder is no symbolic link to Java, but has nothing at its end either.
+     * Any user may make one ({@code mklink /J}), where a symbolic link needs Developer Mode.
+     */
+    @Test
+    void aJunctionToAMissingTargetLeadsNowhereOnWindows() throws Exception {
+        assumeTrue(FilePaths.Platform.current().windows(), "junctions are Windows's");
+        Path junction = dir.resolve("dangling.txt");
+        Process mklink = new ProcessBuilder("cmd", "/c", "mklink", "/J", junction.toString(), dir.resolve("gone").toString())
+                .redirectErrorStream(true).start();
+        mklink.getInputStream().transferTo(OutputStream.nullOutputStream());
+        assertEquals(0, mklink.waitFor(), "mklink /J");
+        assertFalse(DanglingLinks.isDangling(junction), "no symbolic link to Java");
+        assertTrue(DanglingLinks.leadsNowhere(junction));
+    }
+
+    @Test
+    void aFileAFolderAndAMissingNameDoNotLeadNowhere() throws IOException {
+        assertFalse(DanglingLinks.leadsNowhere(Files.writeString(dir.resolve("here.txt"), "x")));
+        assertFalse(DanglingLinks.leadsNowhere(dir), "a folder");
+        assertFalse(DanglingLinks.leadsNowhere(dir.resolve("new.txt")), "a missing file: nothing is there");
+    }
+
+    @Test
+    void aLinkToAnExistingFileDoesNotLeadNowhere() throws IOException {
+        Path link = dir.resolve("ok.local");
+        link(link, Files.writeString(dir.resolve("here.txt"), "x"));
+        assertFalse(DanglingLinks.leadsNowhere(link));
     }
 
     @Test

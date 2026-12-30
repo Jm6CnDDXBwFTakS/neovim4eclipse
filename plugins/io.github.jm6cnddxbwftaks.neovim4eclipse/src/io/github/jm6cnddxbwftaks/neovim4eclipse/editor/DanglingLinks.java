@@ -5,6 +5,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 
 /**
@@ -39,6 +40,22 @@ final class DanglingLinks {
     static boolean isDangling(Path path) {
         try {
             return Files.isSymbolicLink(path) && !Files.exists(path);
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether something is at {@code path} but no file or folder is at its end: a dangling symbolic link,
+     * and on Windows also a junction (or another reparse point) to a missing target, which Java does not
+     * count as a symbolic link. Example: {@code mklink /J dangling.txt C:\gone} makes one. For "is there a
+     * file to show", not for the write rule ({@link #isDangling}), whose message names the link's target.
+     * On Linux and macOS only a dangling symbolic link is in this state. A path the security manager
+     * refuses to look at counts as not.
+     */
+    static boolean leadsNowhere(Path path) {
+        try {
+            return Files.exists(path, LinkOption.NOFOLLOW_LINKS) && !Files.exists(path);
         } catch (SecurityException e) {
             return false;
         }
