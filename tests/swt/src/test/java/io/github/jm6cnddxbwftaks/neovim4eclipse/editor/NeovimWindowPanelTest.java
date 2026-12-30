@@ -76,8 +76,8 @@ class NeovimWindowPanelTest {
             }
 
             @Override
-            public LineComposition.Place place(int focusedFloat) {
-                return LineComposition.Place.of(false, focusedFloat, inserting);
+            public LineComposition.Place place() {
+                return LineComposition.Place.of(false, -1, inserting);
             }
         }, () -> commandRows, () -> stateChanges++);
     }

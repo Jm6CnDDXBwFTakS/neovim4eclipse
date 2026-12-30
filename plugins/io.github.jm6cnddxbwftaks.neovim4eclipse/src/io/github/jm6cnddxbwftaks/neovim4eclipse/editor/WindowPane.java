@@ -227,7 +227,7 @@ final class WindowPane {
         statusRow.setVisible(false);
         NeovimWindowPanel.Commands commands = new NeovimEditorController.PanelCommands(session);
         composingFollows = GridInputMethod.install(canvas, canvas, this::cursorCell,
-                () -> commands.place(focusedFloat()), this::type); // before the key listener
+                commands::place, this::type); // before the key listener
         canvas.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
@@ -528,10 +528,6 @@ final class WindowPane {
         }
     }
 
-    /** The float over this page that Neovim's cursor is in, or -1. */
-    private int focusedFloat() {
-        return floats.focusedFloat();
-    }
 
     /** Neovim's mode changed, or a line opened or closed: what is composed in the page or its {@code q:} may be over. */
     private void compositionsFollow() {

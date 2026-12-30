@@ -72,7 +72,7 @@ class OverlayOverPageTest {
             @Override public void type(String keys) { }
             @Override public void mouse(String button, String action, String modifier, int row, int col) { }
             @Override public void close() { }
-            @Override public LineComposition.Place place(int focusedFloat) { return LineComposition.Place.TEXT; }
+            @Override public LineComposition.Place place() { return LineComposition.Place.TEXT; }
         }, () -> 1, () -> { });
         try {
             panel.show(NeovimWindowPanelTest.window());
@@ -97,7 +97,7 @@ class OverlayOverPageTest {
             @Override public void type(String keys) { }
             @Override public void mouse(String button, String action, String modifier, int row, int col) { }
             @Override public void close() { }
-            @Override public LineComposition.Place place(int focusedFloat) { return LineComposition.Place.TEXT; }
+            @Override public LineComposition.Place place() { return LineComposition.Place.TEXT; }
         }, () -> 1, () -> { });
         GridCanvas statusRow = new GridCanvas(page, GridCanvas.lookOf(page), SWT.NO_FOCUS);
         try {

@@ -336,7 +336,7 @@ public final class NeovimEditorController implements AutoCloseable {
         floatingWindows.keepUnder(statusLineRow::control, false);
         this.lineInput = new LineInputMethod(styledText, this::compositionCell, this::commitComposition,
                 cursorStyle::composing, () -> !closed && composesInNeovim(session.commandLineOpen()),
-                () -> compositionPlace(session.commandLineOpen()));
+                () -> compositionPlace(session, session.commandLineOpen()));
         // A press NeovimMouse takes for Neovim no other display filter sees: it also ends the
         // keyboard watch a closed page editor started (KeyboardHandBack, whose own filter misses it).
         this.mouse = new NeovimMouse(styledText, offsets::toModel, () -> documentOf(editor),
@@ -1223,7 +1223,7 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /** Tells the input method's handling whose a composition is now, and where Neovim's cursor is. UI thread. */
     private void compositionsFollow(boolean lineOpen) {
-        lineInput.follow(composesInNeovim(lineOpen), compositionPlace(lineOpen));
+        lineInput.follow(composesInNeovim(lineOpen), compositionPlace(session, lineOpen));
         commandWindowPanel.compositionFollows();
     }
 
@@ -1232,7 +1232,7 @@ public final class NeovimEditorController implements AutoCloseable {
      * before the editor has dealt with it: the floats drawn here are older than the mode, and a word begun as a
      * picker closes would be taken for its prompt's.
      */
-    private LineComposition.Place compositionPlace(boolean lineOpen) {
+    private static LineComposition.Place compositionPlace(NeovimSession session, boolean lineOpen) {
         return LineComposition.Place.of(lineOpen, session.pluginFloat(), VimModes.isTyping(session.getMode()));
     }
 
@@ -1796,8 +1796,8 @@ public final class NeovimEditorController implements AutoCloseable {
         }
 
         @Override
-        public LineComposition.Place place(int focusedFloat) {
-            return LineComposition.Place.of(session.commandLineOpen(), focusedFloat, VimModes.isTyping(session.getMode()));
+        public LineComposition.Place place() {
+            return compositionPlace(session, session.commandLineOpen());
         }
     }
 

@@ -80,8 +80,8 @@ final class NeovimWindowPanel {
         /** Closes the command-line window without running its line. */
         void close();
 
-        /** Where Neovim's cursor is now, {@code focusedFloat} being the float it is in, or -1 (for {@link GridInputMethod}). */
-        LineComposition.Place place(int focusedFloat);
+        /** Where Neovim's cursor is now (for {@link GridInputMethod}). */
+        LineComposition.Place place();
     }
 
     private final Canvas host;
@@ -99,8 +99,6 @@ final class NeovimWindowPanel {
     };
     /** The cell of Neovim's cursor in a float over the same host, or {@code null} ({@link #lieUnder}). */
     private Supplier<Rectangle> cursorInFloat = () -> null;
-    /** The float over the same host that Neovim's cursor is in, or -1 ({@link #lieUnder}). */
-    private IntSupplier focusedFloat = () -> -1;
     /** Puts what an input method composes in the panel at Neovim's cursor again, or ends it ({@link GridInputMethod#install}). */
     private Runnable composingFollows = () -> {
     };
@@ -182,7 +180,6 @@ final class NeovimWindowPanel {
         opened = floats::restack;
         moved = floats::placeAgain;
         cursorInFloat = floats::cursorCell;
-        focusedFloat = floats::focusedFloat;
         floats.afterShow(this::compositionFollows);
     }
 
@@ -244,7 +241,7 @@ final class NeovimWindowPanel {
         canvas = frame.content();
         canvas.setInsertCursor(insert);
         composingFollows = GridInputMethod.install(canvas, host, this::cursorCell,
-                () -> commands.place(focusedFloat.getAsInt()), commands::type); // before the key listener
+                commands::place, commands::type); // before the key listener
         canvas.addKeyListener(KeyListener.keyPressedAdapter(this::onKey));
         canvas.addTraverseListener(this::onTraverse);
         new GridMouse(canvas, commands::mouse); // the left button and the wheel are Neovim's, in every mode
