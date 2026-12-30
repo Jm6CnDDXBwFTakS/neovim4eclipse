@@ -692,9 +692,9 @@ final class UiTestSupport {
 
     /**
      * Ends the hold of {@link #holdTheWorkspace} and runs the event loop until its job has ended, at most
-     * {@link EndToEndTestBase#TIMEOUT_MS}, for a test's {@code finally}. It never fails, not even on an error dialog
-     * (unlike {@link #waitUntilOrGiveUp}), so that a test's own failure is the one reported; the job's own wait ends
-     * by its time limit anyway.
+     * {@link EndToEndTestBase#TIMEOUT_MS}, for a test's {@code finally}. A job that does not end is no
+     * failure here, nor is an error dialog (unlike in {@link #waitUntilOrGiveUp}), so that a test's own failure is the
+     * one reported; the job's own wait ends by its time limit anyway.
      */
     static void endTheHold(Job build, CountDownLatch release) {
         release.countDown();

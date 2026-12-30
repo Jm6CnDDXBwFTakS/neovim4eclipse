@@ -731,7 +731,6 @@ abstract class EndToEndTestBase {
     CountDownLatch keepNeovimBusy() {
         CountDownLatch busy = new CountDownLatch(1);
         session.runAsync("a long piece of work", () -> TestWait.hold(busy));
-
         return busy;
     }
 

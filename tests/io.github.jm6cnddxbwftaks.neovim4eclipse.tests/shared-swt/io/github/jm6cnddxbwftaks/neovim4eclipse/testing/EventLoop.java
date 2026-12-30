@@ -10,9 +10,8 @@ import org.eclipse.swt.widgets.Display;
 
 /**
  * Runs the SWT event loop on the UI thread until something the test expects holds, at most {@link TestWait#millis()}
- * unless the caller gives a limit of its own:
- * the one such loop for tests/swt and the UI tests ({@code BoundedWaitsTest} lets {@code Display.sleep} be called only
- * here and in the UI tests' {@code UiTestSupport}).
+ * unless the caller gives a limit of its own. It is the one such loop for tests/swt and the UI tests
+ * ({@code BoundedWaitsTest} lets {@code Display.sleep} be called only here and in the UI tests' {@code UiTestSupport}).
  *
  * <p>Why the event loop: what the test waits for comes as an event on this thread (an {@code asyncExec}, a focus
  * change, a timer), and a thread that only sleeps would never let it run. Why the timer before each sleep:

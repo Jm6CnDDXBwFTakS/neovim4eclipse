@@ -55,8 +55,6 @@ public final class SessionProbe {
             }, "SessionProbe").start();
             EventLoop.until("Neovim's answer to " + code, answer::isDone);
             return TestWait.get(answer);
-        } catch (AssertionError e) {
-            throw e;
         } catch (Exception e) {
             throw new AssertionError("Neovim did not run: " + code, e);
         }
