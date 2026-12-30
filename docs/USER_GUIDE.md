@@ -719,7 +719,8 @@ A new file in a project (`:e new.xml`) is written in the encoding Eclipse reads 
 *Preferences → General → Content Types*), else the project's.
 
 A write under another name, `:w other.txt`, writes a copy, as in Vim: the text goes to `other.txt` (in
-the file's own encoding, `++p` creating missing folders), and the editor stays on its own file with its
+the file's own encoding, which Eclipse is told in the copy's *Properties → Resource → Text file encoding* if it
+would read the copy in another; `++p` creates missing folders), and the editor stays on its own file with its
 unsaved changes, so a later `:w` still saves it. A relative name is relative to the folder
 Neovim's window works in, the editor's project folder (`:lcd`, as Tab completion shows), so from
 `src/Main.java`, `:w copy.txt` writes `copy.txt` at the project's root; `:w %:h/copy.txt` writes it

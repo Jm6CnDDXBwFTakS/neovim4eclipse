@@ -278,6 +278,37 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         expectShown("\"latin-copy.txt\" [New] 1L, 5B written");
     }
 
+    /**
+     * A copy whose file type has an encoding of its own ({@code .properties}: ISO-8859-1) reads back
+     * as written, a new one and one written over; plain ASCII text needs no setting for it.
+     */
+    @Test
+    void aCopyReadsBackAsWrittenWhateverItsTypesEncodingIs() throws Exception {
+        project.setDefaultCharset("UTF-8", null);
+        ITextEditor opened = openExisting(createFile("u.txt", "k=\u00fc\n"));
+        createFile("old.properties", "a=1\n");
+        for (String name : List.of("copy.properties", "old.properties")) {
+            runCommandLine(widgetOf(opened), "w! " + name);
+            IFile copy = project.getFile(name);
+            waitUntil(name, TIMEOUT_MS, () -> copy.exists() && copy.getLocation().toFile().length() == 5);
+            assertEquals("UTF-8", copy.getCharset(), name);
+        }
+        ITextEditor plain = openExisting(createFile("plain.txt", "k=v\n"));
+        runCommandLine(widgetOf(plain), "w plain.properties");
+        waitUntil("the copy", TIMEOUT_MS, () -> project.getFile("plain.properties").exists());
+        assertEquals("ISO-8859-1", project.getFile("plain.properties").getCharset(), "the type's own, not set");
+    }
+
+    /** A text that names an encoding nobody has is written all the same, and Eclipse gets one that reads it. */
+    @Test
+    void aCopyThatNamesAnUnknownEncodingIsWritten() throws Exception {
+        ITextEditor opened = openExisting(createFile("x.txt", "<?xml version=\"1.0\" encoding=\"nonsense\"?>\n<a/>\n"));
+        String encoding = project.getFile("x.txt").getCharset();
+        runCommandLine(widgetOf(opened), "w copy.xml");
+        expectShown("\"copy.xml\" [New] 2L, 47B written");
+        assertEquals(encoding, project.getFile("copy.xml").getCharset());
+    }
+
     /** A character the encoding cannot hold: nothing is written, appended or made, and the editor stays. */
     @Test
     void aCopyThatWouldLoseACharacterIsNotWritten() throws Exception {

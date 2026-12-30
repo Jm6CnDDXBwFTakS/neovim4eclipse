@@ -57,9 +57,11 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WrittenMessage;
  * <p>How a copy is written, and why:
  * <ul>
  *   <li><b>In the editor's encoding</b>, as Vim writes a copy with the buffer's
- *       {@code 'fileencoding'}. A new file in a project whose default differs gets that encoding
- *       set on it ({@code IFile.setCharset}), so Eclipse reads it back as written. Example: a copy of
- *       an ISO-8859-1 file into a UTF-8 project is ISO-8859-1, and Eclipse knows it.</li>
+ *       {@code 'fileencoding'}. A file Eclipse would read back as another text (the project's
+ *       default differs, or its type's: {@code .properties} is ISO-8859-1) gets that encoding
+ *       set on it ({@code IFile.setCharset}). Example: a copy of an ISO-8859-1 file into a UTF-8
+ *       project is ISO-8859-1, and Eclipse knows it. A text that reads the same either way (plain
+ *       ASCII) sets nothing, since the setting is a line in the project's {@code .settings}.</li>
  *   <li><b>Through the workspace</b> for a file inside an open project ({@code IFile.create} or
  *       {@code setContents}), so the Project Explorer shows it at once; directly to disk for any
  *       other file.</li>
@@ -404,17 +406,39 @@ final class OtherFileWrites {
 
     private static void writeWorkspaceFile(IFile file, byte[] bytes, Charset charset, boolean append) throws Exception {
         file.refreshLocal(IResource.DEPTH_ZERO, null); // a file made outside Eclipse is overwritten, not created twice
-        if (file.exists()) {
-            if (append) {
-                file.appendContents(new ByteArrayInputStream(bytes), IResource.FORCE | IResource.KEEP_HISTORY, null);
-            } else {
-                file.setContents(new ByteArrayInputStream(bytes), IResource.FORCE | IResource.KEEP_HISTORY, null);
-            }
+        boolean existed = file.exists();
+        if (existed && append) {
+            // The lines before keep the file's encoding, so it is not changed for the added ones.
+            file.appendContents(new ByteArrayInputStream(bytes), IResource.FORCE | IResource.KEEP_HISTORY, null);
             return;
         }
-        file.create(new ByteArrayInputStream(bytes), IResource.FORCE, null);
-        if (!Charset.forName(file.getParent().getDefaultCharset()).equals(charset)) {
-            file.setCharset(charset.name(), null);
+        if (existed) {
+            file.setContents(new ByteArrayInputStream(bytes), IResource.FORCE | IResource.KEEP_HISTORY, null);
+        } else {
+            file.create(new ByteArrayInputStream(bytes), IResource.FORCE, null);
+        }
+        try {
+            if (!readsAsWritten(file, bytes, charset)) {
+                file.setCharset(charset.name(), null);
+            }
+        } catch (CoreException e) {
+            // The text is written. E212 here ("can't open file") would say it is not. Example: the project's
+            // .settings folder is read-only.
+            LOG.log(Level.WARNING, "Eclipse could not be told that " + file.getFullPath() + " is in " + charset, e);
+        }
+    }
+
+    /**
+     * Whether Eclipse, which picks the encoding by the file's own setting, its type, its text, then its folder,
+     * reads {@code bytes} as the text that was written in {@code charset}. Not if it would pick one that Java
+     * does not have: an XML file's {@code encoding="nonsense"}.
+     */
+    private static boolean readsAsWritten(IFile file, byte[] bytes, Charset charset) throws CoreException {
+        try {
+            Charset read = Charset.forName(file.getCharset());
+            return read.equals(charset) || new String(bytes, read).equals(new String(bytes, charset));
+        } catch (IllegalArgumentException e) { // no such encoding, or no name of one
+            return false;
         }
     }
 

@@ -269,6 +269,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `:split`. One of them stayed open. Eclipse asks about the file's changes once.
 - `gf`, a mark or a quickfix entry into a file the desktop has a program for (often a `.py` or `.sh`) opens it in the
   Text Editor, as `:e` does. Nothing happened, without a message.
+- `:w copy.properties` makes a copy that Eclipse reads as it was written. Eclipse picks the encoding by the type of
+  file, and a copy of a UTF-8 file showed `ü` as two wrong characters. The same for a copy over an existing
+  file (`:w! other.txt`). A copy in plain ASCII no longer gets an encoding setting, which it does not need.
 - `:file name` no longer makes Eclipse stutter for as long as a build runs: the rename waits in the background,
   and Eclipse shows that, with *Cancel*. A change made meanwhile, by a mapping say, stops the rename, as unsaved
   changes do.
