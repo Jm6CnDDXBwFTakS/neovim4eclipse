@@ -602,7 +602,9 @@ functions in `g:clipboard`. Unless the user's config sets `g:clipboard`, `LuaScr
 whose copy sends the `eclipse_clipboard_copy` notification and whose paste is the
 `eclipse_clipboard_paste` *request*: Neovim waits for its answer. `core/ClipboardRegisters` maps `"+`
 to the clipboard and `"*` to the primary selection, joins and splits lines, and remembers what Neovim
-copied so that it pastes back with its type (lines, characters, block). `editor/ClipboardBridge`
+copied so that it pastes back with its type (lines, characters, block). It remembers one copy for each
+clipboard the system has (`ClipboardPort.onThisSystem`): one on Windows and macOS, where a block copied to
+`"+` is a block in `"*p` too, two on Linux. `editor/ClipboardBridge`
 reads and writes SWT's `Clipboard` on the UI thread. Everything in the plug-in that copies or pastes,
 dialogs included, reaches it through `core/SystemClipboard`, where the tests put a clipboard in memory.
 

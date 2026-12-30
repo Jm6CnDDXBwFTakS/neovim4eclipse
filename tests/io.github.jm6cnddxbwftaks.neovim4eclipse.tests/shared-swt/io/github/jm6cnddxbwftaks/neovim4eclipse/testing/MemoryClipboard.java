@@ -22,16 +22,17 @@ public final class MemoryClipboard implements ClipboardPort {
     @Override
     public void copy(Selection selection, String text) {
         if (text != null) {
-            texts.put(kept(selection), text);
+            texts.put(onThisSystem(selection), text);
         }
     }
 
     @Override
     public Optional<String> paste(Selection selection) {
-        return Optional.ofNullable(texts.get(kept(selection)));
+        return Optional.ofNullable(texts.get(onThisSystem(selection)));
     }
 
-    private static Selection kept(Selection selection) {
+    @Override
+    public Selection onThisSystem(Selection selection) {
         return "gtk".equals(SWT.getPlatform()) ? selection : Selection.CLIPBOARD;
     }
 }

@@ -130,7 +130,7 @@ public final class ClipboardBridge implements ClipboardPort {
     }
 
     /** On the UI thread. */
-    private static void write(Display display, Selection selection, String text) {
+    private void write(Display display, Selection selection, String text) {
         withClipboard(display, clipboard -> {
             clipboard.setContents(new Object[] { text }, new TextTransfer[] { TextTransfer.getInstance() },
                     clipboardType(selection));
@@ -139,16 +139,20 @@ public final class ClipboardBridge implements ClipboardPort {
     }
 
     /** On the UI thread: the clipboard's text, or {@code null} if it holds none. */
-    private static String read(Display display, Selection selection) {
+    private String read(Display display, Selection selection) {
         return withClipboard(display,
                 clipboard -> (String) clipboard.getContents(TextTransfer.getInstance(), clipboardType(selection)));
     }
 
-    /** SWT's name for the selection. The primary selection exists only on GTK (Linux). */
-    private static int clipboardType(Selection selection) {
-        return selection == Selection.PRIMARY && "gtk".equals(SWT.getPlatform())
-                ? DND.SELECTION_CLIPBOARD
-                : DND.CLIPBOARD;
+    /** The primary selection exists only on GTK (Linux). */
+    @Override
+    public Selection onThisSystem(Selection selection) {
+        return "gtk".equals(SWT.getPlatform()) ? selection : Selection.CLIPBOARD;
+    }
+
+    /** SWT's name for the selection. */
+    private int clipboardType(Selection selection) {
+        return onThisSystem(selection) == Selection.PRIMARY ? DND.SELECTION_CLIPBOARD : DND.CLIPBOARD;
     }
 
     /** Runs {@code action} with a fresh {@link Clipboard} and disposes it (each holds OS resources). */

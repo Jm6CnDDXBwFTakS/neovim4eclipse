@@ -42,6 +42,11 @@ public final class SystemClipboard implements ClipboardPort {
     }
 
     @Override
+    public Selection onThisSystem(Selection selection) {
+        return port.onThisSystem(selection);
+    }
+
+    @Override
     public void copy(Selection selection, String text) {
         port.copy(selection, text);
     }

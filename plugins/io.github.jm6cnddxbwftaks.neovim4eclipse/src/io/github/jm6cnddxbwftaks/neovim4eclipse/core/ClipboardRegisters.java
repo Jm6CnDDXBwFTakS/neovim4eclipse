@@ -65,7 +65,10 @@ final class ClipboardRegisters {
         }
     }
 
-    /** What Neovim last copied to a selection: the text as written (normalized) and the register. */
+    /**
+     * What Neovim last copied to a clipboard: the text as written (normalized) and the register. Kept by
+     * {@link ClipboardPort#onThisSystem}, since both registers are one clipboard on Windows and macOS.
+     */
     private record Copied(String text, List<String> lines, String regtype) {
     }
 
@@ -94,7 +97,7 @@ final class ClipboardRegisters {
      * @param regtype Neovim's register type, kept for {@link #paste}
      */
     synchronized void copy(String register, List<String> lines, String regtype) {
-        Selection selection = selectionOf(register);
+        Selection selection = port.onThisSystem(selectionOf(register));
         String text = String.join(lineSeparator, lines);
         lastCopied.put(selection, new Copied(normalize(text), List.copyOf(lines), regtype));
         port.copy(selection, text);
@@ -117,7 +120,7 @@ final class ClipboardRegisters {
 
     /** The provider's paste: Neovim reads register {@code register}. */
     synchronized Paste paste(String register) {
-        Selection selection = selectionOf(register);
+        Selection selection = port.onThisSystem(selectionOf(register));
         String text = port.paste(selection).orElse(null);
         if (text == null || text.isEmpty()) {
             return Paste.NOTHING;

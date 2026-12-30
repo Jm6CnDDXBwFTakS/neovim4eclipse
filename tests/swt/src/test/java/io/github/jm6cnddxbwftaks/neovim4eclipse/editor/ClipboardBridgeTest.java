@@ -111,6 +111,14 @@ class ClipboardBridgeTest {
         waitUntil("the copy", () -> bridge.paste(Selection.CLIPBOARD).equals(Optional.of("star")));
     }
 
+    /** What {@code ClipboardRegisters} remembers of a copy goes by this: one memory for one clipboard. */
+    @Test
+    void theTwoRegistersAreTwoClipboardsOnLinuxOnly() {
+        assertEquals("gtk".equals(SWT.getPlatform()) ? Selection.PRIMARY : Selection.CLIPBOARD,
+                bridge.onThisSystem(Selection.PRIMARY));
+        assertEquals(Selection.CLIPBOARD, bridge.onThisSystem(Selection.CLIPBOARD));
+    }
+
     /**
      * The display the test runs on, standing in for the workbench's: the test thread is the UI
      * thread, and its display exists already (so {@code getDefault()} only returns it).

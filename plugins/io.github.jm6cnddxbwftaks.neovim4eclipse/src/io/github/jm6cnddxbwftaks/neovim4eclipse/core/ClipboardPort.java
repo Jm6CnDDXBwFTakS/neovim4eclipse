@@ -44,6 +44,15 @@ public interface ClipboardPort {
     };
 
     /**
+     * The clipboard {@code selection} is on this system: {@link Selection#CLIPBOARD} for both where
+     * there is only one. {@link ClipboardRegisters} remembers what Neovim copied by it, so that on
+     * Windows and macOS a block yanked to {@code "+} is still a block in {@code "*p}.
+     */
+    default Selection onThisSystem(Selection selection) {
+        return selection;
+    }
+
+    /**
      * Puts {@code text} on the system clipboard. Called from an RPC thread; must not block and must
      * be thread-safe (the SWT implementation queues the work to the UI thread).
      */

@@ -24,7 +24,7 @@ class ClipboardRegistersTest {
     private static final String BLOCK = "\u00162"; // Ctrl-V and the block width, Neovim's block type
 
     /** The system clipboard: one text per selection; another program "copies" by putting text here. */
-    private static final class FakeClipboard implements ClipboardPort {
+    private static class FakeClipboard implements ClipboardPort {
         final Map<Selection, String> texts = new EnumMap<>(Selection.class);
 
         @Override
@@ -102,6 +102,22 @@ class ClipboardRegistersTest {
 
         assertNull(registers.paste("*").regtype());
         assertEquals("V", registers.paste("+").regtype());
+    }
+
+    /** Windows and macOS have one clipboard: {@code "+} and {@code "*} are it, type included. */
+    @Test
+    void whereThereIsOneClipboardBothRegistersKnowTheType() {
+        FakeClipboard one = new FakeClipboard() {
+            @Override
+            public Selection onThisSystem(Selection selection) {
+                return Selection.CLIPBOARD;
+            }
+        };
+        ClipboardRegisters onWindows = new ClipboardRegisters(one, "\r\n");
+        onWindows.copyYank(List.of("ab", "cd"), BLOCK);
+        assertEquals(BLOCK, onWindows.paste("*").regtype(), "Ctrl-V, y, \"*p");
+        onWindows.copy("*", List.of("line", ""), "V");
+        assertEquals("V", onWindows.paste("+").regtype(), "and the other way round");
     }
 
     @Test

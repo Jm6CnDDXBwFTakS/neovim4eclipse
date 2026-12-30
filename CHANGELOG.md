@@ -272,6 +272,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - `:w copy.properties` makes a copy that Eclipse reads as it was written. Eclipse picks the encoding by the type of
   file, and a copy of a UTF-8 file showed `ü` as two wrong characters. The same for a copy over an existing
   file (`:w! other.txt`). A copy in plain ASCII no longer gets an encoding setting, which it does not need.
+- On Windows and macOS, a block copied with `Ctrl-V` and `y` pastes as a block with `"*p` too. It came back as
+  whole lines; `p` and `"+p` were right.
 - `:file name` no longer makes Eclipse stutter for as long as a build runs: the rename waits in the background,
   and Eclipse shows that, with *Cancel*. A change made meanwhile, by a mapping say, stops the rename, as unsaved
   changes do.

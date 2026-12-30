@@ -1455,6 +1455,21 @@ class EditorEndToEndTest extends EndToEndTestBase {
         waitUntil("the copy", TIMEOUT_MS, () -> ("beta" + System.lineSeparator()).equals(SystemClipboard.INSTANCE.paste(Selection.CLIPBOARD).orElse("")));
     }
 
+    /**
+     * A block yanked with a plain {@code y} is a block in {@code "*p} where {@code "*} is the same clipboard as
+     * {@code "+} (Windows, macOS). On Linux {@code "*} is another one, so there {@code "+p} is asked.
+     */
+    @Test
+    void aYankedBlockPastesAsABlockFromTheClipboard() {
+        type(widget, "gg");
+        session.inputAsync("<C-v>");
+        waitUntil("visual block mode", TIMEOUT_MS, () -> "\u0016".equals(session.getMode()));
+        type(widget, "jy");
+        waitUntil("the yank", TIMEOUT_MS, () -> SystemClipboard.INSTANCE.paste(Selection.CLIPBOARD).isPresent());
+        type(widget, "gtk".equals(SWT.getPlatform()) ? "\"+p" : "\"*p");
+        expectText("aalpha\nbbeta\ngamma\n");
+    }
+
     private static void setClipboard(String text) {
         SystemClipboard.INSTANCE.copy(Selection.CLIPBOARD, text);
     }
