@@ -284,6 +284,7 @@ public final class NeovimEditorController implements AutoCloseable {
                     caretSync.pushThenPlaceCursor(push);
                     endCompletionAfterPush();
                 });
+        this.synchronizer.setInsertMode(session::isTypingMode);
         this.synchronizer.setRepairReporting(new RepairNotice(editor, session));
         this.insertTracker = new InsertTracker(documentOf(editor), this::isTrackableInsertChange);
         this.modeStatus = new ModeStatusContribution();
@@ -1639,6 +1640,7 @@ public final class NeovimEditorController implements AutoCloseable {
                         linkedEditWatch.insertBegan();
                     } else {
                         linkedEditWatch.insertEnded();
+                        synchronizer.insertEnded();
                     }
                 }
             });

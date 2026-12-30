@@ -1555,6 +1555,84 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * A file emptied and saved is empty and unmarked after {@code i} and {@code Esc}, {@code x} and {@code ~}, as in Vim. Then the text, typed or pasted, ends with a line break, as the file
+     * did; Ctrl+Z back at the empty text clears the mark, and {@code .} repeats the text without the line break.
+     */
+    @Test
+    void anEmptiedAndSavedFileIsUnchangedUntilTextComes() {
+        type(widget, "ggdG");
+        expectText("");
+        settle();
+        editor.doSave(new NullProgressMonitor());
+        for (String keys : new String[] { "i", "A", "x", "~" }) {
+            type(widget, keys);
+            settle();
+            escape(widget);
+            waitUntil("the file unchanged after " + keys, TIMEOUT_MS, () -> document.get().isEmpty() && !editor.isDirty());
+            settle();
+            assertEquals("", document.get(), keys);
+            assertFalse(editor.isDirty(), keys);
+        }
+        beginInsert();
+        type(widget, "a");
+        expectText("a\n");
+        assertEquals(1, widget.getCaretOffset(), "behind the letter");
+        escape(widget);
+        settle();
+        undo();
+        expectText("\n");
+        undo();
+        expectText("");
+        assertFalse(editor.isDirty(), "the saved text again");
+        settle();
+
+        beginInsert();
+        type(widget, "ab");
+        escape(widget);
+        settle();
+        type(widget, ".");
+        expectText("aabb\n");
+
+        type(widget, "ggdG");
+        expectText("");
+        settle();
+        beginInsert();
+        widget.insert("pasted"); // as Eclipse's Paste does
+        expectText("pasted\n");
+        escape(widget);
+    }
+
+    /** Eclipse's own Undo and Redo in an insert bring a text back as it was, without a line break more. */
+    @Test
+    void undoAndRedoOfAnEmptiedTextInAnInsertAddNoLineBreak() {
+        type(widget, "gg");
+        settle();
+        beginInsert();
+        ITextOperationTarget target = editor.getAdapter(ITextOperationTarget.class);
+        target.doOperation(ITextOperationTarget.SELECT_ALL);
+        target.doOperation(ITextOperationTarget.DELETE);
+        expectText("");
+        undo();
+        expectText("alpha\nbeta\ngamma\n");
+        target.doOperation(ITextOperationTarget.REDO);
+        expectText("");
+        undo();
+        expectText("alpha\nbeta\ngamma\n");
+        escape(widget);
+        assertFalse(editor.isDirty());
+    }
+
+    private void beginInsert() {
+        type(widget, "i");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        settle(); // the undo step of the insert's start ends behind that
+    }
+
+    private void undo() {
+        editor.getAdapter(ITextOperationTarget.class).doOperation(ITextOperationTarget.UNDO);
+    }
+
+    /**
      * New text typed in place of all of it ends with a line break, as the file did, whoever deleted the old one.
      * {@code dd} on the empty line an Enter typed last leaves deletes that line, not the text above.
      */

@@ -276,6 +276,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   whole lines; `p` and `"+p` were right.
 - After *Select All* and *Delete*, `u` brings back the line break at the file's end too. Text typed in place of the old
   one, in an insert begun after the deletion, gets one, as after `ggdG`. The file was saved without it.
+- A file emptied and saved is no longer marked as changed by `i` and `Esc`, `x` or `~`. They put a line break into it.
 - Undo after a text without a last line break was pasted over the whole file gives the file back as it was. With `u` it
   lost its own last line break. With Ctrl+Z Neovim took it for one more, empty line, and `Gdd` deleted that
   one, not the last line of the text; the same when only the last line break was deleted.

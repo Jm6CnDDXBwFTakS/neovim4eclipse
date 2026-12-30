@@ -612,6 +612,25 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /** The first text of an emptied file is composed: it stands before the file's last line break, as a typed one does. */
+    @Test
+    void aWordComposedInAnEmptiedFileKeepsItsLastLineBreak() {
+        input.type("ggdG");
+        await("an empty text", () -> document.get().isEmpty());
+        input.type("i");
+        await("Eclipse typing", session::isEclipseTypingReady);
+        input.japanese();
+        input.type("ka");
+        await("か in the text", () -> document.get().equals("か\n"));
+        input.keep();
+        await("か committed", () -> !composing());
+        expectText("か\n");
+        input.direct();
+        input.press("Escape");
+        await("Normal mode", () -> "n".equals(session.getMode()));
+        expectNeovimText(document.get());
+    }
+
     /** {@code Ctrl-W} while composing: it deletes the typed word, not か, and the insert goes on, composing too. */
     @Test
     void aCtrlKeyOfNeovimsEndsTheCompositionNotTheInsert() {

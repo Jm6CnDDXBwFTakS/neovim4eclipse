@@ -157,6 +157,14 @@ public final class FinalNewlines {
     }
 
     /**
+     * Whether {@code document} is empty and to end with a final newline once it has text. Example: after {@code ggdG}, or
+     * Ctrl+A and Delete, in a file that ended with one.
+     */
+    static boolean isToCome(IDocument document) {
+        return document.getLength() == 0 && Boolean.TRUE.equals(KNOWN.get(document));
+    }
+
+    /**
      * The edit to make for a change of Neovim's, if it brings the lines back whose final newline an Eclipse
      * edit took: {@code edit} with that line break. The document has a final newline from then on, also if Neovim's
      * {@code Ctrl-R} brings the other text back: Vim would have given that one too. Example: a text pasted over the

@@ -24,6 +24,7 @@ import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.IDocumentExtension4;
 import org.eclipse.jface.text.IDocumentExtension;
 import org.eclipse.jface.text.IDocumentListener;
+import org.eclipse.text.undo.DocumentUndoManagerRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -868,10 +869,10 @@ class BufferSynchronizerTest {
     @Test
     void undoingANeovimChangeRestoresTheStampBeforeIt() throws Exception {
         IDocument doc = new Document("alpha\nbeta\ngamma\n");
-        org.eclipse.text.undo.DocumentUndoManagerRegistry.connect(doc);
+        DocumentUndoManagerRegistry.connect(doc);
         try (BufferSynchronizer s = new BufferSynchronizer(doc, neovim, UiExecutor.IMMEDIATE)) {
             org.eclipse.text.undo.IDocumentUndoManager undo =
-                    org.eclipse.text.undo.DocumentUndoManagerRegistry.getDocumentUndoManager(doc);
+                    DocumentUndoManagerRegistry.getDocumentUndoManager(doc);
             undo.connect(this); // as the editor's text viewer does
             s.pushDocumentToNeovim();
             s.startRemoteListening();
@@ -885,8 +886,8 @@ class BufferSynchronizerTest {
                 assertEquals(saved, ((IDocumentExtension4) doc).getModificationStamp(), "round " + round);
             }
         } finally {
-            org.eclipse.text.undo.DocumentUndoManagerRegistry.getDocumentUndoManager(doc).disconnect(this);
-            org.eclipse.text.undo.DocumentUndoManagerRegistry.disconnect(doc);
+            DocumentUndoManagerRegistry.getDocumentUndoManager(doc).disconnect(this);
+            DocumentUndoManagerRegistry.disconnect(doc);
         }
     }
 
@@ -897,9 +898,9 @@ class BufferSynchronizerTest {
     @Test
     void theChangesOfOneNeovimCommandAreOneUndoStep() throws Exception {
         IDocument doc = new Document("alpha\nbeta\ngamma\n");
-        org.eclipse.text.undo.DocumentUndoManagerRegistry.connect(doc);
+        DocumentUndoManagerRegistry.connect(doc);
         org.eclipse.text.undo.IDocumentUndoManager undo =
-                org.eclipse.text.undo.DocumentUndoManagerRegistry.getDocumentUndoManager(doc);
+                DocumentUndoManagerRegistry.getDocumentUndoManager(doc);
         undo.connect(this);
         try (BufferSynchronizer s = new BufferSynchronizer(doc, neovim, UiExecutor.IMMEDIATE)) {
             s.pushDocumentToNeovim();
@@ -917,7 +918,7 @@ class BufferSynchronizerTest {
             assertEquals("alpha\nbeta\ngamma\n", doc.get(), "one more undoes all of J");
         } finally {
             undo.disconnect(this);
-            org.eclipse.text.undo.DocumentUndoManagerRegistry.disconnect(doc);
+            DocumentUndoManagerRegistry.disconnect(doc);
         }
     }
 
@@ -1122,6 +1123,7 @@ class BufferSynchronizerTest {
                 try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
                     boolean[] typing = { false };
                     s.pushLocalChanges(() -> !typing[0], null);
+                    s.setInsertMode(() -> typing[0]);
                     s.pushDocumentToNeovim();
                     if (inNeovim) {
                         port.neovimChanged(new BufferChange(0, 2, List.of()));
@@ -1133,6 +1135,8 @@ class BufferSynchronizerTest {
                     typing[0] = true;
                     port.neovimChanged(new BufferChange(0, -1, List.of(""))); // i
                     doc.replace(0, 0, typed.getKey());
+                    typing[0] = false;
+                    s.insertEnded();
                     s.pushDocumentToNeovim(); // Esc
 
                     String what = typed + (inNeovim ? " after ggdG" : " after Delete");
@@ -1143,6 +1147,87 @@ class BufferSynchronizerTest {
                     fail(e);
                 }
             }
+        }
+    }
+
+    /**
+     * An insert in an emptied file gives it the final newline, in the file's own kind, and takes it back if nothing
+     * was entered: then the document is at the state from before, so Eclipse shows the file as unchanged, and
+     * Ctrl+Z brings back the old text. With an undo history and without one. {@code x} changes nothing at all.
+     */
+    @Test
+    void anInsertWithoutTextLeavesAnEmptiedFileAsItWas() throws Exception {
+        for (String file : new String[] { "one\ntwo\n", "one\r\ntwo\r\n", "one", "" }) {
+            for (boolean history : new boolean[] { true, false }) {
+                FakeBufferPort port = new FakeBufferPort();
+                Document doc = new Document(file);
+                if (file.contains("\r\n")) {
+                    doc.setInitialLineDelimiter("\r\n"); // as the editor does, from the file
+                }
+                String what = file + (history ? "" : ", no history");
+                String delimiter = file.endsWith("\n") ? file.contains("\r\n") ? "\r\n" : "\n" : "";
+                if (history) {
+                    DocumentUndoManagerRegistry.connect(doc);
+                    DocumentUndoManagerRegistry.getDocumentUndoManager(doc).connect(this);
+                }
+                try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+                    boolean[] typing = { false };
+                    s.pushLocalChanges(() -> !typing[0], null);
+                    s.setInsertMode(() -> typing[0]);
+                    s.pushDocumentToNeovim();
+                    doc.set("");
+                    port.runQueued();
+                    long empty = doc.getModificationStamp();
+                    int pushes = port.pushed.size();
+                    port.neovimChanged(new BufferChange(0, -1, List.of(""))); // x
+                    assertEquals(empty, doc.getModificationStamp(), what);
+
+                    for (int i = 0; i < 2; i++) {
+                        typing[0] = true;
+                        port.neovimChanged(new BufferChange(0, -1, List.of(""))); // i
+                        assertEquals(delimiter, doc.get(), what);
+                        s.insertEnded(); // told late, of an insert before this one
+                        assertEquals(delimiter, doc.get(), what);
+                        typing[0] = false;
+                        s.insertEnded(); // Esc
+                        assertEquals("", doc.get(), what);
+                        assertEquals(empty, doc.getModificationStamp(), what);
+                    }
+                    port.runQueued();
+                    assertEquals(pushes, port.pushed.size(), "Neovim has one empty line all along: " + what);
+                    if (history && !file.isEmpty()) {
+                        DocumentUndoManagerRegistry.getDocumentUndoManager(doc).undo();
+                        assertEquals(file, doc.get(), what);
+                    }
+                } finally {
+                    if (history) {
+                        DocumentUndoManagerRegistry.getDocumentUndoManager(doc).disconnect(this);
+                        DocumentUndoManagerRegistry.disconnect(doc);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Text that was entered and deleted again is a change: the insert's line break stays, as Vim writes one. */
+    @Test
+    void anInsertWithTextKeepsItsLineBreak() throws Exception {
+        FakeBufferPort port = new FakeBufferPort();
+        IDocument doc = new Document("one\n");
+        try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+            boolean[] typing = { false };
+            s.pushLocalChanges(() -> !typing[0], null);
+            s.setInsertMode(() -> typing[0]);
+            s.pushDocumentToNeovim();
+            doc.set("");
+            port.runQueued();
+            typing[0] = true;
+            port.neovimChanged(new BufferChange(0, -1, List.of("")));
+            doc.replace(0, 0, "a");
+            doc.replace(0, 1, "");
+            typing[0] = false;
+            s.insertEnded();
+            assertEquals("\n", doc.get());
         }
     }
 

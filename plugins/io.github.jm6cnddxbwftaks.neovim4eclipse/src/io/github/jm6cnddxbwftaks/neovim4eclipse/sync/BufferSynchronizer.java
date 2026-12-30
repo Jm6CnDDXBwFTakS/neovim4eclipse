@@ -126,6 +126,22 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     private volatile CaretKeeper caretKeeper;
     /** When Eclipse's own document changes are pushed (see {@link #pushLocalChanges}); {@code null}: never. */
     private volatile BooleanSupplier localPushGate;
+    /** Whether Neovim is in an insert ({@link #setInsertMode}). */
+    private volatile BooleanSupplier insertMode = () -> false;
+
+    /**
+     * The final newline an empty document got at the start of an insert, so that whatever comes into it stands
+     * before that line break: keys, Paste, the brackets Eclipse closes. Example: {@code ggdG}, {@code i}, {@code abc} in a
+     * file that ended with one gives {@code "abc\n"}.
+     *
+     * @param before the document's state (modification stamp) without it
+     * @param after  and with it
+     */
+    private record LineBreakForInsert(long before, long after) {
+    }
+
+    /** Until the insert is over ({@link #insertEnded}); {@code null}: none. UI thread. */
+    private LineBreakForInsert lineBreakForInsert;
     /** Runs each such push, on the session's input thread (see {@link #pushLocalChanges}). */
     private volatile Consumer<Runnable> localPushRunner = Runnable::run;
     /** A push of Eclipse's own changes is queued and has not read the document yet. */
@@ -408,6 +424,56 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         localPushGate = when;
         localPushRunner = runner != null ? runner : Runnable::run;
         document.addDocumentListener(localChangeListener);
+    }
+
+    /**
+     * Tells whether Neovim is in an insert (or replaces), for an insert in an empty document
+     * ({@link #lineBreakForInsert}).
+     *
+     * @param typing evaluated on the UI thread, at each whole text of Neovim's for an empty document
+     */
+    public void setInsertMode(BooleanSupplier typing) {
+        insertMode = typing;
+    }
+
+    /**
+     * An insert is over. If it was in an empty document and nothing was entered, takes out the final newline that
+     * the document got for it ({@link #lineBreakForInsert}): the file is empty again, and unchanged, as in Vim.
+     * Example: {@code i} and {@code Esc} in a file emptied and saved.
+     *
+     * <p>"Nothing entered" is one check: the document is still at the state (modification stamp) that line break
+     * made. Every way in changes the stamp: a key, Paste, a bracket Eclipse closes, an undo. UI thread.
+     */
+    public void insertEnded() {
+        LineBreakForInsert added = lineBreakForInsert;
+        if (added == null || closed || insertMode.getAsBoolean()) {
+            return; // the next insert has begun already: its end calls again
+        }
+        lineBreakForInsert = null;
+        if (stamp(document) != added.after()) {
+            return;
+        }
+        lastRemoteLine = 0;
+        changesWhileApplying = 0;
+        applyingRemote.set(true); // Neovim has one empty line either way: nothing to push
+        try {
+            if (!undoSteps.undoLast()) {
+                ((IDocumentExtension4) document).replace(0, document.getLength(), "", added.before());
+            }
+        } catch (BadLocationException e) {
+            LOG.log(Level.WARNING, "The line break of an insert without text stays", e); // cannot happen: all of the text
+        } finally {
+            applyingRemote.set(false);
+        }
+        if (stamp(document) != added.before()) { // the history undid something else: Neovim gets the text there is
+            neovimBehind = true;
+            queueLocalPush();
+        }
+    }
+
+    /** The document's state, or -1 for a document that does not count its states. */
+    private static long stamp(IDocument document) {
+        return document instanceof IDocumentExtension4 withStamps ? withStamps.getModificationStamp() : -1;
     }
 
     /** Whether Eclipse's own changes are pushed now ({@link #pushLocalChanges}). UI thread. */
@@ -1124,12 +1190,18 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 changedLines.forget(); // the next push writes everything
             }
             Edit edit;
+            boolean forInsert = false; // the edit is the line break of an insert in an empty document
             int linesBefore = document.getNumberOfLines();
             int neovimLinesBefore = FinalNewlines.neovimLineCount(document, newline);
             int eclipseSpan; // how many document lines Neovim's new lines take, before the edit
             if (fullBuffer) {
                 // Neovim's text as it is, carriage returns too: right even while lines are split.
                 edit = skipped ? null : fullBufferEdit(document, change.newLines(), newline);
+                forInsert = !skipped && edit == null && FinalNewlines.isToCome(document) && insertMode.getAsBoolean();
+                if (forInsert) {
+                    edit = new Edit(0, 0, delimiter);
+                    undoSteps.close(); // a step of its own, which insertEnded can undo
+                }
                 splitLines.replacedAll(change.newLines(), delimiter);
                 eclipseSpan = neovimLinesBefore;
                 if (skipped) { // counted with the empty line after a final line break, as the document counts
@@ -1158,7 +1230,11 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             caretAfterwards = caretBeforeChange(edit, eclipseAhead);
             if (edit != null) {
                 undoSteps.beforeRemoteChange(); // one undo step per Neovim command (see UndoSteps)
+                long before = stamp(document);
                 document.replace(edit.offset(), edit.length(), edit.text());
+                if (forInsert && before != -1) {
+                    lineBreakForInsert = new LineBreakForInsert(before, stamp(document));
+                }
             }
             // The lines the new text takes now, as the document counts them (SplitLines.correct), less the empty
             // one after a final newline: u in a text Ctrl+A and Delete emptied brings the final newline back
@@ -1325,9 +1401,10 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * {@code null} when it already does. Also used by {@link UnattachedDocumentSync}. Lines that read
      * the same keep their own line breaks, in a file with both kinds ({@link LineRangeEdit}).
      *
-     * <p>A final newline the document lacks is put back, in an empty text too: {@code ggdG} removes every line
-     * of {@code "one\ntwo\n"}, and the full sync at the start of an insert makes the text {@code "\n"}, one empty
-     * line, as Vim has it. What Eclipse then types stands before that line break, and the file keeps it.
+     * <p>A final newline the document lacks is put back. But an empty document stays empty while Neovim has its one
+     * empty line: {@code ggdG} removes every line of {@code "one\ntwo\n"}, and the full sync that {@code i} or
+     * {@code x} sends then changes nothing, so the file is not marked as changed, as in Vim. The final newline
+     * comes with the first text: here with Neovim's, else at the start of the insert ({@link #lineBreakForInsert}).
      *
      * @param finalNewline whether the text ends with a final newline after the last line, as
      *                     remembered for the document ({@link FinalNewlines})
@@ -1335,6 +1412,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     static Edit fullBufferEdit(IDocument document, List<String> newLines, boolean finalNewline) {
         String current = document.get();
         List<String> lines = LineTextUtil.nonEmptyLines(newLines);
+        if (current.isEmpty() && lines.equals(List.of(""))) {
+            return null;
+        }
         if (!OwnLineBreaks.kept(document, lines) || (finalNewline && !LineTextUtil.endsWithLineBreak(current))) {
             // One delimiter for all; or not a change of lines only: the final newline is missing too.
             return TextDiff.documentEdit(current,

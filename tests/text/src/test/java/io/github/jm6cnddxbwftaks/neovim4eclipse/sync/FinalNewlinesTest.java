@@ -49,8 +49,8 @@ class FinalNewlinesTest {
         FinalNewlines.linesToPush(document);
         document.set("");
         assertEquals(List.of(""), FinalNewlines.linesToPush(document));
-        assertEquals("\n", BufferSynchronizer.fullBufferEdit(document, List.of(""), FinalNewlines.of(document)).text(),
-                "Neovim's one empty line has it too");
+        assertNull(BufferSynchronizer.fullBufferEdit(document, List.of(""), FinalNewlines.of(document)),
+                "Neovim's one empty line is no text: the document stays empty, and unchanged");
         assertEquals("one\ntwo\n",
                 BufferSynchronizer.fullBufferEdit(document, List.of("one", "two"), FinalNewlines.of(document)).text());
 

@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.sync;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.eclipse.core.commands.ExecutionException;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.text.undo.DocumentUndoManagerRegistry;
 import org.eclipse.text.undo.IDocumentUndoManager;
@@ -77,6 +78,26 @@ final class UndoSteps {
             undo.endCompoundChange();
         } catch (RuntimeException e) {
             LOG.log(Level.FINE, "Could not end an undo step", e);
+        }
+    }
+
+    /**
+     * Undoes the last step, as Ctrl+Z would: Eclipse's history then has nothing of it left to undo.
+     *
+     * @return {@code false} if there is no history, or nothing in it: the document is as it was
+     */
+    boolean undoLast() {
+        close();
+        IDocumentUndoManager undo = DocumentUndoManagerRegistry.getDocumentUndoManager(document);
+        try {
+            if (undo == null || !undo.undoable()) {
+                return false;
+            }
+            undo.undo();
+            return true;
+        } catch (ExecutionException | RuntimeException e) {
+            LOG.log(Level.FINE, "Could not undo the last step", e);
+            return false;
         }
     }
 

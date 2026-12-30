@@ -2275,9 +2275,12 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   each edit: after `o` on the last line of `"a"`, the text `"a\n"` is `["a", ""]` without a final
   newline, not `["a"]` with one (class comment on `util/LineTextUtil`). Later pushes send it that way too.
   An empty text decides nothing: after Ctrl+A and Delete the flag stays, so the lines `u` brings back end with
-  the final newline again. The same after `ggdG`, and an insert into the empty text begins with it: the full
-  sync at the insert's start makes the document `"\n"`, one empty line in Neovim, and the text typed goes before
-  that line break. Text that Eclipse pastes into it in normal mode decides anew, by whether it ends with a line
+  the final newline again. The same after `ggdG`. An insert into the empty text begins with it: the
+  full sync at the insert's start makes the document `"\n"`, one empty line in Neovim, and whatever is entered (a
+  key, Paste, a bracket Eclipse closes) goes before that line break. If the document is still at that state when the
+  insert ends (its modification stamp), nothing was entered, and the line break is undone
+  (`BufferSynchronizer.insertEnded`): the file is empty and unchanged again after `i` and `Esc`, as in Vim. Outside an
+  insert the empty text stays empty (`x`, `~`). Text that Eclipse pastes into it in normal mode decides anew, by whether it ends with a line
   break. An undo of an Eclipse edit that took the final newline brings it back. Eclipse's Ctrl+Z
   goes back to an earlier state of the document (its modification stamp), one that had it. Neovim's `u` brings only
   lines, so the lines the text had before that edit are kept, and the same lines again end as they did; a `Ctrl-R`
