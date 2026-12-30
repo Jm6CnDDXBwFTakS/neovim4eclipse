@@ -188,6 +188,26 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
         assertNull(Job.getJobManager().currentRule(), "the UI thread gave the workspace back");
     }
 
+    /**
+     * A build that goes on long enough for Eclipse to open its progress dialog (about 30 ms after the first command
+     * waits; the other tests here mostly end the build before): the dialog has the keyboard and an event loop of its
+     * own, and both commands still go through, the dialog closes, and the editor has the keyboard back.
+     */
+    @Test
+    void theCommandsGoThroughWithEclipsesProgressDialogOpen() throws Exception {
+        assertTrue(duringABuild(":file todo.txt<CR>:w copy.txt<CR>", 2, () -> waitUntil("Eclipse's progress dialog",
+                TIMEOUT_MS, () -> cancelButton(Display.getCurrent().getShells()) != null)), "the UI went on");
+        waitUntil("the editor on todo.txt", TIMEOUT_MS, () -> "todo.txt".equals(editor.getTitle()),
+                () -> "; it is " + editor.getTitle());
+        waitUntil("the copy", TIMEOUT_MS, () -> project.getFile("copy.txt").exists());
+        assertEquals(TEXT, fileText("copy.txt"));
+        waitUntil("the dialog to close", TIMEOUT_MS, () -> cancelButton(Display.getCurrent().getShells()) == null);
+        requireKeyboardFocus(widget, TIMEOUT_MS);
+        waitForAttach(editor, "todo.txt");
+        type(widget, "x");
+        expectText("lpha\nbeta\ngamma\n");
+    }
+
     /** Of two {@code :file} in one mapping the later one stands, as without a build. */
     @Test
     void theLaterOfTwoRenamesDuringABuildStands() throws Exception {
