@@ -10,14 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestLinks;
 
 /**
  * {@link DanglingLinks} on real links in a temporary folder. Skipped where this user may not make
@@ -58,12 +57,9 @@ class DanglingLinksTest {
      */
     @Test
     void aJunctionToAMissingTargetLeadsNowhereOnWindows() throws Exception {
-        assumeTrue(FilePaths.Platform.current().windows(), "junctions are Windows's");
+        assumeTrue(TestLinks.windows(), "junctions are Windows'");
         Path junction = dir.resolve("dangling.txt");
-        Process mklink = new ProcessBuilder("cmd", "/c", "mklink", "/J", junction.toString(), dir.resolve("gone").toString())
-                .redirectErrorStream(true).start();
-        mklink.getInputStream().transferTo(OutputStream.nullOutputStream());
-        assertEquals(0, mklink.waitFor(), "mklink /J");
+        TestLinks.junction(junction, dir.resolve("gone"));
         assertFalse(DanglingLinks.isDangling(junction), "no symbolic link to Java");
         assertTrue(DanglingLinks.leadsNowhere(junction));
     }

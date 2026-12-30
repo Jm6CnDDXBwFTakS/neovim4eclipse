@@ -17,6 +17,8 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestLinks;
+
 /**
  * The walks that change files below the plug-in's Neovim folder ({@link NeovimInstaller#deleteTree},
  * {@link InstallTree#removeSystemFiles}) never reach into a folder a link points to. Example: a user
@@ -107,7 +109,7 @@ class LinkedFoldersTest {
     void deletingAFolderDeletesAJunctionInItNotWhatItPointsTo() throws Exception {
         Path theirs = usersFolder();
         Path home = home();
-        TestLinks.junction(home.resolve("share/linked"), theirs);
+        junction(home.resolve("share/linked"), theirs);
         NeovimInstaller.deleteTree(home);
         assertFalse(Files.exists(home, LinkOption.NOFOLLOW_LINKS));
         assertUntouched(theirs);
@@ -119,7 +121,7 @@ class LinkedFoldersTest {
         Path theirs = usersFolder();
         Path old = tmp.resolve("neovim/wa.old");
         Files.createDirectories(old.getParent());
-        TestLinks.junction(old, theirs);
+        junction(old, theirs);
         NeovimInstaller.deleteTree(old);
         assertFalse(Files.exists(old, LinkOption.NOFOLLOW_LINKS));
         assertUntouched(theirs);
@@ -130,9 +132,15 @@ class LinkedFoldersTest {
     void systemFilesBehindAJunctionAreKept() throws Exception {
         Path theirs = usersFolder();
         Path home = home();
-        TestLinks.junction(home.resolve("share/linked"), theirs);
+        junction(home.resolve("share/linked"), theirs);
         InstallTree.removeSystemFiles(home);
         assertFalse(Files.exists(home.resolve("share/desktop.ini")), "the install's own is deleted");
         assertUntouched(theirs);
+    }
+
+    /** A junction that leads to {@code theirs}, so that {@code assertUntouched(theirs)} checks what was behind it. */
+    private static void junction(Path link, Path theirs) throws Exception {
+        TestLinks.junction(link, theirs);
+        assertTrue(Files.isSameFile(link, theirs), "the junction leads to their folder");
     }
 }

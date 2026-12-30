@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -19,6 +20,8 @@ import java.util.function.UnaryOperator;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestLinks;
 
 /**
  * The one rule for comparing file paths ({@link FilePaths}): every case of the table Neovim's rule
@@ -157,7 +160,7 @@ class FilePathsTest {
         Path app = Files.createDirectories(dir.resolve("app"));
         Files.createDirectories(app.resolve("a/b"));
         Files.writeString(app.resolve("a/b/x.txt"), "x");
-        TestLinks.folderLink(app.resolve("deep"), app.resolve("a/b")); // a junction on Windows without the right
+        assumeTrue(TestLinks.link(app.resolve("deep"), app.resolve("a/b")), "no links here"); // a junction on Windows without the right
         FilePaths.Platform here = FilePaths.Platform.current();
         assertEquals("deep/x.txt", FilePaths.below(app.resolve("deep/x.txt").toString(), app.toString(), here));
         assertEquals("x.txt", FilePaths.below(app.resolve("a/b/x.txt").toString(), app.resolve("deep").toString(), here));

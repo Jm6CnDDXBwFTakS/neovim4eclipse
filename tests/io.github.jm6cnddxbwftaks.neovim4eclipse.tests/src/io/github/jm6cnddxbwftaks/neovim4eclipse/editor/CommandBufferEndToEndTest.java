@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestLinks;
 
 /**
  * A command acts on the file it was run in. Keys typed ahead, a mapping or a macro can move Neovim to
@@ -356,7 +357,7 @@ class CommandBufferEndToEndTest extends EndToEndTestBase {
     @Test
     void aCommandInAFileNeovimDidNotReadIsRefused() throws Exception {
         Path link = project.getLocation().toFile().toPath().resolve("dangling.txt");
-        assumeTrue(FilePathsEndToEndTest.makeLink(link, link.resolveSibling("nowhere")), "a link can be made here");
+        assumeTrue(TestLinks.link(link, link.resolveSibling("nowhere")), "a link can be made here");
         SessionProbe.lua(session, "vim.cmd.badd('dangling.txt')");
         for (String command : List.of(":q!<CR>", ":wq<CR>", ":e!<CR>", ":bd!<CR>", "ZQ", "ZZ")) {
             session.inputAsync(":b dangling.txt<CR>" + command);

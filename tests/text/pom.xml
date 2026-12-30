@@ -77,7 +77,7 @@
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>build-helper-maven-plugin</artifactId>
         <executions>
-          <!-- Test helpers shared by the test modules (ExpectedLog), kept once in the UI test
+          <!-- Test helpers shared by the test modules (ExpectedLog, TestWait, TestLinks), kept once in the UI test
                fragment's shared/ folder (see its build.properties). -->
           <execution>
             <id>add-shared-test-sources</id>

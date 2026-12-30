@@ -10,10 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +43,7 @@ import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestLinks;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 
 /**
@@ -69,46 +68,16 @@ class FilePathsEndToEndTest extends EndToEndTestBase {
      * {@link #removeTheLink} removes the link first, then the folder.
      */
     @BeforeEach
-    void linkToTheProject() throws IOException {
+    void linkToTheProject() throws Exception {
         Path dir = Files.createTempDirectory("n4e-link");
         link = dir.resolve("proj");
-        if (!makeLink(link, Path.of(project.getLocation().toOSString()))) {
+        // A symbolic link, else on Windows a junction (TestLinks), as Neovim's fs_symlink(..., { junction = true })
+        // makes in the Lua specs.
+        if (!TestLinks.link(link, Path.of(project.getLocation().toOSString()))) {
             Files.delete(dir);
             link = null;
         }
         assumeTrue(link != null, "could make neither a symbolic link nor a junction here");
-    }
-
-    /** Makes {@code link} a symbolic link to {@code target}, else a junction; whether either worked. */
-    static boolean makeLink(Path link, Path target) throws IOException {
-        try {
-            Files.createSymbolicLink(link, target);
-            return true;
-        } catch (IOException | UnsupportedOperationException e) {
-            return junction(link, target);
-        }
-    }
-
-    /**
-     * Makes {@code link} a Windows junction to the folder {@code target}, for when Java may not make a
-     * symbolic link (that needs developer mode or admin rights; a junction needs none, and Java has no
-     * API for one). As Neovim's {@code fs_symlink(..., { junction = true })} does in the Lua specs.
-     * Example: {@code cmd /c mklink /J C:\Temp\n4e-link1\proj C:\ws\proj}. {@code target} may be
-     * missing. {@code false} off Windows or when it fails.
-     */
-    private static boolean junction(Path link, Path target) throws IOException {
-        if (!FilePaths.Platform.current().windows()) {
-            return false;
-        }
-        Process mklink = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString())
-                .redirectErrorStream(true).start();
-        try {
-            mklink.getInputStream().transferTo(OutputStream.nullOutputStream());
-            return mklink.waitFor() == 0 && Files.exists(link, LinkOption.NOFOLLOW_LINKS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return false;
-        }
     }
 
     @AfterEach
@@ -280,7 +249,7 @@ class FilePathsEndToEndTest extends EndToEndTestBase {
         Path via = viaRoot.resolve("via");
         IFolder folder = project.getFolder("ext");
         try {
-            assumeTrue(makeLink(via, real), "could make neither a symbolic link nor a junction here");
+            assumeTrue(TestLinks.link(via, real), "could make neither a symbolic link nor a junction here");
             folder.createLink(IPath.fromOSString(via.toString()), IResource.NONE, null);
             IFile linked = folder.getFile("ext.txt");
             String inside = "return package.loaded['neovim4eclipse.project_files'].inside('"
@@ -322,7 +291,7 @@ class FilePathsEndToEndTest extends EndToEndTestBase {
         Path b = real.resolve("b.txt");
         IProject linked = ResourcesPlugin.getWorkspace().getRoot().getProject("e2e-via");
         try {
-            assumeTrue(makeLink(via, real), "could make neither a symbolic link nor a junction here");
+            assumeTrue(TestLinks.link(via, real), "could make neither a symbolic link nor a junction here");
             Files.writeString(a, via.resolve("b.txt") + "\n", StandardCharsets.UTF_8); // the link's spelling, for gf
             Files.writeString(b, "bee\n", StandardCharsets.UTF_8);
             IProjectDescription description = ResourcesPlugin.getWorkspace().newProjectDescription(linked.getName());
@@ -637,7 +606,7 @@ class FilePathsEndToEndTest extends EndToEndTestBase {
         Path c = real.resolve("new").resolve("deep").resolve("c.txt");
         IProject linked = null;
         try {
-            assumeTrue(makeLink(via, real), "could make neither a symbolic link nor a junction here");
+            assumeTrue(TestLinks.link(via, real), "could make neither a symbolic link nor a junction here");
             Files.writeString(a, "a\n", StandardCharsets.UTF_8);
             linked = projectAt("e2e-via-new", via, a);
             ITextEditor aEditor = (ITextEditor) IDE.openEditor(page(), linked.getFile("a.txt"), TEXT_EDITOR, true);
@@ -691,7 +660,7 @@ class FilePathsEndToEndTest extends EndToEndTestBase {
         Files.writeString(d, "dee\n", StandardCharsets.UTF_8);
         IProject linked = null;
         try {
-            assumeTrue(junction(via, real), "could not make a junction");
+            TestLinks.junction(via, real);
             linked = projectAt("e2e-junction", via, d);
             ITextEditor dEditor = (ITextEditor) IDE.openEditor(page(), linked.getFile("d.txt"), TEXT_EDITOR, true);
             waitForAttach(dEditor, "d.txt through the junction");
