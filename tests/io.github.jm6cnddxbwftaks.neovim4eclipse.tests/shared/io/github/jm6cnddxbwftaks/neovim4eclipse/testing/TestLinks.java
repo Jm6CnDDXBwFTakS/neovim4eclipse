@@ -9,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Locale;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Links on disk for tests, the same in every test module (it lives in the UI test fragment's {@code shared/}
@@ -61,11 +60,12 @@ public final class TestLinks {
 
     /**
      * A Windows junction at {@code link} to the folder {@code target}, which may be missing. Example:
-     * {@code junction(dir.resolve("dangling.txt"), dir.resolve("gone"))}. Waits for {@code mklink} at most
-     * {@link TestWait#millis()}.
+     * {@code junction(dir.resolve("dangling.txt"), dir.resolve("gone"))}. Waits for {@code mklink} with
+     * {@link TestWait#ran}, which ends it by force when it takes too long or this thread is interrupted.
      *
      * @throws IllegalStateException off Windows
-     * @throws IOException if {@code mklink} failed or did not finish, with what it said
+     * @throws IOException if {@code mklink} failed, with what it said
+     * @throws AssertionError if it did not finish in time
      */
     public static void junction(Path link, Path target) throws IOException, InterruptedException {
         if (!windows()) {
@@ -76,14 +76,10 @@ public final class TestLinks {
                 .redirectErrorStream(true);
         builder.environment().put("N4E_LINK", link.toAbsolutePath().toString());
         builder.environment().put("N4E_TARGET", target.toAbsolutePath().toString()); // mklink /J wants a full path
-        Process mklink = builder.start();
-        if (!mklink.waitFor(TestWait.millis(), TimeUnit.MILLISECONDS)) {
-            mklink.destroyForcibly();
-            throw new IOException("mklink /J did not finish within " + TestWait.millis() + " ms: " + link);
-        }
-        String said = new String(mklink.getInputStream().readAllBytes(), Charset.defaultCharset()).trim();
-        if (mklink.exitValue() != 0 || !Files.exists(link, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("mklink /J " + link + " " + target + " failed (" + mklink.exitValue() + "): " + said);
+        TestWait.Ran mklink = TestWait.ran(builder.start(), Charset.defaultCharset());
+        if (mklink.exit() != 0 || !Files.exists(link, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("mklink /J " + link + " " + target + " failed (" + mklink.exit() + "): "
+                    + mklink.output().trim());
         }
     }
 }
