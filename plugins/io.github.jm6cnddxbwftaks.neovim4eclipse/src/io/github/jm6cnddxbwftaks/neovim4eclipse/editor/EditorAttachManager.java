@@ -1497,8 +1497,11 @@ public final class EditorAttachManager {
                 documents.bufferOf(fresh).isPresent(),
                 sharing.stream().allMatch(other -> other == part || showsDocument(other, fresh))));
         IEditorPart reattach = null;
+        // No editor is attached when attach() calls this, after its detachQuietly: an attach that came
+        // before onInputChanged, as when Windows activates the editor again as the wait of a rename during
+        // a build ends. The list of editors cannot be asked about null.
         if (InputRebind.reattaches(activeController != null && attachedDocument == old, kept,
-                sharing.contains(attachedPart), attachedPart == part)) {
+                attachedPart != null && sharing.contains(attachedPart), attachedPart == part)) {
             reattach = attachedPart;
             closeControllerQuietly(); // its sync is closed below, not handed the old document
             attachedPart = null;

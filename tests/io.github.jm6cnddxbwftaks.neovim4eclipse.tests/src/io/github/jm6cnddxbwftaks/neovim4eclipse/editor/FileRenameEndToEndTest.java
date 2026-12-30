@@ -29,6 +29,8 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.ui.IEditorPart;
+import org.eclipse.ui.IPropertyListener;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -97,6 +99,39 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
         // On Eclipse's refactoring undo stack, so Edit > Undo in the Project Explorer offers it. Not
         // undone here: Eclipse asks first, in a dialog ("affects files..."), which is Eclipse's own.
         assertTrue(RefactoringCore.getUndoManager().anythingToUndo(), "the rename is on the refactoring undo stack");
+    }
+
+    /**
+     * An attach that comes before the plug-in has handled the editor's new input still attaches, to the renamed
+     * file. On Windows the rename's wait during a build ends with Eclipse activating the editor again, and that
+     * attach runs first; here it runs right as the editor gets the new input, before the plug-in's own handling.
+     */
+    @Test
+    void anAttachBeforeTheNewInputIsHandledStillAttaches() throws Exception {
+        int bufnr = session.getAttachedBufnr();
+        AtomicReference<Exception> failed = new AtomicReference<>();
+        IPropertyListener attachAtOnce = (source, propId) -> {
+            if (propId == IEditorPart.PROP_INPUT) {
+                try {
+                    EditorAttachManager.getInstance().attach(editor, false);
+                } catch (Exception e) {
+                    failed.set(e);
+                }
+            }
+        };
+        editor.addPropertyListener(attachAtOnce); // after the plug-in's own: it heard the input first, and waits
+        try {
+            runCommandLine(widget, "file todo.txt");
+            waitUntil("the editor on todo.txt", TIMEOUT_MS, () -> "todo.txt".equals(editor.getTitle()),
+                    () -> "; it is " + editor.getTitle());
+        } finally {
+            editor.removePropertyListener(attachAtOnce);
+        }
+        assertNull(failed.get(), "the attach before the new input was handled");
+        waitForAttach(editor, "todo.txt");
+        assertEquals(bufnr, session.getAttachedBufnr(), "the same Neovim buffer, renamed");
+        type(widget, "x");
+        expectText("lpha\nbeta\ngamma\n");
     }
 
     @Test
