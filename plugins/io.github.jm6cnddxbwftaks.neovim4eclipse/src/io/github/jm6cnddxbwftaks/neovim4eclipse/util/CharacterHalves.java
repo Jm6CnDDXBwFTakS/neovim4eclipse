@@ -14,10 +14,13 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
  * cursor, and the second opened a search.
  *
  * <p><b>How.</b> The first half is held until the second comes, and both go as one key. What is held never reaches
- * Neovim alone: any other key drops it ({@link #whole}, {@link #forget}), and a new first half replaces it. So a
- * change of the focus in between needs nothing of its own: the next character starts with its own first half.
+ * Neovim alone: any other key given here drops it ({@link #whole}, {@link #forget}), and a new first half replaces
+ * it. So a change of the focus in between needs nothing of its own: the next character starts with its own first half.
+ * A key sent past this class (Tab, a bound {@code Ctrl} key) leaves it waiting, which harms nothing: SWT sends the two
+ * halves one right after the other.
  *
- * <p>One object per place keys come in. Pure and not thread-safe: the UI thread only.
+ * <p>One object per place keys come in: {@code core/KeyRouter} (the editor), {@code editor/NeovimWindowPanel}
+ * ({@code q:}) and {@code editor/WindowPane} (a page). Pure and not thread-safe: the UI thread only.
  */
 public final class CharacterHalves {
 
@@ -42,6 +45,22 @@ public final class CharacterHalves {
     /** Drops a first half that waits: another key came, and its character never will. */
     public void forget() {
         first = "";
+    }
+
+    /**
+     * The key to send for a key press in a canvas of Neovim's ({@code q:}, a page), where every key is Neovim's
+     * ({@link KeyMapping#toNeovimKey(int, int, char)}, {@link #whole}); {@code null} for none. None for Tab, which
+     * the canvas sends itself, as it also comes as a traversal; but half a character that comes with Tab's key code
+     * is text: on macOS the first key press of an input method's text has the code of the key that chose it.
+     * A key press that is no key for Neovim (Shift alone) leaves a first half waiting.
+     */
+    public String canvasKey(int keyCode, int stateMask, char character) {
+        if (keyCode == KeyMapping.SWT_TAB && !Character.isSurrogate(character)) {
+            forget();
+            return null;
+        }
+        String key = KeyMapping.toNeovimKey(keyCode, stateMask, character);
+        return key == null ? null : whole(key);
     }
 
     /**

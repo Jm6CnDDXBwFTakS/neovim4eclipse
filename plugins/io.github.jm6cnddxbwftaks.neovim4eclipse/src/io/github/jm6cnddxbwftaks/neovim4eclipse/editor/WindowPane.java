@@ -29,6 +29,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.FocusTarget;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.IdeAction;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BottomRows;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CharacterHalves;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FloatWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
@@ -98,6 +99,8 @@ final class WindowPane {
     private final NeovimSession session;
     /** The page's Neovim window; {@link EditorWindow#UNKNOWN} until the first page was shown. */
     private volatile int window = EditorWindow.UNKNOWN;
+    /** Joins an emoji's two key presses into one key. UI thread. */
+    private final CharacterHalves halves = new CharacterHalves();
     /** The colors of the editor the page came from, until Neovim's own come with the grid. */
     private int foreground = 0x000000;
     private int background = 0xFFFFFF;
@@ -489,13 +492,10 @@ final class WindowPane {
 
     private void onKey(KeyEvent e) {
         GridInputMethod.handled(e);
-        if (e.keyCode == SWT.TAB || window == EditorWindow.UNKNOWN) {
-            return; // Tab is sent by onTraverse
-        }
-        if (KeyMapping.dropsKey(e.stateMask)) {
+        if (window == EditorWindow.UNKNOWN || KeyMapping.dropsKey(e.stateMask)) {
             return;
         }
-        String key = KeyMapping.toNeovimKey(e.keyCode, e.stateMask, e.character);
+        String key = halves.canvasKey(e.keyCode, e.stateMask, e.character); // none for Tab: onTraverse sends it
         if (key != null) {
             type(key);
         }

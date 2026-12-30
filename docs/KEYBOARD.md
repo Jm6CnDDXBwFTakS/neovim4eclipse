@@ -105,11 +105,13 @@ as `u` (undo) in normal mode.
 ### Characters that take two key presses: emoji
 
 SWT's key event has room for one UTF-16 unit, and a character above `U+FFFF` is two: 😀 comes as two
-key presses, `D83D` and `DE00`, and so do some Chinese and Japanese characters (𠮷). `KeyRouter` holds
-the first half and sends both as one key (`util/CharacterHalves`); sent one by one, Neovim read `??`,
-and `r` wrote a `?` and then opened a search. Half a character is never sent: any other key drops
-the half that waits. The second half goes where the first went, to Neovim or into the text Eclipse
-types, also when the mode changes between the two.
+key presses, `D83D` and `DE00`, and so do some Chinese and Japanese characters (𠮷). `KeyRouter`
+holds the first half and sends both as one key (`util/CharacterHalves`); sent one by one, Neovim
+read `??`, and `r` wrote a `?` and then opened a search. Half a character is never sent: any other
+key drops the half that waits. `q:` and the pages (`:messages`, `:help`) join them the same way. The
+second half goes where the first went, to Neovim or into the text Eclipse types, also when Neovim
+reports another mode between the two. (Were the editor to run other work between them, a plug-in
+that ends the insert right then would take half a character; SWT sends both without a pause.)
 
 ### Insert mode
 

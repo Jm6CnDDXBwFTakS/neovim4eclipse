@@ -534,7 +534,7 @@ class KeyRouterTest {
         assertEquals(List.of("r", "😀"), neovim.sent);
     }
 
-    /** Eclipse types: both halves are left to the widget, also when the insert ends between them. */
+    /** Eclipse types: both halves are left to the widget, also when Neovim reports another mode between them. */
     @Test
     void anEmojiEclipseTypesIsLeftToItWhole() {
         neovim.typing = true;

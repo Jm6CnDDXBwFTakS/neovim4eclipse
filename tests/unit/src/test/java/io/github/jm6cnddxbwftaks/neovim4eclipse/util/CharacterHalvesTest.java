@@ -42,4 +42,17 @@ class CharacterHalvesTest {
         halves.forget();
         assertNull(halves.whole("\uDE00"));
     }
+
+    /** In {@code q:} and the pages: Tab is not sent here, half a character that comes with its key code is. */
+    @Test
+    void aCanvasKeyIsTheWholeCharacterAndNoTab() {
+        assertNull(halves.canvasKey(KeyMapping.SWT_TAB, 0, '\t'));
+        assertNull(halves.canvasKey(KeyMapping.SWT_TAB, 0, '\uD83D'), "macOS: Tab chose the emoji");
+        assertNull(halves.canvasKey(KeyMapping.SWT_SHIFT, 0, '\0'), "Shift alone is no key");
+        assertEquals("😀", halves.canvasKey(0, 0, '\uDE00'));
+        assertEquals("<CR>", halves.canvasKey('\r', 0, '\r'));
+        assertNull(halves.canvasKey(0, 0, '\uD83D'));
+        assertNull(halves.canvasKey(KeyMapping.SWT_TAB, 0, '\t'), "sent elsewhere, and it ends the wait");
+        assertNull(halves.canvasKey(0, 0, '\uDE00'));
+    }
 }

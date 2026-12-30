@@ -272,7 +272,12 @@ class NeovimWindowPanelTest {
         enter.character = SWT.CR;
         panel.canvas().notifyListeners(SWT.KeyDown, enter);
         panel.ctrlKey("<C-u>");
-        assertEquals(List.of("type k", "type <CR>", "type <C-u>"), calls);
+        for (char half : "😀".toCharArray()) { // SWT presses a key for each UTF-16 half
+            Event e = new Event();
+            e.character = half;
+            panel.canvas().notifyListeners(SWT.KeyDown, e);
+        }
+        assertEquals(List.of("type k", "type <CR>", "type <C-u>", "type 😀"), calls);
     }
 
     /**

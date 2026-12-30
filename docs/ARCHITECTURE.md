@@ -2442,7 +2442,7 @@ reason is gone.
 | Concern | Class | Tests |
 |---------|-------|-------|
 | SWT event to Neovim key | `util/KeyMapping` | `KeyMappingTest` |
-| An emoji's two key presses as one key | `util/CharacterHalves`, in `core/KeyRouter` | `CharacterHalvesTest`, `KeyRouterTest` |
+| An emoji's two key presses as one key | `util/CharacterHalves`, in `core/KeyRouter` (the editor), `editor/NeovimWindowPanel` (`q:`) and `editor/WindowPane` (pages) | `CharacterHalvesTest`, `KeyRouterTest` |
 | Which key goes to Neovim or Eclipse | `core/KeyRouter` (SWT glue: `editor/KeyInterceptor`) | `KeyRouterTest` |
 | The mouse in normal and visual mode | `editor/NeovimMouse` (which events, the character under the pointer), `core/MouseInput`, `util/LatestValue` (drags merged), `KeyInput.mouse`, `LuaScripts.MOUSE` (Neovim's screen cell) | `tests/swt` `NeovimMouseTest`, `MouseInputTest`, `LatestValueTest`, `KeyInputTest`, `NeovimSessionIntegrationTest` (real Neovim: click off its screen, word, line, drag, Shift+click, `'mouse'` off), UI `MouseEndToEndTest`, `EditorEndToEndTest` |
 | Mode strings | `util/VimModes` | `VimModesTest` |

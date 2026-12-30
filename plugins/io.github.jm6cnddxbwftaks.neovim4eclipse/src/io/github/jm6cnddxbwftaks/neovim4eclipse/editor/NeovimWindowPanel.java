@@ -20,8 +20,8 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Listener;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CharacterHalves;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
-import io.github.jm6cnddxbwftaks.neovim4eclipse.util.KeyMapping;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
 
 /**
@@ -89,6 +89,8 @@ final class NeovimWindowPanel {
     private final Commands commands;
     private final IntSupplier commandRows;
     private final Runnable stateListener;
+    /** Joins an emoji's two key presses into one key. */
+    private final CharacterHalves halves = new CharacterHalves();
     /** Told when the panel was made, so that Neovim's floats are put over it ({@link #lieUnder}). */
     private Runnable opened = () -> {
     };
@@ -260,10 +262,7 @@ final class NeovimWindowPanel {
 
     private void onKey(KeyEvent e) {
         GridInputMethod.handled(e);
-        if (e.keyCode == SWT.TAB) {
-            return; // sent by onTraverse
-        }
-        String key = KeyMapping.toNeovimKey(e.keyCode, e.stateMask, e.character);
+        String key = halves.canvasKey(e.keyCode, e.stateMask, e.character); // none for Tab: onTraverse sends it
         if (key != null) {
             commands.type(key);
         }

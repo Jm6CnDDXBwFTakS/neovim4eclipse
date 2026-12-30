@@ -35,8 +35,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil;
  * {@code :} line ({@link LineComposition}). They cannot stand for it: SWT gives the first one the key that
  * ended the composition, so か kept with Enter has Enter's key code, and {@code KeyMapping} reads
  * {@code <CR>}. Text an input method inserts without composing it (Chinese {@code ……} for one key) does come
- * as key presses alone, one a character, and SWT sends no more of them after one that is refused:
- * {@link #handled}.
+ * as key presses alone, one a UTF-16 unit (two for an emoji, which the owner joins: {@code util/CharacterHalves}),
+ * and SWT sends no more of them after one that is refused: {@link #handled}.
  *
  * <h2>What is composed</h2>
  * Drawn over Neovim's cursor ({@link ComposingBox}), as in a text editor: Neovim has none of it yet. macOS
@@ -69,8 +69,6 @@ final class GridInputMethod {
     private final ComposingBox box;
     private final Consumer<String> type;
     private final LineComposition composition = new LineComposition();
-    /** The first half of a character SWT presses as two keys, until the second comes; 0 for none. */
-    private char firstHalf;
     /** Where what is composed belongs: Neovim's cursor as it began, then as Neovim opened a line or an insert for it. */
     private LineComposition.Place place = LineComposition.Place.TEXT;
 
@@ -178,15 +176,7 @@ final class GridInputMethod {
     private void onKey(Event e) {
         if (composition.dropKey(e.character)) {
             e.type = SWT.None; // SWT then calls no listener after this one; not refused, or the next would not come
-        } else if (Character.isHighSurrogate(e.character)) {
-            firstHalf = e.character; // of an emoji inserted without composing it: alone it is no character
-            e.type = SWT.None;
-            return;
-        } else if (firstHalf != 0 && Character.isLowSurrogate(e.character)) {
-            type.accept(new String(new char[] { firstHalf, e.character }));
-            e.type = SWT.None;
         }
-        firstHalf = 0;
     }
 
     private void end() {

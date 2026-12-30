@@ -125,13 +125,13 @@ class GridInputMethodTest {
         assertEquals(List.of(), typed);
     }
 
-    /** The same of a character of two halves, an emoji: SWT presses each half, and Neovim gets the character. */
+    /** The same of an emoji: SWT presses each of its two halves, and the owner, which joins them, gets both. */
     @Test
     @EnabledOnOs(OS.MAC)
     void onMacAnEmojiInsertedAtOnceStaysWhole() throws Exception {
         commitWithAKey("a😀b");
-        assertEquals(List.of("😀"), typed);
-        assertEquals(List.of('a', 'b'), keys);
+        assertEquals(List.of('a', '\uD83D', '\uDE00', 'b'), keys);
+        assertEquals(List.of(), typed);
     }
 
     /** A float over the canvas takes a click without the focus: the canvas hears of neither. */

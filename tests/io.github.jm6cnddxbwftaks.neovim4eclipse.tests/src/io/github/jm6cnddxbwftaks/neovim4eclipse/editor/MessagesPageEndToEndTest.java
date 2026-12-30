@@ -770,4 +770,19 @@ class MessagesPageEndToEndTest extends EndToEndTestBase {
         }
         return null;
     }
+
+    /** An emoji comes as two key presses, one for each of its UTF-16 halves; Neovim's line in the page gets it whole. */
+    @Test
+    void anEmojiTypedInAPageIsOneCharacter() {
+        NeovimPageEditor page = messagesShowing("emoji");
+        UiTestSupport.requireKeyboardFocus(page.canvasForTests(), TIMEOUT_MS);
+        key(page.canvasForTests(), '/');
+        expectCommandLine("/");
+        for (char half : "😀𠮷".toCharArray()) {
+            key(page.canvasForTests(), half);
+        }
+        expectCommandLine("/😀𠮷");
+        key(page.canvasForTests(), SWT.ESC);
+        expectCommandLine("");
+    }
 }
