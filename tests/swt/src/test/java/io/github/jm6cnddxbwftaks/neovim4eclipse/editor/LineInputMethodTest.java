@@ -106,13 +106,28 @@ class LineInputMethodTest {
     /** A window of Neovim's stacked over the composing text (as SWT does under Wayland) does not stay over it. */
     @Test
     void theComposingTextGoesBackOverAWindowDrawnOverIt() {
-        line.raise(); // nothing composing yet: nothing to raise
+        line.windowsDrawn(); // nothing composing yet: nothing to raise
         line.lineOpen(true);
         composition("か");
         Label window = new Label(widget, SWT.NONE);
         window.moveAbove(null);
-        line.raise();
+        line.windowsDrawn();
         assertSame(line.boxForTests(), widget.getChildren()[0], "the composing text on top");
+    }
+
+    /** Neovim's cursor moved on along the line while the next syllable is composed: its text and the caret follow. */
+    @Test
+    void theComposingTextFollowsNeovimsCursor() {
+        Rectangle[] cursor = { CURSOR };
+        line.dispose();
+        line = new LineInputMethod(widget, () -> cursor[0], pasted::add);
+        line.lineOpen(true);
+        line.composed("한", 1); // Korean: one key keeps the syllable
+        line.composed("ㄱ", 0); // and begins the next
+        cursor[0] = new Rectangle(72, 100, 8, 16);
+        line.windowsDrawn();
+        assertEquals(new Point(72, 100), line.boxForTests().getLocation());
+        assertEquals(new Point(72, 100), widget.getCaret().getLocation(), "where the candidate list opens");
     }
 
     /** The commit goes to Neovim's line once; the key press that repeats it is dropped, the next key is not. */

@@ -1191,7 +1191,7 @@ public final class NeovimEditorController implements AutoCloseable {
      */
     private void showFloats(List<FloatWindow> windows) {
         floatingWindows.show(windows);
-        lineInput.raise();
+        lineInput.windowsDrawn();
         cursorStyle.setHidden(floatingWindows.hasFocusedFloat());
         compositionsFollow(session.commandLineOpen());
         keyContext.update(); // in a plug-in's window every Ctrl letter is Neovim's (KeyContextRule)

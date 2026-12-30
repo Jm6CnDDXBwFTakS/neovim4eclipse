@@ -1288,7 +1288,7 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   answers; in a plug-in's float, where Eclipse's caret is hidden and the widget has none,
   `CursorStyleController.composing` gives it a thin stand-in for the composition, under the
   composing text's box (which goes back over Neovim's windows each time they are drawn, since
-  under Wayland SWT raises a window it restacks over every other child: `LineInputMethod.raise`);
+  under Wayland SWT raises a window it restacks over every other child: `LineInputMethod.windowsDrawn`);
   and put back there at each repaint while composing, since StyledText
   moves its caret to the text whenever the text is redrawn meanwhile: new highlights, a scroll;
   not a move of the caret offset alone on Windows, which repaints nothing), macOS's selection request is answered (SWT 3.128's Cocoa side throws without one), and

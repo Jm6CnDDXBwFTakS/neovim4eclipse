@@ -647,8 +647,17 @@ final class LineInputMethod {
         box.show(composition.composing(), cursorCell.get());
     }
 
-    /** Neovim's windows were stacked: the composing text goes back over them ({@link ComposingBox#raise}). */
-    void raise() {
+    /**
+     * Neovim's windows were drawn again: the composing text goes back over them ({@link ComposingBox#raise}),
+     * and with the caret to Neovim's cursor, which may have moved in one. Example: Korean 한글 on the line.
+     * The key that begins ㄱ also commits 한, and Neovim's cursor is behind 한 only once Neovim has answered:
+     * until the next key ㄱ was drawn over it.
+     */
+    void windowsDrawn() {
+        if (composing()) {
+            placeCaret();
+            box.moveTo(cursorCell.get());
+        }
         box.raise();
     }
 
