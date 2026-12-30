@@ -8,6 +8,7 @@ import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.wait
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -42,6 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestLinks;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PageKind;
 
 /**
@@ -470,6 +472,34 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
             release.countDown();
             build.join();
             closeAllBut(null);
+        }
+    }
+
+    /**
+     * {@code :b} into a project file that is a Windows junction to a missing target opens no editor, and Neovim
+     * goes back: nothing is at its end ({@code DanglingLinks.leadsNowhere}), though Windows lists it as a workspace
+     * file. A junction on every Windows machine, not a symbolic link where the account may make one: Java counts a
+     * junction as no link, which only a junction shows.
+     */
+    @Test
+    void bIntoAJunctionToAMissingTargetOpensNoEditor() throws Exception {
+        assumeTrue(TestLinks.windows(), "junctions are Windows'");
+        Path junction = Path.of(project.getLocation().toOSString(), "nowhere.txt");
+        TestLinks.junction(junction, junction.resolveSibling("gone"));
+        try {
+            SessionProbe.lua(session, "vim.cmd.badd('nowhere.txt')");
+            session.inputAsync(":b nowhere.txt<CR>");
+            settle();
+            waitUntil("nowhere.txt's lookup to end", TIMEOUT_MS, () -> !lookupRunning("nowhere.txt"));
+            settle(); // the lookup's last step runs on the UI thread, queued as it ended
+            assertEquals(null, editorTitled("nowhere.txt"), "no editor on the junction");
+            assertEquals(editor, page().getActiveEditor(), "test.txt stays the editor");
+            waitUntil("Neovim back in test.txt", TIMEOUT_MS, () -> bufnr() == session.getAttachedBufnr());
+        } finally {
+            closeAllBut(null);
+            SessionProbe.lua(session, "pcall(vim.cmd.bwipeout, 'nowhere.txt') return 0");
+            Files.deleteIfExists(junction); // the junction only, not what it names
+            project.refreshLocal(IResource.DEPTH_ONE, null);
         }
     }
 
