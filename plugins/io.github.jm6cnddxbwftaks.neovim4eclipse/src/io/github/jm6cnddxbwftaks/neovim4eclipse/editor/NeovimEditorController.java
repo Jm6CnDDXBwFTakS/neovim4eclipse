@@ -1087,7 +1087,9 @@ public final class NeovimEditorController implements AutoCloseable {
             if (!closed && !styledText.isDisposed()) {
                 boolean open = !type.isEmpty();
                 commandLineEdits.update(open);
-                compositionsFollow(open); // a float's prompt composes in Neovim too
+                // Not "open": a mapping's :...<CR> has opened and closed the line before this runs, and a word
+                // begun since would be taken for the line's, and end with it. A float's prompt composes in Neovim too.
+                compositionsFollow(session.commandLineOpen());
                 if (searchHighlighter != null) {
                     searchHighlighter.setSearchTyped("/".equals(type) || "?".equals(type));
                 }
@@ -1224,9 +1226,13 @@ public final class NeovimEditorController implements AutoCloseable {
         lineInput.follow(composesInNeovim(lineOpen), compositionPlace(lineOpen));
     }
 
-    /** Where Neovim's cursor is now, for an input method's composition. */
+    /**
+     * Where Neovim's cursor is now, for an input method's composition. All of it from the session, which has a report
+     * before the editor has dealt with it: the floats drawn here are older than the mode, and a word begun as a
+     * picker closes would be taken for its prompt's.
+     */
     private LineComposition.Place compositionPlace(boolean lineOpen) {
-        return LineComposition.Place.of(lineOpen, floatingWindows.focusedFloat(), VimModes.isTyping(session.getMode()));
+        return LineComposition.Place.of(lineOpen, session.pluginFloat(), VimModes.isTyping(session.getMode()));
     }
 
     /** Whether an input method's composition is Neovim's now ({@link LineComposition#composesInNeovim}). */

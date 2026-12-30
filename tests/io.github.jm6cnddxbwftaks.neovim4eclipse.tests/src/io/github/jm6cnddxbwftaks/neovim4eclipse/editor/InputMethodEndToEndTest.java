@@ -441,6 +441,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         composeInTheText("ka", "か");
         SessionProbe.lua(session, "vim.cmd.stopinsert()");
         expectText(text);
+        await("Normal mode", () -> "n".equals(session.getMode())); // か leaves the text before that
         input.type("ki");
         await("a composition of Neovim's", () -> composing() && composition().equals("き"));
         input.press("Return"); // き is no command

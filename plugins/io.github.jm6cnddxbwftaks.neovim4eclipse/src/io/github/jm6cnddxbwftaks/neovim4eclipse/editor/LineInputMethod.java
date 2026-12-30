@@ -485,6 +485,10 @@ final class LineInputMethod {
             // the insert (stopinsert), and "k" is composed before that report gets here. Taken for the old insert's,
             // the word ended with it when the report came (follow), and the "i" of "ki" was a command in Normal mode.
             place = placeNow.get();
+        } else if (placeNow != null && committed > 0 && place.goneAt(placeNow.get())) {
+            // Its line, float or insert is gone, and that report is on its way too. Example: R, "dd" composed, a
+            // plug-in's stopinsert, Return: sent, "dd" deleted a line. follow ends what is still composed.
+            send = false;
         }
         if (!text.isEmpty() && cursorCell.get() != null) {
             // A caret to place, also in a float; only with a cell to put it at, or the stand-in

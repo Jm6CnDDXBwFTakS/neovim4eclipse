@@ -10,6 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
+
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Event;
@@ -19,6 +24,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
 /**
  * An input method's composition in the text outside an insert Eclipse types ({@link LineInputMethod},
@@ -228,6 +234,70 @@ class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
         expectMode("n");
         expectText("alpha\nbeかa\ngamma\n");
         assertEquals("alpha\nbeかa\ngamma", buffer());
+    }
+
+    /**
+     * Runs {@code lua} in Neovim and waits until {@code known} holds in the session, while the editor deals with none
+     * of it: no event of the display runs meanwhile, so {@code lua} goes from a thread of its own
+     * ({@code SessionProbe.lua} runs them while it waits). The moment between the two is too short to meet otherwise.
+     */
+    private void knownToTheSessionAlone(String lua, BooleanSupplier known) throws Exception {
+        inNeovimOnly(lua);
+        TestWait.until("the session to know of " + lua, known::getAsBoolean, () -> "mode " + session.getMode());
+    }
+
+    private Object inNeovimOnly(String lua) throws Exception {
+        return CompletableFuture.supplyAsync(() -> SessionProbe.lua(session, lua)).get(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+    }
+
+    /** A plug-in ends the insert while a word is composed in it, and the word is committed before the editor heard. */
+    @Test
+    void aWordOfAnInsertThatIsOverIsNotSentAsCommands() throws Exception {
+        type(widget, 'R');
+        expectMode("R");
+        composing("dd");
+        knownToTheSessionAlone("vim.cmd.stopinsert()", () -> "n".equals(session.getMode()));
+        lineInput().composed("dd", 2);
+        settle();
+        assertEquals(TEXT.stripTrailing(), buffer(), "dd deleted no line");
+        assertEquals(TEXT, document.get());
+    }
+
+    /** A word begun after a plug-in ended the insert, before the editor heard of it, is Normal mode's: it goes on. */
+    @Test
+    void aWordBegunAsAnInsertEndsGoesOn() throws Exception {
+        type(widget, 'R');
+        expectMode("R");
+        knownToTheSessionAlone("vim.cmd.stopinsert()", () -> "n".equals(session.getMode()));
+        lineInput().composed("k", 0);
+        settle();
+        assertTrue(lineInput().composing(), "not ended with the insert");
+    }
+
+    /** The same as a picker closes its prompt. */
+    @Test
+    void aWordBegunAsAFloatClosesGoesOn() throws Exception {
+        SessionProbe.lua(session, FloatingWindowsEndToEndTest.OPEN_PROMPT);
+        waitUntil("the prompt drawn and entered", TIMEOUT_MS, () -> {
+            settle();
+            return Stream.of(widget.getChildren()).anyMatch(c -> c instanceof GridCanvas canvas
+                    && !StatusLineRow.isRow(canvas) && !isNeovimsOwnFloat(canvas)) && "i".equals(session.getMode());
+        });
+        knownToTheSessionAlone("vim.cmd.stopinsert() vim.api.nvim_win_close(vim.g.n4e_float, true)", () -> session.pluginFloat() == -1 && "n".equals(session.getMode()));
+        lineInput().composed("k", 0);
+        settle();
+        assertTrue(lineInput().composing(), "not ended with the float");
+    }
+
+    /** The same after a line a mapping opened and closed at once: the report of its opening comes later still. */
+    @Test
+    void aWordBegunAfterAMappingsLineGoesOn() throws Exception {
+        inNeovimOnly("vim.api.nvim_feedkeys(vim.keycode(':let g:n4e_ran = 1<CR>'), 'nt', false)");
+        TestWait.until("the line to run", () -> Long.valueOf(1).equals(inNeovimOnly("return vim.g.n4e_ran"))
+                && !session.commandLineOpen(), () -> "line open: " + session.commandLineOpen());
+        lineInput().composed("k", 0);
+        settle();
+        assertTrue(lineInput().composing(), "not ended with the line");
     }
 
     /**
