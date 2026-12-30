@@ -7,6 +7,8 @@ import java.util.concurrent.FutureTask;
 
 import org.eclipse.swt.widgets.Display;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+
 /**
  * Lets the UI tests ask Neovim directly, for checks the editor cannot show: an error message
  * ({@code v:errmsg}), the buffer list. {@link NeovimSession#lua} is package-private; this class is
@@ -50,12 +52,19 @@ public final class SessionProbe {
                 answer.run();
                 display.wake(); // else the sleep below lasts until something else happens
             }, "SessionProbe").start();
+            long deadline = System.currentTimeMillis() + TestWait.millis();
             while (!answer.isDone()) {
+                if (System.currentTimeMillis() > deadline) {
+                    throw new AssertionError("Neovim did not answer within " + TestWait.millis() + " ms: " + code);
+                }
                 if (!display.readAndDispatch()) {
+                    display.timerExec(25, () -> { }); // so that the sleep ends in time to look at the deadline
                     display.sleep();
                 }
             }
-            return answer.get();
+            return TestWait.get(answer);
+        } catch (AssertionError e) {
+            throw e;
         } catch (Exception e) {
             throw new AssertionError("Neovim did not run: " + code, e);
         }

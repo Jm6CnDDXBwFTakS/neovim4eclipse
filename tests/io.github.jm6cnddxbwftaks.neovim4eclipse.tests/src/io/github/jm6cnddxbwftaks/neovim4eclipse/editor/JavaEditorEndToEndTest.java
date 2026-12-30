@@ -259,7 +259,7 @@ class JavaEditorEndToEndTest extends EndToEndTestBase {
             }
         });
         waitUntil("JDT's syntax tree of the file", TIMEOUT_MS, ast::isDone);
-        assertNotNull(ast.get(), "JDT gave no syntax tree for the file");
+        assertNotNull(ast.getNow(null), "JDT gave no syntax tree for the file");
     }
 
     private String javaText() {

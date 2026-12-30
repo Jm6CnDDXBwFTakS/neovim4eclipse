@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import org.eclipse.core.filesystem.EFS;
 import org.eclipse.core.resources.IFile;
@@ -29,7 +28,6 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.text.IDocument;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IEditorReference;
 import org.eclipse.ui.IEditorRegistry;
@@ -382,7 +380,7 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
         Job build = holdTheWorkspace(holding, release);
         try {
             build.schedule();
-            holding.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            UiTestSupport.waitForTheHold(holding);
             session.inputAsync("0fb");
             settle();
             session.inputAsync("gf");
@@ -393,16 +391,15 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
             ITextEditor opened = waitForFollowInto("f.txt");
             expectText(opened, "from the build\n");
         } finally {
-            release.countDown();
-            build.join();
+            UiTestSupport.endTheHold(build, release);
             closeAllBut(null);
         }
     }
 
     /**
      * {@code :e} of such a file waits for the job, since the command ends with the file open, but the
-     * UI goes on meanwhile: a timer on the UI thread ends the job here. (With the refresh on the UI
-     * thread, the timer would not run, and the job would end by its own time limit, after it.)
+     * UI goes on meanwhile: a timer on the UI thread ends the job here once the refresh waits, and finds
+     * the UI thread outside the wait ({@code UiTestSupport.theUiGoesOnDuringTheWait}).
      */
     @Test
     void editOfAFileMadeOutsideEclipseDuringABuildWaitsWithoutHoldingUpTheUi() throws Exception {
@@ -416,19 +413,16 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
         boolean[] uiWentOn = new boolean[1];
         try {
             build.schedule();
-            holding.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
-            Display.getCurrent().timerExec(300, () -> {
-                uiWentOn[0] = build.getState() == Job.RUNNING;
-                release.countDown();
-            });
+            UiTestSupport.waitForTheHold(holding);
+            UiTestSupport.releaseOnceWaitedFor(build, release,
+                    () -> uiWentOn[0] = build.getState() == Job.RUNNING && UiTestSupport.theUiGoesOnDuringTheWait());
             session.inputAsync(":e built/h.txt<CR>");
             ITextEditor opened = waitForFollowInto("h.txt");
             expectText(opened, "from the build\n");
             assertEquals(project.getFile("built/h.txt"), opened.getEditorInput().getAdapter(IFile.class));
             assertTrue(uiWentOn[0], "the UI went on while the workspace was held");
         } finally {
-            release.countDown();
-            build.join();
+            UiTestSupport.endTheHold(build, release);
             closeAllBut(null);
         }
     }
@@ -450,7 +444,7 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
         Job build = holdTheWorkspace(holding, release);
         try {
             build.schedule();
-            holding.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            UiTestSupport.waitForTheHold(holding);
             session.inputAsync("0fb");
             settle();
             session.inputAsync("gf");
@@ -460,7 +454,7 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
             settle();
             assertEquals(session.getAttachedBufnr(), session.getEnteredBufnr(), "Ctrl-O went back to a.txt");
             release.countDown();
-            build.join();
+            waitUntil("the build to end", TIMEOUT_MS, () -> build.getState() == Job.NONE);
             waitUntil("g.txt's lookup to end", TIMEOUT_MS, () -> !lookupRunning("g.txt"));
             settle(); // the lookup's last step runs on the UI thread, queued as it ended
             assertEquals(null, editorTitled("g.txt"), "Neovim had moved on: not opened");
@@ -469,8 +463,7 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
             session.inputAsync("gf");
             expectText(waitForFollowInto("g.txt"), "from the build\n");
         } finally {
-            release.countDown();
-            build.join();
+            UiTestSupport.endTheHold(build, release);
             closeAllBut(null);
         }
     }

@@ -70,7 +70,7 @@ class LiveDisplayTest {
         }, "not the UI thread");
         thread.start();
         T result = found.get(TestWait.millis(), TimeUnit.MILLISECONDS);
-        thread.join();
+        TestWait.join(thread);
         return result;
     }
 }

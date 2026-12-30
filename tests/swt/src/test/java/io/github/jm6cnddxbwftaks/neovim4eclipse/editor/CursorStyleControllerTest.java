@@ -22,6 +22,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+
 /**
  * The caret's shape for Neovim's mode ({@link CursorStyleController}) on a real {@link StyledText}:
  * a block in normal mode, thin in insert mode, and Eclipse's own caret again once Neovim leaves the
@@ -266,7 +268,7 @@ class CursorStyleControllerTest {
         CursorStyleController style = new CursorStyleController(text);
         Thread other = new Thread(style::dispose, "neovim-input");
         other.start();
-        other.join();
+        TestWait.join(other);
         Display display = Display.getDefault();
         while (display.readAndDispatch()) {
             // run the queued restore

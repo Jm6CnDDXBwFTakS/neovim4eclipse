@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
@@ -65,7 +66,8 @@ class NeovimDownloadTest {
             out.write(body, 0, 3);
             out.flush();
             try {
-                release.await(); // then nothing more, with the connection open
+                // then nothing more, with the connection open; at most the limit, so that no handler is left behind
+                release.await(TestWait.millis(), TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

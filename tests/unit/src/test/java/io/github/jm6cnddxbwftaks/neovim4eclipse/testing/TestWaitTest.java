@@ -4,15 +4,23 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.testing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
 /**
  * How {@link TestWait} reads {@code -Dtest.wait.seconds} (unset means 15, a typo stops the run), and
- * how {@link TestWait#until} waits.
+ * how {@link TestWait#until} and the other waits end. (Their time-outs are not run here: each would take the
+ * whole limit.)
  */
 class TestWaitTest {
 
@@ -63,5 +71,48 @@ class TestWaitTest {
         }, () -> "no answer", 0));
         assertEquals("timed out waiting for an answer; no answer; its last check threw"
                 + " java.lang.IllegalStateException: Neovim is gone", e.getMessage());
+    }
+
+    @Test
+    void theWaitsForALatchAThreadAndAFutureEndWithThem() throws Exception {
+        CountDownLatch done = new CountDownLatch(1);
+        Thread thread = new Thread(done::countDown, "counts down");
+        thread.start();
+        TestWait.await(done, "the count down");
+        TestWait.join(thread);
+        assertFalse(thread.isAlive());
+        assertEquals("answer", TestWait.get(CompletableFuture.supplyAsync(() -> "answer")));
+        ExecutionException failed = assertThrows(ExecutionException.class,
+                () -> TestWait.get(CompletableFuture.failedFuture(new IllegalStateException("no answer"))));
+        assertEquals("no answer", failed.getCause().getMessage());
+    }
+
+    @Test
+    void ranGivesWhatTheProcessPrintedAndItsExitCode() throws Exception {
+        String java = ProcessHandle.current().info().command().orElseThrow();
+        TestWait.Ran ran = TestWait.ran(new ProcessBuilder(java, "-version").redirectErrorStream(true).start(),
+                StandardCharsets.UTF_8);
+        assertEquals(0, ran.exit(), ran.output());
+        assertTrue(ran.output().contains("version"), ran.output());
+    }
+
+    @Test
+    void holdKeepsTheThreadUntilReleasedOrInterrupted() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean interrupted = new AtomicBoolean();
+        Thread held = new Thread(() -> TestWait.hold(release), "held");
+        Thread interruptedOne = new Thread(() -> {
+            TestWait.hold(new CountDownLatch(1));
+            interrupted.set(Thread.currentThread().isInterrupted());
+        }, "interrupted");
+        held.start();
+        interruptedOne.start();
+        TestWait.until("both held", () -> held.getState() == Thread.State.WAITING
+                && interruptedOne.getState() == Thread.State.WAITING, () -> held.getState() + ", " + interruptedOne.getState());
+        release.countDown();
+        interruptedOne.interrupt();
+        TestWait.join(held);
+        TestWait.join(interruptedOne);
+        assertTrue(interrupted.get(), "the interrupt is kept for the code after the hold");
     }
 }

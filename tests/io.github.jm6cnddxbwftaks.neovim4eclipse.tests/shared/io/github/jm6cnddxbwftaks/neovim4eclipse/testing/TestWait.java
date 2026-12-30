@@ -3,7 +3,16 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.testing;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 /**
@@ -114,6 +123,90 @@ public final class TestWait {
                 throw timedOut;
             }
             Thread.sleep(25);
+        }
+    }
+
+    /**
+     * Waits until {@code done} is counted down, at most {@link #millis()}. Example: {@code TestWait.await(holding,
+     * "the build to hold the workspace")}.
+     *
+     * @throws AssertionError when the limit passes first, naming {@code what}
+     */
+    public static void await(CountDownLatch done, String what) throws InterruptedException {
+        if (!done.await(millis(), TimeUnit.MILLISECONDS)) {
+            throw new AssertionError("timed out waiting for " + what);
+        }
+    }
+
+    /**
+     * Waits until {@code thread} has ended, at most {@link #millis()}.
+     *
+     * @throws AssertionError when it still runs then, naming it
+     */
+    public static void join(Thread thread) throws InterruptedException {
+        if (!thread.join(duration())) {
+            throw new AssertionError("timed out waiting for the thread " + thread.getName() + " to end");
+        }
+    }
+
+    /**
+     * What {@code future} gives, waiting for it at most {@link #millis()}.
+     *
+     * @throws ExecutionException what the future's work threw, as {@link Future#get()} does
+     * @throws AssertionError when the limit passes first
+     */
+    public static <T> T get(Future<T> future) throws InterruptedException, ExecutionException {
+        try {
+            return future.get(millis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new AssertionError("timed out waiting for a result", e);
+        }
+    }
+
+    /** What a process printed (standard output, with standard error if it was redirected there) and its exit code. */
+    public record Ran(int exit, String output) {
+    }
+
+    /**
+     * Waits until {@code process} has ended, at most {@link #millis()}, reading its output meanwhile (a process
+     * whose output nobody reads can stop when the pipe is full). Example: {@code TestWait.ran(new
+     * ProcessBuilder("git", "status").redirectErrorStream(true).start(), UTF_8).exit()}.
+     *
+     * @throws AssertionError when it still runs then; it is ended by force first
+     * @throws IOException when its output could not be read
+     */
+    public static Ran ran(Process process, Charset charset) throws IOException, InterruptedException {
+        CompletableFuture<byte[]> read = CompletableFuture.supplyAsync(() -> {
+            try {
+                return process.getInputStream().readAllBytes();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        if (!process.waitFor(millis(), TimeUnit.MILLISECONDS)) {
+            process.destroyForcibly();
+            throw new AssertionError("timed out waiting for the process " + process.info().command().orElse("") + " to end");
+        }
+        try {
+            return new Ran(process.exitValue(), new String(get(read), charset));
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof UncheckedIOException unread ? unread.getCause() : new IOException(e.getCause());
+        }
+    }
+
+    /**
+     * Keeps the calling thread here until {@code release} is counted down or the thread is interrupted, with
+     * no limit: for the work a test runs on purpose to keep a thread busy (Neovim's input thread, as a slow
+     * plug-in would). A limit would let the thread go on in the middle of a slow run, and the test would then
+     * check a thread that is no longer busy. The test counts {@code release} down in a {@code finally}, or
+     * closing what owns the thread interrupts it. Example: {@code session.runAsync("a long piece of work",
+     * () -> TestWait.hold(busy))}. The one wait without a limit in the tests ({@code BoundedWaitsTest}).
+     */
+    public static void hold(CountDownLatch release) {
+        try {
+            release.await(); // waits: no limit, see above
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

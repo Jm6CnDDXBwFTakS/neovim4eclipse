@@ -1375,13 +1375,7 @@ class NeovimSessionIntegrationTest {
             keys(s, "A");
             int current = ((Number) s.lua("return vim.api.nvim_get_current_buf()")).intValue();
             CountDownLatch busy = new CountDownLatch(1);
-            s.runAsync("a long piece of work", () -> {
-                try {
-                    busy.await();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            });
+            s.runAsync("a long piece of work", () -> TestWait.hold(busy));
             DocumentBuffer typedIn = new DocumentBuffer("");
             typedIn.bufnr = current;
             List<String> pushed = new CopyOnWriteArrayList<>();
@@ -1541,13 +1535,7 @@ class NeovimSessionIntegrationTest {
             List<BufferChange> ofDocument = new CopyOnWriteArrayList<>();
             s.addUnattachedChangeListener(a, ofDocument::add);
             CountDownLatch busy = new CountDownLatch(1);
-            s.runAsync("a long piece of work", () -> {
-                try {
-                    busy.await();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            });
+            s.runAsync("a long piece of work", () -> TestWait.hold(busy));
             s.setEditorMirrors(a, false);
             s.setEditorMirrors(a, true);
             s.inputAsync("x");
@@ -2825,11 +2813,7 @@ class NeovimSessionIntegrationTest {
             int winid = window.winid();
             s.runAsync("a long piece of work", () -> {
                 busy.countDown();
-                try {
-                    new CountDownLatch(1).await(); // until the close interrupts it
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                TestWait.hold(new CountDownLatch(1)); // until the close interrupts it
             });
             assertTrue(busy.await(TestWait.millis(), TimeUnit.MILLISECONDS), "the input thread is busy");
             // Not quit!, which also deletes an untitled buffer: that notice waits for no thread.

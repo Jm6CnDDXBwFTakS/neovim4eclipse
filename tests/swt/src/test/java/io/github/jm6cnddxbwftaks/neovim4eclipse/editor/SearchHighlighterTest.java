@@ -26,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.SearchMatch;
 
 /**
@@ -216,7 +217,7 @@ class SearchHighlighterTest {
             }
         } finally {
             stop.set(true);
-            worker.join();
+            TestWait.join(worker);
         }
         while (Display.getDefault().readAndDispatch()) {
             // the caret updates the worker's changes queued

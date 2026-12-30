@@ -476,7 +476,7 @@ class NeovimWindowsIntegrationTest {
         try {
             Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            return p.waitFor() == 0;
+            return TestWait.ran(p, java.nio.charset.StandardCharsets.UTF_8).exit() == 0;
         } catch (java.io.IOException noGit) {
             return false;
         }

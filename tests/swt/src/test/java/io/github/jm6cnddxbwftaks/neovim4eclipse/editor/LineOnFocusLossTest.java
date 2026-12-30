@@ -19,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.EventLoop;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
 /**
@@ -65,14 +66,9 @@ class LineOnFocusLossTest {
         }
     }
 
-    /** Runs the event loop until {@code abandoned} reaches {@code count}, or the test's wait ran out. */
+    /** Runs the event loop until {@code abandoned} reaches {@code count}. */
     private void awaitAbandoned(int count) {
-        long end = System.currentTimeMillis() + TIMEOUT_MS;
-        while (abandoned.get() < count && System.currentTimeMillis() < end) {
-            if (!Display.getDefault().readAndDispatch()) {
-                Display.getDefault().sleep();
-            }
-        }
+        EventLoop.until(count + " abandoned", () -> abandoned.get() >= count, () -> "; abandoned: " + abandoned.get());
     }
 
     @Test
@@ -97,12 +93,7 @@ class LineOnFocusLossTest {
         KeyboardFocus.require(other, TIMEOUT_MS);
         text.notifyListeners(SWT.FocusOut, new org.eclipse.swt.widgets.Event());
         floatNow = 1009; // the other part's own float, opened before the check ran
-        long end = System.currentTimeMillis() + TIMEOUT_MS;
-        while (floatsLeft.isEmpty() && System.currentTimeMillis() < end) {
-            if (!Display.getDefault().readAndDispatch()) {
-                Display.getDefault().sleep();
-            }
-        }
+        EventLoop.until("a float left", () -> !floatsLeft.isEmpty());
         drain();
         assertEquals(true, floatsLeft.contains(1005), "the float left: " + floatsLeft);
         assertEquals(false, floatsLeft.contains(1009), "not the other part's: " + floatsLeft);

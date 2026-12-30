@@ -29,7 +29,8 @@ class BoundedSendTest {
         CountDownLatch release = new CountDownLatch(1);
         CompletableFuture<Object> answer = BoundedSend.start("test-blocked-send", () -> {
             try {
-                release.await(); // a write into a pipe nobody reads
+                // a write into a pipe nobody reads; at most the limit, so that a failed test leaves no thread behind
+                release.await(TestWait.millis(), TimeUnit.MILLISECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

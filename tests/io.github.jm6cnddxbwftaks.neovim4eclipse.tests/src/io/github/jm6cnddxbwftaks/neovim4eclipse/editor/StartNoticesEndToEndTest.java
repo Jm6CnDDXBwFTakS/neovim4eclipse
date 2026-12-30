@@ -243,6 +243,6 @@ class StartNoticesEndToEndTest extends EndToEndTestBase {
         CompletableFuture<String> answer = new CompletableFuture<>();
         target.evalAsync(expression, answer::complete);
         waitUntil("Neovim's answer to " + expression, TIMEOUT_MS, answer::isDone);
-        return answer.join();
+        return answer.getNow(null); // done: no wait
     }
 }

@@ -55,7 +55,7 @@ class ClipboardBridgeTest {
         CompletableFuture<Optional<String>> pasted = CompletableFuture.supplyAsync(() -> bridge.paste(Selection.CLIPBOARD));
         waitUntil("the paste", pasted::isDone); // the event loop must run for the read to happen
 
-        assertEquals(Optional.of("from the UI thread"), pasted.get());
+        assertEquals(Optional.of("from the UI thread"), pasted.getNow(null));
     }
 
     @Test

@@ -44,8 +44,8 @@ class RepositoryFilesTest {
         List<String> command = new ArrayList<>(List.of("git", "-C", dir.toString()));
         command.addAll(List.of(args));
         try {
-            return new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .start().waitFor() == 0;
+            return TestWait.ran(new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start(), java.nio.charset.StandardCharsets.UTF_8).exit() == 0;
         } catch (IOException e) {
             return false; // no git on PATH
         }

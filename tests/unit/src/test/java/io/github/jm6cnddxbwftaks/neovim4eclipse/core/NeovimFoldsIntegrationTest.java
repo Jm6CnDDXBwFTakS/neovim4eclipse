@@ -422,7 +422,9 @@ class NeovimFoldsIntegrationTest {
      * own {@code zE} and deleted every fold. After the pause {@code z} is Neovim's own pending
      * command, and the key watcher drops the {@code E} typed then and sends the command to Eclipse,
      * as the mapping does. The pause is the point of this test, so it sleeps: it is not a wait for an
-     * outcome (AGENTS.md, "Rules the code depends on").
+     * outcome (AGENTS.md, "Rules the code depends on"). Nothing could replace it: while Neovim waits
+     * for the rest of a mapping and after it gave up alike, {@code nvim_get_mode} answers {@code n},
+     * blocking, and every other request waits until a key ends the command.
      */
     @Test
     void aSlowZEGoesToEclipseToo() throws Exception {
@@ -432,7 +434,7 @@ class NeovimFoldsIntegrationTest {
             String levels = foldLevels(s);
             long pause = ((Number) s.lua("return vim.o.timeoutlen")).longValue() + 200;
             keys(s, "3", "G", "z");
-            Thread.sleep(pause);
+            Thread.sleep(pause); // waits: the person's pause itself; Neovim shows no state that marks its end (above)
             keys(s, "E");
             waitFor(() -> !heard.isEmpty(), "zE sent");
             assertEquals(List.of(new HandFolds.Command(doc.bufnr(), HandFolds.Kind.DELETE_ALL, 3, 3)), heard);

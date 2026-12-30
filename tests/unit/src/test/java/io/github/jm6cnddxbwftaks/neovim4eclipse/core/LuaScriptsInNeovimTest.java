@@ -138,7 +138,7 @@ class LuaScriptsInNeovimTest {
      */
     private static <T> T outcome(Future<T> run) {
         try {
-            return run.get();
+            return run.get(); // waits: for its turn in the queue; every Neovim in it has a limit (see above)
         } catch (ExecutionException e) {
             if (e.getCause() instanceof RuntimeException thrown) {
                 throw thrown;

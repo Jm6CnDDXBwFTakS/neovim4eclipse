@@ -191,10 +191,10 @@ class RpcChannelTest {
     void theFutureCompletesAfterWhatRunsAtTheAnswer() throws Exception {
         CompletableFuture<CompletableFuture<Object>> request = new CompletableFuture<>();
         CompletableFuture<Boolean> doneAlready = new CompletableFuture<>();
-        request.complete(channel.request(value -> doneAlready.complete(request.join().isDone()), "nvim_exec_lua"));
+        request.complete(channel.request(value -> doneAlready.complete(request.getNow(null).isDone()), "nvim_exec_lua"));
         receive();
         send(1, 0, null, "result");
-        assertEquals("result", result(request.join()));
+        assertEquals("result", result(request.getNow(null)));
         assertFalse(doneAlready.get(TestWait.millis(), TimeUnit.MILLISECONDS), "who waits is not woken yet");
     }
 

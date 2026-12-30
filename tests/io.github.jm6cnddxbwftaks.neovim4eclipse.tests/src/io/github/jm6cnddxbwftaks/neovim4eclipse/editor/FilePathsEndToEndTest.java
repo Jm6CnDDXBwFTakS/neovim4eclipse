@@ -44,6 +44,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestLinks;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 
 /**
@@ -369,8 +370,9 @@ class FilePathsEndToEndTest extends EndToEndTestBase {
         ProcessBuilder builder = new ProcessBuilder("cmd", "/c", "for", "%I", "in", "(\"%N4E_PATH%\")", "do", "@echo", "%~sI");
         builder.environment().put("N4E_PATH", file.toString());
         Process cmd = builder.redirectErrorStream(true).start();
-        String out = new String(cmd.getInputStream().readAllBytes(), StandardCharsets.US_ASCII).strip();
-        if (cmd.waitFor() != 0 || out.equals(file.toString()) || !out.chars().allMatch(ch -> ch > 32 && ch < 127 || ch == ' ')) {
+        TestWait.Ran ran = TestWait.ran(cmd, StandardCharsets.US_ASCII);
+        String out = ran.output().strip();
+        if (ran.exit() != 0 || out.equals(file.toString()) || !out.chars().allMatch(ch -> ch > 32 && ch < 127 || ch == ' ')) {
             return null; // none, or a long name cmd could not print in ASCII
         }
         Path shortPath = Path.of(out);

@@ -41,7 +41,7 @@ class NeovimConnectionCloseTest {
     /** The child process: sleeps and never reads its stdin. */
     public static final class Sleeper {
         public static void main(String[] args) throws InterruptedException {
-            Thread.sleep(TimeUnit.MINUTES.toMillis(5));
+            Thread.sleep(TimeUnit.MINUTES.toMillis(5)); // waits: a Neovim that hangs, in a process of its own
         }
     }
 
@@ -55,7 +55,7 @@ class NeovimConnectionCloseTest {
 
         public static void main(String[] args) throws InterruptedException {
             System.out.close();
-            Thread.sleep(200);
+            Thread.sleep(200); // waits: its last steps, in a process of its own (the test is timeoutReliant)
             System.exit(CODE);
         }
     }
@@ -64,7 +64,7 @@ class NeovimConnectionCloseTest {
     public static final class RunsOn {
         public static void main(String[] args) throws InterruptedException {
             System.out.close();
-            Thread.sleep(TimeUnit.MINUTES.toMillis(5));
+            Thread.sleep(TimeUnit.MINUTES.toMillis(5)); // waits: a Neovim that runs on, in a process of its own
         }
     }
 

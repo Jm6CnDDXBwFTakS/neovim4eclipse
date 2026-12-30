@@ -594,6 +594,53 @@ final class UiTestSupport {
                         && Stream.of(frames).anyMatch(frame -> frame.getClassName().startsWith(WorkspaceRefresh.class.getName())));
     }
 
+    /**
+     * Whether the UI thread goes on while the plug-in waits for the workspace: called from a timer on the UI thread,
+     * whether this thread is outside {@code IJobManager.beginRule}. A wait for a rule on the UI thread itself
+     * ({@code runInUI}) still lets a few events through, about four a second, a timer's among them, so that the timer
+     * ran is not enough.
+     */
+    static boolean theUiGoesOnDuringTheWait() {
+        return Stream.of(Thread.currentThread().getStackTrace()).noneMatch(frame -> frame.getMethodName().equals("beginRule"));
+    }
+
+    /** Runs the event loop until the job of {@link #holdTheWorkspace} holds it ({@code holding} counted down). */
+    static void waitForTheHold(CountDownLatch holding) {
+        waitUntil("the job to hold the workspace", EndToEndTestBase.TIMEOUT_MS, () -> holding.getCount() == 0);
+    }
+
+    /**
+     * Ends {@code build}'s hold ({@code release}) once the plug-in waits for the workspace
+     * ({@link #waitsForTheWorkspace}), right after {@code meanwhile}, which runs then, during the wait. Decided by
+     * what the threads show, not by a time: a timer on the UI thread looks every 10 ms, since the wait runs an
+     * event loop of its own, inside the command, where the test's own code does not run (a timer does). It stops
+     * looking when the job has ended.
+     */
+    static void releaseOnceWaitedFor(Job build, CountDownLatch release, Runnable meanwhile) {
+        Display display = Display.getCurrent();
+        display.timerExec(10, new Runnable() {
+            @Override
+            public void run() {
+                if (waitsForTheWorkspace()) {
+                    meanwhile.run();
+                    release.countDown();
+                } else if (build.getState() != Job.NONE) {
+                    display.timerExec(10, this);
+                }
+            }
+        });
+    }
+
+    /**
+     * Ends the hold of {@link #holdTheWorkspace} and runs the event loop until its job has ended, for a test's
+     * {@code finally}: it does not fail, so that a test's own failure is the one reported (the job's own wait
+     * ends by the time limit anyway, so it does end).
+     */
+    static void endTheHold(Job build, CountDownLatch release) {
+        release.countDown();
+        waitUntilOrGiveUp(EndToEndTestBase.TIMEOUT_MS, () -> build.getState() == Job.NONE);
+    }
+
     /** What a job does to files, as a {@code git pull} does. */
     @FunctionalInterface
     interface FileChange {

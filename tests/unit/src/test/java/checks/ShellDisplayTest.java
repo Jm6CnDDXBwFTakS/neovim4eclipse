@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 import common.Shell;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
 /**
  * {@link Shell#display}: a tool prints a command (its {@code --yes} rerun line, a step it is about
@@ -119,8 +120,9 @@ class ShellDisplayTest {
         List<String> command = new ArrayList<>(List.of("printf", "%s\\0"));
         command.addAll(shown);
         Process p = new ProcessBuilder("/bin/sh", "-c", Shell.display(command)).redirectErrorStream(true).start();
-        String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-        assertEquals(0, p.waitFor(), out);
+        TestWait.Ran ran = TestWait.ran(p, java.nio.charset.StandardCharsets.UTF_8);
+        String out = ran.output();
+        assertEquals(0, ran.exit(), out);
         assertEquals(shown, List.of(out.split("\0", -1)).subList(0, shown.size()));
     }
 
@@ -157,8 +159,8 @@ class ShellDisplayTest {
         Path ran = dir.resolve("ran");
         String line = Shell.display(List.of("touch", ran.toString(), "a\nb"));
         Process p = new ProcessBuilder("/bin/sh", "-c", line).directory(dir.toFile()).redirectErrorStream(true).start();
-        String out = new String(p.getInputStream().readAllBytes());
-        assertTrue(p.waitFor() != 0, "the shell stops: " + out);
+        TestWait.Ran shell = TestWait.ran(p, java.nio.charset.Charset.defaultCharset());
+        assertTrue(shell.exit() != 0, "the shell stops: " + shell.output());
         assertFalse(Files.exists(ran), "touch did not run");
         Files.delete(dir);
     }

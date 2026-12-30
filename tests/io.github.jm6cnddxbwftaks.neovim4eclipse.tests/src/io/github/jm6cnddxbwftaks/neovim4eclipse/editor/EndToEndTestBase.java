@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
 
@@ -731,13 +730,8 @@ abstract class EndToEndTestBase {
      */
     CountDownLatch keepNeovimBusy() {
         CountDownLatch busy = new CountDownLatch(1);
-        session.runAsync("a long piece of work", () -> {
-            try {
-                busy.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
+        session.runAsync("a long piece of work", () -> TestWait.hold(busy));
+
         return busy;
     }
 
@@ -839,26 +833,14 @@ abstract class EndToEndTestBase {
         Job build = UiTestSupport.holdTheWorkspace(holding, release, meanwhile);
         try {
             build.schedule();
-            holding.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
-            // A timer: the command waits in an event loop of its own, inside runCommandLine.
-            Display display = target.getDisplay();
-            display.timerExec(10, new Runnable() {
-                @Override
-                public void run() {
-                    if (UiTestSupport.waitsForTheWorkspace()) {
-                        release.countDown();
-                    } else if (build.getState() != Job.NONE) {
-                        display.timerExec(10, this);
-                    }
-                }
-            });
+            UiTestSupport.waitForTheHold(holding);
+            UiTestSupport.releaseOnceWaitedFor(build, release, () -> { });
             runCommandLine(target, command);
             waitUntil("the build to end", TIMEOUT_MS, () -> build.getState() == Job.NONE);
             assertTrue(release.getCount() == 0, () -> ":" + command + " did not wait for the workspace");
             assertTrue(build.getResult().isOK(), () -> String.valueOf(build.getResult()));
         } finally {
-            release.countDown();
-            build.join();
+            UiTestSupport.endTheHold(build, release);
         }
     }
 

@@ -19,6 +19,8 @@ import java.util.concurrent.ExecutionException;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+
 /**
  * {@link MsgpackNeovimApi} without Neovim: a recording {@link RpcRequests} keeps each call as
  * {@code [function, params...]} and returns the answer the test set, as decoded by
@@ -40,11 +42,11 @@ class NeovimApiTest {
     });
 
     private static <T> T get(CompletableFuture<T> future) throws Exception {
-        return future.get();
+        return TestWait.get(future);
     }
 
     private static Throwable failure(CompletableFuture<?> future) {
-        return assertThrows(ExecutionException.class, future::get).getCause();
+        return assertThrows(ExecutionException.class, () -> TestWait.get(future)).getCause();
     }
 
     private void assertSent(Object... call) {

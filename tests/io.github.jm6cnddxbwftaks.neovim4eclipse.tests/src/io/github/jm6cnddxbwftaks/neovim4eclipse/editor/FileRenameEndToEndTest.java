@@ -15,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.core.resources.IFile;
@@ -149,9 +148,9 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * While a build holds the workspace, the rename waits for it and the UI goes on: a chain of timers on the UI
-     * thread ends the job here. (With the wait on the UI thread, Eclipse handles about four events a second, and
-     * the job would end by its own time limit first.)
+     * While a build holds the workspace, the rename waits for it and the UI goes on: a timer on the UI thread ends
+     * the job here once the rename waits, and finds the UI thread outside the wait. (With the wait on the UI
+     * thread, Eclipse handles about four events a second, the timer's among them, so the timer alone proves nothing.)
      */
     @Test
     void aRenameDuringABuildWaitsWithoutHoldingUpTheUi() throws Exception {
@@ -242,27 +241,17 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
         boolean[] uiWentOn = new boolean[1];
         try {
             build.schedule();
-            holding.await(TIMEOUT_MS, TimeUnit.MILLISECONDS);
-            Display display = Display.getCurrent();
-            int[] left = { 200 }; // about a second, so that most of them fall into the wait
-            Runnable[] tick = new Runnable[1];
-            tick[0] = () -> {
-                if (left[0]-- > 0) {
-                    display.timerExec(5, tick[0]);
-                    return;
-                }
-                uiWentOn[0] = build.getState() == Job.RUNNING;
+            UiTestSupport.waitForTheHold(holding);
+            UiTestSupport.releaseOnceWaitedFor(build, release, () -> {
+                uiWentOn[0] = build.getState() == Job.RUNNING && UiTestSupport.theUiGoesOnDuringTheWait();
                 meanwhile.run();
-                release.countDown();
-            };
-            tick[0].run();
+            });
             SessionProbe.lua(session, "vim.api.nvim_input('" + keys + "')");
             waitUntil("the build to end", TIMEOUT_MS, () -> build.getState() == Job.NONE);
             settle();
             return uiWentOn[0];
         } finally {
-            release.countDown();
-            build.join();
+            UiTestSupport.endTheHold(build, release);
         }
     }
 
