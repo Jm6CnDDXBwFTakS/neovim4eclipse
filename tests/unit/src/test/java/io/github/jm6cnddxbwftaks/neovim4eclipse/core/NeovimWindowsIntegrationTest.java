@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -253,20 +252,7 @@ class NeovimWindowsIntegrationTest {
 
     /** Waits for Neovim's or the session's state, read with RPC calls that may fail while it changes. */
     private static void waitFor(Check condition, String what) throws Exception {
-        BooleanSupplier quiet = () -> {
-            try {
-                return condition.holds();
-            } catch (Exception e) {
-                return false;
-            }
-        };
-        long deadline = System.currentTimeMillis() + TestWait.millis();
-        while (!quiet.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                throw new AssertionError("timed out waiting for " + what);
-            }
-            Thread.sleep(25);
-        }
+        TestWait.until(what, condition::holds, () -> "it did not happen"); // a call that fails counts as "not yet"
     }
 
     private static int number(NeovimSession s, String lua) throws Exception {

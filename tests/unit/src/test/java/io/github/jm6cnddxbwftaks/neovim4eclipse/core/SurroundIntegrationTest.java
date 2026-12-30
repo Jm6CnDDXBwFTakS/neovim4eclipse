@@ -11,7 +11,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Tag;
@@ -159,19 +158,6 @@ class SurroundIntegrationTest {
 
     /** Waits for Neovim's or the session's state, saying {@code state} when it times out. */
     private static void waitFor(Check condition, String what, Supplier<String> state) throws Exception {
-        BooleanSupplier quiet = () -> {
-            try {
-                return condition.holds();
-            } catch (Exception e) {
-                return false;
-            }
-        };
-        long deadline = System.currentTimeMillis() + TestWait.millis();
-        while (!quiet.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                throw new AssertionError("timed out waiting for " + what + "; " + state.get());
-            }
-            Thread.sleep(25);
-        }
+        TestWait.until(what, condition::holds, state); // a call that fails counts as "not yet"
     }
 }

@@ -23,6 +23,7 @@ import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.EventLoop;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
 /**
@@ -486,16 +487,6 @@ public final class GalleryCamera {
 
     /** Waits for {@code condition} while the display runs, at most {@link TestWait#millis()}. */
     public static void waitUntil(String what, BooleanSupplier condition) {
-        Display display = Display.getCurrent();
-        long deadline = System.currentTimeMillis() + TestWait.millis();
-        while (!condition.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                throw new AssertionError("timed out waiting for " + what);
-            }
-            if (!display.readAndDispatch()) {
-                display.timerExec(20, () -> { }); // wake up again soon
-                display.sleep();
-            }
-        }
+        EventLoop.until(what, condition);
     }
 }

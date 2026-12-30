@@ -65,11 +65,7 @@ class ClipboardIntegrationTest {
     }
 
     private static void waitFor(BooleanSupplier condition, String what) throws Exception {
-        long deadline = System.currentTimeMillis() + TestWait.millis();
-        while (!condition.getAsBoolean()) {
-            assertTrue(System.currentTimeMillis() < deadline, "timed out waiting for " + what);
-            Thread.sleep(25);
-        }
+        TestWait.until(what, condition::getAsBoolean, () -> "it did not happen");
     }
 
     @Test

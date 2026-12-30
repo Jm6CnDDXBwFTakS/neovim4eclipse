@@ -112,24 +112,18 @@ class FloatInsertIntegrationTest {
             KeyRouter router = new KeyRouter(s);
             assertTrue(router.route("g"));
             assertTrue(router.route("S"));
-            long deadline = System.currentTimeMillis() + WAIT_MS;
-            while (!(s.inPluginFloat() && "i".equals(s.getMode())) && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10);
-            }
+            TestWait.until("Neovim in the input float's insert", () -> s.inPluginFloat() && "i".equals(s.getMode()),
+                    () -> "mode " + s.getMode());
             int input = s.pluginFloat();
             assertTrue(input != -1, "in the input float");
             s.lua("vim.api.nvim_set_current_win(" + editorWin + ") return 0"); // the part that took the keyboard
-            deadline = System.currentTimeMillis() + WAIT_MS;
-            while (!"0".equals(String.valueOf(s.lua("return vim.api.nvim_win_is_valid(" + input + ") and 1 or 0")))
-                    && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10);
-            }
+            TestWait.until("the input float to close itself",
+                    () -> "0".equals(String.valueOf(s.lua("return vim.api.nvim_win_is_valid(" + input + ") and 1 or 0"))),
+                    () -> "it is still open");
             assertEquals("i", String.valueOf(s.lua("return vim.api.nvim_get_mode().mode")), "the insert went on with Neovim");
             s.leaveFloatAsync(input);
-            deadline = System.currentTimeMillis() + WAIT_MS;
-            while (!"n".equals(String.valueOf(s.lua("return vim.api.nvim_get_mode().mode"))) && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10);
-            }
+            TestWait.until("the float's insert to end",
+                    () -> "n".equals(String.valueOf(s.lua("return vim.api.nvim_get_mode().mode"))), () -> "mode " + s.getMode());
             assertEquals("n", String.valueOf(s.lua("return vim.api.nvim_get_mode().mode")), "the float's insert ended");
             assertEquals(List.of("one"), s.getBufferLines());
         }
@@ -278,10 +272,8 @@ class FloatInsertIntegrationTest {
                 } finally {
                     s.removeInputHandledListener(listener);
                 }
-                long deadline = System.currentTimeMillis() + WAIT_MS;
-                while (!"i".equals(s.getMode()) && System.currentTimeMillis() < deadline) {
-                    Thread.sleep(10); // the scheduled startinsert's report
-                }
+                TestWait.until("round " + round + ": the scheduled startinsert's report", () -> "i".equals(s.getMode()),
+                        () -> "mode " + s.getMode());
                 assertEquals("i", s.getMode(), "round " + round);
                 assertTrue(s.isNeovimDrivenInsert(), "round " + round + ": the insert is Neovim's");
                 // (Eclipse may look ready, after the insert's sync, as in a block insert: KeyRouter asks
@@ -290,18 +282,14 @@ class FloatInsertIntegrationTest {
                         "round " + round + ": the prompt has the keys, in order");
                 assertEquals(List.of("one"), s.getBufferLines(), "round " + round + ": the document keeps its text");
                 s.leaveFloatAsync(); // as a click away from the editor
-                long left = System.currentTimeMillis() + WAIT_MS;
-                while (s.inPluginFloat() && System.currentTimeMillis() < left) {
-                    Thread.sleep(10);
-                }
+                TestWait.until("round " + round + ": the prompt to close", () -> !s.inPluginFloat(),
+                        () -> "Neovim is still in the float");
                 assertFalse(s.inPluginFloat(), "round " + round + ": the prompt closed");
                 assertEquals("0", String.valueOf(s.lua("return vim.fn.bufwinid(vim.g.n4e_prompt) == -1 and 0 or 1")),
                         "round " + round + ": no window shows the prompt");
                 s.setBufferLines(List.of("one"));
-                long settled = System.currentTimeMillis() + WAIT_MS;
-                while ((s.isTypingMode() || s.isNeovimDrivenInsert()) && System.currentTimeMillis() < settled) {
-                    Thread.sleep(10);
-                }
+                TestWait.until("round " + round + ": the insert to end", () -> !s.isTypingMode() && !s.isNeovimDrivenInsert(),
+                        () -> "mode " + s.getMode() + ", Neovim's insert " + s.isNeovimDrivenInsert());
                 assertFalse(s.isNeovimDrivenInsert(), "round " + round + ": the insert ended");
                 assertEquals("2", String.valueOf(s.lua("return vim.api.nvim_win_get_cursor(0)[2]")),
                         "round " + round + ": the editor's cursor where it was (the prompt's Esc moved it not)");
@@ -310,10 +298,7 @@ class FloatInsertIntegrationTest {
 
             // Back in the editor's window, an insert is Eclipse's again.
             assertTrue(router.route("A"));
-            long deadline = System.currentTimeMillis() + WAIT_MS;
-            while (!s.isEclipseTypingReady() && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10);
-            }
+            TestWait.until("Eclipse ready to type the editor's insert", s::isEclipseTypingReady, () -> "mode " + s.getMode());
             assertTrue(s.isEclipseTypingReady(), "Eclipse types the editor's insert");
             assertFalse(s.isNeovimDrivenInsert());
         }
@@ -378,20 +363,7 @@ class FloatInsertIntegrationTest {
 
     /** Waits up to {@link #WAIT_MS} for {@code condition}, read with calls that may fail while Neovim changes. */
     private static void waitFor(Check condition, String what) throws Exception {
-        long deadline = System.currentTimeMillis() + WAIT_MS;
-        while (true) {
-            try {
-                if (condition.holds()) {
-                    return;
-                }
-            } catch (Exception e) {
-                // read again
-            }
-            if (System.currentTimeMillis() > deadline) {
-                throw new AssertionError("timed out waiting for " + what);
-            }
-            Thread.sleep(10);
-        }
+        TestWait.until(what, condition::holds, () -> "it did not happen"); // a call that fails is read again
     }
 
     /**

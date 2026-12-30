@@ -13,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -139,13 +138,10 @@ class NeovimApiIntegrationTest {
     @Test
     void getModeIsBlockingWhileACommandWaitsForItsArgument() throws Exception {
         await(api.input("f"));
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TestWait.millis());
-        Mode mode = await(api.getMode());
-        while (!mode.blocking() && System.nanoTime() < deadline) {
-            Thread.sleep(10);
-            mode = await(api.getMode());
-        }
-        assertEquals(new Mode("n", true), mode);
+        Mode[] mode = { null }; // the last one read, for the assertion
+        TestWait.until("Neovim blocked in f, waiting for its character", () -> (mode[0] = await(api.getMode())).blocking(),
+                () -> "mode " + mode[0]);
+        assertEquals(new Mode("n", true), mode[0]);
     }
 
     @Test

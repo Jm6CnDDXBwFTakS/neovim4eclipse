@@ -626,12 +626,6 @@ class RpcChannelTest {
     }
 
     private static void waitUntil(java.util.function.BooleanSupplier condition) throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TestWait.millis());
-        while (!condition.getAsBoolean()) {
-            if (System.nanoTime() > deadline) {
-                throw new AssertionError("condition not met within " + TestWait.millis() + " ms");
-            }
-            Thread.sleep(5);
-        }
+        TestWait.until("the condition", condition::getAsBoolean, () -> "it did not happen");
     }
 }

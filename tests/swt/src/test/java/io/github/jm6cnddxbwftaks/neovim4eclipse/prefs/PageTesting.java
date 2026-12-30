@@ -13,10 +13,9 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Button;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 
-import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.EventLoop;
 
 /**
  * What the page tests share: a preference store of their own, and finding, pressing and waiting
@@ -91,16 +90,6 @@ final class PageTesting {
 
     /** Runs the event loop until {@code condition} holds (the section's note arrives through it). */
     static void waitUntil(String what, BooleanSupplier condition) {
-        Display display = Display.getDefault();
-        long deadline = System.currentTimeMillis() + TestWait.millis();
-        while (!condition.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                throw new AssertionError("timed out after " + TestWait.millis() + " ms waiting for " + what);
-            }
-            if (!display.readAndDispatch()) {
-                display.timerExec(20, () -> { }); // wake up again soon
-                display.sleep();
-            }
-        }
+        EventLoop.until(what, condition);
     }
 }

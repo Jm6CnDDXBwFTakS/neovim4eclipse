@@ -27,7 +27,6 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
 class NeovimUi2IntegrationTest {
 
     private static final String NVIM = TestNeovim.PATH;
-    private static final long WAIT_MS = TestWait.millis();
 
     private static NeovimSession start(String... args) throws Exception {
         TestNeovim.require();
@@ -35,11 +34,7 @@ class NeovimUi2IntegrationTest {
     }
 
     private static void waitFor(BooleanSupplier condition, String what) throws Exception {
-        long deadline = System.currentTimeMillis() + WAIT_MS;
-        while (!condition.getAsBoolean() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(25);
-        }
-        assertTrue(condition.getAsBoolean(), "timed out waiting for " + what);
+        TestWait.until(what, condition::getAsBoolean, () -> "it did not happen");
     }
 
     private static long number(NeovimSession s, String lua) {

@@ -28,17 +28,20 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
 @Tag("integration")
 class NeovimBottomRowsIntegrationTest {
 
-    private static final long WAIT_MS = TestWait.millis();
-
     /** Rows below the current window on Neovim's screen: its status line and the command line. */
     private static final String ROWS_BELOW = """
             local win = vim.api.nvim_get_current_win()
             return vim.o.lines - (vim.fn.win_screenpos(win)[1] - 1) - vim.fn.winheight(win)""";
 
+    /**
+     * Waits for {@code condition}, at most {@link TestWait#millis()}, and goes on without failing when it does not
+     * hold by then: the test collects each combination that came out wrong and lists them all at the end.
+     */
     private static void waitFor(BooleanSupplier condition) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + WAIT_MS;
-        while (!condition.getAsBoolean() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(25);
+        try {
+            TestWait.until("the reported rows", condition::getAsBoolean, () -> "they did not come");
+        } catch (AssertionError timedOut) {
+            // listed with the others in the test's assertion
         }
     }
 

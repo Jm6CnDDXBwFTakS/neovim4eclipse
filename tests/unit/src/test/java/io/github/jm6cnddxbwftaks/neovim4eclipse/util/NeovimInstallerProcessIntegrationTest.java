@@ -106,11 +106,7 @@ class NeovimInstallerProcessIntegrationTest {
 
     /** Waits with {@link TestWait}'s limit for {@code condition}; fails naming {@code what}. */
     private static void waitUntil(String what, BooleanSupplier condition) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + TestWait.millis();
-        while (!condition.getAsBoolean()) {
-            assertTrue(System.currentTimeMillis() < deadline, "timed out waiting: " + what);
-            Thread.sleep(20);
-        }
+        TestWait.until(what, condition::getAsBoolean, () -> "it did not happen");
     }
 
     /**

@@ -4,7 +4,6 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.EventLoop;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.OverlayColors;
 
@@ -135,17 +135,7 @@ class SearchColorsTest {
 
     /** Runs the event loop until {@code condition} holds (updates are queued to it). */
     private static void waitUntil(String what, BooleanSupplier condition) {
-        Display display = Display.getDefault();
-        long deadline = System.currentTimeMillis() + TestWait.millis();
-        while (!condition.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                fail("Timed out after " + TestWait.millis() + " ms waiting for: " + what);
-            }
-            if (!display.readAndDispatch()) {
-                display.timerExec(10, () -> { }); // wake up again soon
-                display.sleep();
-            }
-        }
+        EventLoop.until(what, condition);
     }
 
     /** A color source the test sets: the chosen color, and its listeners, told of each change. */

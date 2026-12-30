@@ -50,11 +50,7 @@ class NeovimViewportIntegrationTest {
     }
 
     private static void waitFor(BooleanSupplier condition, String what) throws Exception {
-        long deadline = System.currentTimeMillis() + TestWait.millis();
-        while (!condition.getAsBoolean() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(25);
-        }
-        assertTrue(condition.getAsBoolean(), "timed out waiting for " + what);
+        TestWait.until(what, condition::getAsBoolean, () -> "it did not happen");
     }
 
     @Test

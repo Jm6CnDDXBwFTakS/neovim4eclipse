@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
-import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 import org.junit.jupiter.api.Tag;
@@ -65,18 +64,12 @@ class LualineIntegrationTest {
     /** Waits until window {@code window}'s last status line, its one row, passes {@code check}. */
     private static void waitForStatusLine(NeovimSession s, int window, Predicate<String> check, String what)
             throws InterruptedException {
-        BooleanSupplier passes = () -> {
+        TestWait.until(what, () -> {
             GridSnapshot line = s.statusLine(window);
             return line != null && line.height() == 1 && check.test(line.row(0));
-        };
-        long deadline = System.currentTimeMillis() + TestWait.millis();
-        while (!passes.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                GridSnapshot line = s.statusLine(window);
-                throw new AssertionError("timed out waiting for " + what + "; the status line is "
-                        + (line == null || line.height() == 0 ? "none" : "'" + line.row(0) + "'"));
-            }
-            Thread.sleep(25);
-        }
+        }, () -> {
+            GridSnapshot line = s.statusLine(window);
+            return "the status line is " + (line == null || line.height() == 0 ? "none" : "'" + line.row(0) + "'");
+        });
     }
 }

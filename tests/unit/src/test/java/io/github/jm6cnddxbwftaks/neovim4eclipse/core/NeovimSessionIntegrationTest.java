@@ -752,11 +752,7 @@ class NeovimSessionIntegrationTest {
     // ---- macros ----
 
     private static void waitFor(java.util.function.BooleanSupplier condition, String what) throws Exception {
-        long deadline = System.currentTimeMillis() + WAIT_MS;
-        while (!condition.getAsBoolean() && System.currentTimeMillis() < deadline) {
-            Thread.sleep(25);
-        }
-        assertTrue(condition.getAsBoolean(), "timed out waiting for " + what);
+        TestWait.until(what, condition::getAsBoolean, () -> "it did not happen");
     }
 
     @Test
@@ -1061,18 +1057,16 @@ class NeovimSessionIntegrationTest {
                 nvims.get(0).destroyForcibly();
                 nvims.get(0).onExit().get(WAIT_MS, TimeUnit.MILLISECONDS);
                 waitFor(() -> !s.isAlive(), "the session to notice");
-                long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WAIT_MS); // the reader thread logs on its own
-                while (true) {
+                AssertionError[] notYet = { null }; // the reader thread logs on its own
+                TestWait.until("the warning logged", () -> {
                     try {
                         log.assertLogged(Level.WARNING, "Neovim exited unexpectedly");
-                        break;
-                    } catch (AssertionError notYet) {
-                        if (System.nanoTime() > deadline) {
-                            throw notYet;
-                        }
-                        Thread.sleep(20);
+                        return true;
+                    } catch (AssertionError e) {
+                        notYet[0] = e;
+                        return false;
                     }
-                }
+                }, () -> String.valueOf(notYet[0].getMessage()));
             }
         }
     }
@@ -1228,18 +1222,16 @@ class NeovimSessionIntegrationTest {
             if (PlatformUtil.isWindows()) {
                 return;
             }
-            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WAIT_MS); // the stderr thread logs on its own
-            while (true) {
+            AssertionError[] notYet = { null }; // the stderr thread logs on its own
+            TestWait.until("the stderr line logged", () -> {
                 try {
                     log.assertLogged(Level.WARNING, "Neovim stderr: stray text");
-                    break;
-                } catch (AssertionError notYet) {
-                    if (System.nanoTime() > deadline) {
-                        throw notYet;
-                    }
-                    Thread.sleep(20);
+                    return true;
+                } catch (AssertionError e) {
+                    notYet[0] = e;
+                    return false;
                 }
-            }
+            }, () -> String.valueOf(notYet[0].getMessage()));
         }
     }
 
@@ -1271,20 +1263,15 @@ class NeovimSessionIntegrationTest {
             log.assertLogged(Level.INFO, "abandoned");
         }
 
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WAIT_MS);
-        while (true) {
+        String[] left = { "" }; // what the last check found
+        TestWait.until("no Neovim and no input thread left after the failed start", () -> {
             Set<Long> neovimsLeft = neovims();
             neovimsLeft.removeAll(neovimsBefore);
             Set<Thread> threadsLeft = inputThreads();
             threadsLeft.removeAll(threadsBefore);
-            if (neovimsLeft.isEmpty() && threadsLeft.isEmpty()) {
-                return;
-            }
-            if (System.nanoTime() > deadline) {
-                throw new AssertionError("left after the failed start: Neovim " + neovimsLeft + ", input threads " + threadsLeft);
-            }
-            Thread.sleep(20);
-        }
+            left[0] = "Neovim " + neovimsLeft + ", input threads " + threadsLeft;
+            return neovimsLeft.isEmpty() && threadsLeft.isEmpty();
+        }, () -> "left: " + left[0]);
     }
 
     /** The process ids of this JVM's Neovims still running. */
@@ -2288,10 +2275,7 @@ class NeovimSessionIntegrationTest {
             s.addBufferChangeListener(changes::add);
             s.input("d");
             s.input("d");
-            long deadline = System.currentTimeMillis() + WAIT_MS;
-            while (changes.isEmpty() && System.currentTimeMillis() < deadline) {
-                Thread.sleep(25);
-            }
+            TestWait.until("a buffer change notification", () -> !changes.isEmpty(), () -> "none received");
             assertTrue(!changes.isEmpty(), "no buffer change notification received");
         }
     }

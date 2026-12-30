@@ -6,7 +6,6 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -21,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
 /**
  * {@code :bd} with a buffer number or name closes that buffer's editor, not the one it was typed in
@@ -177,17 +177,11 @@ class BufferDeleteEndToEndTest extends EndToEndTestBase {
     /**
      * Waits for {@code condition} without running the event loop, so that the work other threads
      * queue for the UI thread (with {@code asyncExec}) stays queued until it holds. Only for a
-     * condition that no work on the UI thread is needed for. Polls as {@code waitUntil} does, up to
-     * the same limit ({@code TestWait}).
+     * condition that no work on the UI thread is needed for. Polls with {@code TestWait}, which does
+     * not run the event loop, up to the same limit as {@code waitUntil}.
      */
     private static void holdEventLoopUntil(String what, BooleanSupplier condition) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + TIMEOUT_MS;
-        while (!condition.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                fail("Timed out after " + TIMEOUT_MS + " ms waiting, with the event loop held, for: " + what);
-            }
-            Thread.sleep(10);
-        }
+        TestWait.until(what + ", with the event loop held", condition::getAsBoolean, () -> "it did not happen");
     }
 
     @Test

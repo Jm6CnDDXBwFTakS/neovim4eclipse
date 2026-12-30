@@ -4,7 +4,6 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.util.Optional;
@@ -20,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.ClipboardPort.Selection;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ClipboardForEachTest;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.EventLoop;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
@@ -121,21 +121,7 @@ class ClipboardBridgeTest {
 
     /** Runs the event loop until {@code condition} holds (copies are queued to the event loop). */
     private static void waitUntil(String what, BooleanSupplier condition) {
-        Display display = Display.getDefault();
-        long deadline = System.currentTimeMillis() + TIMEOUT_MS;
-        while (!condition.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                fail("Timed out after " + TIMEOUT_MS + " ms waiting for: " + what);
-            }
-            if (!display.readAndDispatch()) {
-                try {
-                    Thread.sleep(10);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    fail("interrupted");
-                }
-            }
-        }
+        EventLoop.until(what, condition);
     }
 
     /**

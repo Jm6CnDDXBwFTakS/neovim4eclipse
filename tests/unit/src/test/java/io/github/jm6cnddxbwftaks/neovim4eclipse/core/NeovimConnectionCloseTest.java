@@ -17,7 +17,6 @@ import java.util.stream.Collectors;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 
 import org.junit.jupiter.api.AfterEach;
@@ -195,16 +194,17 @@ class NeovimConnectionCloseTest {
 
     /** The stuck writer's thread, once it is inside the channel's write (where it then stays). */
     private static Thread waitForWriterInRpcWrite() throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TestWait.millis());
-        while (System.nanoTime() < deadline) {
+        Thread[] writer = { null };
+        TestWait.until("the writer to reach RpcChannel.write", () -> {
             for (Thread t : Thread.getAllStackTraces().keySet()) {
                 if (t.getName().equals("test-stuck-writer") && Arrays.stream(t.getStackTrace())
                         .anyMatch(f -> f.getClassName().endsWith("RpcChannel") && f.getMethodName().equals("write"))) {
-                    return t;
+                    writer[0] = t;
+                    return true;
                 }
             }
-            Thread.sleep(10);
-        }
-        throw new TimeoutException("the writer never reached RpcChannel.write");
+            return false;
+        }, () -> "it never did");
+        return writer[0];
     }
 }

@@ -54,13 +54,7 @@ class NeovimFoldsIntegrationTest {
     }
 
     private static void waitFor(BooleanSupplier condition, String what) throws Exception {
-        long deadline = System.currentTimeMillis() + TestWait.millis();
-        while (!condition.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                throw new AssertionError("timed out waiting for " + what);
-            }
-            Thread.sleep(25);
-        }
+        TestWait.until(what, condition::getAsBoolean, () -> "it did not happen");
     }
 
     /** A shown document buffer with 30 numbered lines and the class's folds sent. */

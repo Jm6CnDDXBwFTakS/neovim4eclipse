@@ -6,7 +6,6 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.prefs;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -17,7 +16,6 @@ import java.util.function.BooleanSupplier;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.swt.SWT;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Menu;
 import org.eclipse.swt.widgets.MenuItem;
@@ -29,7 +27,7 @@ import org.osgi.framework.Bundle;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.FailureEvidence;
-import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.EventLoop;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GetNeovimText;
 
 /**
@@ -38,8 +36,6 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GetNeovimText;
  * {@code visibleWhen} in {@code plugin.xml}).
  */
 class MenuVisibilityTest {
-
-    private static final long TIMEOUT_MS = TestWait.millis();
 
     private final IPreferenceStore store = Activator.getDefault().getPreferenceStore();
 
@@ -257,17 +253,6 @@ class MenuVisibilityTest {
      * threads looked like ({@link FailureEvidence}).
      */
     private void waitUntil(String what, BooleanSupplier condition) {
-        Display display = Display.getCurrent();
-        long deadline = System.currentTimeMillis() + TIMEOUT_MS;
-        while (!condition.getAsBoolean()) {
-            if (System.currentTimeMillis() > deadline) {
-                fail("Timed out after " + TIMEOUT_MS + " ms waiting until " + what + "\n  " + menuState()
-                        + FailureEvidence.record(what));
-            }
-            if (!display.readAndDispatch()) {
-                display.timerExec(10, () -> { });
-                display.sleep();
-            }
-        }
+        EventLoop.until(what, condition, () -> "\n  " + menuState() + FailureEvidence.record(what));
     }
 }

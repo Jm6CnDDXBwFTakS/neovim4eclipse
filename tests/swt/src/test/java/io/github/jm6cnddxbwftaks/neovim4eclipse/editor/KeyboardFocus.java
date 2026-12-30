@@ -3,14 +3,15 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
-import static org.junit.jupiter.api.Assertions.fail;
-
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Shell;
+
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.EventLoop;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 
 /**
  * Keyboard focus for SWT widget tests: makes sure a control has it, and says where it went when it
@@ -138,30 +139,23 @@ final class KeyboardFocus {
 
     /**
      * The event loop of {@link #give} and {@link #whileActive}: runs {@code retry} at once and then
-     * every {@value #RETRY_MS} ms until {@code done} holds; sleeps 10 ms when no event is waiting.
+     * every {@value #RETRY_MS} ms until {@code done} holds. The loop is {@link EventLoop}'s, whose
+     * limit is {@link TestWait#millis()}: what every caller passes as {@code timeoutMs}.
      */
     private static void loop(Shell shell, BooleanSupplier done, Supplier<String> what, long timeoutMs, Runnable retry) {
         Display display = shell.getDisplay();
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        long nextRequest = 0;
-        while (!done.getAsBoolean()) {
+        long[] nextRequest = { 0 };
+        EventLoop.until("the keyboard focus", () -> {
+            if (done.getAsBoolean()) {
+                return true;
+            }
             long now = System.currentTimeMillis();
-            if (now > deadline) {
-                fail("Timed out after " + timeoutMs + " ms: " + what.get() + "; " + report(display, shell));
-            }
-            if (now >= nextRequest) {
+            if (now >= nextRequest[0]) {
                 retry.run();
-                nextRequest = now + RETRY_MS;
+                nextRequest[0] = now + RETRY_MS;
             }
-            if (!display.readAndDispatch()) {
-                try {
-                    Thread.sleep(10);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    fail("interrupted");
-                }
-            }
-        }
+            return false;
+        }, () -> ": " + what.get() + "; " + report(display, shell));
     }
 
     /**
