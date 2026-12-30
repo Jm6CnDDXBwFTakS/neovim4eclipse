@@ -137,7 +137,7 @@ final class KeyboardFocus {
     }
 
     /**
-     * The event loop of {@link #give} and {@link #whileActive}: runs {@code retry} at once and then
+     * The event loop of {@link #give}, {@link #moveUntil} and {@link #whileActive}: runs {@code retry} at once and then
      * every {@value #RETRY_MS} ms until {@code done} holds, at most {@code timeoutMs}. The loop is
      * {@link EventLoop}'s.
      */

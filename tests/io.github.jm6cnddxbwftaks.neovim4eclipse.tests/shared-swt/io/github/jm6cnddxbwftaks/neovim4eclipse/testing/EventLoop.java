@@ -9,7 +9,8 @@ import java.util.function.Supplier;
 import org.eclipse.swt.widgets.Display;
 
 /**
- * Runs the SWT event loop on the UI thread until something the test expects holds, at most {@link TestWait#millis()}:
+ * Runs the SWT event loop on the UI thread until something the test expects holds, at most {@link TestWait#millis()}
+ * unless the caller gives a limit of its own:
  * the one such loop for tests/swt and the UI tests ({@code BoundedWaitsTest} lets {@code Display.sleep} be called only
  * here and in the UI tests' {@code UiTestSupport}).
  *
@@ -43,7 +44,7 @@ public final class EventLoop {
 
     /**
      * {@link #until(String, BooleanSupplier, Supplier)} with a limit of the caller's: for a helper that takes one
-     * ({@code KeyboardFocus}), whose callers pass {@link TestWait#millis()} or a share of it.
+     * ({@code KeyboardFocus}), whose callers pass {@link TestWait#millis()}.
      */
     public static void until(String what, long timeoutMs, BooleanSupplier condition, Supplier<String> state) {
         Display display = Display.getCurrent();
