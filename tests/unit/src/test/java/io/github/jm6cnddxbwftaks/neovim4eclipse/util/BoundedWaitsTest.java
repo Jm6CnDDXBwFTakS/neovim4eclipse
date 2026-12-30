@@ -41,7 +41,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.RepositoryFiles;
  * <ul>
  * <li>a call with no limit that can block: {@code join()}, {@code waitFor()}, {@code await()} (but
  * {@code ProcessorProbe.await()}, which has one), {@code wait()} and their uninterruptible kinds, and
- * {@code join(0)} and {@code wait(0)}, which wait for ever too;</li>
+ * {@code join(0)}, {@code wait(0)} and their {@code (0, 0)}, which wait for ever too;</li>
  * <li>{@code get()} or {@code join()} on a name the same file declares as a future, or right after a call whose name
  * ends in {@code Async}; {@code take()}, {@code put(...)} and {@code acquire()} on a name declared as a blocking
  * queue or a semaphore;</li>
@@ -68,7 +68,7 @@ class BoundedWaitsTest {
     /** A call with no argument that blocks until something happens; {@code ProcessorProbe.await()} has its own limit. */
     private static final Pattern NO_LIMIT = Pattern.compile(
             "(?<!ProcessorProbe)(?<!\\s)\\s*\\.\\s*(?:join|waitFor|wait|await|awaitUninterruptibly|acquireUninterruptibly)\\s*\\(\\s*\\)"
-                    + "|\\.\\s*(?:join|wait)\\s*\\(\\s*0[lL]?\\s*\\)"
+                    + "|(?:\\.\\s*|(?<![\\w.$]))(?:join|wait)\\s*\\(\\s*0[lL]?\\s*(?:,\\s*0\\s*)?\\)"
                     + "|(?<![\\w.$])wait\\s*\\(\\s*\\)");
 
     /** A sleep, which only the shared waits may do. */
@@ -201,9 +201,12 @@ class BoundedWaitsTest {
                 wait();
                 job.join(); done.awaitUninterruptibly();
                 thread.join(0);
+                wait(0);
+                thread.join(0, 0);
+                lock.wait(0L, 0);
                 """;
-        assertEquals(List.of("F:1", "F:3", "F:4", "F:5", "F:6", "F:7", "F:8", "F:9"), lineNumbers(waitsIn("F", source)),
-                "join(0) waits for ever too");
+        assertEquals(List.of("F:1", "F:3", "F:4", "F:5", "F:6", "F:7", "F:8", "F:9", "F:10", "F:11", "F:12"),
+                lineNumbers(waitsIn("F", source)), "join(0), wait(0) and their (0, 0) wait for ever too");
     }
 
     @Test

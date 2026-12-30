@@ -149,6 +149,17 @@ class DisplayLookupTest {
                         + " holding /* are found");
     }
 
+    @Test
+    void anEscapedQuoteEndsNoTextBlock() {
+        String q = "\"\"\"";
+        String source = "String s = " + q + "\n  a \\" + q + " b /* c\n  " + q + ";\n"
+                + "Display.getDefault();\n"
+                + "// */\n";
+
+        assertEquals(List.of("F:4"), lineNumbers(callsIn("F", withoutComments(source), CALL)),
+                "the block ends at its own quotes, not at \\\"\"\", so the /* in it starts no comment");
+    }
+
     /** {@code file:line: text} for each match of {@code pattern} in {@code code} (comments already left out). */
     private static List<String> callsIn(String file, String code, Pattern pattern) {
         List<String> calls = new ArrayList<>();
@@ -193,8 +204,11 @@ class DisplayLookupTest {
                 }
                 i += 2;
             } else if (source.startsWith("\"\"\"", i)) {
-                int end = source.indexOf("\"\"\"", i + 3);
-                end = end < 0 ? n : end + 3;
+                int end = i + 3;
+                while (end < n && !source.startsWith("\"\"\"", end)) {
+                    end += source.charAt(end) == '\\' && end + 1 < n ? 2 : 1; // \""" ends no text block
+                }
+                end = Math.min(n, end + 3);
                 out.append(source, i, end);
                 i = end;
             } else if (c == '"' || c == '\'') {

@@ -414,12 +414,13 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
         try {
             build.schedule();
             UiTestSupport.waitForTheHold(holding);
-            UiTestSupport.releaseOnceWaitedFor(build, release,
+            UiTestSupport.Release seen = UiTestSupport.releaseOnceWaitedFor(build, release,
                     () -> uiWentOn[0] = build.getState() == Job.RUNNING && UiTestSupport.theUiGoesOnDuringTheWait());
             session.inputAsync(":e built/h.txt<CR>");
             ITextEditor opened = waitForFollowInto("h.txt");
             expectText(opened, "from the build\n");
             assertEquals(project.getFile("built/h.txt"), opened.getEditorInput().getAdapter(IFile.class));
+            assertTrue(seen.released(), seen::unmet);
             assertTrue(uiWentOn[0], "the UI went on while the workspace was held");
         } finally {
             UiTestSupport.endTheHold(build, release);

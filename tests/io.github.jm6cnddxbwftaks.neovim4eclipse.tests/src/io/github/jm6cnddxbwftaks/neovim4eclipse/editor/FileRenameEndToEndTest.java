@@ -247,12 +247,13 @@ class FileRenameEndToEndTest extends EndToEndTestBase {
         try {
             build.schedule();
             UiTestSupport.waitForTheHold(holding);
-            UiTestSupport.releaseOnceWaitedFor(build, release, waiters, () -> {
+            UiTestSupport.Release seen = UiTestSupport.releaseOnceWaitedFor(build, release, waiters, () -> {
                 uiWentOn[0] = build.getState() == Job.RUNNING && UiTestSupport.theUiGoesOnDuringTheWait();
                 meanwhile.run();
             });
             SessionProbe.lua(session, "vim.api.nvim_input('" + keys + "')");
             waitUntil("the build to end", TIMEOUT_MS, () -> build.getState() == Job.NONE);
+            assertTrue(seen.released(), seen::unmet);
             settle();
             return uiWentOn[0];
         } finally {

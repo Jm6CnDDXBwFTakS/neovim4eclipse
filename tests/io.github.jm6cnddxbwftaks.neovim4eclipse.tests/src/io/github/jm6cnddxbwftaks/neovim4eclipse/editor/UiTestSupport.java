@@ -620,8 +620,32 @@ final class UiTestSupport {
     }
 
     /** {@link #releaseOnceWaitedFor(Job, CountDownLatch, int, Runnable)} once one command waits. */
-    static void releaseOnceWaitedFor(Job build, CountDownLatch release, Runnable meanwhile) {
-        releaseOnceWaitedFor(build, release, 1, meanwhile);
+    static Release releaseOnceWaitedFor(Job build, CountDownLatch release, Runnable meanwhile) {
+        return releaseOnceWaitedFor(build, release, 1, meanwhile);
+    }
+
+    /**
+     * What {@link #releaseOnceWaitedFor} saw, read on the UI thread after the build: whether it ended the hold, and the
+     * most threads it saw waiting at once. A test whose commands did not all wait says so with {@link #unmet}, not
+     * with the "UI went on" check it would fail next (the build then ends by its own limit).
+     */
+    static final class Release {
+        private final int waiters;
+        private boolean released;
+        private long most;
+
+        private Release(int waiters) {
+            this.waiters = waiters;
+        }
+
+        boolean released() {
+            return released;
+        }
+
+        /** Why the hold was not ended, or {@code null} when it was. Example: "only 1 of 2 commands waited for the build". */
+        String unmet() {
+            return released ? null : "only " + most + " of " + waiters + " commands waited for the build";
+        }
     }
 
     /**
@@ -632,19 +656,24 @@ final class UiTestSupport {
      * looking when the job has ended. Example: 2 for a mapping of two commands that both wait, so that the second
      * surely waits inside the first one's wait, as the test means it to.
      */
-    static void releaseOnceWaitedFor(Job build, CountDownLatch release, int waiters, Runnable meanwhile) {
+    static Release releaseOnceWaitedFor(Job build, CountDownLatch release, int waiters, Runnable meanwhile) {
         Display display = Display.getCurrent();
+        Release seen = new Release(waiters);
         display.timerExec(10, new Runnable() {
             @Override
             public void run() {
-                if (waitersForTheWorkspace() >= waiters) {
+                long now = waitersForTheWorkspace();
+                seen.most = Math.max(seen.most, now);
+                if (now >= waiters) {
                     meanwhile.run();
+                    seen.released = true;
                     release.countDown();
                 } else if (build.getState() != Job.NONE) {
                     display.timerExec(10, this);
                 }
             }
         });
+        return seen;
     }
 
     /**
