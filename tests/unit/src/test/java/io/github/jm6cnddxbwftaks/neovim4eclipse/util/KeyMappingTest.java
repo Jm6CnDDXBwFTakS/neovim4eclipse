@@ -251,4 +251,15 @@ class KeyMappingTest {
         assertEquals(0x40000, KeyMapping.SWT_CTRL);
         assertEquals(0x400000, KeyMapping.SWT_COMMAND);
     }
+
+    /** Half an emoji is text whatever key and modifiers come with it; as {@code <CR>} or {@code <C-…>} it would lose its other half. */
+    @Test
+    void halfACharacterIsAlwaysText() {
+        for (int key : new int[] { '\r', '\t', '\b', KeyMapping.SWT_KEYPAD_CR, KeyMapping.SWT_ARROW_UP, 'a' }) { // macOS: the key that committed it
+            assertEquals("\uD83D", KeyMapping.toNeovimKey(key, 0, '\uD83D'));
+        }
+        assertEquals("\uD83D", KeyMapping.toNeovimKey(0, 0, '\uD83D'));
+        assertEquals("\uDE00", KeyMapping.toNeovimKey(0, KeyMapping.SWT_CTRL | KeyMapping.SWT_SHIFT, '\uDE00'));
+        assertEquals("\uD83D", KeyMapping.toNeovimKey(0, KeyMapping.SWT_ALT, '\uD83D', false));
+    }
 }

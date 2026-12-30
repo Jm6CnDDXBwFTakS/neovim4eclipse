@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CharacterHalves;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimCtrlKeys;
 
@@ -163,6 +164,10 @@ public final class KeyRouter {
     private volatile Supplier<InsertReplay.SyncPoint> syncPointSupplier;
     /** Runs the command Eclipse binds to a {@code Ctrl} key (see {@link #routeBound}); {@code null} for none. */
     private volatile Consumer<String> eclipseBinding;
+    /** Joins an emoji's two key presses into the one key Neovim gets. UI thread. */
+    private final CharacterHalves halves = new CharacterHalves();
+    /** Whether Eclipse types the character whose first half came last: the second half is Eclipse's then too. UI thread. */
+    private boolean eclipseHasFirstHalf;
 
     public KeyRouter(Neovim neovim) {
         this.neovim = neovim;
@@ -246,7 +251,30 @@ public final class KeyRouter {
         route(nvimKey, true);
     }
 
+    /**
+     * Routes one key. A character of two halves (an emoji: {@link CharacterHalves}) is routed by its first half,
+     * and the second goes where the first went: Neovim may report another mode between the two, and each half
+     * asked for itself could leave one in the file and send the other to Neovim.
+     */
     private boolean route(String nvimKey, boolean bound) {
+        boolean eclipseTypesIt = eclipseHasFirstHalf;
+        eclipseHasFirstHalf = false;
+        if (CharacterHalves.isSecondHalf(nvimKey)) {
+            if (eclipseTypesIt) {
+                return false;
+            }
+            if (halves.isHolding() && !neovim.isWaitingForArgument() && neovim.isTypingMode() && !neovim.isNeovimDrivenInsert()) {
+                neovim.driveInsertFromNeovim(); // Eclipse was given the insert between the halves (Windows sends two messages)
+            }
+            return send(nvimKey);
+        }
+        halves.forget();
+        boolean consumed = routeWhole(nvimKey, bound);
+        eclipseHasFirstHalf = !consumed && CharacterHalves.isFirstHalf(nvimKey);
+        return consumed;
+    }
+
+    private boolean routeWhole(String nvimKey, boolean bound) {
         boolean afterCtrlX = ctrlXPending;
         ctrlXPending = false; // it chooses only the very next key
         if (neovim.isWaitingForArgument()) {
@@ -458,9 +486,12 @@ public final class KeyRouter {
         return true;
     }
 
-    /** Sends {@code nvimKey} to Neovim. Always consumes the key. */
+    /** Sends {@code nvimKey} to Neovim, half a character only once it is whole. Always consumes the key. */
     private boolean send(String nvimKey) {
-        neovim.inputAsync(nvimKey);
+        String whole = halves.whole(nvimKey);
+        if (whole != null) {
+            neovim.inputAsync(whole);
+        }
         return true;
     }
 }

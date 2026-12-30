@@ -116,6 +116,12 @@ public final class KeyMapping {
             // nothing; elsewhere it would type the letter, so the caller drops the key (dropsKey).
             return null;
         }
+        if (Character.isSurrogate(character)) {
+            // Half an emoji (CharacterHalves): text, whatever key and modifiers come with it, or its other half
+            // would be left alone. Example: on macOS an emoji an input method commits with Enter comes as two
+            // key presses, and the first has Enter's key code.
+            return String.valueOf(character);
+        }
         boolean ctrl = (stateMask & SWT_CTRL) != 0;
         boolean alt = (stateMask & SWT_ALT) != 0;
         boolean shift = (stateMask & SWT_SHIFT) != 0;

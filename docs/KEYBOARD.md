@@ -102,6 +102,15 @@ the editor drops such a key: it is neither typed nor sent (`KeyMapping.dropsKey`
 Neovim's `<D-u>` either: unmapped, Neovim types that as the text `<D-u>` in insert mode and takes it
 as `u` (undo) in normal mode.
 
+### Characters that take two key presses: emoji
+
+SWT's key event has room for one UTF-16 unit, and a character above `U+FFFF` is two: 😀 comes as two
+key presses, `D83D` and `DE00`, and so do some Chinese and Japanese characters (𠮷). `KeyRouter` holds
+the first half and sends both as one key (`util/CharacterHalves`); sent one by one, Neovim read `??`,
+and `r` wrote a `?` and then opened a search. Half a character is never sent: any other key drops
+the half that waits. The second half goes where the first went, to Neovim or into the text Eclipse
+types, also when the mode changes between the two.
+
 ### Insert mode
 
 In insert mode Eclipse types, so content assist, auto-indent and templates keep working, and the

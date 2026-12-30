@@ -582,4 +582,41 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
                 + widget.getHorizontalPixel() + " px, Neovim's leftcol "
                 + SessionProbe.lua(session, "return vim.fn.winsaveview().leftcol"));
     }
+
+    /**
+     * An emoji comes from SWT as two key presses, one for each of its UTF-16 halves; Neovim gets it whole. It got
+     * {@code ??}: after {@code r} the file read {@code ?lpha}, and the second {@code ?} had opened a search.
+     */
+    @Test
+    void anEmojisTwoKeyPressesAreOneKeyForNeovim() {
+        type(widget, "gg0r😀");
+        waitUntil("the emoji in place of the letter", TIMEOUT_MS, () -> document.get().startsWith("😀lpha"));
+        assertEquals("", commandLine(), "no search opened");
+        type(widget, ":😀");
+        expectCommandLine(":😀");
+        type(widget, '\u001b');
+        expectCommandLine("");
+        SessionProbe.lua(session, OPEN_PROMPT);
+        waitUntil("the prompt with the cursor", TIMEOUT_MS, () -> widget.getCaret() == null);
+        type(widget, "𠮷");
+        waitUntil("the character in the prompt", TIMEOUT_MS, () -> "> 𠮷".equals(
+                SessionProbe.lua(session, "return vim.api.nvim_buf_get_lines(vim.g.n4e_prompt, 0, -1, false)[1]")));
+    }
+
+    /** In an insert Eclipse types the two halves are the widget's, as any letter, and Esc hands the emoji over whole. */
+    @Test
+    void anEmojiEclipseTypesReachesNeovimWithTheEsc() {
+        type(widget, "gg0i");
+        waitUntil("Eclipse typing", TIMEOUT_MS, () -> session.isEclipseTypingReady());
+        Event first = new Event();
+        first.character = '\uD83D';
+        first.keyCode = SWT.CR; // as on macOS, where an input method's commit has the key code of the Enter that made it
+        first.doit = true;
+        widget.notifyListeners(SWT.KeyDown, first);
+        type(widget, '\uDE00');
+        assertTrue(document.get().startsWith("😀alpha"), document.get());
+        type(widget, '\u001b');
+        waitUntil("Neovim's line", TIMEOUT_MS,
+                () -> "😀".equals(SessionProbe.lua(session, "return vim.fn.getline(1):sub(1, 4)")));
+    }
 }

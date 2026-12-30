@@ -4,12 +4,14 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.List;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CharacterHalves;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.KeyMapping;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
 
@@ -39,6 +41,10 @@ class KeyNotationIntegrationTest {
             assertEquals("<C-lt>", neovimSpelling(s, KeyMapping.toNeovimKey('<', CTRL, '<')));
             assertEquals("<C-->", neovimSpelling(s, KeyMapping.toNeovimKey('-', CTRL, '-')));
             assertEquals("<lt>", neovimSpelling(s, KeyMapping.toNeovimKey('<', 0, '<')));
+            // The two key presses of 𠮷. Not 😀: its last byte is 0x80, which keytrans() spells as more than it is.
+            CharacterHalves halves = new CharacterHalves();
+            assertNull(halves.whole(KeyMapping.toNeovimKey(0, 0, '\uD842')));
+            assertEquals("𠮷", neovimSpelling(s, halves.whole(KeyMapping.toNeovimKey(0, 0, '\uDFB7'))));
         }
     }
 

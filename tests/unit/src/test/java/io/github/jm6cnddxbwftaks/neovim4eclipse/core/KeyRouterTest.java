@@ -526,4 +526,62 @@ class KeyRouterTest {
         assertEquals(List.of("<C-n>", "<C-x>", "<C-c>"), neovim.sent);
         assertEquals(List.of(), completions);
     }
+
+    /** An emoji comes as two key presses, its UTF-16 halves; Neovim gets one key, not two it would read as {@code ??}. */
+    @Test
+    void anEmojisTwoHalvesReachNeovimAsOneKey() {
+        assertEquals(List.of(true, true, true), type("r", "\uD83D", "\uDE00"));
+        assertEquals(List.of("r", "😀"), neovim.sent);
+    }
+
+    /** Eclipse types: both halves are left to the widget, also when the insert ends between them. */
+    @Test
+    void anEmojiEclipseTypesIsLeftToItWhole() {
+        neovim.typing = true;
+        assertEquals(List.of(false), type("\uD83D"));
+        neovim.typing = false; // a plug-in's stopinsert is reported right now
+        assertEquals(List.of(false), type("\uDE00"));
+        assertEquals(List.of(), neovim.sent);
+    }
+
+    /** Neovim's first half stays Neovim's when Eclipse is given the insert between the two. */
+    @Test
+    void anEmojiNeovimTypesStaysNeovimsWhenEclipseMayTypeMeanwhile() {
+        neovim.typing = true;
+        neovim.eclipseTypingReady = false;
+        assertEquals(List.of(true), type("\uD83D"));
+        neovim.neovimDriven = false; // the hand-back
+        neovim.eclipseTypingReady = true;
+        assertEquals(List.of(true), type("\uDE00"));
+        assertEquals(List.of("😀"), neovim.sent);
+        assertTrue(neovim.neovimDriven, "the keys behind it wait for it in Neovim");
+    }
+
+    /** A half without its other one is no character: it is dropped, and the keys around it are not harmed. */
+    @Test
+    void aLoneHalfNeverReachesNeovim() {
+        assertEquals(List.of(true, true, true, true), type("\uD83D", "x", "\uDE00", "y"));
+        assertEquals(List.of("x", "y"), neovim.sent);
+        assertEquals(List.of(true, true, true), type("\uD83D", "\uD842", "\uDFB7"));
+        assertEquals(List.of("x", "y", "𠮷"), neovim.sent, "a new first half takes the place of the old one");
+    }
+
+    /** A key that is not sent as it is (Esc in an insert Eclipse types) ends the wait too. */
+    @Test
+    void aHalfDoesNotWaitPastAnEsc() {
+        assertEquals(List.of(true), type("\uD83D"));
+        neovim.typing = true;
+        assertEquals(List.of(true), type("<Esc>"));
+        neovim.typing = false;
+        assertEquals(List.of(true), type("\uDE00"));
+        assertEquals(List.of(), neovim.sent);
+    }
+
+    /** Ctrl-X while Neovim completes is kept back and goes with the key behind it: with the whole emoji. */
+    @Test
+    void anEmojiAfterCtrlXWhileNeovimCompletesGoesWithIt() {
+        neovimCompletes();
+        assertEquals(List.of(true, true, true), type("<C-x>", "\uD83D", "\uDE00"));
+        assertEquals(List.of("<C-x>😀"), neovim.sent);
+    }
 }

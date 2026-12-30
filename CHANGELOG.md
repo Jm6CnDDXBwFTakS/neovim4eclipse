@@ -39,6 +39,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- An emoji typed or inserted in one go (a key of your keyboard layout, say) reaches Neovim as one character: on
+  the `:` line, in a plug-in's prompt and after a command such as `r` or `f`. It arrived as `??`; after `r` the
+  file got a `?`, and a search opened. Some Chinese and Japanese characters (𠮷) had the same fault.
 - On macOS, a click in the text or a switch to another window or application while an input method's
   text (Japanese, Chinese, Korean) was being composed on Neovim's `:` line no longer deletes the first
   characters of the file when typing goes on. Example: `:abc`, Japanese, `kyou` (今日), a click in
