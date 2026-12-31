@@ -2279,8 +2279,9 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   full sync at the insert's start makes the document `"\n"`, one empty line in Neovim, and whatever is entered (a
   key, Paste, a bracket Eclipse closes) goes before that line break. If the document is still at that state when the
   insert ends (its modification stamp), nothing was entered, and the line break is undone
-  (`BufferSynchronizer.insertEnded`): the file is empty and unchanged again after `i` and `Esc`, as in Vim. Outside an
-  insert the empty text stays empty (`x`, `~`). Text that Eclipse pastes into it in normal mode decides anew, by whether it ends with a line
+  (`BufferSynchronizer.insertEnded`): the file is empty and unchanged again after `i` and `Esc`, as in Vim. It stays
+  if the file was saved meanwhile, and if the editor was left before the insert ended: the file is marked as
+  changed then, and Ctrl+Z empties it. Outside an insert the empty text stays empty (`x`, `~`). Text that Eclipse pastes into it in normal mode decides anew, by whether it ends with a line
   break; if Neovim's `u` empties the text again, the flag is as before. An undo of an Eclipse edit that took the final
   newline brings it back. Eclipse's Ctrl+Z
   goes back to an earlier state of the document (its modification stamp), one that had it. Neovim's `u` brings only

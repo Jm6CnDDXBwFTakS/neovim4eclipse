@@ -1136,7 +1136,7 @@ class BufferSynchronizerTest {
                     port.neovimChanged(new BufferChange(0, -1, List.of(""))); // i
                     doc.replace(0, 0, typed.getKey());
                     typing[0] = false;
-                    s.insertEnded();
+                    s.insertEnded(true);
                     s.pushDocumentToNeovim(); // Esc
 
                     String what = typed + (inNeovim ? " after ggdG" : " after Delete");
@@ -1186,10 +1186,10 @@ class BufferSynchronizerTest {
                         typing[0] = true;
                         port.neovimChanged(new BufferChange(0, -1, List.of(""))); // i
                         assertEquals(delimiter, doc.get(), what);
-                        s.insertEnded(); // told late, of an insert before this one
+                        s.insertEnded(true); // told late, of an insert before this one
                         assertEquals(delimiter, doc.get(), what);
                         typing[0] = false;
-                        s.insertEnded(); // Esc
+                        s.insertEnded(true); // Esc
                         assertEquals("", doc.get(), what);
                         assertEquals(empty, doc.getModificationStamp(), what);
                     }
@@ -1206,6 +1206,28 @@ class BufferSynchronizerTest {
                     }
                 }
             }
+        }
+    }
+
+    /** Saved in the insert: the file has the line break now, so it stays, also at the end of a later insert. */
+    @Test
+    void theLineBreakOfAnInsertStaysOnceSaved() {
+        FakeBufferPort port = new FakeBufferPort();
+        IDocument doc = new Document("one\n");
+        try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+            boolean[] typing = { false };
+            s.pushLocalChanges(() -> !typing[0], null);
+            s.setInsertMode(() -> typing[0]);
+            s.pushDocumentToNeovim();
+            doc.set("");
+            port.runQueued();
+            typing[0] = true;
+            port.neovimChanged(new BufferChange(0, -1, List.of("")));
+            typing[0] = false;
+            s.insertEnded(false);
+            assertEquals("\n", doc.get());
+            s.insertEnded(true);
+            assertEquals("\n", doc.get());
         }
     }
 
@@ -1226,7 +1248,7 @@ class BufferSynchronizerTest {
             doc.replace(0, 0, "a");
             doc.replace(0, 1, "");
             typing[0] = false;
-            s.insertEnded();
+            s.insertEnded(true);
             assertEquals("\n", doc.get());
         }
     }

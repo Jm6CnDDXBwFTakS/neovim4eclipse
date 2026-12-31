@@ -1640,7 +1640,7 @@ public final class NeovimEditorController implements AutoCloseable {
                         linkedEditWatch.insertBegan();
                     } else {
                         linkedEditWatch.insertEnded();
-                        synchronizer.insertEnded();
+                        synchronizer.insertEnded(editor.isDirty());
                     }
                 }
             });

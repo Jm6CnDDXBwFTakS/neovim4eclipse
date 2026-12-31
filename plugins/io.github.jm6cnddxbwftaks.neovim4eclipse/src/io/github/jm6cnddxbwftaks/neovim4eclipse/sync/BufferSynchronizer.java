@@ -442,15 +442,19 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * Example: {@code i} and {@code Esc} in a file emptied and saved.
      *
      * <p>"Nothing entered" is one check: the document is still at the state (modification stamp) that line break
-     * made. Every way in changes the stamp: a key, Paste, a bracket Eclipse closes, an undo. UI thread.
+     * made. Every way in changes the stamp: a key, Paste, a bracket Eclipse closes. Eclipse's undo of all that brings
+     * the stamp back, and then there is nothing entered again. A save does not change it, so the caller tells: the file
+     * has the line break then. UI thread.
+     *
+     * @param unsaved whether the document differs from its file, as Eclipse's mark shows
      */
-    public void insertEnded() {
+    public void insertEnded(boolean unsaved) {
         LineBreakForInsert added = lineBreakForInsert;
         if (added == null || closed || insertMode.getAsBoolean()) {
             return; // the next insert has begun already: its end calls again
         }
         lineBreakForInsert = null;
-        if (stamp(document) != added.after()) {
+        if (!unsaved || stamp(document) != added.after()) {
             return;
         }
         lastRemoteLine = 0;
@@ -1227,7 +1231,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 edit = withFinalNewline;
                 newline = true;
             }
-            caretAfterwards = caretBeforeChange(edit, eclipseAhead);
+            // The line break of an insert goes behind the caret, though both are at the start of the text: to the caret
+            // it is no change. Taken for a line put in above, it left the caret on line 2 (i, Esc, x, i typed fast).
+            caretAfterwards = caretBeforeChange(forInsert ? null : edit, eclipseAhead);
             if (edit != null) {
                 undoSteps.beforeRemoteChange(); // one undo step per Neovim command (see UndoSteps)
                 long before = stamp(document);

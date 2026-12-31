@@ -1555,8 +1555,8 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * A file emptied and saved is empty and unmarked after {@code i} and {@code Esc}, {@code x} and {@code ~}, as in Vim. Then the text, typed or pasted, ends with a line break, as the file
-     * did; Ctrl+Z back at the empty text clears the mark, and {@code .} repeats the text without the line break.
+     * A file emptied and saved is empty and unmarked after {@code i} and {@code Esc}, {@code x} and {@code ~}, as in
+     * Vim. Then the text, typed or pasted, ends with a line break, as the file did; Ctrl+Z back at the empty text clears the mark, and {@code .} repeats the text without the line break.
      */
     @Test
     void anEmptiedAndSavedFileIsUnchangedUntilTextComes() {
@@ -1600,6 +1600,43 @@ class EditorEndToEndTest extends EndToEndTestBase {
         widget.insert("pasted"); // as Eclipse's Paste does
         expectText("pasted\n");
         escape(widget);
+    }
+
+    /** Several inserts typed fast in an emptied file: the last one's text goes before the line break, on line 1. */
+    @Test
+    void insertsTypedFastInAnEmptiedFileKeepTheCaretOnItsLine() {
+        type(widget, "ggdG");
+        expectText("");
+        settle();
+        for (String first : new String[] { "i", "R", "a" }) {
+            type(widget, first);
+            escape(widget);
+            type(widget, "x");
+            beginInsert();
+            type(widget, "z");
+            expectText("z\n");
+            escape(widget);
+            settle();
+            type(widget, "ggdG");
+            expectText("");
+            settle();
+        }
+    }
+
+    /** Saved in an insert without text: the file has the line break then, and Esc leaves it saved. */
+    @Test
+    void aSaveInAnInsertOfAnEmptiedFileStaysSavedAfterEsc() {
+        type(widget, "ggdG");
+        expectText("");
+        settle();
+        beginInsert();
+        expectText("\n");
+        editor.doSave(new NullProgressMonitor());
+        waitUntil("the file saved", TIMEOUT_MS, () -> !editor.isDirty());
+        escape(widget);
+        settle();
+        assertEquals("\n", document.get());
+        assertFalse(editor.isDirty());
     }
 
     /** Eclipse's own Undo and Redo in an insert bring a text back as it was, without a line break more. */
