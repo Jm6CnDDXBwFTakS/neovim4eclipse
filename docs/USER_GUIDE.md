@@ -1207,8 +1207,9 @@ A file with both kinds is left as it is, and a message says so when you open it:
 ```
 
 Until you convert it, a line you do not edit keeps its ending, and a new line gets the one `:set ff?` says:
-the first line's when you opened the file, or when you took a conversion back with Undo. So does a line you
-delete and bring back, and every line after a command that replaces the whole text (`:%!sort`).
+the first line's when you opened the file, or when you took a conversion back with Undo. If that line ends in
+a lone CR, the first LF or CRLF in the next lines counts instead, if there is one. A line you delete and bring
+back gets it too, and so does every line after a command that replaces the whole text (`:%!sort`).
 
 Different from Vim:
 

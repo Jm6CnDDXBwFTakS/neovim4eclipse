@@ -66,7 +66,9 @@ Maven/Tycho builds the OSGi plug-in, feature, and p2 update site. Unit tests (`t
   back with `\r\n` on Windows (no line left to read), and a `^M` at the end of line 1 made `\r\n` of its
   `\n`, which then went to every line. It changes when Eclipse reads the file anew or converts it,
   so that no line has it any more, and when an edit of Eclipse's only gives a line another ending (its Undo of a
-  conversion, line by line, in a file with both kinds): it is then the first line's again.
+  conversion, line by line, in a file with both kinds): it is then the first line's again. A lone `\r` on
+  line 1 counts only if no line below it ends in `\n` or `\r\n` (as far as `LineDelimiters.SEARCHED_LINES`), since
+  it is mostly one that Neovim keeps inside a line.
 - In a file with both kinds, a line Neovim did not change keeps its own (`LineRangeEdit`): Neovim has one line
   ending for the whole file, so its text says nothing about a single line's. A line that goes and comes
   back (`dd`, `u`) gets the file's own. Once a `^M` was typed or pasted in Neovim, the lines it sends all get
