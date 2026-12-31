@@ -266,7 +266,9 @@ quitting, and `:bufdo update` stops at that buffer, which stays `'modified'`. `'
 dirty flag: `EditorAttachManager` listens to each editor's `PROP_DIRTY` and calls
 `NeovimSession.setModifiedAsync` (`LuaScripts.SET_MODIFIED`), and every push of Eclipse's text sets it
 again (writing lines marks a buffer modified, though a revert is not dirty). So `:update` writes exactly
-the files Eclipse would save, skips the others, and `:ls` shows `+` for unsaved ones. Only the attached buffer's cursor reports reach Eclipse.
+the files Eclipse would save, skips the others, and `:ls` shows `+` for unsaved ones. The same script sets
+`'fileformat'` to how the document's lines end; `:set ff=dos` has Eclipse convert them
+(`eclipse_file_format`, `sync/LineDelimiters.convert`; docs/PLATFORM.md, "Line endings"). Only the attached buffer's cursor reports reach Eclipse.
 
 Neovim can change any of those buffers (`:bufdo %s/old/new/g`), and Eclipse can change a document
 whose editor is in the background (a rename refactoring). Every document with a buffer therefore has a
@@ -2332,11 +2334,9 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   the split, so Eclipse types at the right caret. The split's own line event changes no character of
   the document (the `\r` stays, not the delimiter), and the line delimiter for Neovim's new lines is
   the file's own, whatever the `\r` makes of a line (`sync/LineDelimiters`). A `\r` at the very end of a
-  Neovim line, before a `\n`, splits nothing: Eclipse
-  reads the two as that line's `\r\n`. Neovim's line keeps it until the next push, and that is no drift to
-  report (`sync/TextRepairs.asEclipseReads`). A NUL byte is no
-  such case:
-  Neovim stores it as `\n` inside a line, but its API sends it to an RPC client as `\0`, an ordinary
+  Neovim line, before a `\n`, splits nothing: Eclipse reads the two as that line's `\r\n`. Neovim's line
+  keeps it until the next push, and that is no drift to report (`sync/TextRepairs.asEclipseReads`). A NUL
+  byte is no such case: Neovim stores it as `\n` inside a line, but its API sends it to an RPC client as `\0`, an ordinary
   character in Eclipse, and turns a pushed `\0` back into a NUL.
 - **A push's echo is dropped:** Neovim sends every change as line events, Eclipse's own pushes too.
   The document has those lines already, and an echo applied again is not always harmless: one that

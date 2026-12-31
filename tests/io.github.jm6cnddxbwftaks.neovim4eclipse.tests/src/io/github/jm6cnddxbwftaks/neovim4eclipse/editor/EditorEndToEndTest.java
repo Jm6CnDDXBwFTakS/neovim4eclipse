@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -71,6 +72,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SystemClipboard;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.PreferenceConstants;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ClipboardForEachTest;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.MemoryClipboard;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimCtrlKeys;
 
 /**
@@ -1557,6 +1559,127 @@ class EditorEndToEndTest extends EndToEndTestBase {
             escape(widget);
             expectText("new" + nl + "x" + nl);
         }
+    }
+
+    /**
+     * {@code :set ff=dos} converts the document as Eclipse's own command does: the caret stays, the editor is dirty,
+     * {@code :w} on the same line saves the new text, and Eclipse's Undo takes it back. The option says how the
+     * lines end, also after that.
+     */
+    @Test
+    void setFileformatConvertsTheLineEndings() throws Exception {
+        ITextEditor opened = openFile("ff.txt", "alpha\nbeta\ngamma\n");
+        IDocument text = documentOf(opened);
+        StyledText target = widgetOf(opened);
+        type(target, "jl");
+        settle();
+        type(target, ":set ff=dos | w\r");
+        waitUntil("ff.txt saved with CRLF", TIMEOUT_MS, () -> !opened.isDirty() && "alpha\r\nbeta\r\ngamma\r\n".equals(text.get()));
+        assertEquals("alpha\r\nbeta\r\ngamma\r\n", Files.readString(project.getFile("ff.txt").getLocation().toFile().toPath()));
+        settle();
+        assertEquals(1, target.getLineAtOffset(target.getCaretOffset()), "the caret's line");
+        assertEquals(1, target.getCaretOffset() - target.getOffsetAtLine(1), "the caret's column");
+        assertEquals("dos false", formatAndModified());
+        type(target, "yyp");
+        waitUntil("a new line with CRLF", TIMEOUT_MS, () -> "alpha\r\nbeta\r\nbeta\r\ngamma\r\n".equals(text.get()));
+        type(target, "u");
+        waitUntil("u takes the line back, not the conversion", TIMEOUT_MS, () -> "alpha\r\nbeta\r\ngamma\r\n".equals(text.get()));
+        type(target, ":set ff=unix\r");
+        waitUntil("LF", TIMEOUT_MS, () -> "alpha\nbeta\ngamma\n".equals(text.get()));
+        assertTrue(opened.isDirty(), "converted, not saved");
+        waitUntil("Neovim knows", TIMEOUT_MS, () -> "unix true".equals(formatAndModified()));
+        opened.getAdapter(ITextOperationTarget.class).doOperation(ITextOperationTarget.UNDO);
+        waitUntil("CRLF again", TIMEOUT_MS, () -> "alpha\r\nbeta\r\ngamma\r\n".equals(text.get()));
+        waitUntil("'fileformat' follows Eclipse's Undo", TIMEOUT_MS, () -> formatAndModified().startsWith("dos"));
+    }
+
+    /**
+     * What Neovim does right behind the conversion is kept: a command on the same line, keys, an insert. The
+     * conversion touches every line, and all of that was dropped as a change to lines Eclipse had just edited.
+     */
+    @Test
+    void setFileformatKeepsWhatFollowsAtOnce() throws Exception {
+        ITextEditor opened = openFile("ff2.txt", "alpha\nbeta\ngamma\n");
+        IDocument text = documentOf(opened);
+        StyledText target = widgetOf(opened);
+        type(target, ":set ff=dos | %s/a/b/g | w\r");
+        waitUntil("both, saved", TIMEOUT_MS, () -> !opened.isDirty() && "blphb\r\nbetb\r\ngbmmb\r\n".equals(text.get()));
+        type(target, "gg:set ff=unix\rx:set ff=dos\rjx");
+        waitUntil("x after each", TIMEOUT_MS, () -> "lphb\r\netb\r\ngbmmb\r\n".equals(text.get()));
+        type(target, ":set ff=unix\rA!");
+        escape(target);
+        waitUntil("an insert", TIMEOUT_MS, () -> "lphb\netb!\ngbmmb\n".equals(text.get()));
+        settle();
+    }
+
+    /**
+     * The caret stays on its line at a line's start, on an empty line and in an insert at a line's end: places
+     * next to a line end that is replaced. It went to the line above, or before the text just typed.
+     */
+    @Test
+    void setFileformatKeepsTheCaretNextToALineEnd() throws Exception {
+        ITextEditor opened = openFile("ff3.txt", "alpha\n\nbeta\ngamma\n");
+        IDocument text = documentOf(opened);
+        StyledText target = widgetOf(opened);
+        type(target, "jj:set ff=dos\r");
+        waitUntil("CRLF", TIMEOUT_MS, () -> "alpha\r\n\r\nbeta\r\ngamma\r\n".equals(text.get()));
+        settle();
+        assertEquals(text.getLineOffset(2), target.getCaretOffset(), "the start of beta");
+        type(target, "k:set ff=unix\r");
+        waitUntil("LF", TIMEOUT_MS, () -> "alpha\n\nbeta\ngamma\n".equals(text.get()));
+        settle();
+        assertEquals(text.getLineOffset(1), target.getCaretOffset(), "the empty line");
+        type(target, "dd");
+        waitUntil("dd takes that line", TIMEOUT_MS, () -> "alpha\nbeta\ngamma\n".equals(text.get()));
+        type(target, "AXX");
+        ctrlKey(target, 'o');
+        type(target, ":set ff=dos\rYY");
+        escape(target);
+        waitUntil("typed on", TIMEOUT_MS, () -> "alpha\r\nbetaXXYY\r\ngamma\r\n".equals(text.get()));
+        settle();
+        assertEquals(7, target.getCaretOffset() - target.getOffsetAtLine(1), "on the last letter");
+    }
+
+    /** The view stays where it is: it moved up a line at each conversion. */
+    @Test
+    void setFileformatKeepsTheViewsTopLine() throws Exception {
+        ITextEditor opened = openFile("ff4.txt", "line\n".repeat(200));
+        StyledText target = widgetOf(opened);
+        type(target, "100Gzz");
+        settle();
+        int top = target.getTopIndex();
+        assertTrue(top > 0, "scrolled");
+        for (String format : List.of("dos", "unix", "dos")) {
+            type(target, ":set ff=" + format + "\r");
+            waitUntil(format, TIMEOUT_MS, () -> documentOf(opened).get().contains("\r") == "dos".equals(format));
+            settle();
+            assertEquals(top, target.getTopIndex(), format);
+            assertEquals(99, target.getLineAtOffset(target.getCaretOffset()), format);
+        }
+    }
+
+    private String formatAndModified() {
+        return String.valueOf(SessionProbe.lua(session, "return vim.bo.fileformat .. ' ' .. tostring(vim.bo.modified)"));
+    }
+
+    /**
+     * A file with both kinds of line endings is left as it is, with a message that says how to make them one;
+     * {@code :set ff=unix} does, though the option may say that already. Background editors too ({@code :bufdo}).
+     */
+    @Test
+    void aFileWithMixedLineEndingsIsToldOfAndConvertedOnRequest() throws Exception {
+        String mixed = "alpha\nbeta\r\ngamma\n";
+        ITextEditor opened = openFile("mixed.txt", mixed);
+        IDocument text = documentOf(opened);
+        expectShown(LineEndings.of(mixed).mixedMessage("mixed.txt"));
+        assertEquals(mixed, text.get());
+        assertFalse(opened.isDirty(), "only told");
+        ITextEditor second = openFile("mixed2.txt", mixed);
+        session.commandAsync("bufdo set ff=unix");
+        for (ITextEditor each : List.of(opened, second)) {
+            waitUntil("all LF", TIMEOUT_MS, () -> "alpha\nbeta\ngamma\n".equals(documentOf(each).get()));
+        }
+        settle();
     }
 
     /**

@@ -28,8 +28,10 @@ import java.util.stream.Stream;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.text.IDocument;
+import org.eclipse.jface.text.ITextViewer;
 import org.eclipse.jface.text.source.IAnnotationModel;
 import org.eclipse.swt.custom.BusyIndicator;
+import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.IEditorPart;
@@ -63,6 +65,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.UnattachedDocumentSync;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BufferRefs;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BusyStart;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InputRebind;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LocalFiles;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHeldException;
@@ -137,6 +140,8 @@ public final class EditorAttachManager {
      * with it while it is not attached; created on the document's first attach.
      */
     private final Map<DocumentBuffer, UnattachedDocumentSync> unattachedSyncs = new HashMap<>();
+    /** The documents {@link #tellOfMixedLineEndings} has looked at. Weak: an entry goes with its document. */
+    private final Set<IDocument> checkedLineEndings = Collections.newSetFromMap(new WeakHashMap<>());
     /**
      * Guarded by {@code this}. Sends the problems of each document with a buffer in
      * {@link #followedSession} to it; created on the document's first attach, when its editor has an
@@ -630,6 +635,7 @@ public final class EditorAttachManager {
             session.setReloadHandler(this::onNeovimReloadedDocument);
             session.setBufferClosedHandler(this::onNeovimClosedBuffer);
             session.setWriteHandler(this::saveForNeovim);
+            session.setFileFormatHandler(this::onFileFormatSet);
             session.setCommandWaitHandler((id, limitMs) -> CommandAnswers.answerWhenDone(session, id, limitMs));
             session.setQuickfixHandler(QuickfixLists.handlerFor(session)); // :Eproblems, :Etasks, :copen
             // Neovim then reads no project's file by itself (docs/design/BUFFER_NUMBERS.md, 2.3).
@@ -675,6 +681,7 @@ public final class EditorAttachManager {
         // After the controller: its attach queued the buffer's creation and first load, and the
         // problems sent now are queued behind them, so they land on the document's text.
         startDiagnostics(textEditor, document, buffer, session);
+        tellOfMixedLineEndings(textEditor, document, session);
         openInBackground(session);
         ToggleButtonRefresh.request(); // the toolbar button shows this editor's mode
         LOG.fine("Attached Neovim to: " + textEditor.getTitle());
@@ -739,6 +746,84 @@ public final class EditorAttachManager {
                 session.setShownOnly(buffer, text != null && EclipseFileCommands.isShownOnly(text));
                 startUnattachedSync(open.document(), buffer, session).open();
             }
+        }
+    }
+
+    /**
+     * Says once for each document that its file has more than one kind of line ending, and how to make them
+     * one ({@link LineEndings}); the plug-in changes none unasked. Not for a text Eclipse only shows, which
+     * cannot be converted. After the attach, so that the message comes last. UI thread.
+     */
+    private void tellOfMixedLineEndings(ITextEditor editor, IDocument document, NeovimSession session) {
+        if (!checkedLineEndings.add(document) || EclipseFileCommands.isShownOnly(editor)) {
+            return;
+        }
+        LineEndings endings = LineEndings.of(document.get());
+        if (endings.mixed()) {
+            session.echoAsync(endings.mixedMessage(editor.getEditorInput().getName()), false);
+        }
+    }
+
+    /**
+     * {@code :set ff=dos} in {@code buffer}: its document gets those line endings
+     * ({@link UnattachedDocumentSync#setFileFormat}), whether its editor is in front or not ({@code :bufdo set
+     * ff=unix}). Queued on the UI thread like Neovim's text and its writes, so in their order: {@code :set
+     * ff=dos | w} saves the converted text. RPC thread.
+     */
+    private void onFileFormatSet(DocumentBuffer buffer, LineEndings.Format format) {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> convert(buffer, format));
+    }
+
+    /**
+     * Gives {@code buffer}'s document these line endings ({@link UnattachedDocumentSync#setFileFormat}). The caret
+     * of each editor that shows it stays on its line and column ({@link CaretPlace}), and Neovim, whose cursor is
+     * there, hears nothing of how it got there. The view keeps its top line, which the viewer would lose for the
+     * same reason: it came out one line further up each time. UI thread.
+     */
+    private void convert(DocumentBuffer buffer, LineEndings.Format format) {
+        UnattachedDocumentSync sync;
+        IDocument document;
+        NeovimEditorController attached;
+        List<ITextEditor> editors = new ArrayList<>();
+        Map<ITextViewer, Integer> topLines = new HashMap<>();
+        synchronized (this) {
+            sync = unattachedSyncs.get(buffer);
+            document = documents.editorShowing(buffer).map(EditorBuffers.Showing::document).orElse(null);
+            attached = document != null && document == attachedDocument ? activeController : null;
+            boundDocuments.forEach((text, bound) -> {
+                if (bound.document() == document) {
+                    editors.add(text);
+                }
+            });
+        }
+        if (sync == null) {
+            return;
+        }
+        Runnable change = () -> sync.setFileFormat(format);
+        if (document != null) {
+            List<EditorCaret> carets = new ArrayList<>();
+            for (ITextEditor editor : editors) {
+                ITextViewer viewer = NeovimEditorController.viewerOf(editor);
+                StyledText widget = viewer == null ? null : viewer.getTextWidget();
+                if (widget != null && !widget.isDisposed()) {
+                    carets.add(new StyledTextCaret(widget, new WidgetOffsets(widget, viewer)));
+                    topLines.put(viewer, viewer.getTopIndex());
+                }
+            }
+            Runnable convert = change;
+            change = () -> {
+                CaretPlace.keep(carets, document, convert);
+                topLines.forEach((viewer, line) -> {
+                    if (viewer.getTopIndex() != line) {
+                        viewer.setTopIndex(line);
+                    }
+                });
+            };
+        }
+        if (attached != null) {
+            attached.runAsFromNeovim(change);
+        } else {
+            change.run();
         }
     }
 

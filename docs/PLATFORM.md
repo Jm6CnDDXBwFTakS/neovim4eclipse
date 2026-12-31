@@ -65,13 +65,24 @@ Maven/Tycho builds the OSGi plug-in, feature, and p2 update site. Unit tests (`t
   default from the first line each time. Two edits went wrong with that: `ggdG` and `u` brought a `\n` file
   back with `\r\n` on Windows (no line left to read), and a `^M` at the end of line 1 made `\r\n` of its
   `\n`, which then went to every line. It changes when Eclipse reads the file anew or converts it,
-  so that no line has it any more.
+  so that no line has it any more, and when an edit of Eclipse's only gives a line another ending (its Undo of a
+  conversion, line by line, in a file with both kinds): it is then the first line's again.
 - In a file with both kinds, a line Neovim did not change keeps its own (`LineRangeEdit`): Neovim has one line
   ending for the whole file, so its text says nothing about a single line's. A line that goes and comes
   back (`dd`, `u`) gets the file's own. Once a `^M` was typed or pasted in Neovim, the lines it sends all get
   the file's own delimiter (`sync/OwnLineBreaks`).
-- `'fileformat'` is not used: Neovim's buffers say `unix` for every file, and `:set ff=dos` changes nothing in
-  Eclipse's text. *File → Convert Line Delimiters To* does that.
+- `'fileformat'` says how the document's lines end: `LuaScripts.SET_MODIFIED` sets it along with `'modified'`,
+  after every push and save. `:set ff=dos` goes the other way (the `OptionSet` hook in
+  `core/lua/document_buffer.lua`, `eclipse_file_format`): `LineDelimiters.convert` gives every line of
+  Eclipse's document that ending, with the edits Eclipse's own *File → Convert Line Delimiters To* makes, so
+  breakpoints stay and Eclipse's Undo takes it back. Opening a file converts nothing: Neovim fires no
+  `OptionSet` for an option set in an autocommand without `nested`, as an `.editorconfig`'s `end_of_line` is.
+- A line's new ending is nothing new to Neovim, whose lines have none, so a conversion is not pushed
+  (`LineDelimiters.onlyEndsALineAnew`). Taken for an edit of every line, it cost what Neovim did right behind it:
+  the substitution of `:set ff=dos | %s/a/b/g`. The carets keep their lines and columns (`editor/CaretPlace`).
+- A file with both kinds is never made one kind unasked: each converted line is a changed line in Git, and
+  some files mix them on purpose (test data). The first editor on it shows a message with the counts
+  (`util/LineEndings`), and `:set ff=unix` or `:set ff=dos` converts it.
 - A text that never had a line break gets the project's setting (*New text file line delimiter*), else
   `System.lineSeparator()` (`\n` on Linux/macOS, `\r\n` on Windows). To try Windows' on Linux, run a test
   with `JAVA_TOOL_OPTIONS=$'-Dline.separator="\r\n"'`.

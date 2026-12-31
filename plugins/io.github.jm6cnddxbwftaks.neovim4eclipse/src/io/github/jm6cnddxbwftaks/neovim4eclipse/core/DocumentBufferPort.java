@@ -6,6 +6,8 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 import java.util.List;
 import java.util.function.Consumer;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
+
 /**
  * What keeping an Eclipse document that is <em>not</em> attached in step with its Neovim buffer
  * needs from the session ({@code sync/UnattachedDocumentSync}). {@link BufferPort} is the same for
@@ -69,6 +71,13 @@ public interface DocumentBufferPort {
      * by default.
      */
     default void setEditorMirrors(DocumentBuffer buffer, boolean mirrors) {
+    }
+
+    /**
+     * Says how the document's lines end, also when Neovim was told the same before (it may have changed the
+     * option): Neovim's {@code 'fileformat'} follows it. Any thread; returns at once. Nothing by default.
+     */
+    default void setFileFormat(DocumentBuffer buffer, LineEndings.Format format) {
     }
 
     /**

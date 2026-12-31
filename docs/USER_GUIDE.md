@@ -1192,6 +1192,29 @@ macOS: Open Declaration and other hyperlinks), the right button (context menu) a
 (see "The editor's size, scrolling and word wrap"). Dragging selected text to move it is not available in
 normal mode; drag in insert mode or Eclipse mode for that.
 
+## Line endings (`:set ff`)
+
+`:set ff?` says how the file's lines end: `unix` (LF), `dos` (CRLF) or `mac` (CR). `:set ff=unix` and `:set
+ff=dos` convert the whole file, as Eclipse's *File → Convert Line Delimiters To* does. `:w` saves it (`:set
+ff=unix | w` does both), Eclipse's Undo takes it back, and `u` does not, as in Vim. Collapsed folds open. `:bufdo set ff=unix`
+converts every file you have open.
+
+A file with both kinds is left as it is, and a message says so when you open it:
+
+```
+"a.txt" has mixed line endings (3 CRLF, 120 LF). :set ff=unix makes them all LF, :set ff=dos all CRLF.
+```
+
+Until you convert it, a line you do not edit keeps its ending, and a new line gets the one `:set ff?` says (the
+first line's). So does a line you delete and bring back, and every line after a command that replaces the whole
+text (`:%!sort`).
+
+Different from Vim:
+
+- `:w ++ff=dos` and `:e ++ff=dos` ignore the `++ff`: set the option instead.
+- A `^M` inside a line is a line break in Eclipse, so `:set ff` converts it like the others.
+- A filter (`:%!sort`) gets the file's own line endings, as in Vim: CRLF in a `dos` file.
+
 ## Indentation (`o`, `O`, `>>`)
 
 Neovim indents the lines it creates. When a document is attached, the plug-in sets that buffer's

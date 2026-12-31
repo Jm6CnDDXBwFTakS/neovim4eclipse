@@ -466,6 +466,22 @@ class BufferSynchronizerTest {
         neovim.runQueued();
     }
 
+    /**
+     * {@code :set ff=dos | 2s/b/B/}: the substitution comes as the lines were just converted. Neovim has the converted
+     * text already, its lines being the same, so nothing is pushed over it, and its change finds its line.
+     */
+    @Test
+    void neovimsChangeRightAfterAConversionIsKept() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\n");
+        sync.pushLocalChanges(() -> true, null);
+        LineDelimiters.convert(document, "\r\n");
+        assertEquals(List.of(), neovim.queued, "nothing Neovim lacks");
+        for (Consumer<BufferChange> listener : neovim.listeners) {
+            listener.accept(new BufferChange(1, 2, List.of("Beta")));
+        }
+        assertEquals("alpha\r\nBeta\r\ngamma\r\n", document.get());
+    }
+
     /** Neovim reports an insert in the middle of an edit begun in Normal mode: it is pushed all the same. */
     @Test
     void anEditIsPushedAsDecidedWhenItBegan() throws Exception {
@@ -1270,6 +1286,7 @@ class BufferSynchronizerTest {
             IDocument doc = new Document("one\ntwo\n");
             try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
                 s.pushLocalChanges(() -> true, null);
+                s.pushDocumentToNeovim();
                 port.neovimChanged(new BufferChange(1, 2, List.of("t\rwo")));
                 port.neovimChanged(new BufferChange(1, 2, List.of("two"))); // u
                 if (atOnce) {

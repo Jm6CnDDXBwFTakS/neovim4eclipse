@@ -1077,16 +1077,25 @@ final class LuaScripts {
             """;
 
     /**
-     * Sets {@code 'modified'} of a buffer (arguments: its number, {@code "1"} or {@code "0"}) to
-     * Eclipse's dirty flag: Eclipse decides whether a document has unsaved changes, and Neovim's flag
+     * Sets {@code 'modified'} of a buffer (arguments: its number, {@code "1"} or {@code "0"}, and its
+     * {@code 'fileformat'}) to Eclipse's dirty flag: Eclipse decides whether a document has unsaved changes, and Neovim's flag
      * follows, so that {@code :update} and {@code :bufdo update} write what Eclipse would save and
      * {@code :ls} shows {@code +} for it. Example: Ctrl+S in Eclipse clears it; typing in Eclipse,
      * or a change made by Neovim, sets it.
+     *
+     * <p>{@code 'fileformat'} goes along, how the document's lines end: {@code :set ff?}, a status line that shows it
+     * and a filter ({@code :%!sort}) then have the file's own, and it is right again after every push and
+     * save, whatever set it. Only when it differs, without {@code OptionSet} (which asks Eclipse to convert
+     * the file, {@link #DOCUMENT_BUFFER_MODULE}), and before {@code 'modified'}: Neovim takes a buffer whose
+     * format is another than at the last {@code nomodified} for a changed one.
      */
     static final String SET_MODIFIED = """
-            local bufnr, modified = ...
+            local bufnr, modified, format = ...
             local buf = tonumber(bufnr) -- not tonumber(select(1, ...)): the second argument would be a base
             if vim.api.nvim_buf_is_valid(buf) then
+              if vim.bo[buf].fileformat ~= format then
+                package.loaded['neovim4eclipse.document_buffer'].set_file_format(buf, format)
+              end
               vim.bo[buf].modified = modified == '1'
             end
             """;

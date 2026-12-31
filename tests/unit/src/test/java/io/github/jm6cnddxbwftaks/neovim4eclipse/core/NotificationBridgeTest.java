@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.logging.Level;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHighlight;
@@ -73,6 +74,7 @@ class NotificationBridgeTest {
             @Override public void onSafeState(int token) { events.add("safe:" + token); }
             @Override public void onFoldsChanged(long notice) { events.add("folds changed " + notice); }
             @Override public void onFoldCommand(HandFolds.Command command) { events.add("fold " + command); }
+            @Override public void onFileFormat(int bufnr, LineEndings.Format format) { events.add("format:" + bufnr + ":" + format); }
             @Override public void onUi2Windows(List<Integer> wins, int cmd, int msg, boolean overlay, int commandRows) {
                 events.add("ui2:" + wins + (overlay ? " overlay" : "") + (cmd != wins.stream().findFirst().orElse(-1) ? " cmd " + cmd : "")
                         + (commandRows != (overlay ? 0 : 1) ? " rows " + commandRows : ""));
@@ -423,6 +425,17 @@ class NotificationBridgeTest {
         notify("eclipse_fold_command", 3, "zd", 10, 10, "a", 7);
         assertEquals(List.of("fold " + new HandFolds.Command(3, HandFolds.Kind.CREATE, 10, 12, "int a;", "}"),
                 "fold " + new HandFolds.Command(3, HandFolds.Kind.DELETE_SELECTED_NESTED, 2, 9, "", "x")), events);
+    }
+
+    /** {@code :set ff=dos}: the buffer and a format Vim has, or nothing. */
+    @Test
+    void aFileFormatCarriesItsBufferAndFormat() {
+        notify("eclipse_file_format", 3, "dos");
+        notify("eclipse_file_format", 3, "crlf");
+        notify("eclipse_file_format", "x", "dos");
+        notify("eclipse_file_format", 3);
+        notify("eclipse_file_format");
+        assertEquals(List.of("format:3:DOS"), events);
     }
 
     /** LuaScripts.UI2's window ids: cmd, msg, pager, dialog; one ui2 has not made (-1) or not a number is left out. */

@@ -49,11 +49,28 @@ end)
 
 t.test('modified is set and cleared on request, for a buffer that exists', function()
   local buf = vim.api.nvim_get_current_buf()
-  t.run('SET_MODIFIED', tostring(buf), '1')
+  t.run('SET_MODIFIED', tostring(buf), '1', 'unix')
   t.eq(true, vim.bo[buf].modified)
-  t.run('SET_MODIFIED', tostring(buf), '0')
+  t.run('SET_MODIFIED', tostring(buf), '0', 'unix')
   t.eq(false, vim.bo[buf].modified)
-  t.run('SET_MODIFIED', '999', '1') -- gone already (Eclipse closed it): nothing to do, no error
+  t.run('SET_MODIFIED', '999', '1', 'unix') -- gone already (Eclipse closed it): nothing to do, no error
+end)
+
+-- Neovim compares 'fileformat' with the one at the last `nomodified` to say whether a buffer changed, so its
+-- change alone must not leave the buffer modified. Eclipse is not asked to convert what it just told.
+t.test("'fileformat' comes along with modified, and asks Eclipse nothing", function()
+  t.setup()
+  local buf = t.document('F.txt', { 'a' })
+  for _, state in ipairs({ { '0', 'dos' }, { '1', 'mac' }, { '0', 'unix' } }) do
+    t.run('SET_MODIFIED', tostring(buf), state[1], state[2])
+    t.eq(state[2], vim.bo[buf].fileformat)
+    t.eq(state[1] == '1', vim.bo[buf].modified, state[2])
+  end
+  vim.bo[buf].modifiable = false -- an old revision
+  t.run('SET_MODIFIED', tostring(buf), '0', 'dos')
+  t.eq('dos', vim.bo[buf].fileformat)
+  t.eq(false, vim.bo[buf].modifiable, 'as it was')
+  t.eq({}, t.sent('eclipse_file_format'))
 end)
 
 -- An old revision's text: Neovim refuses every change of its own; Eclipse's text still comes in, on each way.

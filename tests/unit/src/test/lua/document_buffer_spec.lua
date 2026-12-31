@@ -55,6 +55,28 @@ t.test("a document's 'iskeyword' is kept as set, by hand too", function()
   t.eq('@,-', vim.b[buf].neovim4eclipse_iskeyword)
 end)
 
+-- The document's lines end in Eclipse, so Eclipse converts them; also for the value the option has, which is
+-- how a file with both kinds gets one. Only what the user sets: opening a file never converts it.
+t.test("a set 'fileformat' asks Eclipse to convert the document", function()
+  t.setup()
+  local buf = t.document('F.txt', { 'a' })
+  local other = t.document('G.txt', { 'b' })
+  vim.api.nvim_set_current_buf(buf)
+  t.type(':set ff=dos<CR>:setlocal fileformat=dos<CR>:set ff=unix<CR>')
+  t.eq({ { buf, 'dos' }, { buf, 'dos' }, { buf, 'unix' } }, t.sent('eclipse_file_format'))
+  t.forget()
+  vim.bo[other].fileformat = 'dos'
+  t.eq({ { other, 'dos' } }, t.sent('eclipse_file_format'), 'the buffer it was set in, not the current one')
+  t.forget()
+  t.type(':setglobal ff=dos<CR>:set ff?<CR>')
+  vim.api.nvim_create_autocmd('User', { pattern = 'OnOpen', once = true, callback = function()
+    vim.bo[buf].fileformat = 'mac' -- an .editorconfig's end_of_line, an ftplugin
+  end })
+  vim.api.nvim_exec_autocmds('User', { pattern = 'OnOpen' })
+  t.eq('mac', vim.bo[buf].fileformat)
+  t.eq({}, t.sent('eclipse_file_format'))
+end)
+
 -- Whether Neovim takes a name that begins with ~ (`~x`, no home folder's) for absolute. Where it does, it
 -- gives the write hook that name with no folder, and the write is refused; where not, the name is one of
 -- the folder's, given in full, and written like any other. The tests ask Neovim, not the system's name.

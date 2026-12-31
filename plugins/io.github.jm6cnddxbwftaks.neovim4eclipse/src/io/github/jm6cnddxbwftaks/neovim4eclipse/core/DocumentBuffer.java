@@ -6,6 +6,8 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
+
 /**
  * The Neovim buffer that mirrors one Eclipse document, so that each file keeps its own undo
  * history and marks. Created on first {@link NeovimSession#showBuffer}; belongs to that session only (a
@@ -39,6 +41,11 @@ public final class DocumentBuffer {
      * and {@code :wall} write exactly what Eclipse would save, and {@code :ls} shows {@code +}.
      */
     volatile boolean eclipseDirty;
+    /**
+     * How the document's lines end. Neovim's {@code 'fileformat'} follows it
+     * ({@link NeovimSession#setFileFormat}), sent together with {@link #eclipseDirty}.
+     */
+    volatile LineEndings.Format fileFormat = LineEndings.Format.UNIX;
     /** Whether Eclipse only shows this text and cannot change it ({@link NeovimSession#setShownOnly}). */
     volatile boolean shownOnly;
     /**

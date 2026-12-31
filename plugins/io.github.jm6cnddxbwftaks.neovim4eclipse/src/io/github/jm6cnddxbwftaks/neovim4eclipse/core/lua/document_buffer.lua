@@ -221,13 +221,23 @@ vim.api.nvim_create_autocmd('BufNew', {
 -- Neovim makes current for the event.
 vim.api.nvim_create_autocmd('OptionSet', {
   group = group,
-  pattern = 'iskeyword',
-  desc = "Eclipse keeps a document's 'iskeyword'",
-  callback = function()
+  pattern = { 'iskeyword', 'fileformat' },
+  desc = "Eclipse keeps a document's 'iskeyword', and converts its line endings for 'fileformat'",
+  callback = function(ev)
     local buf = vim.api.nvim_get_current_buf()
-    if hooks[buf] and vim.v.option_command ~= 'setglobal' then
-      keep_iskeyword(buf)
+    if not hooks[buf] or vim.v.option_command == 'setglobal' then
+      return -- no document of Eclipse's, or not its option
     end
+    if ev.match == 'iskeyword' then
+      keep_iskeyword(buf)
+      return
+    end
+    -- `:set ff=dos`: the lines end in Eclipse's document, not here, so Eclipse converts them all. Also for
+    -- the value it has: `:set ff=unix` in a file with both kinds. A notification, not a request: it arrives
+    -- in order, so in `:set ff=dos | w` the write saves the converted text. Not for a set in an autocommand
+    -- without `nested`, which fires no OptionSet: an .editorconfig's end_of_line or an ftplugin never
+    -- converts a file that was only opened.
+    vim.rpcnotify(vim.g.neovim4eclipse_channel, 'eclipse_file_format', buf, vim.bo[buf].fileformat)
   end,
 })
 
@@ -655,6 +665,16 @@ end
 local function set_modifiable(buf, yes)
   vim.api.nvim_buf_call(buf, function() -- without a word to the user's own OptionSet handlers
     vim.cmd('noautocmd setlocal ' .. (yes and 'modifiable' or 'nomodifiable'))
+  end)
+end
+
+--- Sets `buf`'s 'fileformat' to how the document's lines end, for SET_MODIFIED: without OptionSet, which
+--- would ask Eclipse to convert the file (M.setup). Also in a 'nomodifiable' buffer, where Neovim refuses it.
+function M.set_file_format(buf, format)
+  M.changeable(buf, function()
+    vim.api.nvim_buf_call(buf, function()
+      vim.cmd('noautocmd setlocal fileformat=' .. format)
+    end)
   end)
 end
 

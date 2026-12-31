@@ -156,7 +156,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         @Override
         public void documentAboutToBeChanged(DocumentEvent event) {
             LineDelimiters.keep(document); // Neovim's edits too: ggdG empties the text
-            eclipseEditing = !applyingRemote.get() && pushesThisEdit();
+            neovimHasEdit = listening && !applyingRemote.get() && splitLines.isEmpty()
+                    && LineDelimiters.onlyEndsALineAnew(document, event);
+            eclipseEditing = !applyingRemote.get() && !neovimHasEdit && pushesThisEdit();
             if (!applyingRemote.get()) {
                 FinalNewlines.beforeEclipseEdit(document, event);
             }
@@ -179,6 +181,14 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         public void documentChanged(DocumentEvent event) {
             boolean push = eclipseEditing;
             eclipseEditing = false;
+            if (neovimHasEdit) {
+                LineDelimiters.editedByEclipse(document, true);
+                if (!FinalNewlines.afterEclipseEdit(document, event)) {
+                    return;
+                }
+                changedLines.forget(); // as below
+                push = isPushingLocalChanges();
+            }
             int addedLines = document.getNumberOfLines() - editedLines.linesBefore();
             if (applyingRemote.get() && changesWhileApplying > 0 && addedLines == 0
                     && editedLines.after() == editedLines.first() + 1) {
@@ -198,7 +208,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 }
                 return;
             }
-            LineDelimiters.editedByEclipse(document);
+            LineDelimiters.editedByEclipse(document, false);
             if (FinalNewlines.afterEclipseEdit(document, event)) {
                 changedLines.forget(); // Neovim may have an empty last line more: the next push writes everything
             }
@@ -246,6 +256,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     private boolean editKeepsCopies;
     /** Eclipse is making a change that will be pushed ({@link #isEclipseEditing}). UI thread. */
     private boolean eclipseEditing;
+    /** The edit {@link #localChangeListener} is told of changes nothing Neovim has ({@link LineDelimiters#onlyEndsALineAnew}). */
+    private boolean neovimHasEdit;
     /** The edit {@link #localChangeListener} is told of, measured before it ({@link UnpushedEdits#edited}). */
     private EditedLines editedLines;
     /** While a change of Neovim's is applied, the line after the ones it replaces ({@link UnpushedEdits#neovimEdited}). */

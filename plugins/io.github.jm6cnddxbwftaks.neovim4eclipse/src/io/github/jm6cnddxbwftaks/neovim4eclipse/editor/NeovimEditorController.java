@@ -903,8 +903,13 @@ public final class NeovimEditorController implements AutoCloseable {
         return viewerOf(editor) instanceof ITextViewerExtension extension ? extension : null;
     }
 
+    /** Runs a change to the caret that Neovim's cursor needs no telling of ({@link CaretSync#runAsFromNeovim}). UI thread. */
+    void runAsFromNeovim(Runnable change) {
+        caretSync.runAsFromNeovim(change);
+    }
+
     /** The editor's text viewer, or {@code null}. */
-    private static ITextViewer viewerOf(ITextEditor editor) {
+    static ITextViewer viewerOf(ITextEditor editor) {
         if (editor.getAdapter(ITextViewer.class) instanceof ITextViewer viewer) {
             return viewer;
         }

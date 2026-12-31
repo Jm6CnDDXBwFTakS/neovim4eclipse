@@ -32,6 +32,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.BufferSynchronizerTest.HeldUi;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.UnattachedDocumentSync.NeovimText;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
 
 /**
  * {@link UnattachedDocumentSync} against a real JFace {@link Document} and a fake
@@ -47,6 +48,14 @@ class UnattachedDocumentSyncTest {
         final List<Runnable> queued = new ArrayList<>();
         boolean failing;
         boolean holding;
+        /** What Neovim's {@code 'fileformat'} was set to, in order. */
+        final List<LineEndings.Format> formats = new ArrayList<>();
+
+        @Override
+        public void setFileFormat(DocumentBuffer buffer, LineEndings.Format format) {
+            formats.add(format);
+        }
+
         /** Runs once, as a push is on its way: it has read the document, and Neovim has not got it yet. */
         Runnable duringPush;
         /** How many pushes are not answered in time: Neovim is busy, and gets them later. */
@@ -294,6 +303,61 @@ class UnattachedDocumentSyncTest {
         neovim.runQueued();
 
         assertEquals(List.of(List.of("ALPHA", "beta", "GAMMA")), neovim.pushed);
+    }
+
+    /** {@code :bufdo set ff=dos | 2s/b/B/}: as for the attached document, {@link BufferSynchronizerTest}. */
+    @Test
+    void neovimsChangeRightAfterAConversionIsKept() {
+        sync.start();
+        sync.setFileFormat(LineEndings.Format.DOS);
+        assertEquals(List.of(), neovim.queued, "nothing Neovim lacks");
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("Beta")));
+        assertEquals("alpha\r\nBeta\r\ngamma\r\n", document.get());
+    }
+
+    /**
+     * Eclipse's Undo of a conversion, in a file that had both kinds: {@code 'fileformat'}, and with it a new line, is
+     * the first line's again, though line 2 still ends as converted.
+     */
+    @Test
+    void theFirstLinesEndPutBackIsTheFilesAgain() throws Exception {
+        document.set("alpha\nbeta\r\ngamma\n");
+        sync.start();
+        sync.setFileFormat(LineEndings.Format.DOS);
+        document.replace(document.getLineOffset(3) - 2, 2, "\n");
+        assertEquals(LineEndings.Format.DOS, neovim.formats.get(neovim.formats.size() - 1));
+        document.replace(5, 2, "\n");
+        assertEquals("alpha\nbeta\r\ngamma\n", document.get());
+        assertEquals(LineEndings.Format.UNIX, neovim.formats.get(neovim.formats.size() - 1));
+        neovim.neovimChanged(buffer, new BufferChange(1, 1, List.of("new")));
+        assertEquals("alpha\nnew\nbeta\r\ngamma\n", document.get());
+    }
+
+    /** The same with a lone {@code \r} on line 1, which neither the conversion to {@code mac} nor its Undo touches. */
+    @Test
+    void anUndoThatLeavesTheFirstLineAloneGivesTheFormatBack() throws Exception {
+        document.set("a\rb\nc\n");
+        sync.start();
+        sync.setFileFormat(LineEndings.Format.MAC);
+        assertEquals("a\rb\rc\r", document.get());
+        document.replace(5, 1, "\n");
+        document.replace(3, 1, "\n");
+        assertEquals("a\rb\nc\n", document.get());
+        assertEquals(LineEndings.Format.UNIX, neovim.formats.get(neovim.formats.size() - 1));
+    }
+
+    /** Set while it is not known which document the buffer belongs to: the new one is converted, with what came before. */
+    @Test
+    void aFormatSetDuringARenameGoesToTheNewDocument() {
+        sync.start();
+        sync.hold();
+        neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("BETA")));
+        sync.setFileFormat(LineEndings.Format.DOS);
+        assertEquals("alpha\nbeta\ngamma\n", document.get());
+        IDocument fresh = new Document("alpha\nbeta\ngamma\n");
+        try (UnattachedDocumentSync next = sync.moveTo(fresh)) {
+            assertEquals("alpha\r\nBETA\r\ngamma\r\n", fresh.get());
+        }
     }
 
     /**
@@ -1362,5 +1426,31 @@ class UnattachedDocumentSyncTest {
         document.replace(0, 5, "ALPHA");
 
         assertEquals(List.of(), neovim.queued);
+    }
+
+    /**
+     * {@code 'fileformat'} says how the lines end from the start, and after each change of that: {@code :set ff},
+     * and Eclipse's own conversion. Neovim is answered also when nothing changed: its option may say otherwise.
+     */
+    @Test
+    void fileFormatFollowsTheDocumentsLineEnds() {
+        FakeDocumentBufferPort port = new FakeDocumentBufferPort();
+        IDocument doc = new Document("a\r\nb\n");
+        UnattachedDocumentSync s = new UnattachedDocumentSync(doc, new DocumentBuffer("/ws/ff.txt"), port, UiExecutor.IMMEDIATE);
+        s.start();
+        assertEquals(List.of(LineEndings.Format.DOS), port.formats, "what new lines get");
+        s.setFileFormat(LineEndings.Format.UNIX);
+        assertEquals("a\nb\n", doc.get());
+        assertEquals(LineEndings.Format.UNIX, port.formats.get(port.formats.size() - 1));
+        port.formats.clear();
+        s.setFileFormat(LineEndings.Format.UNIX);
+        assertEquals(List.of(LineEndings.Format.UNIX), port.formats);
+        doc.set("a\r\nb\r\n");
+        assertEquals(List.of(LineEndings.Format.UNIX, LineEndings.Format.DOS), port.formats, "converted in Eclipse");
+        s.close();
+        doc.set("a\nb\n");
+        s.setFileFormat(LineEndings.Format.MAC);
+        assertEquals("a\nb\n", doc.get(), "closed");
+        assertEquals(2, port.formats.size());
     }
 }

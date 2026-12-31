@@ -50,7 +50,7 @@ final class UndoSteps {
         this.document = document;
     }
 
-    /** Before a change from Neovim is applied: opens the step for this key's changes, if none is open. */
+    /** Before a change from Neovim is applied ({@code :set ff=dos} too): opens the step for this key's changes, if none is open. */
     void beforeRemoteChange() {
         if (open != null) {
             return;

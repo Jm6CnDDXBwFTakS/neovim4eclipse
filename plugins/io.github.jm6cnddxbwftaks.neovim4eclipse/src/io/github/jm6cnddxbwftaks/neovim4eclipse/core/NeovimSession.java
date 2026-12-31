@@ -50,6 +50,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.Indentation;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LatestValue;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHighlight;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PageBuffer;
@@ -299,6 +300,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     private volatile TypedText.Source typedTextSource;
     /** Answers a command Neovim waits for; see {@link #setCommandWaitHandler}. */
     private volatile CommandWaitHandler commandWaitHandler;
+    /** Converts a document's line endings; see {@link #setFileFormatHandler}. */
+    private volatile BiConsumer<DocumentBuffer, LineEndings.Format> fileFormatHandler;
     /** Saves a document when Neovim writes its buffer; see {@link #setWriteHandler}. */
     private volatile DocumentWrite.Handler writeHandler;
     /** Fills the quickfix lists of {@code :Eproblems} and {@code :Etasks}; see {@link #setQuickfixHandler}. */
@@ -1733,6 +1736,14 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         this.writeHandler = handler;
     }
 
+    /**
+     * Converts a document's line endings when {@code 'fileformat'} is set in its buffer ({@code :set ff=dos}). Called
+     * on the RPC thread, so it must return at once; without a handler nothing is converted.
+     */
+    public void setFileFormatHandler(BiConsumer<DocumentBuffer, LineEndings.Format> handler) {
+        this.fileFormatHandler = handler;
+    }
+
     /** Answers a command Neovim waits for; see {@link #setCommandWaitHandler}. */
     @FunctionalInterface
     public interface CommandWaitHandler {
@@ -1941,6 +1952,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         submit(what, Level.FINE, () -> applyModified(buffer));
     }
 
+    /** {@code 'fileformat'} goes with {@code 'modified'} ({@link LuaScripts#SET_MODIFIED}). */
+    @Override
+    public void setFileFormat(DocumentBuffer buffer, LineEndings.Format format) {
+        buffer.fileFormat = format;
+        submit("line endings " + format + " for " + buffer.name(), Level.FINE, () -> applyModified(buffer));
+    }
+
     /**
      * Says whether Eclipse only shows {@code buffer}'s text (an old revision, the source of a class in a library): Neovim
      * then refuses to change it, with Vim's own E21 ({@link LuaScripts#SET_SHOWN_ONLY}). Said before the
@@ -1958,12 +1976,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         });
     }
 
-    /** Sets the buffer's {@code 'modified'} to its document's dirty flag, if the buffer exists. */
+    /** Sets the buffer's {@code 'modified'} to its document's dirty flag, and its {@code 'fileformat'}, if the buffer exists. */
     private void applyModified(DocumentBuffer buffer) throws Exception {
         if (buffers.handleOf(buffer) == null || !buffer.loaded) {
             return;
         }
-        await(api.execLua(LuaScripts.SET_MODIFIED, List.of(String.valueOf(buffer.bufnr), buffer.eclipseDirty ? "1" : "0")));
+        await(api.execLua(LuaScripts.SET_MODIFIED, List.of(String.valueOf(buffer.bufnr),
+                buffer.eclipseDirty ? "1" : "0", buffer.fileFormat.vimName())));
     }
 
     /**
@@ -3543,6 +3562,15 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         public void onFoldCommand(HandFolds.Command command) {
             if (!closed && foldsEnabled) {
                 events.foldCommand(command);
+            }
+        }
+
+        @Override
+        public void onFileFormat(int bufnr, LineEndings.Format format) {
+            DocumentBuffer document = buffers.documentOf(bufnr);
+            BiConsumer<DocumentBuffer, LineEndings.Format> handler = fileFormatHandler;
+            if (!closed && document != null && handler != null) {
+                handler.accept(document, format);
             }
         }
 

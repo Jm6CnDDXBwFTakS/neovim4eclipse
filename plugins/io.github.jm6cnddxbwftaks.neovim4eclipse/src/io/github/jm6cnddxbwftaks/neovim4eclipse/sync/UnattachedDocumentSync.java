@@ -12,6 +12,7 @@ import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.DocumentEvent;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.IDocumentListener;
@@ -21,6 +22,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBuffer;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentBufferPort;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.LateAnswerException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineTextUtil;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.UnpushedEdits;
@@ -94,11 +96,13 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     private final DocumentBufferPort session;
     private final UiExecutor ui;
     private final Consumer<BufferChange> neovimListener = this::onNeovimChange;
+    private final Consumer<String> delimiterWatcher = this::sendFileFormat;
     private final IDocumentListener documentListener = new IDocumentListener() {
         @Override
         public void documentAboutToBeChanged(DocumentEvent event) {
             LineDelimiters.keep(document);
             if (!applyingNeovim && !closed) {
+                neovimHasEdit = splitLines.isEmpty() && LineDelimiters.onlyEndsALineAnew(document, event);
                 eclipseEdit = EditedLines.ofDifference(document, event.getOffset(), event.getLength(), event.getText());
                 if (!attached) { // else its editor's synchronizer does this
                     FinalNewlines.beforeEclipseEdit(document, event);
@@ -109,12 +113,16 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         @Override
         public void documentChanged(DocumentEvent event) {
             if (!applyingNeovim && !closed && !attached) {
-                LineDelimiters.editedByEclipse(document);
-                FinalNewlines.afterEclipseEdit(document, event);
+                LineDelimiters.editedByEclipse(document, neovimHasEdit);
+                neovimHasEdit &= !FinalNewlines.afterEclipseEdit(document, event);
             }
-            onEclipseChange();
+            if (applyingNeovim || !neovimHasEdit) {
+                onEclipseChange();
+            }
         }
     };
+    /** The edit {@link #documentListener} is told of changes nothing Neovim has ({@link LineDelimiters#onlyEndsALineAnew}). */
+    private boolean neovimHasEdit;
     /** Written on the UI thread. */
     private volatile boolean attached;
     /** UI thread only. A change from Neovim is being written into the document: not to be pushed back. */
@@ -220,6 +228,36 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     public void start() {
         session.addUnattachedChangeListener(buffer, neovimListener);
         document.addDocumentListener(documentListener);
+        LineDelimiters.watch(document, delimiterWatcher);
+    }
+
+    /** Neovim's {@code 'fileformat'} says how the document's lines end, attached or not. UI thread. */
+    private void sendFileFormat(String delimiter) {
+        session.setFileFormat(buffer, LineEndings.Format.of(delimiter));
+    }
+
+    /**
+     * {@code 'fileformat'} was set in Neovim ({@code :set ff=dos}), attached or not: the document's lines all
+     * get that ending ({@link LineDelimiters#convert}). A change of Eclipse's to its document like any other:
+     * the editor is dirty, Eclipse's Undo takes it back, and Neovim hears nothing new, its lines being the
+     * same. Then Neovim is told what the document has, whatever became of it, since setting the option marked
+     * its buffer modified. UI thread.
+     */
+    public void setFileFormat(LineEndings.Format format) {
+        UnattachedDocumentSync sync = current();
+        if (sync.closed) {
+            return;
+        }
+        if (sync.held != null) {
+            sync.held.add(() -> setFileFormat(format)); // in its place among Neovim's changes, for the document they go to
+            return;
+        }
+        try {
+            LineDelimiters.convert(sync.document, format.delimiter());
+        } catch (BadLocationException | RuntimeException e) {
+            LOG.log(Level.WARNING, "Could not convert the line endings of " + describe(), e);
+        }
+        sync.sendFileFormat(LineDelimiters.of(sync.document));
     }
 
     /**
@@ -768,5 +806,6 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         closed = true;
         session.removeUnattachedChangeListener(buffer, neovimListener);
         document.removeDocumentListener(documentListener);
+        LineDelimiters.unwatch(document, delimiterWatcher);
     }
 }

@@ -18,6 +18,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewContent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewText;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.QuickfixEntries;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHighlight;
@@ -157,6 +158,9 @@ final class NotificationBridge implements Incoming {
          * hand"): its kind and lines, for that buffer's editor to decide ({@code util/HandFolds}).
          */
         void onFoldCommand(HandFolds.Command command);
+
+        /** {@code 'fileformat'} was set in a document's buffer ({@code :set ff=dos}): Eclipse converts the document. */
+        void onFileFormat(int bufnr, LineEndings.Format format);
 
         /**
          * The ids of ui2's windows ({@link LuaScripts#UI2}): the command line, messages, pager and
@@ -398,6 +402,7 @@ final class NotificationBridge implements Incoming {
             case "eclipse_safe_state" -> onSafeState(args);
             case "eclipse_folds_changed" -> onFoldsChanged(args);
             case "eclipse_fold_command" -> onFoldCommand(args);
+            case "eclipse_file_format" -> onFileFormat(args);
             case "eclipse_ui2_windows" -> onUi2Windows(args);
             case "eclipse_status_rows" -> sink.onStatusRows(
                     !args.isEmpty() && args.get(0) instanceof Number rows && rows.intValue() == 0 ? 0 : 1);
@@ -583,6 +588,15 @@ final class NotificationBridge implements Incoming {
         Optional<HandFolds.Kind> kind = HandFolds.Kind.of(word);
         if (buf != null && first != null && last != null && kind.isPresent()) {
             sink.onFoldCommand(new HandFolds.Command(buf, kind.get(), first, last, firstText, lastText));
+        }
+    }
+
+    /** Payload: {@code [bufnr, format]}, e.g. {@code [3, "dos"]}. A format Vim does not have is dropped. */
+    private void onFileFormat(List<?> args) {
+        Integer buf = args.isEmpty() ? null : toInt(args.get(0));
+        Optional<LineEndings.Format> format = LineEndings.Format.named(stringAt(args, 1));
+        if (buf != null && format.isPresent()) {
+            sink.onFileFormat(buf, format.get());
         }
     }
 
