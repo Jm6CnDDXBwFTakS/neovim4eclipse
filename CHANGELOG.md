@@ -163,6 +163,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - Text with Windows line endings pasted on the `:` line no longer brings a `^M` along.
 - A macro that saves or closes (`ddZZ`, `dd:wq`, `dd:q`) no longer loses the change it made before. Eclipse
   saved the text from before the macro, and closed the editor without asking.
+- A file keeps its own line endings (CRLF or LF) when you empty it, or put a `^M` at the end of its first line.
+  After `ggdG`, then `u`, `p` or typing, its lines came back with your computer's: on Windows a file with LF got
+  CRLF, and Git showed every line as changed.
 - In a file with both kinds of line endings (CRLF and LF), an edit no longer lands on the wrong line, and
   lines you did not change keep their line ending (until you put a `^M` into the text). `i`, `Esc` and then `4Gdd` could delete line 3 in Eclipse
   and line 4 in Neovim.

@@ -22,7 +22,8 @@ import org.eclipse.jface.text.IDocument;
  * Neovim's next whole text (after {@code p}, {@code u} or a {@code :} command), as in a file with one kind.
  *
  * <p>Cost: in a file with both kinds, once a {@code ^M} went into it, that whole text gives every line the
- * file's first kind, for as long as the document is open. Weak keys: an entry goes when its document is no longer used.
+ * file's own kind ({@link LineDelimiters}), until Eclipse converts the file or the document is closed. Weak
+ * keys: an entry goes when its document is no longer used.
  */
 final class OwnLineBreaks {
 
@@ -30,6 +31,16 @@ final class OwnLineBreaks {
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
     private OwnLineBreaks() {
+    }
+
+    /** Whether Neovim ever put a carriage return into {@code document}: one there is no sign of the file's line ends. */
+    static boolean hadCarriageReturns(IDocument document) {
+        return HAD_CARRIAGE_RETURNS.contains(document);
+    }
+
+    /** Eclipse gave {@code document} other line ends ({@link LineDelimiters#editedByEclipse}): what Neovim put in before is no matter. */
+    static void forget(IDocument document) {
+        HAD_CARRIAGE_RETURNS.remove(document);
     }
 
     /** Whether the lines of {@code document} keep their own line breaks as {@code neovimLines} go in. */

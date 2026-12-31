@@ -2331,7 +2331,10 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   insert. A handshake that lets Eclipse type (an insert's start, a hand-back after `Ctrl-R`) waits for
   the split, so Eclipse types at the right caret. The split's own line event changes no character of
   the document (the `\r` stays, not the delimiter), and the line delimiter for Neovim's new lines is
-  not taken from a line that ends in such a `\r` (`BufferSynchronizer.lineDelimiter`). A NUL byte is no
+  the file's own, whatever the `\r` makes of a line (`sync/LineDelimiters`). A `\r` at the very end of a
+  Neovim line, before a `\n`, splits nothing: Eclipse
+  reads the two as that line's `\r\n`. Neovim's line keeps it until the next push, and that is no drift to
+  report (`sync/TextRepairs.asEclipseReads`). A NUL byte is no
   such case:
   Neovim stores it as `\n` inside a line, but its API sends it to an RPC client as `\0`, an ordinary
   character in Eclipse, and turns a pushed `\0` back into a NUL.

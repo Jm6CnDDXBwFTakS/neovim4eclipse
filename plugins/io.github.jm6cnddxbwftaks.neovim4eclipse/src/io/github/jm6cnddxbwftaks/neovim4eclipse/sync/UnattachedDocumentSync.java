@@ -97,6 +97,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     private final IDocumentListener documentListener = new IDocumentListener() {
         @Override
         public void documentAboutToBeChanged(DocumentEvent event) {
+            LineDelimiters.keep(document);
             if (!applyingNeovim && !closed) {
                 eclipseEdit = EditedLines.ofDifference(document, event.getOffset(), event.getLength(), event.getText());
                 if (!attached) { // else its editor's synchronizer does this
@@ -108,6 +109,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         @Override
         public void documentChanged(DocumentEvent event) {
             if (!applyingNeovim && !closed && !attached) {
+                LineDelimiters.editedByEclipse(document);
                 FinalNewlines.afterEclipseEdit(document, event);
             }
             onEclipseChange();
@@ -456,7 +458,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
         applyingNeovim = true;
         try {
             boolean finalNewline = FinalNewlines.of(document);
-            String delimiter = BufferSynchronizer.lineDelimiter(document);
+            String delimiter = LineDelimiters.of(document);
             Edit edit;
             int linesBefore = document.getNumberOfLines();
             int neovimLinesBefore = FinalNewlines.neovimLineCount(document, finalNewline);

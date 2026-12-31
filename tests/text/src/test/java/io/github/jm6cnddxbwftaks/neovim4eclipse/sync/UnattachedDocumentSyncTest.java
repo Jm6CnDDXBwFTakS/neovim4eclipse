@@ -745,6 +745,20 @@ class UnattachedDocumentSyncTest {
         assertEquals(List.of("import", "alpha", "beta", "gamma", "delta"), neovim.pushed.get(neovim.pushed.size() - 1));
     }
 
+    /** As in an editor ({@code BufferSynchronizerTest}): an emptied text keeps its own line ends. */
+    @Test
+    void anEmptiedTextKeepsItsLineEndsForWhatComesNext() {
+        sync.start();
+        for (String nl : List.of("\n", "\r\n")) { // one of them is not this computer's own
+            document.set("one" + nl + "two" + nl);
+            neovim.runQueued();
+            neovim.neovimChanged(buffer, new BufferChange(0, 2, List.of())); // :bufdo %d
+            assertEquals("", document.get());
+            neovim.neovimChanged(buffer, new BufferChange(0, 1, List.of("one", "two"))); // :bufdo undo
+            assertEquals("one" + nl + "two" + nl, document.get());
+        }
+    }
+
     /** As in an editor ({@code BufferSynchronizerTest}): an emptied text that comes back ends as it did. */
     @Test
     void anUndoneDeleteOfTheWholeTextBringsTheFinalNewlineBack() {
@@ -1242,7 +1256,7 @@ class UnattachedDocumentSyncTest {
 
             neovim.neovimChanged(buffer, new BufferChange(2, 2, List.of(""))); // o on line 2, the empty one
             // "alpha" had no line break, so the first one was the platform's (CRLF on Windows).
-            String nl = BufferSynchronizer.lineDelimiter(noFinalNewline);
+            String nl = LineDelimiters.of(noFinalNewline);
             assertEquals("alpha" + nl + nl, noFinalNewline.get());
         }
     }

@@ -99,7 +99,7 @@ public final class TextRepairs {
      */
     static void check(ChangedLines.Known known, List<String> neovim, List<String> pushed, String when,
             RepairReporting reporting, BooleanSupplier first) {
-        ChangedLines.Unexplained found = known.firstUnexplained(neovim, pushed);
+        ChangedLines.Unexplained found = known.firstUnexplained(asEclipseReads(neovim), pushed);
         if (found == null) {
             return;
         }
@@ -114,6 +114,19 @@ public final class TextRepairs {
         if (report) {
             reporting.reported();
         }
+    }
+
+    /**
+     * Neovim's lines without a carriage return at the end of one. Before the file's {@code \n} Eclipse reads
+     * it as a part of the line's end ({@code \r\n}), so the document has {@code "a"} for Neovim's
+     * {@code "a\r"} ({@code A}, {@code Ctrl-V Ctrl-M}): no drift, and nothing to report. Neovim's line keeps it
+     * until the next push, so that {@code u} takes it out again.
+     */
+    static List<String> asEclipseReads(List<String> neovim) {
+        if (neovim.stream().noneMatch(line -> line.endsWith("\r"))) {
+            return neovim; // nearly always: no copy
+        }
+        return neovim.stream().map(line -> line.endsWith("\r") ? line.substring(0, line.length() - 1) : line).toList();
     }
 
     private static String lineOrNone(List<String> lines, int line) {

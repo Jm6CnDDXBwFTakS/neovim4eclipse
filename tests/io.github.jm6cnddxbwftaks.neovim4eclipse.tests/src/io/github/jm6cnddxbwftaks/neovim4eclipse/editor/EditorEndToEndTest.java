@@ -1530,6 +1530,59 @@ class EditorEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * {@code ggdG}, then {@code u}, {@code p} or an insert: the lines end as the file's did, not as this
+     * computer's do. Both kinds are tried, so that one of them is not the computer's own.
+     */
+    @Test
+    void anEmptiedFileKeepsItsLineEnds() throws Exception {
+        for (String nl : List.of("\n", "\r\n")) {
+            String text = "alpha" + nl + "beta" + nl;
+            document.set(text);
+            type(widget, "ggyG"); // Neovim has the text
+            settle();
+            type(widget, "ggdG");
+            expectText("");
+            type(widget, "u");
+            expectText(text);
+            type(widget, "ggdG");
+            expectText("");
+            type(widget, "p");
+            expectText(nl + text);
+            type(widget, "ggdG");
+            expectText("");
+            type(widget, "inew");
+            escape(widget);
+            expectText("new" + nl);
+            type(widget, "ox");
+            escape(widget);
+            expectText("new" + nl + "x" + nl);
+        }
+    }
+
+    /**
+     * A {@code ^M} at the end of the first line, typed fast ({@code A Ctrl-V Ctrl-M Esc}): the other lines
+     * keep the file's line ends. Every one of a {@code \n} file got {@code \r\n}. How the {@code ^M} itself
+     * is shown depends on how fast Eclipse drew it (a line's end, or an empty line), so line 1 is left out.
+     */
+    @Test
+    void aCarriageReturnOnTheFirstLineLeavesTheOtherLineEndsAlone() throws Exception {
+        document.set("alpha\nbeta\ngamma\n");
+        type(widget, "gg0"); // Neovim has the text
+        settle();
+        type(widget, "A");
+        ctrlKey(widget, 'v');
+        ctrlKey(widget, 'm');
+        escape(widget);
+        type(widget, "Gox");
+        escape(widget);
+        waitUntil("the other lines to end as before", TIMEOUT_MS,
+                () -> document.get().endsWith("beta\ngamma\nx\n"));
+        settle();
+        type(widget, "uu"); // Go, then the ^M
+        expectText("alpha\nbeta\ngamma\n");
+    }
+
+    /**
      * A text without a last line break pasted over all of the file, then {@code u}, and again with Ctrl+Z: the
      * file is as it was, and {@code Gdd} deletes its last line, not an empty one only Neovim has.
      */

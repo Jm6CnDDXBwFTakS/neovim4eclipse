@@ -155,6 +155,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     private final IDocumentListener localChangeListener = new IDocumentListener() {
         @Override
         public void documentAboutToBeChanged(DocumentEvent event) {
+            LineDelimiters.keep(document); // Neovim's edits too: ggdG empties the text
             eclipseEditing = !applyingRemote.get() && pushesThisEdit();
             if (!applyingRemote.get()) {
                 FinalNewlines.beforeEclipseEdit(document, event);
@@ -197,6 +198,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 }
                 return;
             }
+            LineDelimiters.editedByEclipse(document);
             if (FinalNewlines.afterEclipseEdit(document, event)) {
                 changedLines.forget(); // Neovim may have an empty last line more: the next push writes everything
             }
@@ -1184,7 +1186,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         if (change.lastLine() >= 0) {
             unpushed.dropped(splitLines.eclipseLine(change.firstLine()), splitLines.eclipseLine(change.lastLine()),
                     change.newLines().size(), document.getNumberOfLines());
-            splitLines.replaced(change.firstLine(), change.lastLine(), change.newLines(), lineDelimiter(document));
+            splitLines.replaced(change.firstLine(), change.lastLine(), change.newLines(), LineDelimiters.of(document));
         }
     }
 
@@ -1235,7 +1237,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         Runnable caretAfterwards = null;
         try {
             boolean newline = FinalNewlines.of(document);
-            String delimiter = lineDelimiter(document);
+            String delimiter = LineDelimiters.of(document);
             if (skipped) {
                 changedLines.forget(); // the next push writes everything
             }
@@ -1473,19 +1475,19 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         if (!OwnLineBreaks.kept(document, lines) || (finalNewline && !LineTextUtil.endsWithLineBreak(current))) {
             // One delimiter for all; or not a change of lines only: the final newline is missing too.
             return TextDiff.documentEdit(current,
-                    LineTextUtil.linesToDocumentText(lines, lineDelimiter(document), finalNewline));
+                    LineTextUtil.linesToDocumentText(lines, LineDelimiters.of(document), finalNewline));
         }
         // null when nothing changed: no spurious dirty flag. With the count: the document may take "\r\n" as
         // two line breaks (SplitLines.correct).
         boolean same = document.getNumberOfLines() == lines.size() + (finalNewline ? 1 : 0)
                 && LineTextUtil.reads(current, lines, finalNewline);
-        return same ? null : LineRangeEdit.compute(new DocumentLineSource(document), 0, -1, lines, lineDelimiter(document), finalNewline, true);
+        return same ? null : LineRangeEdit.compute(new DocumentLineSource(document), 0, -1, lines, LineDelimiters.of(document), finalNewline, true);
     }
 
     /** The edit that applies Neovim's line-range change to {@code document}; see {@link #fullBufferEdit}. */
     static Edit rangeEdit(IDocument document, BufferChange change, boolean finalNewline) {
         return LineRangeEdit.compute(new DocumentLineSource(document), change.firstLine(), change.lastLine(),
-                change.newLines(), lineDelimiter(document), finalNewline,
+                change.newLines(), LineDelimiters.of(document), finalNewline,
                 OwnLineBreaks.kept(document, change.newLines()));
     }
 
@@ -1526,54 +1528,6 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             return stamp == IDocumentExtension4.UNKNOWN_MODIFICATION_STAMP ? DocumentBuffer.NO_STAMP : stamp;
         }
         return DocumentBuffer.NO_STAMP;
-    }
-
-    /** How far {@link #lineDelimiter} looks past a lone {@code \r} for the file's real delimiter. */
-    private static final int DELIMITER_SEARCH_LINES = 1000;
-
-    /**
-     * The delimiter that ends the document's lines, for the lines Neovim's changes add.
-     *
-     * <p>A JFace document's default delimiter is its first line's. A {@code \r} that Neovim keeps
-     * inside a line ({@link SplitLines}) also ends a line here, so after {@code Ctrl-V Ctrl-M} on
-     * line 1 of a {@code \n} file that first delimiter is {@code \r}, and Neovim's next full sync
-     * would join every line with {@code \r}. So a lone {@code \r} counts only when no line below
-     * (in the next {@value #DELIMITER_SEARCH_LINES}) ends in {@code \n} or {@code \r\n}: a file
-     * that really uses {@code \r} alone (classic Mac OS) still gets it.
-     */
-    static String lineDelimiter(IDocument document) {
-        if (document instanceof IDocumentExtension4 ext4) {
-            String delim = ext4.getDefaultLineDelimiter();
-            if ("\r".equals(delim)) {
-                return delimiterPastCarriageReturns(document);
-            }
-            if (delim != null && !delim.isEmpty()) {
-                return delim;
-            }
-        }
-        return delimiterPastCarriageReturns(document);
-    }
-
-    /** The first line delimiter other than {@code \r}, else {@code \r}, else the platform's. */
-    private static String delimiterPastCarriageReturns(IDocument document) {
-        try {
-            int lines = Math.min(document.getNumberOfLines(), DELIMITER_SEARCH_LINES);
-            boolean carriageReturn = false;
-            for (int line = 0; line < lines; line++) {
-                String delim = document.getLineDelimiter(line);
-                if ("\r".equals(delim)) {
-                    carriageReturn = true;
-                } else if (delim != null && !delim.isEmpty()) {
-                    return delim;
-                }
-            }
-            if (carriageReturn) {
-                return "\r";
-            }
-        } catch (BadLocationException ignored) {
-            // fall through to the platform default
-        }
-        return LineTextUtil.platformLineDelimiter();
     }
 
     /**

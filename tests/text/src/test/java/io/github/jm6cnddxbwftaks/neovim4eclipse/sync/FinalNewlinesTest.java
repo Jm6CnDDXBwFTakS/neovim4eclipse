@@ -47,6 +47,7 @@ class FinalNewlinesTest {
     void anEmptiedTextKeepsItsFinalNewlineForWhatComesBack() {
         IDocument document = new Document("one\ntwo\n");
         FinalNewlines.linesToPush(document);
+        LineDelimiters.keep(document); // as its synchronizer does before each edit
         document.set("");
         assertEquals(List.of(""), FinalNewlines.linesToPush(document));
         assertNull(BufferSynchronizer.fullBufferEdit(document, List.of(""), FinalNewlines.of(document)),

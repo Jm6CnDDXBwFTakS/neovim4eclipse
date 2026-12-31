@@ -26,4 +26,9 @@ public final class SyncProbe {
     public static List<String> linesNeovimShouldHave(IDocument document) {
         return LineTextUtil.nonEmptyLines(FinalNewlines.linesForNeovim(document));
     }
+
+    /** Neovim's lines as Eclipse reads them ({@link TextRepairs#asEclipseReads}): to compare with the above. */
+    public static List<String> asEclipseReads(List<String> neovim) {
+        return TextRepairs.asEclipseReads(neovim);
+    }
 }

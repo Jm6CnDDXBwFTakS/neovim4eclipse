@@ -24,6 +24,7 @@ import org.eclipse.jface.text.IDocument;
 import org.eclipse.jface.text.IDocumentExtension4;
 import org.eclipse.jface.text.IDocumentExtension;
 import org.eclipse.jface.text.IDocumentListener;
+import org.eclipse.jface.text.TextUtilities;
 import org.eclipse.text.undo.DocumentUndoManagerRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -373,6 +374,14 @@ class BufferSynchronizerTest {
         document.set(text);
         neovim.neovimLines = List.of(); // known from here on: the push below makes it the document's
         sync.pushDocumentToNeovim();
+    }
+
+    /** A "\r" at the end of Neovim's line is a part of the line's "\r\n" in Eclipse: the push has no drift to report. */
+    @Test
+    void aCarriageReturnAtTheEndOfNeovimsLineIsNoDrift() {
+        assertEquals(List.of("a", "", "b\rc", "d\r"), TextRepairs.asEclipseReads(List.of("a\r", "\r", "b\rc", "d\r\r")));
+        List<String> plain = List.of("a", "b");
+        assertSame(plain, TextRepairs.asEclipseReads(plain));
     }
 
     /** Neovim's buffer drifted in line 3, Eclipse typed in line 1: the push at Esc repairs line 3. */
@@ -881,7 +890,7 @@ class BufferSynchronizerTest {
             assertEquals(List.of(List.of("alpha"), List.of("alpha", "")), neovim.pushed);
             neovim.neovimChanged(new BufferChange(2, 2, List.of(""))); // Go
             // A document with no line break yet gets the platform's (CRLF on Windows), as when typed.
-            String nl = BufferSynchronizer.lineDelimiter(noFinalNewline);
+            String nl = LineDelimiters.of(noFinalNewline);
             assertEquals("alpha" + nl + nl, noFinalNewline.get());
         }
     }
@@ -889,10 +898,10 @@ class BufferSynchronizerTest {
     /** A "\r" Neovim keeps inside line 1 is not the file's delimiter; a file of "\r" alone keeps it. */
     @Test
     void theDelimiterLooksPastACarriageReturnInsideALine() {
-        assertEquals("\n", BufferSynchronizer.lineDelimiter(new Document("\ra\nb\n")));
-        assertEquals("\r\n", BufferSynchronizer.lineDelimiter(new Document("x\ry\r\nb\r\n")));
-        assertEquals("\r", BufferSynchronizer.lineDelimiter(new Document("a\rb\r")));
-        assertEquals("\n", BufferSynchronizer.lineDelimiter(new Document("a\nb\n")));
+        assertEquals("\n", LineDelimiters.of(new Document("\ra\nb\n")));
+        assertEquals("\r\n", LineDelimiters.of(new Document("x\ry\r\nb\r\n")));
+        assertEquals("\r", LineDelimiters.of(new Document("a\rb\r")));
+        assertEquals("\n", LineDelimiters.of(new Document("a\nb\n")));
     }
 
     /**
@@ -911,7 +920,7 @@ class BufferSynchronizerTest {
             assertEquals(List.of(List.of("alpha"), List.of("alpha")), neovim.pushed);
             neovim.neovimChanged(new BufferChange(1, 1, List.of(""))); // o
             // The document has no line break left, so the new one is the platform's (CRLF on Windows).
-            String nl = BufferSynchronizer.lineDelimiter(doc);
+            String nl = LineDelimiters.of(doc);
             assertEquals("alpha" + nl, doc.get());
             neovim.neovimChanged(new BufferChange(0, -1, List.of("alpha", "")));
             assertEquals("alpha" + nl, doc.get(), "no second empty line");
@@ -1162,6 +1171,148 @@ class BufferSynchronizerTest {
                 port.neovimChanged(new BufferChange(2, 2, List.of("three"))); // Go
                 assertEquals("one\ntwo\nthree\n", doc.get());
             }
+        }
+    }
+
+    /**
+     * A file keeps its own line ends when a change leaves it no line break to read them from: emptied, or
+     * down to one line. Each kind is tried, so that one is not this computer's own and the test means
+     * something on every system.
+     */
+    @Test
+    void anEmptiedTextKeepsItsLineEndsForWhatComesNext() {
+        for (String nl : List.of("\n", "\r\n", "\r")) {
+            String name = nl.replace("\r", "CR").replace("\n", "LF");
+            FakeBufferPort port = new FakeBufferPort();
+            IDocument doc = new Document("one" + nl + "two" + nl);
+            try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+                s.pushLocalChanges(() -> true, null);
+                s.pushDocumentToNeovim();
+                port.neovimChanged(new BufferChange(0, 2, List.of())); // ggdG
+                assertEquals("", doc.get(), name);
+                assertEquals(nl, TextUtilities.getDefaultLineDelimiter(doc), name + ": what Eclipse's Enter types");
+                port.neovimChanged(new BufferChange(0, 1, List.of("one", "two"))); // u
+                assertEquals("one" + nl + "two" + nl, doc.get(), name + " emptied by Neovim");
+
+                doc.set(""); // Ctrl+A, Delete
+                port.runQueued();
+                port.neovimChanged(new BufferChange(0, 1, List.of("one", "two"))); // u
+                assertEquals("one" + nl + "two" + nl, doc.get(), name + " emptied by Eclipse");
+
+                doc.set("one"); // one line, typed in place of all: Neovim's next change ends it as the file's did
+                port.runQueued();
+                port.neovimChanged(new BufferChange(1, 1, List.of("two"))); // o
+                assertEquals("one" + nl + "two" + nl, doc.get(), name + " down to one line");
+            }
+        }
+    }
+
+    /**
+     * A {@code ^M} Neovim puts into the only line, and takes out again, is no line end of the file: the next line
+     * begins with the file's own, or, in a text that never had one, with the project's (set as the file was opened).
+     */
+    @Test
+    void aCarriageReturnTypedAndDeletedIsNotTheFilesLineEnd() {
+        for (String nl : List.of("\n", "\r\n")) {
+            for (boolean hadLines : new boolean[] { true, false }) {
+                FakeBufferPort port = new FakeBufferPort();
+                Document doc = new Document(hadLines ? "one" + nl + "two" + nl : "foo");
+                if (!hadLines) {
+                    doc.setInitialLineDelimiter(nl);
+                }
+                String name = nl.replace("\r", "CR").replace("\n", "LF") + ", had lines: " + hadLines;
+                try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+                    s.pushLocalChanges(() -> true, null);
+                    doc.set("foo");
+                    port.runQueued();
+                    port.neovimChanged(new BufferChange(0, 1, List.of("f\roo"))); // Ctrl-V Enter
+                    assertEquals(nl, LineDelimiters.of(doc), name + ": with the ^M");
+                    port.neovimChanged(new BufferChange(0, 1, List.of("foo"))); // u
+                    assertEquals(nl, LineDelimiters.of(doc), name);
+                    port.neovimChanged(new BufferChange(1, 1, List.of("two"))); // o
+                    assertTrue(doc.get().startsWith("foo" + nl + "two"), name + ": " + doc.get());
+                }
+            }
+        }
+    }
+
+    /**
+     * A {@code ^M} at the end of the first line of a {@code \n} file reads as {@code \r\n} with the {@code \n}
+     * behind it. The other lines keep {@code \n}, as in Vim: Neovim's next whole text gave all of them
+     * {@code \r\n}. The same if every line gets a {@code ^M}, and a line put in later has the file's own.
+     */
+    @Test
+    void aCarriageReturnOnTheFirstLineLeavesTheOthersAsTheyWere() {
+        for (List<String> changed : List.of(List.of("a\r", "b", "c"), List.of("a\r", "b\r", "c\r"))) {
+            FakeBufferPort port = new FakeBufferPort();
+            IDocument doc = new Document("a\nb\nc\n");
+            try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+                s.pushLocalChanges(() -> true, null);
+                s.pushDocumentToNeovim();
+                port.neovimChanged(new BufferChange(0, 3, changed)); // :call setline(...)
+                assertEquals(String.join("\n", changed) + "\n", doc.get());
+                port.neovimChanged(new BufferChange(3, 3, List.of("x"))); // Go
+                assertEquals(String.join("\n", changed) + "\nx\n", doc.get());
+                port.neovimChanged(new BufferChange(0, -1, List.of("a", "b", "c", "x")));
+                assertEquals("a\nb\nc\nx\n", doc.get(), "the whole text has one kind (OwnLineBreaks), the file's own");
+            }
+        }
+    }
+
+    /**
+     * Eclipse converts a file into which Neovim once put a {@code ^M}: the new line ends stay, for Neovim's next line
+     * and its next whole text. At once ({@code set}, a file read again), or line by line (Convert Line Delimiters To).
+     */
+    @Test
+    void aFileEclipseConvertsAfterACarriageReturnStaysConverted() throws Exception {
+        for (boolean atOnce : new boolean[] { true, false }) {
+            FakeBufferPort port = new FakeBufferPort();
+            IDocument doc = new Document("one\ntwo\n");
+            try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+                s.pushLocalChanges(() -> true, null);
+                port.neovimChanged(new BufferChange(1, 2, List.of("t\rwo")));
+                port.neovimChanged(new BufferChange(1, 2, List.of("two"))); // u
+                if (atOnce) {
+                    doc.set("one\r\ntwo\r\n");
+                } else {
+                    doc.replace(7, 1, "\r\n");
+                    assertEquals("\n", LineDelimiters.of(doc), "half converted");
+                    doc.replace(3, 1, "\r\n");
+                }
+                port.runQueued();
+                port.neovimChanged(new BufferChange(2, 2, List.of("three")));
+                assertEquals("one\r\ntwo\r\nthree\r\n", doc.get());
+                port.neovimChanged(new BufferChange(0, -1, List.of("one", "2", "three")));
+                assertEquals("one\r\n2\r\nthree\r\n", doc.get());
+            }
+        }
+    }
+
+    /** Typing in Eclipse is no conversion: a file whose lines Neovim all gave a {@code ^M} is still a {@code \n} file. */
+    @Test
+    void anEditInEclipseLeavesTheFilesLineEndAfterCarriageReturns() throws Exception {
+        FakeBufferPort port = new FakeBufferPort();
+        IDocument doc = new Document("a\nb\n");
+        try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+            s.pushLocalChanges(() -> true, null);
+            port.neovimChanged(new BufferChange(0, 2, List.of("a\r", "b\r")));
+            doc.replace(0, 0, "x");
+            assertEquals("\n", LineDelimiters.of(doc));
+        }
+    }
+
+    /** The line ends of a text that has some are its own, whatever it had before (a file read again). */
+    @Test
+    void aTextWithNewLineEndsKeepsThoseOnceEmptied() {
+        FakeBufferPort port = new FakeBufferPort();
+        IDocument doc = new Document("one\ntwo\n");
+        try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+            s.pushLocalChanges(() -> true, null);
+            doc.set("one\r\ntwo\r\n");
+            port.runQueued();
+            port.neovimChanged(new BufferChange(0, 2, List.of()));
+            port.neovimChanged(new BufferChange(0, 1, List.of("one", "two")));
+            assertEquals("one\r\ntwo\r\n", doc.get());
         }
     }
 

@@ -60,11 +60,21 @@ Maven/Tycho builds the OSGi plug-in, feature, and p2 update site. Unit tests (`t
 
 ## Line endings
 
-- Buffer sync uses the Eclipse document’s default delimiter when available, for new lines. In a file with
-  both kinds, a line Neovim did not change keeps its own (`LineRangeEdit`): Neovim has one line ending for
-  the whole file (`'fileformat'`), so its text says nothing about a single line's. Once a `^M` was typed
-  or pasted in Neovim, the lines it sends all get the default delimiter (`sync/OwnLineBreaks`).
-- Fallback is `System.lineSeparator()` (`\n` on Linux/macOS, `\r\n` on Windows).
+- New lines get the file's own delimiter (`sync/LineDelimiters`): the one its first line had when the plug-in
+  first read the document. It is remembered, as Vim keeps `'fileformat'`, since a JFace document reads its
+  default from the first line each time. Two edits went wrong with that: `ggdG` and `u` brought a `\n` file
+  back with `\r\n` on Windows (no line left to read), and a `^M` at the end of line 1 made `\r\n` of its
+  `\n`, which then went to every line. It changes when Eclipse reads the file anew or converts it,
+  so that no line has it any more.
+- In a file with both kinds, a line Neovim did not change keeps its own (`LineRangeEdit`): Neovim has one line
+  ending for the whole file, so its text says nothing about a single line's. A line that goes and comes
+  back (`dd`, `u`) gets the file's own. Once a `^M` was typed or pasted in Neovim, the lines it sends all get
+  the file's own delimiter (`sync/OwnLineBreaks`).
+- `'fileformat'` is not used: Neovim's buffers say `unix` for every file, and `:set ff=dos` changes nothing in
+  Eclipse's text. *File → Convert Line Delimiters To* does that.
+- A text that never had a line break gets the project's setting (*New text file line delimiter*), else
+  `System.lineSeparator()` (`\n` on Linux/macOS, `\r\n` on Windows). To try Windows' on Linux, run a test
+  with `JAVA_TOOL_OPTIONS=$'-Dline.separator="\r\n"'`.
 - `LineTextUtil` splits `\n`, `\r\n`, and `\r` when reading document text.
 
 ## Clipboard

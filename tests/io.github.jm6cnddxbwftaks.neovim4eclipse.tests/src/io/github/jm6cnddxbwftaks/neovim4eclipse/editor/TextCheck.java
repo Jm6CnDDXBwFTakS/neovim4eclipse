@@ -126,7 +126,7 @@ final class TextCheck {
         if (answer instanceof List<?> lines) {
             lines.forEach(line -> neovim.add(String.valueOf(line)));
         }
-        if (neovim.equals(eclipse)) {
+        if (SyncProbe.asEclipseReads(neovim).equals(eclipse)) {
             return null;
         }
         int line = 0;
