@@ -1267,6 +1267,37 @@ class BufferSynchronizerTest {
     }
 
     /**
+     * The whole text deleted, by {@code ggdG} or by Eclipse, a text without a last line break pasted, {@code u},
+     * {@code u}, as line events and as whole texts: the file is as it was.
+     */
+    @Test
+    void anUndoneTextPastedIntoAnEmptiedFileGivesTheFinalNewlineBack() {
+        for (boolean inNeovim : new boolean[] { true, false }) {
+            for (boolean whole : new boolean[] { true, false }) {
+                FakeBufferPort port = new FakeBufferPort();
+                IDocument doc = new Document("one\ntwo\n");
+                String what = "emptied by Neovim: " + inNeovim + ", whole texts: " + whole;
+                try (BufferSynchronizer s = new BufferSynchronizer(doc, port, UiExecutor.IMMEDIATE)) {
+                    s.pushLocalChanges(() -> true, null);
+                    s.pushDocumentToNeovim();
+                    if (inNeovim) {
+                        port.neovimChanged(new BufferChange(0, 2, List.of()));
+                    } else {
+                        doc.set("");
+                    }
+                    port.runQueued();
+                    doc.set("x");
+                    port.runQueued();
+                    port.neovimChanged(new BufferChange(0, whole ? -1 : 1, List.of("")));
+                    assertEquals("", doc.get(), what);
+                    port.neovimChanged(new BufferChange(0, whole ? -1 : 1, List.of("one", "two")));
+                    assertEquals("one\ntwo\n", doc.get(), what);
+                }
+            }
+        }
+    }
+
+    /**
      * The split names the synchronizer's own buffer, not "the attached one": it runs on the input
      * thread after the keys before it, and by then the user may have switched to another editor,
      * whose buffer would be tried instead (and this one never split).

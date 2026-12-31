@@ -2281,7 +2281,8 @@ older than they are. (Publishing the earlier one after `:w` showed `-- COMMAND -
   insert ends (its modification stamp), nothing was entered, and the line break is undone
   (`BufferSynchronizer.insertEnded`): the file is empty and unchanged again after `i` and `Esc`, as in Vim. Outside an
   insert the empty text stays empty (`x`, `~`). Text that Eclipse pastes into it in normal mode decides anew, by whether it ends with a line
-  break. An undo of an Eclipse edit that took the final newline brings it back. Eclipse's Ctrl+Z
+  break; if Neovim's `u` empties the text again, the flag is as before. An undo of an Eclipse edit that took the final
+  newline brings it back. Eclipse's Ctrl+Z
   goes back to an earlier state of the document (its modification stamp), one that had it. Neovim's `u` brings only
   lines, so the lines the text had before that edit are kept, and the same lines again end as they did; a `Ctrl-R`
   after it keeps the final newline, as in Vim. Not where only the last line break was deleted: the lines are the

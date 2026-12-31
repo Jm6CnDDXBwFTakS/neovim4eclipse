@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.sync;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 import org.eclipse.jface.text.BadLocationException;
@@ -72,12 +73,20 @@ public final class FinalNewlines {
 
     private static final Map<IDocument, TakenFrom> TAKEN_FROM = Collections.synchronizedMap(new WeakHashMap<>());
 
+    /**
+     * The documents that were empty, their final newline to come ({@link #isToCome}), when an Eclipse edit put in a
+     * text without one. Neovim's {@code u} empties them again, and the final newline is to come as before. Apart from
+     * {@link #TAKEN_FROM}: that may hold the text from before a Delete that emptied the document, which a second
+     * {@code u} brings back. Example: {@code ggdG}, {@code x} pasted by Eclipse, {@code u}, {@code u}.
+     */
+    private static final Set<IDocument> FILLED = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
     private FinalNewlines() {
     }
 
     /**
      * Eclipse is about to make {@code edit}, which Neovim did not ask for: notes the state the document has its
-     * final newline in, and its lines if the edit takes that. Reads the text only then, so typing costs nothing.
+     * final newline in, and its lines if the edit takes that. Reads the text only then, not at each key typed.
      * UI thread.
      */
     static void beforeEclipseEdit(IDocument document, DocumentEvent edit) {
@@ -89,6 +98,10 @@ public final class FinalNewlines {
         }
         if (document instanceof IDocumentExtension4 withStamps) {
             HAD_UNTIL.merge(document, withStamps.getModificationStamp(), Math::max);
+        }
+        if (length == 0) { // has one to come: an empty text that never had one was ruled out above
+            FILLED.add(document);
+            return;
         }
         if (!endsWithBreak || edit.getOffset() + edit.getLength() != length) {
             return;
@@ -138,12 +151,9 @@ public final class FinalNewlines {
      * @return whether the document has it again: Neovim's lines may differ by one more than the edit tells
      */
     static boolean afterEclipseEdit(IDocument document, DocumentEvent edit) {
-        if (!Boolean.FALSE.equals(KNOWN.get(document))) {
-            return false;
-        }
         Long hadUntil = HAD_UNTIL.get(document);
         int length = document.getLength();
-        if (hadUntil != null && document instanceof IDocumentExtension4 withStamps
+        if (Boolean.FALSE.equals(KNOWN.get(document)) && hadUntil != null && document instanceof IDocumentExtension4 withStamps
                 && withStamps.getModificationStamp() <= hadUntil && (length == 0 || isLineBreakBefore(document, length))) {
             hasOneAgain(document);
             return true;
@@ -176,7 +186,14 @@ public final class FinalNewlines {
      */
     static Edit withFinalNewlineAgain(IDocument document, Edit edit, String delimiter) {
         TakenFrom taken = TAKEN_FROM.get(document);
-        if (edit == null || taken == null || !Boolean.FALSE.equals(KNOWN.get(document)) || !mayRead(document, edit, taken)) {
+        if (edit == null || !Boolean.FALSE.equals(KNOWN.get(document))) {
+            return null;
+        }
+        if (edit.text().isEmpty() && edit.length() == document.getLength() && FILLED.contains(document)) {
+            hasOneAgain(document);
+            return edit; // no text, so no line break yet
+        }
+        if (taken == null || !mayRead(document, edit, taken)) {
             return null;
         }
         String before = document.get();
@@ -236,6 +253,7 @@ public final class FinalNewlines {
     private static void hasOneAgain(IDocument document) {
         KNOWN.put(document, true);
         TAKEN_FROM.remove(document);
+        FILLED.remove(document);
     }
 
     /**

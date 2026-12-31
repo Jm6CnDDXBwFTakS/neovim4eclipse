@@ -163,6 +163,40 @@ class FinalNewlinesTest {
         }
     }
 
+    /**
+     * {@code ggdG}, a text pasted by Eclipse, {@code u}, {@code u}: the empty text is one with a final newline to come
+     * again, so the lines come back with it. Not in a file that had none.
+     */
+    @Test
+    void aTextPutIntoAnEmptiedOneAndUndoneLeavesTheFinalNewlineToCome() throws Exception {
+        for (String text : new String[] { "a\nb\n", "a\nb" }) {
+            IDocument document = opened(text);
+            document.set(""); // Neovim's ggdG
+            eclipseEdits(document, 0, 0, "x\ny");
+            assertFalse(FinalNewlines.of(document));
+            Edit partly = new Edit(1, 2, "");
+            assertNull(FinalNewlines.withFinalNewlineAgain(document, partly, "\n"), "some text is left");
+            Edit undo = new Edit(0, 3, "");
+            boolean hadOne = text.endsWith("\n");
+            assertEquals(hadOne ? undo : null, FinalNewlines.withFinalNewlineAgain(document, undo, "\n"));
+            document.set("");
+            assertEquals(hadOne, FinalNewlines.isToCome(document));
+        }
+    }
+
+    /** The whole text cut and pasted again without its last line break, faster than the push: it stays without. */
+    @Test
+    void theSameLinesPastedBeforeAPushStayWithoutTheLineBreak() throws Exception {
+        IDocument document = opened("a\nb\n");
+        DocumentEvent cut = new DocumentEvent(document, 0, 4, "");
+        FinalNewlines.beforeEclipseEdit(document, cut);
+        document.set("");
+        FinalNewlines.afterEclipseEdit(document, cut);
+        eclipseEdits(document, 0, 0, "a\nb");
+        document.replace(0, 1, ""); // x
+        assertNull(FinalNewlines.withFinalNewlineAgain(document, new Edit(0, 0, "a"), "\n"), "u");
+    }
+
     /** A new file: the first text Eclipse puts in, before the first push, was never one with a final newline. */
     @Test
     void anEmptyTextBeforeTheFirstPushHadNoFinalNewline() throws Exception {
