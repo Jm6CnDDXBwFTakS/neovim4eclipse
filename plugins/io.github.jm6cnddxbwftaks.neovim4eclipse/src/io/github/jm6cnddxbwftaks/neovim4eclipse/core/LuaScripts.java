@@ -2208,6 +2208,43 @@ final class LuaScripts {
     static final String PASTE = "vim.api.nvim_paste(select(1, ...), true, -1)";
 
     /**
+     * {@link #PASTE} into an insert, among the keys the user typed. If a plug-in's own {@code vim.paste} fails, the text
+     * goes in all the same, as Neovim's puts it there: given back to Eclipse, it came behind the letters typed after it,
+     * and the write of Eclipse's line took them away. Not if the plug-in inserted it before it failed: then the buffer
+     * changed, the cursor moved, and the text stands before it. A change alone does not say so (the plug-in may have added
+     * a line elsewhere), nor does the text (the same may have stood there before): better twice than not at all. Answers why {@code vim.paste} failed, or {@code nil}; an
+     * error means the text cannot go in: {@code 'nomodifiable'}, or the plug-in went to another buffer.
+     */
+    static final String PASTE_IN_INSERT = """
+            local text = select(1, ...)
+            local buf = vim.api.nvim_get_current_buf()
+            local tick = vim.api.nvim_buf_get_changedtick(buf)
+            local cursor = vim.api.nvim_win_get_cursor(0)
+            local ok, err = pcall(vim.api.nvim_paste, text, true, -1)
+            if ok then
+              return nil
+            end
+            if vim.api.nvim_get_current_buf() ~= buf then
+              error(err, 0)
+            end
+            local lines = vim.split(text:gsub('\\r\\n?', '\\n'), '\\n', { plain = true })
+            local function came_before_cursor()
+              local row, col = unpack(vim.api.nvim_win_get_cursor(0))
+              if vim.api.nvim_buf_get_changedtick(buf) == tick or (row == cursor[1] and col == cursor[2])
+                  or row < #lines then
+                return false
+              end
+              local there = vim.api.nvim_buf_get_lines(buf, row - #lines, row, false)
+              there[#there] = there[#there]:sub(1, col)
+              return vim.endswith(table.concat(there, '\\n'), table.concat(lines, '\\n'))
+            end
+            if not came_before_cursor() then
+              vim.api.nvim_put(lines, 'c', false, true)
+            end
+            return tostring(err)
+            """;
+
+    /**
      * The changed files only Neovim holds, by their full names: those no editor shows, which {@code :cfdo}
      * changed, say. What Eclipse names before it ends Neovim ({@code util/ChangedWithoutEditor}). The same
      * list {@code :qa} refuses for and {@code :wa} writes ({@code core/lua/host_commands.lua},

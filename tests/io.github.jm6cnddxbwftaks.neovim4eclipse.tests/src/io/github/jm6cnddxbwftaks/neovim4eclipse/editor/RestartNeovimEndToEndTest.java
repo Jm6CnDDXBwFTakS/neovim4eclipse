@@ -32,10 +32,12 @@ import org.eclipse.ui.ide.IDE;
 import org.eclipse.ui.part.FileEditorInput;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 
 /**
@@ -134,6 +136,61 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
         String before = document.get();
         widget.insert("PQ");
         assertEquals(before, document.get(), "the paste is Neovim's");
+
+        restartNeovimAfterThisTest();
+        expectText("PQ" + before);
+    }
+
+    /** A plug-in's {@code vim.paste} inserts the text and works on, and the user restarts Neovim: the text stays, once. */
+    @Test
+    void aPasteThatIsInNeovimIsNotDoubledByARestart() {
+        SessionProbe.lua(session, "local paste = vim.paste vim.paste = function(...) paste(...) vim.uv.sleep(5000) end");
+        type(widget, "gg0i");
+        waitUntil("the insert", TIMEOUT_MS, session::isTypingMode);
+        String before = document.get();
+        widget.insert("PQ");
+        expectText("PQ" + before);
+
+        restartNeovimAfterThisTest();
+        settle(); // text given back would be in the document by now
+        assertEquals("PQ" + before, document.get());
+    }
+
+    /** The text goes into Neovim only while the restart waits for it to quit, when no editor listens any more. */
+    @Test
+    void aPasteThatReachesNeovimAsItQuitsIsKept() {
+        // The added line tells that vim.paste runs; the text comes behind it, once the editor is detached.
+        SessionProbe.lua(session, "local paste = vim.paste vim.paste = function(...) "
+                + "vim.api.nvim_buf_set_lines(0, -1, -1, false, { 'pasting' }) "
+                + "vim.uv.sleep(500) paste(...) vim.uv.sleep(5000) end");
+        type(widget, "gg0i");
+        waitUntil("the insert", TIMEOUT_MS, session::isTypingMode);
+        widget.insert("PQ");
+        waitUntil("the paste under way", TIMEOUT_MS, () -> document.get().contains("pasting"));
+        assertFalse(document.get().contains("PQ"), "not in yet");
+        String before = document.get();
+
+        restartNeovimAfterThisTest();
+        expectText("PQ" + before);
+    }
+
+    /** Neovim has the text, but Eclipse is too busy to show it before the restart: it is not lost on the way. */
+    @Test
+    void aPasteEclipseHasNotShownYetIsKeptByARestart(@TempDir Path folder) throws Exception {
+        Path inserted = folder.resolve("inserted");
+        // The added line tells that vim.paste runs, the file that the text is in.
+        SessionProbe.lua(session, "local paste = vim.paste vim.paste = function(...) "
+                + "vim.api.nvim_buf_set_lines(0, -1, -1, false, { 'pasting' }) vim.uv.sleep(300) paste(...) "
+                + "vim.fn.writefile({}, '" + inserted.toString().replace('\\', '/') + "') vim.uv.sleep(5000) end");
+        type(widget, "gg0i");
+        waitUntil("the insert", TIMEOUT_MS, session::isTypingMode);
+        widget.insert("PQ");
+        waitUntil("the paste under way", TIMEOUT_MS, () -> document.get().contains("pasting"));
+        String before = document.get();
+        TestWait.until("the text in Neovim", () -> Files.exists(inserted),
+                () -> "it did not come"); // meanwhile the UI thread shows nothing
+        assertEquals(before, document.get());
+        assertFalse(before.contains("PQ"), "not shown yet");
 
         restartNeovimAfterThisTest();
         expectText("PQ" + before);

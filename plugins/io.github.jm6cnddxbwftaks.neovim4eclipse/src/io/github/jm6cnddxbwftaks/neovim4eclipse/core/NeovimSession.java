@@ -732,8 +732,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             return;
         }
         closed = true;
+        keyInput.givePastesBack(); // before the wait for Neovim to quit (PendingPastes)
 
-        // First, before Neovim is asked to quit, so every answer still open fails the same way: as
+        // Before Neovim is asked to quit too, so every answer still open fails the same way: as
         // closed. Asked later, a question the input thread is sending just then fails first, with
         // the closed connection's error (seen on a one-core machine), or with the interrupt the
         // shutdown sends its work. Failing a future twice keeps the first failure.
@@ -749,7 +750,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
         inputThread.shutdown();
         held.clear();
-        keyInput.givePastesBack();
+        keyInput.givePastesBack(); // one queued since
         connection.close();
         LOG.info(askToQuit ? "NeovimSession closed" : "NeovimSession abandoned: its start failed");
     }
@@ -2810,6 +2811,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         await(api.execLua(LuaScripts.PASTE, List.of(text)));
     }
 
+    /** The document has got lines Neovim changed: a paste's text, maybe ({@link PendingPastes}). UI thread. */
+    public void neovimsLinesShown(List<String> lines) {
+        keyInput.neovimsLinesShown(lines);
+    }
+
     /** Whether what Eclipse pastes now is Neovim's to insert ({@link KeyInput#takesPaste}). UI thread. */
     public boolean takesPaste() {
         return keyInput.takesPaste();
@@ -2822,8 +2828,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * @param notTaken runs, on any thread, if Neovim is in no insert by then or has ended: the text is Eclipse's to paste
      */
     public void pasteIntoInsertAsync(String text, Runnable notTaken) {
-        keyInput.pasteComing(notTaken); // before the submit, as for inputAsync
-        if (!submitPastHeld("paste into an insert", Level.WARNING, () -> keyInput.pasteQueued(text))) {
+        keyInput.pasteComing(text, notTaken); // before the submit, as for inputAsync
+        if (!submitPastHeld("paste into an insert", Level.WARNING, keyInput::pasteQueued)) {
             keyInput.givePastesBack(); // the session has just ended
         }
     }
@@ -3944,8 +3950,13 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
 
         @Override
-        public void paste(String text) throws Exception {
-            NeovimSession.this.paste(text);
+        public void paste(String text, Consumer<Throwable> ended) throws Exception {
+            CompletableFuture<Object> answer = api.execLua(LuaScripts.PASTE_IN_INSERT, List.of(text));
+            answer.whenComplete((result, failure) -> ended.accept(failure));
+            Object refusal = await(answer);
+            if (refusal != null) {
+                LOG.warning("A plug-in's vim.paste failed: " + refusal);
+            }
         }
 
         @Override

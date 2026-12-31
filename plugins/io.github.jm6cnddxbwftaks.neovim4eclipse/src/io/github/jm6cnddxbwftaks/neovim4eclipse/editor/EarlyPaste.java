@@ -30,8 +30,8 @@ import org.eclipse.swt.widgets.Listener;
  * What Neovim changes in the document arrives through the document and asks nothing.
  *
  * <p>If the insert, or Neovim, has ended by the time it is the paste's turn, the text comes back and is inserted at the
- * caret, as Eclipse does outside an insert. Keys typed meanwhile are ahead of it then. The same if Neovim refuses the text
- * (a plug-in's {@code vim.paste} that fails); a letter typed right behind it on that line is lost then, as in the example.
+ * caret, as Eclipse does outside an insert. Keys typed meanwhile are ahead of it then. The same if Neovim cannot take
+ * the text (a buffer with {@code 'nomodifiable'}).
  *
  * <p><b>The cost.</b> Until Neovim has inserted the text, the document lacks it, as it lacks a letter typed then: a save
  * in that moment (a plug-in keeps Neovim busy as the insert begins) writes the file without it, and the editor is
@@ -84,8 +84,8 @@ final class EarlyPaste {
     /**
      * Inserts text Neovim did not take, over the selection or at the caret, and puts the caret behind it. The end is
      * counted from the text's end: the editor may change what is inserted (tabs to spaces). Neovim is not asked again,
-     * also if it is in an insert: a buffer it may not change ({@code 'nomodifiable'}), or a plug-in's {@code vim.paste}
-     * that fails, refused the text each time, and it went back and forth without end.
+     * also if it is in an insert: a buffer it may not change ({@code 'nomodifiable'}) refused the text each time, and it
+     * went back and forth without end.
      */
     private void insert(String text) {
         if (widget.isDisposed()) {

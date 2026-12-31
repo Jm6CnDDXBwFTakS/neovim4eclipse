@@ -5,15 +5,14 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -162,8 +161,14 @@ final class KeyInput {
         /** Moves Neovim's cursor; {@code col0} is a 0-based UTF-8 byte column. */
         void setCursor(int line1, int col0) throws Exception;
 
-        /** Inserts {@code text} at Neovim's cursor as a paste ({@link LuaScripts#PASTE}), never read as keys. */
-        void paste(String text) throws Exception;
+        /**
+         * Inserts {@code text} at the cursor of Neovim's insert ({@link LuaScripts#PASTE_IN_INSERT}), never read as keys,
+         * and waits for the answer as long as for any.
+         *
+         * @param ended gets {@code null} once Neovim has answered, or why it did not take the text; also when that is
+         *              known only after this method gave up waiting. Any thread
+         */
+        void paste(String text, Consumer<Throwable> ended) throws Exception;
 
         /** Hands one mouse event to Neovim's own mouse ({@link LuaScripts#MOUSE}). */
         void mouse(MouseInput event) throws Exception;
@@ -256,8 +261,8 @@ final class KeyInput {
      */
     private final AtomicLong keysQueued = new AtomicLong();
     private volatile long keysTaken;
-    /** What gives the text of each queued paste back, in the order of {@link #pasteQueued}; see {@link #givePastesBack}. */
-    private final Queue<Runnable> waitingPastes = new ConcurrentLinkedQueue<>();
+    /** The pastes queued among the keys, or sent and not in Neovim yet. */
+    private final PendingPastes pastes = new PendingPastes();
     /**
      * Whether Neovim took a key or a mouse event of the user's ({@link #type}, {@link #mouse},
      * and a click on a page, a float or the command-line window, {@code NeovimSession.gridMouse}):
@@ -532,53 +537,60 @@ final class KeyInput {
      * not type in the insert until Neovim has the text. Example: {@code Ctrl+V} while the editor still finishes the
      * insert before; without this, a {@code z} right behind it was Eclipse's, and stood before the text. UI thread.
      *
-     * @param notTaken gives the text back to Eclipse, if Neovim does not take it
+     * @param notTaken gives the text back to Eclipse, if Neovim does not take it ({@link PendingPastes})
      */
-    void pasteComing(Runnable notTaken) {
-        waitingPastes.add(notTaken);
+    void pasteComing(String text, Runnable notTaken) {
+        pastes.add(text, notTaken);
         keyQueued();
         driveFromNeovim();
     }
 
     /**
-     * The session has ended, and with it the queue: the pastes still in it go back to Eclipse. The user saw a paste be
-     * accepted, and nothing else holds its text. Example: a plug-in keeps Neovim busy as the insert begins, and the
-     * user pastes and runs <em>Restart Neovim</em>. Any thread.
+     * The session has ended, and with it the queue: the pastes that are not in Neovim yet go back to Eclipse. The user
+     * saw a paste be accepted, and nothing else holds its text. Example: a plug-in keeps Neovim busy as the insert
+     * begins, and the user pastes and runs <em>Restart Neovim</em>. Any thread.
      */
     void givePastesBack() {
-        for (Runnable notTaken = waitingPastes.poll(); notTaken != null; notTaken = waitingPastes.poll()) {
-            notTaken.run();
-        }
+        pastes.giveAllBack();
+    }
+
+    /** The document has got lines Neovim changed: a paste's text, maybe. UI thread. */
+    void neovimsLinesShown(List<String> lines) {
+        pastes.shown(lines);
     }
 
     /**
-     * Pastes {@code text} at Neovim's cursor, announced by {@link #pasteComing} and handled in order with the keys, as
+     * Pastes the next text at Neovim's cursor, announced by {@link #pasteComing} and handled in order with the keys, as
      * one of them: once it is the last, Eclipse types again. Example: {@code i}, {@code Ctrl+V}, {@code z} typed fast:
      * the text goes behind the {@code i} and before the {@code z}. If the insert is over by now (a plug-in's
      * {@code stopinsert}, an Esc sent as a key before), Neovim changes nothing and Eclipse gets the text back. So it
      * does if Neovim fails, but not if it only takes long: then the paste is still to come. Input thread.
      */
-    void pasteQueued(String text) throws Exception {
+    void pasteQueued() throws Exception {
         keysTaken++; // only the input thread writes it
-        Runnable notTaken = waitingPastes.poll();
-        if (notTaken == null) {
+        PendingPastes.Paste paste = pastes.next();
+        if (paste == null) {
             return; // the session has ended, and Eclipse has the text (givePastesBack)
         }
         Mode mode = state.readMode();
         if (mode == null || mode.blocking() || !isPlainInsert(mode.mode())) {
-            notTaken.run();
+            pastes.giveBack(paste);
             return; // Neovim may wait for a key, and answer nothing until then
         }
         noteInput();
+        pastes.sent(paste);
         try {
-            nvim.paste(text);
-        } catch (TimeoutException e) {
-            throw e;
-        } catch (InterruptedException e) { // the session closes
-            notTaken.run();
-            throw e;
+            nvim.paste(paste.text(), failure -> {
+                if (failure == null) {
+                    pastes.isIn(paste);
+                } else {
+                    pastes.giveBack(paste);
+                }
+            });
+        } catch (TimeoutException | InterruptedException e) {
+            throw e; // still to come, or the session closes
         } catch (Exception e) {
-            notTaken.run();
+            pastes.giveBack(paste);
             try {
                 finishPaste(); // Eclipse gets the insert back too
             } catch (Exception again) {

@@ -142,6 +142,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
     /** Until the insert is over ({@link #insertEnded}); {@code null}: none. UI thread. */
     private LineBreakForInsert lineBreakForInsert;
+    /** See {@link #setAfterNeovimsLines}. */
+    private Consumer<List<String>> afterNeovimsLines = lines -> { };
     /** See {@link #setBeforeUnpushedEdit}. */
     private Runnable beforeUnpushedEdit = () -> { };
     /** Runs each such push, on the session's input thread (see {@link #pushLocalChanges}). */
@@ -443,6 +445,14 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
         localPushGate = when;
         localPushRunner = runner != null ? runner : Runnable::run;
         document.addDocumentListener(localChangeListener);
+    }
+
+    /**
+     * What to do once lines Neovim changed are in the document. Not for its whole text, nor for a change the document
+     * does not get. UI thread.
+     */
+    public void setAfterNeovimsLines(Consumer<List<String>> after) {
+        afterNeovimsLines = after;
     }
 
     /**
@@ -1284,6 +1294,9 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             if (!skipped) { // a skipped full sync says nothing about the document
                 splitLines.correct(fullBuffer ? 0 : change.firstLine(), change.newLines().size(),
                         eclipseSpan + FinalNewlines.neovimLineCount(document, newline) - neovimLinesBefore);
+            }
+            if (!fullBuffer) {
+                afterNeovimsLines.accept(change.newLines());
             }
         } catch (Exception e) {
             changedLines.forget(); // the document lacks Neovim's change, wherever it was

@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,8 @@ class KeyInputTest {
         String failingKey;
         /** What a paste ends in; {@code null}: it goes in. */
         Exception pasteFailure;
+        /** Tells how the last paste ended, as a late answer does. */
+        Consumer<Throwable> pasteEnded;
         /** Typing text is interrupted: the session closes. */
         boolean interruptedAtText;
         /** Typing this text times out: Neovim takes it later ({@link #untaken}). */
@@ -147,11 +150,13 @@ class KeyInputTest {
         }
 
         @Override
-        public void paste(String text) throws Exception {
+        public void paste(String text, Consumer<Throwable> ended) throws Exception {
             calls.add("paste " + text);
+            pasteEnded = ended;
             if (pasteFailure != null) {
                 throw pasteFailure;
             }
+            ended.accept(null);
         }
 
         @Override
@@ -996,10 +1001,10 @@ class KeyInputTest {
         keys.inputQueued("i");
         assertTrue(keys.takesPaste(), "the editor has not applied Neovim's text yet");
 
-        keys.pasteComing(() -> back.add("PQ"));
+        keys.pasteComing("PQ", () -> back.add("PQ"));
         assertTrue(keys.takesPaste(), "a second paste goes the same way");
         keys.keyQueued();
-        keys.pasteQueued("PQ");
+        keys.pasteQueued();
         keys.inputQueued("z");
         lastChange().afterApply().run();
 
@@ -1023,10 +1028,10 @@ class KeyInputTest {
         lastChange().afterApply().run();
         assertTrue(keys.takesPaste());
 
-        keys.pasteComing(() -> { });
+        keys.pasteComing("PQ", () -> { });
         state.insertFinished(() -> ending[0] = false);
         assertTrue(keys.isNeovimDrivenInsert(), "the paste is still on its way");
-        keys.pasteQueued("PQ");
+        keys.pasteQueued();
         lastChange().afterApply().run();
         assertFalse(keys.isNeovimDrivenInsert(), "Eclipse types the next key");
     }
@@ -1041,10 +1046,10 @@ class KeyInputTest {
             nvim.mode = new Mode("i", false);
             state.readMode();
             List<String> back = new ArrayList<>();
-            keys.pasteComing(() -> back.add("PQ"));
+            keys.pasteComing("PQ", () -> back.add("PQ"));
             nvim.mode = mode;
             nvim.calls.clear();
-            keys.pasteQueued("PQ");
+            keys.pasteQueued();
             assertEquals(List.of("PQ"), back, mode.toString());
             assertEquals(List.of(), nvim.calls.stream().filter(call -> !call.contains("ode")).toList(), mode.toString());
             assertFalse(keys.takesPaste(), mode.toString());
@@ -1057,11 +1062,11 @@ class KeyInputTest {
         nvim.mode = new Mode("i", false);
         state.readMode();
         List<String> back = new ArrayList<>();
-        keys.pasteComing(() -> back.add("PQ"));
-        keys.pasteComing(() -> back.add("RS"));
+        keys.pasteComing("PQ", () -> back.add("PQ"));
+        keys.pasteComing("RS", () -> back.add("RS"));
         keys.givePastesBack();
         keys.givePastesBack();
-        keys.pasteQueued("PQ");
+        keys.pasteQueued();
         assertEquals(List.of("PQ", "RS"), back);
         assertFalse(nvim.calls.contains("paste PQ"));
     }
@@ -1074,10 +1079,32 @@ class KeyInputTest {
         List<String> back = new ArrayList<>();
         for (Exception failure : List.of(new TimeoutException(), new IllegalStateException("Neovim is closed"))) {
             nvim.pasteFailure = failure;
-            keys.pasteComing(() -> back.add(failure.getClass().getSimpleName()));
-            assertThrows(failure.getClass(), () -> keys.pasteQueued("PQ"));
+            keys.pasteComing("PQ", () -> back.add(failure.getClass().getSimpleName()));
+            assertThrows(failure.getClass(), () -> keys.pasteQueued());
         }
         assertEquals(List.of("IllegalStateException"), back);
+    }
+
+    /** Neovim took longer than a call may: Eclipse gets the text as the session ends, unless it came or was answered. */
+    @Test
+    void aSlowPasteIsKeptUntilItsTextCame() throws Exception {
+        nvim.mode = new Mode("i", false);
+        state.readMode();
+        List<String> back = new ArrayList<>();
+        nvim.pasteFailure = new TimeoutException();
+        for (String how : List.of("lost", "came", "answered", "refused")) {
+            keys.pasteComing(how, () -> back.add(how));
+            assertThrows(TimeoutException.class, keys::pasteQueued);
+            switch (how) {
+                case "came" -> keys.neovimsLinesShown(List.of("so it came in"));
+                case "answered" -> nvim.pasteEnded.accept(null);
+                case "refused" -> nvim.pasteEnded.accept(new IllegalStateException("nomodifiable"));
+                default -> { }
+            }
+        }
+        assertEquals(List.of("refused"), back);
+        keys.givePastesBack();
+        assertEquals(List.of("refused", "lost"), back);
     }
 
     /** At an Esc or a {@code Ctrl} key the document is on its way to Neovim: a paste goes into it, as before the key. */

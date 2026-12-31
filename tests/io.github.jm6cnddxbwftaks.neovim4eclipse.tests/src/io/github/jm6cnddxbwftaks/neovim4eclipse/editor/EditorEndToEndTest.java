@@ -1697,24 +1697,41 @@ class EditorEndToEndTest extends EndToEndTestBase {
         }
     }
 
-    /** A plug-in's {@code vim.paste} fails: Eclipse pastes, once, and has the insert back. */
+    /** A plug-in's {@code vim.paste} fails: the text goes in without it, once, and in order with the keys. */
     @Test
-    void aPasteNeovimRefusesIsEclipses() {
+    void aPasteAPlugInRefusesStillGoesIn() {
         SessionProbe.lua(session, "_G.n4e_paste, _G.n4e_pastes = vim.paste, 0 "
                 + "vim.paste = function() _G.n4e_pastes = _G.n4e_pastes + 1 error('no paste') end");
         try {
             onlyLineAb();
             beginInsertAtOnce();
+            type(widget, "y");
             pasteText("PQ");
-            expectText("PQab\n");
-            waitUntil("Eclipse typing", TIMEOUT_MS,
-                    () -> session.isEclipseTypingReady() && !session.isNeovimDrivenInsert());
             type(widget, "z");
-            expectAfterEsc("PQzab\n");
+            expectAfterEsc("yPQzab\n");
             assertEquals("1", String.valueOf(SessionProbe.lua(session, "return _G.n4e_pastes")));
         } finally {
             SessionProbe.lua(session, "vim.paste, _G.n4e_paste, _G.n4e_pastes = _G.n4e_paste, nil, nil");
         }
+    }
+
+    /** Neovim may not change the buffer: Eclipse pastes, once, and has the insert back. */
+    @Test
+    @TextMayDiffer("Eclipse's text is not in a buffer Neovim may not change")
+    void aPasteNeovimRefusesIsEclipses() {
+        onlyLineAb();
+        SessionProbe.lua(session, "vim.api.nvim_create_autocmd('InsertEnter', { once = true, "
+                + "callback = function() vim.bo.modifiable = false end })");
+        try {
+            beginInsertAtOnce();
+            pasteText("PQ");
+            expectText("PQab\n");
+            waitUntil("Eclipse typing", TIMEOUT_MS,
+                    () -> session.isEclipseTypingReady() && !session.isNeovimDrivenInsert());
+        } finally {
+            SessionProbe.lua(session, "vim.bo.modifiable = true");
+        }
+        escape(widget);
     }
 
     /** In a file with Windows' line ends the pasted text has them too: one line break each in Neovim, no extra line. */

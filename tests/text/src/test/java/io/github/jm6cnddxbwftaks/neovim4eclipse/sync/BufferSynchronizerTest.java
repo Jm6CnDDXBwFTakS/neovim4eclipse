@@ -440,6 +440,23 @@ class BufferSynchronizerTest {
         assertEquals(List.of("ALPHA", "beta", "GAMMA"), neovim.neovimLines);
     }
 
+    /** Told only of what the document has got: not of a change dropped for an edit of Eclipse's on the same line. */
+    @Test
+    void theEditorIsToldOfNeovimsLinesTheDocumentGot() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\n");
+        List<List<String>> shown = new ArrayList<>();
+        sync.pushLocalChanges(() -> true, null);
+        sync.setAfterNeovimsLines(lines -> {
+            assertTrue(document.get().contains(lines.get(0)));
+            shown.add(lines);
+        });
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("ALPHA")));
+        document.replace(document.getLineOffset(2), 5, "GAMMA"); // its push is queued
+        neovim.neovimChanged(new BufferChange(2, 3, List.of("gamma, Neovim's")));
+        assertEquals(List.of(List.of("ALPHA")), shown);
+        neovim.runQueued();
+    }
+
     /** Neovim reports an insert in the middle of an edit begun in Normal mode: it is pushed all the same. */
     @Test
     void anEditIsPushedAsDecidedWhenItBegan() throws Exception {

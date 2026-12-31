@@ -281,6 +281,7 @@ public final class NeovimEditorController implements AutoCloseable {
         // next Ctrl-N or Ctrl-E would put that line back, without the change (endCompletion does
         // nothing when no completion is going on).
         this.synchronizer.setBeforeUnpushedEdit(this::beforeEclipsesChange);
+        this.synchronizer.setAfterNeovimsLines(session::neovimsLinesShown);
         this.synchronizer.pushLocalChanges(
                 () -> isNeovimModeActive() && (!session.isTypingMode() || session.isWaitingForArgument()
                         || session.isCompleting() || session.isNeovimDrivenInsert()), push -> {
