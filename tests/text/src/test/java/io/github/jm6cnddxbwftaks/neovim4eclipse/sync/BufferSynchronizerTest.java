@@ -482,6 +482,34 @@ class BufferSynchronizerTest {
         assertEquals("alpha\r\nBeta\r\ngamma\r\n", document.get());
     }
 
+    /**
+     * Eclipse's Undo of {@code :set ff=mac}, in a file whose line 1 ends in a lone {@code \r}: neither the conversion
+     * nor the Undo touches that line, and Neovim's next line ends in {@code \n} again, as in the file just opened.
+     * With Eclipse's own undo manager, which puts the line ends back one edit at a time
+     * ({@code UnattachedDocumentSyncTest} has the same for a file in the background).
+     */
+    @Test
+    void anUndoneConversionGivesNewLinesTheFilesEndAgain() throws Exception {
+        DocumentUndoManagerRegistry.connect(document);
+        try {
+            org.eclipse.text.undo.IDocumentUndoManager undo = DocumentUndoManagerRegistry.getDocumentUndoManager(document);
+            startComparedWhole("a\rb\nc\n");
+            sync.startRemoteListening();
+            sync.pushLocalChanges(() -> true, null);
+            undo.connect(this); // as the editor's text viewer does
+            assertEquals("\n", LineDelimiters.of(document));
+            LineDelimiters.convert(document, "\r");
+            assertEquals("a\rb\rc\r", document.get());
+            undo.undo(); // Ctrl+Z
+            assertEquals("a\rb\nc\n", document.get());
+            neovim.neovimChanged(new BufferChange(2, 2, List.of("new"))); // o on line 2
+            assertEquals("a\rb\nnew\nc\n", document.get());
+        } finally {
+            DocumentUndoManagerRegistry.getDocumentUndoManager(document).disconnect(this);
+            DocumentUndoManagerRegistry.disconnect(document);
+        }
+    }
+
     /** Neovim reports an insert in the middle of an edit begun in Normal mode: it is pushed all the same. */
     @Test
     void anEditIsPushedAsDecidedWhenItBegan() throws Exception {
