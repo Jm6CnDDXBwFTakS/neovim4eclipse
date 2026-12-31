@@ -216,6 +216,21 @@ vim.api.nvim_create_autocmd('BufNew', {
     made[ev.buf] = true
   end,
 })
+-- For every buffer, not one hook for each document: OptionSet is no buffer's event, so Neovim never
+-- runs a hook made with `buf = ...` for it. The buffer is the current one, also for `vim.bo[7]`, which
+-- Neovim makes current for the event.
+vim.api.nvim_create_autocmd('OptionSet', {
+  group = group,
+  pattern = 'iskeyword',
+  desc = "Eclipse keeps a document's 'iskeyword'",
+  callback = function()
+    local buf = vim.api.nvim_get_current_buf()
+    if hooks[buf] and vim.v.option_command ~= 'setglobal' then
+      keep_iskeyword(buf)
+    end
+  end,
+})
+
 -- Runs `rename`, a rename of the plug-in's own that fires no BufNew (in a hook, or :noautocmd), and
 -- adds the buffer it leaves behind to `new`: Neovim numbers buffers upward.
 local function noting(new, rename)
@@ -698,16 +713,6 @@ function M.setup(buf)
     desc = "Eclipse keeps the document's 'iskeyword'",
     callback = function()
       keep_iskeyword(buf)
-    end,
-  })
-  hook('OptionSet', {
-    group = group,
-    buf = buf,
-    desc = "Eclipse keeps the document's 'iskeyword'",
-    callback = function(ev)
-      if ev.match == 'iskeyword' then
-        keep_iskeyword(buf)
-      end
     end,
   })
   hook('BufWriteCmd', {

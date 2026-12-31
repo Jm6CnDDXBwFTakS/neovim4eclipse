@@ -45,6 +45,16 @@ t.test('a write asks Eclipse, passes ++p along, clears modified and shows the an
   t.eq(0, vim.fn.filereadable(name), 'Neovim never writes the file itself')
 end)
 
+-- For :help on the document's own file, which sets help's 'iskeyword' (windows/pages.lua gives the kept one back).
+t.test("a document's 'iskeyword' is kept as set, by hand too", function()
+  t.setup()
+  local buf = t.document('K.txt', { 'a' })
+  t.type(':setlocal iskeyword=@,-<CR>')
+  t.eq('@,-', vim.b[buf].neovim4eclipse_iskeyword)
+  t.type(':setglobal iskeyword=@<CR>')
+  t.eq('@,-', vim.b[buf].neovim4eclipse_iskeyword)
+end)
+
 -- Whether Neovim takes a name that begins with ~ (`~x`, no home folder's) for absolute. Where it does, it
 -- gives the write hook that name with no folder, and the write is refused; where not, the name is one of
 -- the folder's, given in full, and written like any other. The tests ask Neovim, not the system's name.
