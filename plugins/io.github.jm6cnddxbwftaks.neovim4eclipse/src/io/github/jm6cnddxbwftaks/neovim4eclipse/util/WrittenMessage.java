@@ -13,8 +13,8 @@ import java.nio.charset.Charset;
  * <p>Vim counts a last line without a line break as a line too: {@code hello} is
  * {@code [noeol] 1L, 5B}. An empty file is {@code 0L, 0B}. Bytes are counted in the file's
  * encoding, so {@code é} is 2 bytes in UTF-8 and 1 in ISO-8859-1. Vim's {@code [dos]} and
- * {@code [unix]} markers, which depend on {@code 'fileformat'}, are left out: Eclipse keeps the
- * line breaks the document has. Lines added to the end of a file ({@code :w >> log.txt}) end in
+ * {@code [unix]} markers, which depend on {@code 'fileformat'}, are left out: they would be wrong for
+ * a file with both kinds of line endings; {@code :set ff?} tells the format. Lines added to the end of a file ({@code :w >> log.txt}) end in
  * {@code appended} instead of {@code written} ({@link #appended}).
  */
 public final class WrittenMessage {

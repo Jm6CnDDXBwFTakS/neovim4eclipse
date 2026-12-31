@@ -9,12 +9,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 
-/** {@link DocumentWrite}: the write request's {@code ++p} and the answer sent back to Neovim. */
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings.Format;
+
+/** {@link DocumentWrite}: the write request's {@code ++p} and {@code ++ff}, and the answer sent back to Neovim. */
 class DocumentWriteTest {
 
     @Test
@@ -27,14 +30,28 @@ class DocumentWriteTest {
     }
 
     @Test
+    void plusPlusFfInCmdargNamesTheLineEnds() {
+        assertEquals(Optional.of(Format.DOS), DocumentWrite.formatIn(" ++ff=dos"));
+        assertEquals(Optional.of(Format.UNIX), DocumentWrite.formatIn(" ++ff=unix ++p"));
+        assertEquals(Optional.of(Format.MAC), DocumentWrite.formatIn(" ++ff=mac ++enc=latin1"));
+        assertEquals(Optional.empty(), DocumentWrite.formatIn(" ++p"));
+        assertEquals(Optional.empty(), DocumentWrite.formatIn(" ++ff=other"));
+        assertEquals(Optional.empty(), DocumentWrite.formatIn(""));
+        assertEquals(Optional.empty(), DocumentWrite.formatIn(null));
+        assertEquals(Optional.of(Format.DOS), DocumentWrite.Request.of(" ++ff=dos", "copy", "/ws/p/b.txt", 0, 0, false).format());
+    }
+
+    @Test
     void theRequestNamesTheKindTheFileAndTheLines() {
         assertEquals(DocumentWrite.Request.own(true), DocumentWrite.Request.of(" ++p", "", "", 0, 0, false));
         assertEquals(DocumentWrite.Request.own(false), DocumentWrite.Request.of("", null, null, 0, 0, false),
                 "a plain save sends none of them");
         // The file in the system's form (on Windows \ws\p\b.txt): see theFileIsInTheSystemsForm.
-        assertEquals(new DocumentWrite.Request(DocumentWrite.Kind.COPY, Path.of("/ws/p/b.txt").toString(), 0, 0, true, false),
+        assertEquals(new DocumentWrite.Request(DocumentWrite.Kind.COPY, Path.of("/ws/p/b.txt").toString(), 0, 0, true, false,
+                Optional.empty()),
                 DocumentWrite.Request.of("", "copy", "/ws/p/b.txt", 0, 0, true));
-        assertEquals(new DocumentWrite.Request(DocumentWrite.Kind.LINES, Path.of("/ws/p/part.txt").toString(), 5, 10, false, false),
+        assertEquals(new DocumentWrite.Request(DocumentWrite.Kind.LINES, Path.of("/ws/p/part.txt").toString(), 5, 10, false, false,
+                Optional.empty()),
                 DocumentWrite.Request.of("", "lines", "/ws/p/part.txt", 5, 10, false));
         assertEquals(DocumentWrite.Kind.APPEND, DocumentWrite.Kind.named("append"));
         assertEquals(DocumentWrite.Kind.SAVE_AS, DocumentWrite.Kind.named("saveas"));

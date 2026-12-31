@@ -42,6 +42,14 @@ class LineEndingsTest {
     }
 
     @Test
+    void aTextIsConvertedLineEndByLineEnd() {
+        assertEquals("a\n\nb\n\nc", Format.UNIX.convert("a\r\n\nb\r\r\nc"));
+        assertEquals("a\r\n\r\nb\r\n\r\nc", Format.DOS.convert("a\r\n\nb\r\r\nc"));
+        assertEquals("a\rb", Format.MAC.convert("a\nb"));
+        assertEquals("", Format.DOS.convert(""));
+    }
+
+    @Test
     void aFormatIsVimsNameForADelimiter() {
         for (Format format : Format.values()) {
             assertEquals(Optional.of(format), Format.named(format.vimName()));

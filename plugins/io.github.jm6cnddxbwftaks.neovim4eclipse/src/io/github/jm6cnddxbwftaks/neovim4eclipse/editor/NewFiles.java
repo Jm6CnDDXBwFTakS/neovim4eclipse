@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -625,7 +626,8 @@ final class NewFiles {
         if (!throughLink && place.exists()) {
             return DocumentWrite.Result.failed(FILE_EXISTS);
         }
-        DocumentWrite.Result result = OtherFileWrites.saveAs(editor, place.named(), createFolders, throughLink);
+        DocumentWrite.Result result = OtherFileWrites.saveAs(editor, place.named(), createFolders, throughLink,
+                Optional.empty()); // :w ++ff has converted the document
         if (!result.ok()) {
             return result;
         }

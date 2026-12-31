@@ -31,6 +31,7 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.jface.resource.ImageDescriptor;
 import org.eclipse.jface.viewers.StructuredSelection;
+import org.eclipse.jface.text.IDocument;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.IPageLayout;
@@ -259,6 +260,77 @@ class OtherFileWriteEndToEndTest extends EndToEndTestBase {
         expectMessage("\"out.txt\" [New] 3L, 16B written");
         assertEquals(CHANGED, Files.readString(out));
         assertTrue(editor.isDirty());
+    }
+
+    /**
+     * {@code ++ff=dos} gives what is written those line endings: a copy, some lines, lines appended. The editor's
+     * own text keeps its own, but in its own file, which then has them for good (Vim's next {@code :w} would
+     * turn it back). {@code :wq} is Neovim's write too.
+     */
+    @Test
+    void plusPlusFfGivesTheWrittenLinesTheirLineEnds() throws Exception {
+        ITextEditor opened = openFile("ff.txt", "a\nb\n");
+        IDocument text = documentOf(opened);
+        StyledText target = widgetOf(opened);
+        runCommandLine(target, "w ++ff=dos copy.txt");
+        expectOnDisk("copy.txt", "a\r\nb\r\n");
+        runCommandLine(target, "2w ++fileformat=mac part.txt");
+        expectOnDisk("part.txt", "b\r");
+        runCommandLine(target, "1w ++ff=unix >> copy.txt");
+        expectOnDisk("copy.txt", "a\r\nb\r\na\n");
+        assertEquals("a\nb\n", text.get());
+        assertFalse(opened.isDirty(), "the editor's text is as it was");
+
+        runCommandLine(target, "w ++ff=dos");
+        expectOnDisk("ff.txt", "a\r\nb\r\n");
+        waitUntil("saved", TIMEOUT_MS, () -> !opened.isDirty() && "a\r\nb\r\n".equals(text.get()));
+        runCommandLine(target, "w");
+        settle();
+        expectOnDisk("ff.txt", "a\r\nb\r\n");
+        runCommandLine(target, "saveas ++ff=unix moved.txt");
+        expectOnDisk("moved.txt", "a\nb\n");
+        waitUntil("the editor shows it", TIMEOUT_MS, () -> "moved.txt".equals(opened.getEditorInput().getName()));
+        expectOnDisk("ff.txt", "a\r\nb\r\n");
+        settle();
+        runCommandLine(widgetOf(opened), "wq ++ff=dos");
+        expectOnDisk("moved.txt", "a\r\nb\r\n");
+        expectClosed(opened);
+        backToTheTestFile();
+    }
+
+    /**
+     * A refused {@code :saveas ++ff=dos} leaves the open text as it was. One that is written, but cannot move the
+     * editor since a clone shows its document, does too: the editors stay on their file.
+     */
+    @Test
+    void saveasPlusPlusFfConvertsOnlyWhatMoves() throws Exception {
+        ITextEditor opened = openFile("ffs.txt", "a\nb\n");
+        IDocument text = documentOf(opened);
+        runCommandLine(widgetOf(opened), "saveas ++ff=dos nofolder/x.txt");
+        waitUntil("the refusal", TIMEOUT_MS, () -> errmsg().contains("E212"), () -> ": " + errmsg());
+        assertEquals("a\nb\n", text.get());
+        assertFalse(opened.isDirty());
+
+        runCommand("org.eclipse.ui.window.newEditor"); // Window › Editor › Clone
+        ITextEditor clone = (ITextEditor) page().getActiveEditor();
+        waitForAttach(clone, "the clone");
+        runCommandLine(widgetOf(clone), "saveas ++ff=dos new.txt");
+        expectOnDisk("new.txt", "a\r\nb\r\n");
+        waitUntil("why it stays", TIMEOUT_MS, () -> errmsg().contains("so this one stays on ffs.txt"), () -> ": " + errmsg());
+        assertEquals("a\nb\n", text.get());
+        assertFalse(clone.isDirty());
+        page().closeEditor(clone, false);
+        backToTheTestFile();
+    }
+
+    private void expectOnDisk(String name, String expected) {
+        waitUntil(name + " on disk", TIMEOUT_MS, () -> {
+            try {
+                return expected.equals(Files.readString(project.getLocation().toFile().toPath().resolve(name)));
+            } catch (IOException e) {
+                return false; // not written yet
+            }
+        });
     }
 
     @Test

@@ -6,6 +6,9 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
+
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
 
 /**
  * A write of a document buffer, asked by Neovim ({@code :w}, {@code :update}, {@code :bufdo update},
@@ -16,11 +19,13 @@ import java.util.List;
  * a copy of it or some of its lines to another file ({@code :w other.txt}, which leaves the editor on
  * its own file, as in Vim), or the document as another file that the editor then shows
  * ({@code :saveas new.txt}). It carries {@code v:cmdarg}, the {@code ++opt} arguments of the write ({@code " ++p"} for
- * {@code :w ++p}). The answer is either an error, which fails the write as a real failed write does,
+ * {@code :w ++p}), of which {@code ++p} and {@code ++ff} count here. The answer is either an error, which fails the write as a real failed write does,
  * or the message Neovim shows, as Vim's own after a write: {@code "a.txt" 12L, 140B written}. An
  * empty message shows nothing (a new file's editor shows its own {@code [New]} message).
  */
 public final class DocumentWrite {
+
+    private static final String FORMAT_OPTION = "++ff=";
 
     private DocumentWrite() {
     }
@@ -68,15 +73,17 @@ public final class DocumentWrite {
      * @param last          the last line written, 1-based; 0 with {@code first} for the whole document
      * @param force         the write had {@code !}: {@code :w! >> log.txt} creates a missing file
      * @param createFolders {@code ++p}: a new file's missing folders may be created
+     * @param format        {@code ++ff=dos}: how the written lines end; empty: as the document's do
      */
-    public record Request(Kind kind, String target, int first, int last, boolean force, boolean createFolders) {
+    public record Request(Kind kind, String target, int first, int last, boolean force, boolean createFolders,
+            Optional<LineEndings.Format> format) {
         public Request {
             target = target == null ? "" : target;
         }
 
         /** A save of the document to its own file, as {@code :w} (with {@code ++p} when asked). */
         public static Request own(boolean createFolders) {
-            return new Request(Kind.OWN, "", 0, 0, false, createFolders);
+            return new Request(Kind.OWN, "", 0, 0, false, createFolders, Optional.empty());
         }
 
         /**
@@ -86,7 +93,8 @@ public final class DocumentWrite {
          * {@code ["", "append", "/ws/p/log.txt", 5, 10, true]}.
          */
         static Request of(String cmdarg, String kind, String target, int first, int last, boolean bang) {
-            return new Request(Kind.named(kind), systemForm(target), first, last, bang, createsFolders(cmdarg));
+            return new Request(Kind.named(kind), systemForm(target), first, last, bang, createsFolders(cmdarg),
+                    formatIn(cmdarg));
         }
 
         /** {@code target} with the system's separators ({@code Path.of} reads either slash on Windows). */
@@ -166,5 +174,22 @@ public final class DocumentWrite {
             }
         }
         return false;
+    }
+
+    /**
+     * The {@code 'fileformat'} a write's {@code v:cmdarg} asks for: {@code " ++ff=dos ++p"}. Neovim has read the
+     * options by then and writes them out anew: always {@code ++ff} (also for {@code ++fileformat=dos}), once,
+     * and only with a value there is ({@code :w ++ff=x} is E474 before Eclipse is asked).
+     */
+    static Optional<LineEndings.Format> formatIn(String cmdarg) {
+        if (cmdarg == null) {
+            return Optional.empty();
+        }
+        for (String word : cmdarg.strip().split("\\s+")) {
+            if (word.startsWith(FORMAT_OPTION)) {
+                return LineEndings.Format.named(word.substring(FORMAT_OPTION.length()));
+            }
+        }
+        return Optional.empty();
     }
 }

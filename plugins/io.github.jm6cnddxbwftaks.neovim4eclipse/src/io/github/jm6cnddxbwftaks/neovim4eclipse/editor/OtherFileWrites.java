@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
+import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -36,6 +37,7 @@ import org.eclipse.ui.texteditor.ITextEditor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.DocumentWrite;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EditPath;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TextEncoding;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TextLines;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WrittenMessage;
@@ -73,6 +75,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WrittenMessage;
  *       an editor's save; a copy is the text as it is, as in Vim.</li>
  *   <li>A character the editor's encoding cannot hold fails the write whole, with {@code !} too
  *       ({@link TextEncoding}): a {@code ?} in its place would lose it.</li>
+ *   <li>With {@code ++ff=dos} the written lines end in {@code \r\n}, and the editor's text stays as it is.</li>
  *   <li>A missing folder fails with E212, unless {@code ++p} creates it, as for a new file
  *       ({@link NewFiles}). An append to a missing file needs {@code !}, as in Vim
  *       ({@code :w! >> log.txt}); without it, E212.</li>
@@ -96,12 +99,13 @@ final class OtherFileWrites {
      *                      ({@link DanglingLinks})
      * @return Vim's written message ({@code "other.txt" [New] 3L, 12B written}), or why not
      */
-    static DocumentWrite.Result copy(ITextEditor editor, Path target, boolean createFolders, boolean throughLink) {
+    static DocumentWrite.Result copy(ITextEditor editor, Path target, boolean createFolders, boolean throughLink,
+            Optional<LineEndings.Format> format) {
         IDocument document = documentOf(editor);
         if (document == null) {
             return DocumentWrite.Result.failed(editor.getTitle() + " has no text to copy");
         }
-        return write(target, document.get(), 1, EclipseFileCommands.charsetOf(editor), false, true, createFolders,
+        return write(target, inFormat(document.get(), format), 1, EclipseFileCommands.charsetOf(editor), false, true, createFolders,
                 throughLink);
     }
 
@@ -113,13 +117,13 @@ final class OtherFileWrites {
      * @param throughLink {@code !}: a symbolic link to a missing file may be written through
      */
     static DocumentWrite.Result lines(ITextEditor editor, Path target, int first, int last, boolean createFolders,
-            boolean throughLink) {
+            boolean throughLink, Optional<LineEndings.Format> format) {
         IDocument document = documentOf(editor);
         if (document == null) {
             return DocumentWrite.Result.failed(editor.getTitle() + " has no text to write");
         }
-        return write(target, TextLines.of(document.get(), first, last), first, EclipseFileCommands.charsetOf(editor), false,
-                true, createFolders, throughLink);
+        return write(target, inFormat(TextLines.of(document.get(), first, last), format), first,
+                EclipseFileCommands.charsetOf(editor), false, true, createFolders, throughLink);
     }
 
     /**
@@ -130,13 +134,18 @@ final class OtherFileWrites {
      *              symbolic link to it; without it, E212
      */
     static DocumentWrite.Result append(ITextEditor editor, Path target, int first, int last, boolean force,
-            boolean createFolders) {
+            boolean createFolders, Optional<LineEndings.Format> format) {
         IDocument document = documentOf(editor);
         if (document == null) {
             return DocumentWrite.Result.failed(editor.getTitle() + " has no text to write");
         }
-        return write(target, TextLines.of(document.get(), first, last), first, EclipseFileCommands.charsetOf(editor), true,
-                force, createFolders, force);
+        return write(target, inFormat(TextLines.of(document.get(), first, last), format), first,
+                EclipseFileCommands.charsetOf(editor), true, force, createFolders, force);
+    }
+
+    /** {@code text} as it is written: with {@code ++ff}, its line ends in that format; the document keeps its own. */
+    private static String inFormat(String text, Optional<LineEndings.Format> format) {
+        return format.map(f -> f.convert(text)).orElse(text);
     }
 
     /**
@@ -156,11 +165,11 @@ final class OtherFileWrites {
      * @param throughLink {@code !}: a symbolic link to a missing file may be written through
      */
     static DocumentWrite.Result copyOrSaveAs(ITextEditor editor, IEditorPart part, Path target, boolean createFolders,
-            boolean throughLink) {
+            boolean throughLink, Optional<LineEndings.Format> format) {
         boolean saveAs = part == editor && EditorAttachManager.hasNoFile(editor.getEditorInput())
                 && !EditorAttachManager.getInstance().isShownInAnotherEditor(editor);
-        return saveAs ? saveAs(editor, target, createFolders, throughLink)
-                : copy(editor, target, createFolders, throughLink);
+        return saveAs ? saveAs(editor, target, createFolders, throughLink, format)
+                : copy(editor, target, createFolders, throughLink, format);
     }
 
     /**
@@ -181,8 +190,11 @@ final class OtherFileWrites {
      *
      * @param createFolders {@code ++p}: missing folders may be created
      * @param throughLink   {@code :saveas!}: a symbolic link to a missing file may be written through
+     * @param format        {@code ++ff=dos}: the document gets those line endings, right before it is saved, so a
+     *                      refused command leaves the open text alone
      */
-    static DocumentWrite.Result saveAs(ITextEditor editor, Path target, boolean createFolders, boolean throughLink) {
+    static DocumentWrite.Result saveAs(ITextEditor editor, Path target, boolean createFolders, boolean throughLink,
+            Optional<LineEndings.Format> format) {
         String name = target.getFileName() == null ? target.toString() : target.getFileName().toString();
         WritePlace place = WritePlace.of(target);
         String refusal = whyNotWritten(place, name, false, throughLink);
@@ -197,6 +209,11 @@ final class OtherFileWrites {
         IFile workspaceFile = place.workspaceFile();
         if (openBufferOf(place) != null) {
             return DocumentWrite.Result.failed(loadedElsewhere(name));
+        }
+        if (format.isPresent() && EditorAttachManager.getInstance().isShownInAnotherEditor(editor)) {
+            // The editors stay on their own file (below), so its text keeps its line endings.
+            DocumentWrite.Result written = copy(editor, target, createFolders, throughLink, format);
+            return written.ok() ? DocumentWrite.Result.failed(savedButNotMoved(name, editor)) : written;
         }
         final boolean created;
         final IEditorInput input;
@@ -220,6 +237,7 @@ final class OtherFileWrites {
                 if (openBufferOf(place) != null) {
                     return loadedElsewhere(name); // opened while this waited
                 }
+                format.ifPresent(f -> EditorAttachManager.getInstance().convert(editor, f));
                 provider.aboutToChange(input);
                 try {
                     provider.saveDocument(new NullProgressMonitor(), input, document, true);
@@ -246,8 +264,7 @@ final class OtherFileWrites {
         try {
             if (!EditorAttachManager.getInstance().replaceInputKeepingBuffer(editor, input)) {
                 // Another editor shows the same document: that one would be left on the old file.
-                return DocumentWrite.Result.failed("Saved " + name + ", but another editor shows this document, so this "
-                        + "one stays on " + editor.getTitle());
+                return DocumentWrite.Result.failed(savedButNotMoved(name, editor));
             }
         } catch (Exception e) {
             LOG.log(Level.WARNING, "Saved " + target + ", but could not move " + editor.getTitle() + " to it", e);
@@ -263,6 +280,11 @@ final class OtherFileWrites {
         }
         return DocumentWrite.Result.savedAs(WrittenMessage.of(name, created, document.get(),
                 EclipseFileCommands.charsetOf(editor)), target.toString());
+    }
+
+    /** Another editor shows the same document, so {@code :saveas} left this one on its file. */
+    private static String savedButNotMoved(String name, ITextEditor editor) {
+        return "Saved " + name + ", but another editor shows this document, so this one stays on " + editor.getTitle();
     }
 
     /**

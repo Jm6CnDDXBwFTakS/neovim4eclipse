@@ -758,6 +758,7 @@ no file; so does `:wq`, which leaves it open, as Vim does when a write fails. `:
 `:saveas new.txt` is Eclipse's *File → Save As* without the dialog: the document is saved as `new.txt`
 and the editor moves there, keeping Neovim's undo history and marks; the old file stays as it was.
 Eclipse's save actions do not run in that save (a `:w` afterwards runs them).
+`:saveas ++ff=dos new.txt` also converts the line endings ([more](#line-endings-set-ff)).
 It is refused when another Eclipse editor has `new.txt` open (E139).
 
 <a id="renaming-a-file-file-name"></a>
@@ -1205,13 +1206,17 @@ A file with both kinds is left as it is, and a message says so when you open it:
 "a.txt" has mixed line endings (3 CRLF, 120 LF). :set ff=unix makes them all LF, :set ff=dos all CRLF.
 ```
 
-Until you convert it, a line you do not edit keeps its ending, and a new line gets the one `:set ff?` says (the
-first line's). So does a line you delete and bring back, and every line after a command that replaces the whole
-text (`:%!sort`).
+Until you convert it, a line you do not edit keeps its ending, and a new line gets the one `:set ff?` says:
+the first line's when you opened the file, or when you took a conversion back with Undo. So does a line you
+delete and bring back, and every line after a command that replaces the whole text (`:%!sort`).
 
 Different from Vim:
 
-- `:w ++ff=dos` and `:e ++ff=dos` ignore the `++ff`: set the option instead.
+- `:w ++ff=dos` of the open file converts it for good, like `:set ff=dos | w`; in Vim the next `:w` turns it
+  back. A copy (`:w ++ff=dos other.txt`, `:5,10w ++ff=dos part.txt`) is as in Vim: only what is written has
+  the other endings. `:saveas ++ff=dos new.txt` converts the text as it moves the editor to `new.txt`; `a.txt`,
+  the file it leaves, stays as it was.
+- `:e ++ff=dos` ignores the `++ff`: Eclipse reads every kind of line ending already.
 - A `^M` inside a line is a line break in Eclipse, so `:set ff` converts it like the others.
 - A filter (`:%!sort`) gets the file's own line endings, as in Vim: CRLF in a `dos` file.
 

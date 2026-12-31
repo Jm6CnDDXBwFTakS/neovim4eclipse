@@ -16,7 +16,7 @@
 -- `eclipse_write` request, answered by DocumentWrite) and, if that worked, clears `'modified'`, as
 -- a real write does, and shows the message Eclipse answers, Vim's `"a.txt" 12L, 140B written`,
 -- which Neovim does not give for such a buffer. So `:w`, `:update`, `:bufdo %s/a/b/g | update`, `:w
--- other.txt` and `vim.cmd.write()` all write through Eclipse. `v:cmdarg` passes `++p` along.
+-- other.txt` and `vim.cmd.write()` all write through Eclipse. `v:cmdarg` passes `++p` and `++ff` along.
 -- `'modified'` itself follows Eclipse's dirty flag (LuaScripts.SET_MODIFIED), so `:update` asks for
 -- exactly the files Eclipse would save. Neovim pipes `:w !cmd` without these hooks (checked on
 -- Neovim 0.12.6).

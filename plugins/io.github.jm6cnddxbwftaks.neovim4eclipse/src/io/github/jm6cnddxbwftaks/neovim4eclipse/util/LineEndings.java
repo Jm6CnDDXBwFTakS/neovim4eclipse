@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.util;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * How many lines of a text end in each kind of line ending, for the message about a file that has more than
@@ -18,6 +19,9 @@ import java.util.Optional;
  * @param cr   lines that end in {@code \r} alone, a line break to Eclipse
  */
 public record LineEndings(int crlf, int lf, int cr) {
+
+    /** One line end, as Eclipse reads them: {@code \r\n} is one, not two. */
+    private static final Pattern LINE_END = Pattern.compile("\\r\\n|\\r|\\n");
 
     /** A value of Vim's {@code 'fileformat'}, and the delimiter it stands for. */
     public enum Format {
@@ -50,6 +54,15 @@ public record LineEndings(int crlf, int lf, int cr) {
                 }
             }
             return Optional.empty();
+        }
+
+        /**
+         * {@code text} with every line end in this format, whichever it had. Example: {@code "a\r\nb\n"} is
+         * {@code "a\nb\n"} in {@link #UNIX}. For a text that is written somewhere ({@code :w ++ff=dos other.txt});
+         * an open document is converted line by line ({@code sync/LineDelimiters}).
+         */
+        public String convert(String text) {
+            return LINE_END.matcher(text).replaceAll(delimiter);
         }
 
         /** The format whose lines end in {@code delimiter}; {@link #UNIX} for one Vim has no name for. */

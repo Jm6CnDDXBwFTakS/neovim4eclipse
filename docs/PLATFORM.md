@@ -80,6 +80,8 @@ Maven/Tycho builds the OSGi plug-in, feature, and p2 update site. Unit tests (`t
 - A line's new ending is nothing new to Neovim, whose lines have none, so a conversion is not pushed
   (`LineDelimiters.onlyEndsALineAnew`). Taken for an edit of every line, it cost what Neovim did right behind it:
   the substitution of `:set ff=dos | %s/a/b/g`. The carets keep their lines and columns (`editor/CaretPlace`).
+- `:w ++ff=dos other.txt` converts the text on its way to the file (`editor/OtherFileWrites`); `:w ++ff=dos` of the
+  open file converts the document first, as `:set ff=dos` does, since Eclipse's document has to be what is on disk.
 - A file with both kinds is never made one kind unasked: each converted line is a changed line in Git, and
   some files mix them on purpose (test data). The first editor on it shows a message with the counts
   (`util/LineEndings`), and `:set ff=unix` or `:set ff=dos` converts it.

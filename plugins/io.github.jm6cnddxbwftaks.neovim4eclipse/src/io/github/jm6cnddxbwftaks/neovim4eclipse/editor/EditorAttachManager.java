@@ -1335,7 +1335,7 @@ public final class EditorAttachManager {
             }
             if (OtherFileWrites.isOwnByAnotherName(text, target)) {
                 return switch (request.kind()) {
-                    case COPY -> saveOwnFile(part, text, request);
+                    case COPY -> saveOwnFile(buffer, part, text, request);
                     // As Neovim's hook answers for the file's own name (core/lua/document_buffer.lua).
                     case LINES, APPEND -> DocumentWrite.Result.failed("Eclipse saves this file only whole; use :w");
                     default -> DocumentWrite.Result.failed("\"" + target.getFileName()
@@ -1346,17 +1346,40 @@ public final class EditorAttachManager {
             // file, which Neovim's own E13 check takes for a missing file (DanglingLinks).
             return switch (request.kind()) {
                 case LINES -> OtherFileWrites.lines(text, target, request.first(), request.last(), request.createFolders(),
-                        request.force());
+                        request.force(), request.format());
                 case APPEND -> OtherFileWrites.append(text, target, request.first(), request.last(), request.force(),
-                        request.createFolders());
-                case SAVE_AS -> part == text ? OtherFileWrites.saveAs(text, target, request.createFolders(), request.force())
+                        request.createFolders(), request.format());
+                case SAVE_AS -> part == text ? OtherFileWrites.saveAs(text, target, request.createFolders(), request.force(),
+                        request.format())
                         : DocumentWrite.Result.failed("Eclipse cannot save a page of " + part.getTitle()
                                 + " as another file; use File > Save As");
                 // :w a.txt: a copy, or for an untitled editor a save as (OtherFileWrites.copyOrSaveAs)
-                default -> OtherFileWrites.copyOrSaveAs(text, part, target, request.createFolders(), request.force());
+                default -> OtherFileWrites.copyOrSaveAs(text, part, target, request.createFolders(), request.force(),
+                        request.format());
             };
         }
-        return saveOwnFile(part, text, request);
+        return saveOwnFile(buffer, part, text, request);
+    }
+
+    /** Gives {@code editor}'s document these line endings, as {@code :set ff=dos} in it does. UI thread. */
+    void convert(ITextEditor editor, LineEndings.Format format) {
+        DocumentBuffer buffer;
+        synchronized (this) {
+            buffer = documents.bufferOf(documentOf(editor)).orElse(null);
+        }
+        if (buffer != null) {
+            convert(buffer, format);
+        }
+    }
+
+    /**
+     * {@code :w ++ff=dos} of the file the editor shows: its document gets those line endings first,
+     * as {@code :set ff=dos} would give it. Vim converts only what it writes and leaves {@code 'fileformat'},
+     * so its next plain {@code :w} turns the file back. Eclipse's document has the line ends in its text, and a
+     * saved document that is not what is on disk would be reported as changed by another program. UI thread.
+     */
+    private void convertFor(DocumentBuffer buffer, DocumentWrite.Request request) {
+        request.format().ifPresent(format -> convert(buffer, format));
     }
 
     /**
@@ -1364,7 +1387,7 @@ public final class EditorAttachManager {
      *
      * @param text {@code part}'s text editor, or {@code null}
      */
-    private static DocumentWrite.Result saveOwnFile(IEditorPart part, ITextEditor text, DocumentWrite.Request request) {
+    private DocumentWrite.Result saveOwnFile(DocumentBuffer buffer, IEditorPart part, ITextEditor text, DocumentWrite.Request request) {
         if (text == null) {
             return EclipseFileCommands.savePart(part) ? DocumentWrite.Result.saved("")
                     : DocumentWrite.Result.failed("Eclipse could not save " + part.getTitle() + " (see the Error Log)");
@@ -1373,6 +1396,7 @@ public final class EditorAttachManager {
             return DocumentWrite.Result.failed("Eclipse only shows " + part.getTitle()
                     + ", it has no file to save it to; :w {file} writes a copy");
         }
+        convertFor(buffer, request);
         // Even if unchanged: Neovim asks only for :w, or for :update of a modified buffer, and
         // 'modified' follows Eclipse's dirty flag; so this is a write Vim would make.
         NewFiles.Missing missing = NewFiles.missingFileOf(text);

@@ -16,6 +16,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 - `:set ff=unix` and `:set ff=dos` convert the file's line endings, `:set ff?` says which it has, and so does a
   status line that shows it. Before, the option said `unix` for every file, and setting it did nothing.
+  `:w ++ff=dos`, `:w ++ff=dos other.txt` and `:saveas ++ff=dos new.txt` write those line endings.
 - A file with both kinds of line endings (CRLF and LF) shows a message when you open it, with how many lines
   have each and how to make them one kind. The plug-in never converts a file by itself.
 
