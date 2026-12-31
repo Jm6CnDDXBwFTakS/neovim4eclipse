@@ -960,6 +960,19 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         keyInput.setComposing(composing);
     }
 
+    /**
+     * Whether the attached editor still finishes an insert that ended: Eclipse does not type in the next one
+     * meanwhile ({@code StateSync#setInsertEnding}). {@code null} for no editor.
+     */
+    public void setInsertEnding(BooleanSupplier ending) {
+        state.setInsertEnding(ending);
+    }
+
+    /** The editor has finished one: {@code finished} records it for {@link #setInsertEnding}. UI thread. */
+    public void insertFinished(Runnable finished) {
+        state.insertFinished(finished);
+    }
+
     /** Register being recorded into, or "" when not recording. */
     public String getRecordingRegister() {
         return status.recordingRegister();

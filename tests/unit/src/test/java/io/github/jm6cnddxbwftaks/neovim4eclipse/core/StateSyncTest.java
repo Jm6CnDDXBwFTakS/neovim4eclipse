@@ -456,6 +456,25 @@ class StateSyncTest {
         assertTrue(state.isEclipseTypingReady());
     }
 
+    /** A mapping to {@code <Esc>A}: the editor still finishes the first insert as the second one's text is there. */
+    @Test
+    void eclipseTypesOnlyOnceTheEditorHasFinishedTheInsertBefore() {
+        boolean[] ending = { true };
+        state.setInsertEnding(() -> ending[0]);
+        state.dispatchMode("i");
+        state.syncBuffer();
+        listeners.changes.get(0).afterApply().run();
+        assertFalse(state.isEclipseTypingReady());
+        assertEquals(-1, state.insertEclipseTypes());
+
+        ending[0] = false;
+        assertTrue(state.isEclipseTypingReady());
+
+        ending[0] = true;
+        state.setInsertEnding(null); // the editor closed
+        assertTrue(state.isEclipseTypingReady());
+    }
+
     @Test
     void leavingInsertModeEndsEclipseTyping() {
         state.dispatchMode("i");

@@ -1823,7 +1823,11 @@ sync read in this insert counts: `StateSync` counts each start and end of insert
 sync point), and a sync lets Eclipse type only if the count has not moved since it was read. Example: a sync
 read in normal mode after a `:` command, applied only once `i` has been read, holds the text from before
 the insert; had it let Eclipse type the next key, the insert's own sync, applied after that key, would have
-taken it out again, in Eclipse and then, at Esc, in Neovim. A key that
+taken it out again, in Eclipse and then, at Esc, in Neovim. Nor does Eclipse type while the editor still
+finishes the insert before (`NeovimSession.setInsertEnding`): until the typed text is known to be in Neovim, the
+caret follows no cursor report, and once Eclipse types it follows none either. Example: a mapping to `<Esc>A`.
+Its two inserts follow each other at once, and let type too early, Eclipse put all the text where the caret was
+before the `A`. A key that
 arrives in insert mode before then makes the insert Neovim-driven for now (`driveInsertFromNeovim`):
 Neovim types it, in order, and the keys after it, since mixing the two could let Neovim's update for
 an earlier key overwrite a later one typed by Eclipse. Once Neovim has them all (no key queued for it),

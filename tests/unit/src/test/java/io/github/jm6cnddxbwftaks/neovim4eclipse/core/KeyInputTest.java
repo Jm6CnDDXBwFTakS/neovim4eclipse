@@ -974,6 +974,34 @@ class KeyInputTest {
         assertTrue(state.isEclipseTypingReady(), "Eclipse types the next key");
     }
 
+    /**
+     * か begun while the editor still finishes the insert before this one (a mapping to {@code <Esc>A}): Eclipse's turn
+     * begins behind that, and the insert stays Neovim's until the word is committed.
+     */
+    @Test
+    void anInsertStaysNeovimsForAWordBegunWhileTheLastOneIsFinished() throws Exception {
+        for (boolean composes : new boolean[] { true, false }) {
+            boolean[] ending = { true };
+            AtomicBoolean composing = new AtomicBoolean();
+            keys.setComposing(composing::get);
+            state.setInsertEnding(() -> ending[0]);
+            nvim.mode = new Mode("n", false);
+            state.readMode();
+            nvim.after.put("i", new Mode("i", false));
+            queue("i");
+            lastChange().afterApply().run();
+            assertFalse(keys.isNeovimDrivenInsert());
+
+            composing.set(composes);
+            state.insertFinished(() -> ending[0] = false);
+            assertTrue(state.isEclipseTypingReady());
+            assertEquals(composes, keys.isNeovimDrivenInsert(), "the word is for Neovim");
+
+            state.insertFinished(() -> { }); // of an editor closed meanwhile: nothing waits for it
+            assertEquals(composes, keys.isNeovimDrivenInsert());
+        }
+    }
+
     /** The insert ended before its sync was applied: nothing is marked, or the next insert would start as Neovim's. */
     @Test
     void composingInNormalModeMarksNoInsert() throws Exception {

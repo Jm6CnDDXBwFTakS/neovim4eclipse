@@ -167,6 +167,9 @@ final class StateSync {
     /** See {@link #setBeforeEclipseTypes}. */
     private volatile Runnable beforeEclipseTypes = () -> { };
 
+    /** See {@link #setInsertEnding}. */
+    private volatile BooleanSupplier insertEnding = () -> false;
+
     /**
      * Whether Neovim's current window and buffer are the attached ones; {@code DocumentBuffers.isAttached}
      * in the session. Example: after {@code Ctrl-O} into another file, the window is the editor's but
@@ -195,6 +198,16 @@ final class StateSync {
         this.beforeEclipseTypes = before;
     }
 
+    /**
+     * Whether the editor still finishes an insert that ended before this one: Eclipse types only behind that
+     * ({@link #isEclipseTypingReady()}). Asked on any thread with this object locked: only a look at a field.
+     *
+     * @param ending {@code null} for no editor
+     */
+    void setInsertEnding(BooleanSupplier ending) {
+        this.insertEnding = ending == null ? () -> false : ending;
+    }
+
     // ---- state ----
 
     /** The mode as last read or reported, for example {@code "n"}, {@code "i"}, {@code "v"}. */
@@ -213,9 +226,14 @@ final class StateSync {
      * overwritten by that sync. So this becomes true only once a full sync read in this insert (and
      * since the last pause) has been applied, and false again when insert mode ends. A sync read
      * earlier does not count, even if it is applied during this insert ({@link #typingGeneration}).
+     *
+     * <p>Nor while the insert before this one is still finished in the editor ({@link #setInsertEnding}): until then
+     * the caret is not at Neovim's cursor. Example: a mapping to {@code <Esc>A}. Eclipse let type at once dropped the
+     * cursor {@code A} had moved to, as it does with every report while it types, and all the text went in at the
+     * old place.
      */
     synchronized boolean isEclipseTypingReady() {
-        return readyGeneration == typingGeneration && isTypingMode();
+        return readyGeneration == typingGeneration && isTypingMode() && !insertEnding.getAsBoolean();
     }
 
     /**
@@ -475,13 +493,29 @@ final class StateSync {
     /**
      * After-apply action of a full sync read in {@code generation}: the document now matches
      * Neovim, so Eclipse may type, if the sync was read in this insert and since the last pause.
-     * The one place where that begins, whatever led to it: {@link #setBeforeEclipseTypes} is asked here.
+     * {@link #setBeforeEclipseTypes} is asked here, whatever led to it, and once more if Eclipse has to wait for the
+     * end of an insert before ({@link #insertFinished}).
      */
     private synchronized void letEclipseTypeIn(long generation) {
         if (generation == typingGeneration && isTypingMode()) {
             beforeEclipseTypes.run();
             readyGeneration = generation;
         }
+    }
+
+    /**
+     * The editor has finished an insert that ended ({@link #setInsertEnding}). If this insert's text is applied
+     * already, Eclipse's turn to type begins only now: {@link #setBeforeEclipseTypes} is asked, in one step with
+     * {@code finished}. Example: か begun while Eclipse still waited is composed for Neovim; taken for Eclipse's from
+     * here on, it was dropped at the next mode report. UI thread.
+     *
+     * @param finished makes the editor's answer to {@link #setInsertEnding} right
+     */
+    synchronized void insertFinished(Runnable finished) {
+        if (insertEnding.getAsBoolean() && readyGeneration == typingGeneration && isTypingMode()) {
+            beforeEclipseTypes.run();
+        }
+        finished.run();
     }
 
     // ---- dispatch (any thread) ----

@@ -1623,6 +1623,57 @@ class EditorEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * An insert that ends and the next one at once, by a mapping to {@code <Esc>A} or by keys typed fast: the text
+     * goes where Neovim's cursor is by then, also when it is typed a while later, or the moment Eclipse may type.
+     */
+    @Test
+    void textOfAnInsertBegunAsTheLastOneEndedGoesToNeovimsCursor() {
+        SessionProbe.lua(session, "vim.keymap.set('i', '<C-g>', '<Esc>A')");
+        try {
+            for (boolean later : new boolean[] { true, false }) {
+                onlyLineAb();
+                beginInsert();
+                type(widget, "q");
+                ctrlKey(widget, 'g');
+                typeZ(later);
+                expectText("qabz\n");
+                escape(widget);
+
+                onlyLineAb();
+                type(widget, "i");
+                escape(widget);
+                type(widget, "o");
+                typeZ(later);
+                expectText("ab\nz\n");
+                escape(widget);
+            }
+        } finally {
+            SessionProbe.lua(session, "vim.keymap.del('i', '<C-g>')");
+        }
+    }
+
+    /** The text "ab", the cursor on the "a". */
+    private void onlyLineAb() {
+        settle();
+        type(widget, "ggdG");
+        expectText("");
+        beginInsert();
+        type(widget, "ab");
+        escape(widget);
+        type(widget, "0");
+        settle();
+        assertEquals("ab\n", document.get());
+    }
+
+    private void typeZ(boolean later) {
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        if (later) {
+            settle();
+        }
+        type(widget, "z");
+    }
+
     /** Saved in an insert without text: the file has the line break then, and Esc leaves it saved. */
     @Test
     void aSaveInAnInsertOfAnEmptiedFileStaysSavedAfterEsc() {

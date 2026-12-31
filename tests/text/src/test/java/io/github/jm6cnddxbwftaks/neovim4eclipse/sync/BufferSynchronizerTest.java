@@ -250,12 +250,12 @@ class BufferSynchronizerTest {
         sync.pushLocalChanges(() -> false, null);
         int before = neovim.pushed.size();
         int[] done = { 0 };
-        sync.pushTypedText(Runnable::run, () -> done[0]++);
+        assertTrue(sync.pushTypedText(Runnable::run, () -> done[0]++));
         neovim.runQueued();
         assertEquals(before, neovim.pushed.size(), "nothing was typed");
         document.replace(0, 0, "typed ");
-        sync.pushTypedText(Runnable::run, () -> done[0]++);
-        sync.pushTypedText(Runnable::run, () -> done[0]++);
+        assertTrue(sync.pushTypedText(Runnable::run, () -> done[0]++));
+        assertFalse(sync.pushTypedText(Runnable::run, () -> done[0]++), "the queued one stands for it");
         neovim.runQueued();
         assertEquals(before + 1, neovim.pushed.size());
         assertEquals("typed alpha", neovim.pushed.get(before).get(0));

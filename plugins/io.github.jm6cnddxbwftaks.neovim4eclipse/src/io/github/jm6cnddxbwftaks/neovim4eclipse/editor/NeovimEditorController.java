@@ -6,6 +6,7 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -414,6 +415,7 @@ public final class NeovimEditorController implements AutoCloseable {
 
         session.setTypedTextSource(this::takeTypedText);
         session.setComposing(lineInput::composing);
+        session.setInsertEnding(() -> insertsEnding.get() > 0);
 
         session.focus(focusTarget);
         styledText.addListener(SWT.Paint, themeFollower);
@@ -1600,6 +1602,12 @@ public final class NeovimEditorController implements AutoCloseable {
 
     /** Whether the last mode reported was insert or replace (for {@link #linkedEditWatch}). */
     private volatile boolean typingSeen;
+    /**
+     * How many inserts have ended whose text is not known to be in Neovim yet, with the caret held meanwhile
+     * ({@link CaretSync#holdNeovimCursor}): Eclipse does not type in the next insert before they are done
+     * ({@link NeovimSession#setInsertEnding}). A count, since the next one can end while the first is finished.
+     */
+    private final AtomicInteger insertsEnding = new AtomicInteger();
 
     private void onModeChanged(String mode) {
         if (closed) {
@@ -1646,16 +1654,24 @@ public final class NeovimEditorController implements AutoCloseable {
             });
             if (!typing) {
                 if (!session.isLeavingInsertMode()) { // an Esc of the user's hands the text over itself
+                    insertsEnding.incrementAndGet(); // before the hold: no letter of Eclipse's in between
                     caretSync.holdNeovimCursor();
-                    synchronizer.pushTypedText(push -> {
+                    boolean queued = synchronizer.pushTypedText(push -> {
                         caretSync.pushThenPlaceCursor(push);
                         endCompletionAfterPush();
                     }, () -> {
                         // Neovim reports only a cursor that moved since its last report, which was dropped if it
                         // came while Eclipse typed: "AB" typed fast, and the last one says column 1 as well.
-                        session.syncModeAndCursorFromNeovim();
-                        caretSync.releaseNeovimCursor(VimModes.isVisual(session.getMode()));
+                        try {
+                            session.syncModeAndCursorFromNeovim();
+                            caretSync.releaseNeovimCursor(VimModes.isVisual(session.getMode()));
+                        } finally { // on the UI thread, behind the caret's move the release asked for there
+                            SwtUiExecutor.INSTANCE.asyncExec(() -> session.insertFinished(insertsEnding::decrementAndGet));
+                        }
                     });
+                    if (!queued) { // the push in the queue counts for this end too
+                        insertsEnding.decrementAndGet();
+                    }
                 }
                 resendSkippedSearch(); // the insert ended: Neovim has Eclipse's typing now
             }
@@ -1738,6 +1754,7 @@ public final class NeovimEditorController implements AutoCloseable {
             session.setLeaveInsertView(null); // the next editor's attach sets its own
             session.setTypedTextSource(null);
             session.setComposing(null);
+            session.setInsertEnding(null);
         } catch (Exception e) {
             LOG.log(Level.FINE, "remove listeners", e);
         }

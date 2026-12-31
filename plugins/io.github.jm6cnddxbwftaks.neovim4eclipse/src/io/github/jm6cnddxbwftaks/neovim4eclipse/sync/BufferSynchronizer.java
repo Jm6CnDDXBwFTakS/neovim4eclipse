@@ -552,10 +552,11 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
      * @param runner given the push to run once, there and then, as {@link #pushLocalChanges}' is
      * @param done called on the session's input thread behind the push, also if none was needed or it failed; not
      *             for a call the push in the queue stands for, whose own {@code done} is still to come
+     * @return whether {@code done} will be called
      */
-    public void pushTypedText(Consumer<Runnable> runner, Runnable done) {
+    public boolean pushTypedText(Consumer<Runnable> runner, Runnable done) {
         if (!typedPushPending.compareAndSet(false, true)) {
-            return;
+            return false;
         }
         session.runAsync("push the text of an insert Neovim ended", () -> {
             typedPushPending.set(false); // an end from now on queues another
@@ -576,6 +577,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
                 done.run();
             }
         });
+        return true;
     }
 
     /** Whether Neovim has what Eclipse typed; {@code false} also if this closed meanwhile ({@link #pushAsClosed}). */
