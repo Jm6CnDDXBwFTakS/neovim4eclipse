@@ -5,7 +5,9 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -160,6 +162,9 @@ final class KeyInput {
         /** Moves Neovim's cursor; {@code col0} is a 0-based UTF-8 byte column. */
         void setCursor(int line1, int col0) throws Exception;
 
+        /** Inserts {@code text} at Neovim's cursor as a paste ({@link LuaScripts#PASTE}), never read as keys. */
+        void paste(String text) throws Exception;
+
         /** Hands one mouse event to Neovim's own mouse ({@link LuaScripts#MOUSE}). */
         void mouse(MouseInput event) throws Exception;
 
@@ -251,6 +256,8 @@ final class KeyInput {
      */
     private final AtomicLong keysQueued = new AtomicLong();
     private volatile long keysTaken;
+    /** What gives the text of each queued paste back, in the order of {@link #pasteQueued}; see {@link #givePastesBack}. */
+    private final Queue<Runnable> waitingPastes = new ConcurrentLinkedQueue<>();
     /**
      * Whether Neovim took a key or a mouse event of the user's ({@link #type}, {@link #mouse},
      * and a click on a page, a float or the command-line window, {@code NeovimSession.gridMouse}):
@@ -498,6 +505,101 @@ final class KeyInput {
     void inputQueued(String keys) throws Exception {
         keysTaken++; // only the input thread writes it
         input(keys);
+    }
+
+    /**
+     * Whether text Eclipse is about to paste is Neovim's to insert, as a key typed now would be: in a plain insert that
+     * Eclipse may not type in yet, or whose keys go to Neovim for a moment ({@link #handBackPending}).
+     *
+     * <p>In every other case the editor pastes, and pushes the change ({@code BufferSynchronizer.pushLocalChanges}): in an
+     * insert Neovim owns or completes in; while it waits for the rest of a command, which a paste is not; and while an
+     * Esc or a {@code Ctrl} key hands over what Eclipse typed, since the document goes with it. In Normal mode too, also
+     * with an {@code i} still on its way: held back until Neovim has the key and given back then, the text would come
+     * behind keys typed after it. UI thread.
+     */
+    boolean takesPaste() {
+        return isPlainInsert(state.mode()) && !state.isWaitingForArgument() && !isCompleting() && !isLeavingInsertMode()
+                && (neovimDrivenInsert || !state.isEclipseTypingReady());
+    }
+
+    /** Whether {@code mode} is an insert that goes back to Eclipse: no completion ({@code ic}), no replace ({@code R}). */
+    private boolean isPlainInsert(String mode) {
+        return "i".equals(mode) && !neovimOwnsInsert && !inFocusedFloat && status.recordingRegister().isEmpty();
+    }
+
+    /**
+     * A paste is about to be queued for {@link #pasteQueued}: as for a key typed now ({@code KeyRouter}), Eclipse does
+     * not type in the insert until Neovim has the text. Example: {@code Ctrl+V} while the editor still finishes the
+     * insert before; without this, a {@code z} right behind it was Eclipse's, and stood before the text. UI thread.
+     *
+     * @param notTaken gives the text back to Eclipse, if Neovim does not take it
+     */
+    void pasteComing(Runnable notTaken) {
+        waitingPastes.add(notTaken);
+        keyQueued();
+        driveFromNeovim();
+    }
+
+    /**
+     * The session has ended, and with it the queue: the pastes still in it go back to Eclipse. The user saw a paste be
+     * accepted, and nothing else holds its text. Example: a plug-in keeps Neovim busy as the insert begins, and the
+     * user pastes and runs <em>Restart Neovim</em>. Any thread.
+     */
+    void givePastesBack() {
+        for (Runnable notTaken = waitingPastes.poll(); notTaken != null; notTaken = waitingPastes.poll()) {
+            notTaken.run();
+        }
+    }
+
+    /**
+     * Pastes {@code text} at Neovim's cursor, announced by {@link #pasteComing} and handled in order with the keys, as
+     * one of them: once it is the last, Eclipse types again. Example: {@code i}, {@code Ctrl+V}, {@code z} typed fast:
+     * the text goes behind the {@code i} and before the {@code z}. If the insert is over by now (a plug-in's
+     * {@code stopinsert}, an Esc sent as a key before), Neovim changes nothing and Eclipse gets the text back. So it
+     * does if Neovim fails, but not if it only takes long: then the paste is still to come. Input thread.
+     */
+    void pasteQueued(String text) throws Exception {
+        keysTaken++; // only the input thread writes it
+        Runnable notTaken = waitingPastes.poll();
+        if (notTaken == null) {
+            return; // the session has ended, and Eclipse has the text (givePastesBack)
+        }
+        Mode mode = state.readMode();
+        if (mode == null || mode.blocking() || !isPlainInsert(mode.mode())) {
+            notTaken.run();
+            return; // Neovim may wait for a key, and answer nothing until then
+        }
+        noteInput();
+        try {
+            nvim.paste(text);
+        } catch (TimeoutException e) {
+            throw e;
+        } catch (InterruptedException e) { // the session closes
+            notTaken.run();
+            throw e;
+        } catch (Exception e) {
+            notTaken.run();
+            try {
+                finishPaste(); // Eclipse gets the insert back too
+            } catch (Exception again) {
+                e.addSuppressed(again);
+            }
+            throw e;
+        }
+        finishPaste();
+    }
+
+    /** What follows a paste, as after any key: the last of those queued gives the insert back to Eclipse. */
+    private void finishPaste() throws Exception {
+        Mode mode = state.readMode();
+        if (mode != null && mode.blocking()) {
+            return; // a plug-in's handler asks for a key; the next one goes on
+        }
+        finishKey();
+        state.publishState();
+        if (mayHandBack()) {
+            handBackToEclipse();
+        }
     }
 
     /** Whether a hand-back to Eclipse is waiting for Neovim to stop waiting (tests). */

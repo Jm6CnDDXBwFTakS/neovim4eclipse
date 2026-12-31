@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.FilePaths;
 
 /**
@@ -118,6 +119,24 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
         waitUntil("every editor closed", TIMEOUT_MS, () -> page().getEditorReferences().length == 0);
         assertTrue(exit.preShutdown(workbench, false), "nothing is left to ask about");
         assertEquals(3, texts.size(), texts.toString());
+    }
+
+    /**
+     * A plug-in keeps Neovim busy as an insert begins, Eclipse's Paste waits in the queue behind it, and the user
+     * restarts Neovim: the text comes back into the document, which nothing else would ever get it from.
+     */
+    @Test
+    void aPasteQueuedForNeovimIsKeptByARestart() {
+        SessionProbe.lua(session, "vim.api.nvim_create_autocmd('InsertEnter', { once = true, callback = function() "
+                + "vim.schedule(function() vim.uv.sleep(5000) end) end })");
+        type(widget, "gg0i");
+        waitUntil("the insert", TIMEOUT_MS, session::isTypingMode);
+        String before = document.get();
+        widget.insert("PQ");
+        assertEquals(before, document.get(), "the paste is Neovim's");
+
+        restartNeovimAfterThisTest();
+        expectText("PQ" + before);
     }
 
     /** Neovim waits for the second key of a command, or is stuck: Eclipse says so, and can be closed all the same. */

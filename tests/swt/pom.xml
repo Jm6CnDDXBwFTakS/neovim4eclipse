@@ -228,6 +228,7 @@
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/ViewportFollower.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/TopLines.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/NeovimWheel.java</include>
+            <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/EarlyPaste.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/StatusBarLabels.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/LiveDisplay.java</include>
             <include>io/github/jm6cnddxbwftaks/neovim4eclipse/editor/StatusLineRow.java</include>

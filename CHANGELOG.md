@@ -158,6 +158,9 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   meanwhile and gives back only later, from a timer, no longer runs as commands.
 - Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
   Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
+- Eclipse's Paste pressed very fast after `i` or another key that starts an insert no longer loses text: the pasted
+  text, or the letters typed right after it.
+- Text with Windows line endings pasted on the `:` line no longer brings a `^M` along.
 - A macro that saves or closes (`ddZZ`, `dd:wq`, `dd:q`) no longer loses the change it made before. Eclipse
   saved the text from before the macro, and closed the editor without asking.
 - In a file with both kinds of line endings (CRLF and LF), an edit no longer lands on the wrong line, and

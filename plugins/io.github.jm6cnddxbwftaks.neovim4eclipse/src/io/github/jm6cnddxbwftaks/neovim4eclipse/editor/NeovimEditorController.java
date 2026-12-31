@@ -116,6 +116,7 @@ public final class NeovimEditorController implements AutoCloseable {
     private final InsertTracker insertTracker;
     /** Eclipse's Copy, Paste, Cut and Select All, pointed at Neovim's command line while one is open. */
     private final CommandLineEditHandlers commandLineEdits;
+    private final EarlyPaste earlyPaste;
     /** Neovim's command-line window ({@code q:}), drawn over the bottom of the editor while it is open. */
     private final NeovimWindowPanel commandWindowPanel;
     /** Neovim's floating windows, drawn over the text; the one with the focus with Neovim's cursor. */
@@ -279,6 +280,7 @@ public final class NeovimEditorController implements AutoCloseable {
         // Such a change ends the completion: Neovim's completion remembers the line as it was, and its
         // next Ctrl-N or Ctrl-E would put that line back, without the change (endCompletion does
         // nothing when no completion is going on).
+        this.synchronizer.setBeforeUnpushedEdit(this::beforeEclipsesChange);
         this.synchronizer.pushLocalChanges(
                 () -> isNeovimModeActive() && (!session.isTypingMode() || session.isWaitingForArgument()
                         || session.isCompleting() || session.isNeovimDrivenInsert()), push -> {
@@ -323,6 +325,17 @@ public final class NeovimEditorController implements AutoCloseable {
         keyInterceptor.setAfterKey(keyContext::update);
         this.commandLineEdits = new CommandLineEditHandlers(
                 editor.getSite().getService(IHandlerService.class), this::pasteIntoCommandLine);
+        this.earlyPaste = new EarlyPaste(styledText, new EarlyPaste.Neovim() {
+            @Override
+            public boolean takesPaste() {
+                return !closed && isNeovimModeActive() && session.takesPaste();
+            }
+
+            @Override
+            public void paste(String text, Consumer<String> notTaken) {
+                session.pasteIntoInsertAsync(text, () -> SwtUiExecutor.INSTANCE.asyncExec(() -> notTaken.accept(text)));
+            }
+        });
         this.commandWindowPanel = new NeovimWindowPanel(styledText, new PanelCommands(session),
                 () -> session.bottomRows().command(), this::onCommandLineStateChanged);
         this.floatingWindows = new FloatingWindows(styledText, this::floatMouse, this::mouseThroughFloat);
@@ -682,6 +695,17 @@ public final class NeovimEditorController implements AutoCloseable {
     /** Whether Eclipse types in insert mode now (Neovim gets the text at Esc). */
     private boolean eclipseTyping() {
         return session.isEclipseTypingReady() && !session.isNeovimDrivenInsert();
+    }
+
+    /**
+     * Eclipse is about to change the document. An insert it may not type in yet becomes Neovim's for now, as with a key
+     * typed then ({@code KeyRouter}), so that the change is pushed. Example: a line a view adds to the file just after
+     * {@code i}: not pushed, it hid the letters Neovim typed next, and Esc took them away. UI thread.
+     */
+    private void beforeEclipsesChange() {
+        if (isNeovimModeActive() && session.takesPaste()) {
+            session.driveInsertFromNeovim();
+        }
     }
 
     /**
@@ -1767,6 +1791,7 @@ public final class NeovimEditorController implements AutoCloseable {
             mouse.dispose();
             wheel.dispose();
             commandLineEdits.dispose();
+            earlyPaste.dispose();
             lineInput.dispose();
             commandWindowPanel.dispose();
             floatingWindows.dispose();

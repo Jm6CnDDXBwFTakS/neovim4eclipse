@@ -421,6 +421,46 @@ class BufferSynchronizerTest {
         }
     }
 
+    /** The editor is told before each edit of Eclipse's own, in time to open the gate, and not before one of Neovim's. */
+    @Test
+    void theEditorIsAskedBeforeEclipsesOwnEditsOnly() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\n");
+        List<String> before = new ArrayList<>();
+        boolean[] open = { false };
+        sync.pushLocalChanges(() -> open[0], null);
+        sync.setBeforeUnpushedEdit(() -> {
+            before.add(document.get());
+            open[0] = true;
+        });
+        neovim.neovimChanged(new BufferChange(0, 1, List.of("ALPHA")));
+        assertEquals(List.of(), before);
+        document.replace(document.getLineOffset(2), 5, "GAMMA");
+        neovim.runQueued();
+        assertEquals(List.of("ALPHA\nbeta\ngamma\n"), before);
+        assertEquals(List.of("ALPHA", "beta", "GAMMA"), neovim.neovimLines);
+    }
+
+    /** Neovim reports an insert in the middle of an edit begun in Normal mode: it is pushed all the same. */
+    @Test
+    void anEditIsPushedAsDecidedWhenItBegan() throws Exception {
+        startComparedWhole("alpha\nbeta\ngamma\n");
+        boolean[] open = { true };
+        document.addDocumentListener(new IDocumentListener() {
+            @Override
+            public void documentAboutToBeChanged(DocumentEvent event) {
+            }
+
+            @Override
+            public void documentChanged(DocumentEvent event) {
+                open[0] = false; // heard before the synchronizer's own listener
+            }
+        });
+        sync.pushLocalChanges(() -> open[0], null);
+        document.replace(0, 5, "ALPHA");
+        neovim.runQueued();
+        assertEquals(List.of("ALPHA", "beta", "gamma"), neovim.neovimLines);
+    }
+
     /** What the editor gave: the file's kind and the versions, and how often the user was told. */
     private static final class Reporting implements RepairReporting {
         int reported;

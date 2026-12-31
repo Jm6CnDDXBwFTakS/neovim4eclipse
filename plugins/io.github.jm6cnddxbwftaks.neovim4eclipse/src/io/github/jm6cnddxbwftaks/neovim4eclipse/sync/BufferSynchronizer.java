@@ -142,6 +142,8 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
     /** Until the insert is over ({@link #insertEnded}); {@code null}: none. UI thread. */
     private LineBreakForInsert lineBreakForInsert;
+    /** See {@link #setBeforeUnpushedEdit}. */
+    private Runnable beforeUnpushedEdit = () -> { };
     /** Runs each such push, on the session's input thread (see {@link #pushLocalChanges}). */
     private volatile Consumer<Runnable> localPushRunner = Runnable::run;
     /** A push of Eclipse's own changes is queued and has not read the document yet. */
@@ -151,7 +153,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     private final IDocumentListener localChangeListener = new IDocumentListener() {
         @Override
         public void documentAboutToBeChanged(DocumentEvent event) {
-            eclipseEditing = !applyingRemote.get() && isPushingLocalChanges();
+            eclipseEditing = !applyingRemote.get() && pushesThisEdit();
             if (!applyingRemote.get()) {
                 FinalNewlines.beforeEclipseEdit(document, event);
             }
@@ -172,6 +174,7 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
         @Override
         public void documentChanged(DocumentEvent event) {
+            boolean push = eclipseEditing;
             eclipseEditing = false;
             int addedLines = document.getNumberOfLines() - editedLines.linesBefore();
             if (applyingRemote.get() && changesWhileApplying > 0 && addedLines == 0
@@ -198,10 +201,26 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
             // Also what no push follows at once, since the gate is closed: typing in insert mode or with
             // Neovim mode off, and a change of Eclipse's as an insert begins, before the whole text that
             // comes with it. Not before the first push if the gate is closed: it gives Neovim all of the text.
-            if (listening || isPushingLocalChanges()) {
+            push |= isPushingLocalChanges();
+            if (listening || push) {
                 recordUnpushed();
             }
-            queueLocalPush();
+            if (push) {
+                queueLocalPushNow();
+            }
+        }
+
+        /**
+         * Asked once, before the edit, and kept until it is done: Neovim's report of an insert may arrive in between
+         * (a paste right behind an {@code i}), and an edit made in Normal mode was then not pushed. The gate comes first
+         * for the same reason: closed, the insert is known, and the editor may open it.
+         */
+        private boolean pushesThisEdit() {
+            if (isPushingLocalChanges()) {
+                return true;
+            }
+            beforeUnpushedEdit.run();
+            return isPushingLocalChanges();
         }
 
         private void recordUnpushed() {
@@ -427,6 +446,15 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
     }
 
     /**
+     * What to do before a change Eclipse makes to the document by itself while the gate of {@link #pushLocalChanges} is
+     * closed: the editor may open it. Not before one of Neovim's changes, or Eclipse's reaction to it (a linked
+     * rename's copies). UI thread.
+     */
+    public void setBeforeUnpushedEdit(Runnable before) {
+        beforeUnpushedEdit = before;
+    }
+
+    /**
      * Tells whether Neovim is in an insert (or replaces), for an insert in an empty document
      * ({@link #lineBreakForInsert}).
      *
@@ -488,7 +516,13 @@ public final class BufferSynchronizer implements AutoCloseable, DocumentPush.Mir
 
     /** Queues a push of the document, if Eclipse's changes are pushed now. */
     private void queueLocalPush() {
-        if (!isPushingLocalChanges() || !localPushPending.compareAndSet(false, true)) {
+        if (isPushingLocalChanges()) {
+            queueLocalPushNow();
+        }
+    }
+
+    private void queueLocalPushNow() {
+        if (closed || !localPushPending.compareAndSet(false, true)) {
             return; // a queued push that has not read the document yet will include this change
         }
         session.runAsync("push Eclipse's change", this::runLocalPush);

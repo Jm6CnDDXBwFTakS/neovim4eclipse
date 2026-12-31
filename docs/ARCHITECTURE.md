@@ -1867,6 +1867,19 @@ Neovim fires no `ModeChanged` for it. Keys sent before Neovim even reports inser
 simply reach Neovim in order and are inserted there. (People rarely type that fast; `EditorEndToEndTest`
 does.)
 
+**Eclipse's Paste is typing too**, though no key: until Eclipse types, it goes to Neovim, between the keys before
+and after it. Example: `i`, `Ctrl+V` and `z` typed fast. Pasted into the document at once, the text was unknown to
+Neovim, whose line had only the `z`; Esc wrote Eclipse's line over that one, and the `z` was lost. `editor/EarlyPaste`
+hears `StyledText`'s `Verify` event, which every paste sends before it changes the text, and
+`KeyInput.takesPaste` decides. The paste is queued among the keys (`KeyInput.pasteQueued`), and Neovim inserts it
+(`nvim_paste`, so `.` repeats it). If a plug-in has ended the insert by then, or Neovim itself has ended, the text goes
+back to Eclipse, which pastes it at the caret. Until Neovim has inserted it the document lacks the text, as it lacks a
+letter typed then, and so does a save in that moment. In every other case Eclipse pastes at once and pushes the change, as for any change of its own:
+in Normal mode, also with a key still on its way (held back, it would come behind keys typed after it), in an insert
+Neovim owns or completes in, and while an Esc or a `Ctrl` key hands over the typed text. Any other change Eclipse
+makes in an insert it may not type in yet is pushed too, and makes the insert Neovim-driven for now, as a key does
+(`NeovimEditorController.beforeEclipsesChange`).
+
 When a plug-in ends the insert (`stopinsert`, a fed `<Esc>`), no Esc hands the typed text over, so Neovim asks for
 it. `InsertLeavePre` is the first event of an insert's end; an autocommand on it sends the request
 `eclipse_typed_text` (`core/lua/insert_end.lua`) and waits for the answer: the document's lines and the caret
@@ -2485,6 +2498,7 @@ reason is gone.
 | A file tree in its own float mode: Enter on a file opens its editor, the float goes | the same as a file manager's float: `LuaScripts.WINDOWS` (`entered_float`), `editor/EditorAttachManager`'s `followNeovimIntoFile`; its default split holds no file and is closed (`windows/net.lua`) | UI `FileTreesEndToEndTest` (nvim-tree, and neo-tree with nui and plenary, pinned, git off: the float drawn with the keyboard, Enter opens the file's editor and no window shows the tree, `q` closes it, no program started, also by the time its editors closed; `:NvimTreeOpen` and `:Neotree dir=.` typed on the `:` line open it on the project's folder; it restarts Neovim after each test), `windows_spec.lua` (a split a plug-in opens on what is no file is closed) |
 | Neovim's command line, prompts, pager and messages drawn by ui2: turning it on, the windows' ids, `'cmdheight'`, `:messages` to its page | `LuaScripts.UI2`, `core/NotificationBridge` (`eclipse_ui2_windows`, `eclipse_cmdline`, `eclipse_messages`), `util/Grids` (`ui2Windows`, `alwaysDrawn`, `rowsBelow`), `NeovimSession.echoAsync` | `ui2_spec.lua`, `GridsTest`, `NotificationBridgeTest`, `NeovimUi2IntegrationTest` (a real UI attached: the typed line, the pager), `NeovimSessionIntegrationTest` (typing, history, Tab, prompts, search preview, `q:`, `:lcd`) |
 | Eclipse's Paste, Copy, Cut and Select All while a line is open; an input method on the line | `editor/CommandLineEditHandlers`, `editor/LineInputMethod`, `editor/ComposingBox`, `editor/ComposingText`, `editor/CompositionLeftover`, `editor/CompositionUnderline`, `util/LineComposition`, `editor/FloatingWindows.cursorCell` | `LineCompositionTest`, `tests/swt` `LineInputMethodTest` (synthetic `ImeComposition` events); a real input method: `InputMethodEndToEndTest`, and on macOS docs/MANUAL_CHECKS.md, `ime-keys` |
+| Eclipse's Paste among keys typed fast, before Eclipse types | `editor/EarlyPaste`, `KeyInput.takesPaste` and `pasteQueued` | `KeyInputTest`, `tests/swt` `EarlyPasteTest`, UI `EditorEndToEndTest` (with the computer's clipboard too) |
 | File paths compared by one rule | `LuaScripts.PATHS` (module `neovim4eclipse.paths`), `util/FilePaths`, `NewFiles.workspaceFileAt` (the one workspace lookup) | `paths_spec.lua` and `FilePathsTest` (both run `tests/unit/src/test/resources/path-cases.tsv` on the Linux, macOS and Windows rules), `EditPathTest`, `t.same_file` in every spec, UI `FilePathsEndToEndTest` (`:e` and `:wq!` through a link; `:e` by the real path into a folder linked through a link), `ProjectFilesEndToEndTest` (a linked folder made and removed while running) |
 | `gd`/`K`/`gr*`/`gO`/`gt`/`gT` handed to Eclipse | `core/IdeKeys` (the one table: keys, actions, how each command is found), `core/IdeAction`, `LuaScripts.IDE_KEYS` (the mappings, from the table), `IdeKeys.pick` (the one loop, over the port `IdeKeys.Editor`; `dryRun` for tests), `editor/IdeActions` (`EclipseEditor`, the port's Eclipse side), `editor/HyperlinkProbe` (links for `gd` and `grt`) | `IdeKeysTest`, `setup_spec.lua`, `NeovimSessionIntegrationTest`, `EditorEndToEndTest`, `IdeKeysEndToEndTest`, `JavaEditorEndToEndTest` (heavyJava: Java's commands, `gri`, `grt`) |
 | `Ctrl-O`/`Ctrl-I` past Neovim's jumps: Back past the plug-in's own switches, Forward that retraces | `util/HistorySteps` (decisions), `util/LocalFiles` (which places count as gone), `editor/NavigationHistorySteps` (Eclipse glue), the trail of `Ctrl-O` steps in `LuaScripts.SETUP` | `HistoryStepsTest`, `LocalFilesTest`, `setup_spec.lua`, `EditorEndToEndTest` |

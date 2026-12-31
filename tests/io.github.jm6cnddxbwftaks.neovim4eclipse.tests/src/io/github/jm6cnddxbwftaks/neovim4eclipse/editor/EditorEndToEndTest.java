@@ -1653,6 +1653,104 @@ class EditorEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * Eclipse's Paste among keys typed fast, before Eclipse may type: the text goes where the keys go, no letter is
+     * lost, and {@code .} repeats it. Pasted into the document instead, it hid the letters Neovim typed meanwhile,
+     * and Esc took them away.
+     */
+    @Test
+    void aPasteAmongKeysTypedFastKeepsTheLettersAroundIt() {
+        SessionProbe.lua(session, "vim.keymap.set('i', '<C-g>', '<Esc>A')");
+        try {
+            onlyLineAb();
+            beginInsertAtOnce();
+            pasteText("PQ");
+            type(widget, "z");
+            expectAfterEsc("PQzab\n");
+            type(widget, "$.");
+            expectText("PQzaPQzb\n");
+
+            onlyLineAb();
+            type(widget, "i"); // not reported yet: Eclipse pastes, as in Normal mode, or Neovim does
+            pasteText("PQ");
+            type(widget, "z");
+            expectAfterEsc("PQzab\n");
+
+            onlyLineAb();
+            beginInsertAtOnce();
+            type(widget, "y");
+            pasteText("P\nQ");
+            type(widget, "z");
+            expectAfterEsc("yP\nQzab\n");
+
+            onlyLineAb();
+            beginInsert();
+            ctrlKey(widget, 'g');
+            // Until the key is sent, and in Normal mode, between the mapping's <Esc> and its A, Eclipse pastes at its caret.
+            waitUntil("the insert the A began", TIMEOUT_MS,
+                    () -> !session.isLeavingInsertMode() && "i".equals(session.getMode()));
+            pasteText("PQ");
+            type(widget, "z");
+            expectAfterEsc("abPQz\n");
+        } finally {
+            SessionProbe.lua(session, "vim.keymap.del('i', '<C-g>')");
+        }
+    }
+
+    /** A plug-in's {@code vim.paste} fails: Eclipse pastes, once, and has the insert back. */
+    @Test
+    void aPasteNeovimRefusesIsEclipses() {
+        SessionProbe.lua(session, "_G.n4e_paste, _G.n4e_pastes = vim.paste, 0 "
+                + "vim.paste = function() _G.n4e_pastes = _G.n4e_pastes + 1 error('no paste') end");
+        try {
+            onlyLineAb();
+            beginInsertAtOnce();
+            pasteText("PQ");
+            expectText("PQab\n");
+            waitUntil("Eclipse typing", TIMEOUT_MS,
+                    () -> session.isEclipseTypingReady() && !session.isNeovimDrivenInsert());
+            type(widget, "z");
+            expectAfterEsc("PQzab\n");
+            assertEquals("1", String.valueOf(SessionProbe.lua(session, "return _G.n4e_pastes")));
+        } finally {
+            SessionProbe.lua(session, "vim.paste, _G.n4e_paste, _G.n4e_pastes = _G.n4e_paste, nil, nil");
+        }
+    }
+
+    /** In a file with Windows' line ends the pasted text has them too: one line break each in Neovim, no extra line. */
+    @Test
+    void aPasteAmongKeysTypedFastKeepsWindowsLineEnds() throws Exception {
+        document.set("ab\r\ncd\r\n");
+        type(widget, "gg0");
+        settle();
+        beginInsertAtOnce();
+        pasteText("P\r\nQ");
+        type(widget, "z");
+        expectAfterEsc("P\r\nQzab\r\ncd\r\n");
+    }
+
+    /** Neovim is in the insert, and Eclipse may not type yet. */
+    private void beginInsertAtOnce() {
+        type(widget, "i");
+        waitUntil("the insert", TIMEOUT_MS, session::isTypingMode);
+    }
+
+    private void expectAfterEsc(String text) {
+        escape(widget);
+        expectText(text);
+        settle(); // Neovim's text may still replace Eclipse's here
+        assertEquals(text, document.get());
+    }
+
+    /** What {@code StyledText.paste()} does with the clipboard's text; the tests leave the computer's clipboard alone. */
+    private void pasteText(String text) {
+        int before = widget.getCharCount();
+        widget.insert(text);
+        if (widget.getCharCount() != before) {
+            widget.setSelection(widget.getSelection().x + text.length());
+        }
+    }
+
     /** The text "ab", the cursor on the "a". */
     private void onlyLineAb() {
         settle();
@@ -1921,6 +2019,22 @@ class EditorEndToEndTest extends EndToEndTestBase {
         waitUntil("normal mode", TIMEOUT_MS, () -> "n".equals(session.getMode()));
         type(widget, "$x"); // Neovim's next edit: it must see the renamed line
         expectText("bar = bar\n");
+    }
+
+    /** A {@code Ctrl} key in the rename changes both names, and gives the insert back: the copy is no edit of the user's. */
+    @Test
+    void aCtrlKeyInALinkedRenameGivesTheInsertBack() throws Exception {
+        linkTwoFoos();
+        type(widget, "gg0ciw");
+        waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
+        type(widget, "bar");
+        ctrlKey(widget, 'h');
+        expectText("ba = ba;\n");
+        waitUntil("Eclipse typing again", TIMEOUT_MS,
+                () -> session.isEclipseTypingReady() && !session.isNeovimDrivenInsert());
+        settle();
+        assertFalse(session.isNeovimDrivenInsert());
+        escape(widget);
     }
 
     /** Normal-mode edits in linked mode: {@code x} on one name is copied to the other, in Neovim too. */
@@ -2831,6 +2945,22 @@ class EditorEndToEndTest extends EndToEndTestBase {
         escape(widget);
         waitUntil("normal mode", TIMEOUT_MS, () -> !session.isTypingMode());
         expectText("alpha pasted\nbeta\ngamma\n");
+    }
+
+    /**
+     * The same command among letters typed fast, before Eclipse may type ({@link EarlyPaste}); run by its id, since
+     * {@code Ctrl+V} is Neovim's own key until the insert is reported. The computer's clipboard again.
+     */
+    @Test
+    @Tag(ClipboardForEachTest.SYSTEM_CLIPBOARD)
+    void eclipsesPasteAmongKeysTypedFastKeepsTheLettersAroundIt() throws Exception {
+        setClipboard("PQ");
+        type(widget, "gg");
+        beginInsertAtOnce();
+        type(widget, "x");
+        runCommand("org.eclipse.ui.edit.paste");
+        type(widget, "z");
+        expectAfterEsc("xPQzalpha\nbeta\ngamma\n");
     }
 
     /**

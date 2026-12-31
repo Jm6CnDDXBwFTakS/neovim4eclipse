@@ -51,6 +51,8 @@ class KeyInputTest {
         List<String> lines = List.of("text");
         /** Typing this key throws (a lost connection). */
         String failingKey;
+        /** What a paste ends in; {@code null}: it goes in. */
+        Exception pasteFailure;
         /** Typing text is interrupted: the session closes. */
         boolean interruptedAtText;
         /** Typing this text times out: Neovim takes it later ({@link #untaken}). */
@@ -142,6 +144,14 @@ class KeyInputTest {
                 calls.set(calls.size() - 1, "feed " + text);
             }
             return true;
+        }
+
+        @Override
+        public void paste(String text) throws Exception {
+            calls.add("paste " + text);
+            if (pasteFailure != null) {
+                throw pasteFailure;
+            }
         }
 
         @Override
@@ -972,6 +982,112 @@ class KeyInputTest {
         lastChange().afterApply().run();
         assertFalse(keys.isNeovimDrivenInsert());
         assertTrue(state.isEclipseTypingReady(), "Eclipse types the next key");
+    }
+
+    /** {@code i}, Eclipse's Paste and {@code z} typed fast: Neovim gets the three in order, and then Eclipse types. */
+    @Test
+    void aPasteBeforeEclipseMayTypeGoesToNeovimInOrder() throws Exception {
+        nvim.mode = new Mode("n", false);
+        state.readMode();
+        nvim.after.put("i", new Mode("i", false));
+        List<String> back = new ArrayList<>();
+        keys.keyQueued();
+        assertFalse(keys.takesPaste(), "Normal mode, as far as anyone knows: Eclipse pastes");
+        keys.inputQueued("i");
+        assertTrue(keys.takesPaste(), "the editor has not applied Neovim's text yet");
+
+        keys.pasteComing(() -> back.add("PQ"));
+        assertTrue(keys.takesPaste(), "a second paste goes the same way");
+        keys.keyQueued();
+        keys.pasteQueued("PQ");
+        keys.inputQueued("z");
+        lastChange().afterApply().run();
+
+        assertEquals(List.of("type i", "paste PQ", "type z"),
+                nvim.calls.stream().filter(call -> call.startsWith("type") || call.startsWith("paste")).toList());
+        assertEquals(List.of(), back);
+        assertTrue(state.isEclipseTypingReady());
+        assertFalse(keys.isNeovimDrivenInsert());
+        assertFalse(keys.takesPaste(), "Eclipse types and pastes now");
+    }
+
+    /** Eclipse waits only for the end of the insert before: a key right behind the paste is Neovim's, too. */
+    @Test
+    void aPasteWhileTheLastInsertIsFinishedKeepsEclipseFromTyping() throws Exception {
+        boolean[] ending = { true };
+        state.setInsertEnding(() -> ending[0]);
+        nvim.mode = new Mode("n", false);
+        state.readMode();
+        nvim.after.put("i", new Mode("i", false));
+        queue("i");
+        lastChange().afterApply().run();
+        assertTrue(keys.takesPaste());
+
+        keys.pasteComing(() -> { });
+        state.insertFinished(() -> ending[0] = false);
+        assertTrue(keys.isNeovimDrivenInsert(), "the paste is still on its way");
+        keys.pasteQueued("PQ");
+        lastChange().afterApply().run();
+        assertFalse(keys.isNeovimDrivenInsert(), "Eclipse types the next key");
+    }
+
+    /**
+     * The insert is over when Neovim gets to the paste, or waits for a register's name: the text is Eclipse's, and
+     * Neovim is asked for nothing it could not answer.
+     */
+    @Test
+    void aPasteNeovimHasNoInsertForGoesBackToEclipse() throws Exception {
+        for (Mode mode : List.of(new Mode("n", false), new Mode("i", true), new Mode("ic", false), new Mode("R", false))) {
+            nvim.mode = new Mode("i", false);
+            state.readMode();
+            List<String> back = new ArrayList<>();
+            keys.pasteComing(() -> back.add("PQ"));
+            nvim.mode = mode;
+            nvim.calls.clear();
+            keys.pasteQueued("PQ");
+            assertEquals(List.of("PQ"), back, mode.toString());
+            assertEquals(List.of(), nvim.calls.stream().filter(call -> !call.contains("ode")).toList(), mode.toString());
+            assertFalse(keys.takesPaste(), mode.toString());
+        }
+    }
+
+    /** The session ends with pastes in the queue: Eclipse gets each once, in order, also if a task still runs. */
+    @Test
+    void pastesStillQueuedAsTheSessionEndsGoBackToEclipse() throws Exception {
+        nvim.mode = new Mode("i", false);
+        state.readMode();
+        List<String> back = new ArrayList<>();
+        keys.pasteComing(() -> back.add("PQ"));
+        keys.pasteComing(() -> back.add("RS"));
+        keys.givePastesBack();
+        keys.givePastesBack();
+        keys.pasteQueued("PQ");
+        assertEquals(List.of("PQ", "RS"), back);
+        assertFalse(nvim.calls.contains("paste PQ"));
+    }
+
+    /** A paste Neovim refuses, or cannot take any more, is Eclipse's; one it is only slow with is still to come. */
+    @Test
+    void aPasteThatFailsGoesBackToEclipse() throws Exception {
+        nvim.mode = new Mode("i", false);
+        state.readMode();
+        List<String> back = new ArrayList<>();
+        for (Exception failure : List.of(new TimeoutException(), new IllegalStateException("Neovim is closed"))) {
+            nvim.pasteFailure = failure;
+            keys.pasteComing(() -> back.add(failure.getClass().getSimpleName()));
+            assertThrows(failure.getClass(), () -> keys.pasteQueued("PQ"));
+        }
+        assertEquals(List.of("IllegalStateException"), back);
+    }
+
+    /** At an Esc or a {@code Ctrl} key the document is on its way to Neovim: a paste goes into it, as before the key. */
+    @Test
+    void aPasteDuringAHandOverIsEclipses() throws Exception {
+        nvim.mode = new Mode("i", false);
+        state.readMode();
+        assertTrue(keys.takesPaste());
+        keys.handOver(task -> true, () -> { });
+        assertFalse(keys.takesPaste());
     }
 
     /**

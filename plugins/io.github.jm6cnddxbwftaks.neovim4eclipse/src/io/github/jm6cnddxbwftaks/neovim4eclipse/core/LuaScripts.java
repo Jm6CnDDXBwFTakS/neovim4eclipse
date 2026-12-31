@@ -2200,8 +2200,12 @@ final class LuaScripts {
             return vim.fn.mapcheck(select(1, ...), 'i') ~= ''
             """;
 
-    /** Pastes argument 1 at the cursor, in any mode, as a paste rather than typed keys. */
-    static final String PASTE = "vim.api.nvim_paste(select(1, ...), false, -1)";
+    /**
+     * Pastes argument 1 at the cursor, in any mode, as a paste rather than typed keys. {@code true}: a line ends at a CRLF
+     * and a CR too. The text has Windows' line ends, or those of the file it is pasted into, and Neovim would keep each
+     * CR as a character ({@code ^M}).
+     */
+    static final String PASTE = "vim.api.nvim_paste(select(1, ...), true, -1)";
 
     /**
      * The changed files only Neovim holds, by their full names: those no editor shows, which {@code :cfdo}

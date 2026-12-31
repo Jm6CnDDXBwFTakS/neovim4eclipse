@@ -259,7 +259,7 @@ class LuaScriptsTest {
 
     @Test
     void pasteUsesNeovimsOwnCall() {
-        assertTrue(code(LuaScripts.PASTE).contains("vim.api.nvim_paste(select(1, ...), false, -1)"));
+        assertTrue(code(LuaScripts.PASTE).contains("vim.api.nvim_paste(select(1, ...), true, -1)"));
     }
 
     @Test

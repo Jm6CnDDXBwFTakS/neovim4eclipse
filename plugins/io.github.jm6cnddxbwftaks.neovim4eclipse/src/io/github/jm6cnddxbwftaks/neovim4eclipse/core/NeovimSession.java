@@ -749,6 +749,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         }
         inputThread.shutdown();
         held.clear();
+        keyInput.givePastesBack();
         connection.close();
         LOG.info(askToQuit ? "NeovimSession closed" : "NeovimSession abandoned: its start failed");
     }
@@ -2802,7 +2803,29 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * key ends, or with {@code 'notimeout'}), the next key waits that long, and then goes first.
      */
     public void pasteAsync(String text) {
-        submitPastHeld("paste", Level.WARNING, () -> await(api.execLua(LuaScripts.PASTE, List.of(text))));
+        submitPastHeld("paste", Level.WARNING, () -> paste(text));
+    }
+
+    private void paste(String text) throws Exception {
+        await(api.execLua(LuaScripts.PASTE, List.of(text)));
+    }
+
+    /** Whether what Eclipse pastes now is Neovim's to insert ({@link KeyInput#takesPaste}). UI thread. */
+    public boolean takesPaste() {
+        return keyInput.takesPaste();
+    }
+
+    /**
+     * Pastes {@code text} into Neovim's insert, in order with the keys and counted as one of them
+     * ({@link KeyInput#pasteQueued}). UI thread.
+     *
+     * @param notTaken runs, on any thread, if Neovim is in no insert by then or has ended: the text is Eclipse's to paste
+     */
+    public void pasteIntoInsertAsync(String text, Runnable notTaken) {
+        keyInput.pasteComing(notTaken); // before the submit, as for inputAsync
+        if (!submitPastHeld("paste into an insert", Level.WARNING, () -> keyInput.pasteQueued(text))) {
+            keyInput.givePastesBack(); // the session has just ended
+        }
     }
 
     /**
@@ -3918,6 +3941,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         @Override
         public boolean backOver(String text, int bufnr) throws Exception {
             return Boolean.TRUE.equals(await(api.execLua(LuaScripts.BACK_OVER, List.of(text, bufnr))));
+        }
+
+        @Override
+        public void paste(String text) throws Exception {
+            NeovimSession.this.paste(text);
         }
 
         @Override
