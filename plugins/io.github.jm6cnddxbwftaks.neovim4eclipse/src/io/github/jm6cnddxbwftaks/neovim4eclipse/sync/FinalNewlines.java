@@ -99,15 +99,17 @@ public final class FinalNewlines {
         if (document instanceof IDocumentExtension4 withStamps) {
             HAD_UNTIL.merge(document, withStamps.getModificationStamp(), Math::max);
         }
+        String by = edit.getText() == null ? "" : edit.getText();
         if (length == 0) { // has one to come: an empty text that never had one was ruled out above
-            FILLED.add(document);
+            if (!LineTextUtil.endsWithLineBreak(by)) {
+                FILLED.add(document);
+            }
             return;
         }
         if (!endsWithBreak || edit.getOffset() + edit.getLength() != length) {
             return;
         }
         // Also a text put behind the last line break takes the final newline: it is an ordinary line break then.
-        String by = edit.getText() == null ? "" : edit.getText();
         boolean endsWithOne = by.isEmpty() ? isLineBreakBefore(document, edit.getOffset()) : LineTextUtil.endsWithLineBreak(by);
         if (endsWithOne) {
             return;

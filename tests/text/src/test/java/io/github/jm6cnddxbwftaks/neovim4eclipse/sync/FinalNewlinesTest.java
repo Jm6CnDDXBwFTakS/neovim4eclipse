@@ -184,6 +184,16 @@ class FinalNewlinesTest {
         }
     }
 
+    /** A text put into an emptied one with its last line break, which the user deletes then: the file is one without. */
+    @Test
+    void aLineBreakDeletedLaterIsNotToComeAgain() throws Exception {
+        IDocument document = opened("a\n");
+        document.set(""); // Neovim's ggdG
+        eclipseEdits(document, 0, 0, "x\n");
+        eclipseEdits(document, 1, 1, "");
+        assertNull(FinalNewlines.withFinalNewlineAgain(document, new Edit(0, 1, ""), "\n"), "ggdG");
+    }
+
     /** The whole text cut and pasted again without its last line break, faster than the push: it stays without. */
     @Test
     void theSameLinesPastedBeforeAPushStayWithoutTheLineBreak() throws Exception {
