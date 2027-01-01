@@ -182,10 +182,17 @@ class NeovimConnectionCloseTest {
                 .filter(t -> t.getName().equals("neovim4eclipse-rpc")).collect(Collectors.toSet());
     }
 
-    /** Waits until the reader thread started since {@code before} has ended, with everything it runs at the end. */
+    /**
+     * Waits until the reader thread started since {@code before} has ended, with everything it runs at the end.
+     * {@code NeovimConnection.over} has started it, so one that is not there any more has ended already: on one
+     * processor core it may get its turn before this thread looks for it.
+     */
     private static void endOfReader(Set<Thread> before) throws Exception {
         Set<Thread> ours = readers();
         ours.removeAll(before);
+        if (ours.isEmpty()) {
+            return;
+        }
         assertEquals(1, ours.size(), "this test's reader thread");
         Thread reader = ours.iterator().next();
         reader.join(TestWait.millis());
