@@ -152,12 +152,11 @@ local function sbuffer(p)
   return split(p.mods.vertical, p.mods, file)
 end
 
---- The file `name` leads to in 'path', as a full path; or nil and why (`missing` when there is none).
---- A link is no such file, but Neovim's search hands it back as it is: a `file://` one becomes the path
---- it names, as for gf and :e, and any other (`https://...`) is `missing`. Two letters at least, so
---- that a Windows drive is no link. Example: file:///ws/a%20b.txt is /ws/a b.txt.
-local function found_in_path(name, missing)
-  local found = vim.fn.findfile(name)
+--- `found`, what Neovim's search of 'path' gave, as a full path; or nil and why (`missing` when it
+--- gave nothing). A link is no file, but that search hands it back as it is: a `file://` one becomes the
+--- path it names, as for gf and :e, and any other (`https://...`) is `missing`. Two letters at least,
+--- so that a Windows drive is no link. Example: file:///ws/a%20b.txt is /ws/a b.txt.
+local function full_path(found, missing)
   if found:find('^[Ff][Ii][Ll][Ee]://') then
     local path, why = package.loaded['neovim4eclipse.project_files'].file_url_path(found, vim.fn.has('win32') == 1)
     -- full() follows a symbolic link before a `..` after it, as :e does; Eclipse would drop both as text.
@@ -182,7 +181,7 @@ local function named(p, vertical, find, empty, mods)
     if not ok then
       return nil, (tostring(name):gsub('^Vim:', ''))
     end
-    local found, why = found_in_path(name, 'E345: Can\'t find file "' .. name .. '" in path')
+    local found, why = full_path(vim.fn.findfile(name), 'E345: Can\'t find file "' .. name .. '" in path')
     if not found then
       return nil, why
     end
@@ -283,6 +282,52 @@ host.translate('tabnext', function(p)
   return nil, 'E475: Invalid argument: ' .. (arg == '?' and p.typed or arg)
 end)
 
+--- What the file type's 'includeexpr' makes of the name under the cursor, found in 'path'; '' when
+--- there is no such file. Example: in Python, `pkg.mod` (of `import pkg.mod`) is pkg/mod.py.
+---
+--- Neovim gives a script this part of gf's search only as CTRL-R CTRL-P on a command line (:help
+--- c_CTRL-R_CTRL-P): findfile() does not ask 'includeexpr', and the expression reads v:fname, which
+--- a script cannot set. So a command line is begun, the file's name put on it, read, and the line
+--- emptied again (CTRL-\ e); then it is left without running it (CTRL-\ CTRL-N, not Enter: the name
+--- comes from the file's text, and must not run even if the emptying failed). The second CTRL-R puts
+--- the name in as text, none of its characters read as a key. :noautocmd, so that neither the user's
+--- autocommands nor the plug-in's see a command line. An error in the expression ends it all, without a name.
+--- One difference to gf: a ./ or ../ the expression returns is read from Neovim's folder, not the file's.
+local function found_by_includeexpr()
+  local found = ''
+  M.take_line = function()
+    found = vim.fn.getcmdline()
+    return ''
+  end
+  pcall(vim.cmd, [[noautocmd execute "normal! :\<C-U>\<C-R>\<C-R>\<C-P>\<C-\>e]]
+    .. [[luaeval(\"package.loaded['neovim4eclipse.window_commands'].take_line()\")\<CR>\<C-\>\<C-N>"]])
+  M.take_line = nil
+  return vim.fn.isdirectory(found) == 1 and '' or found -- a folder is not a file to split onto
+end
+
+--- The file under the cursor as gf finds it, as a full path; or nil and Vim's error. A name from ./ or
+--- ../ is looked up beside this file first, wherever Neovim's folder is (:help gf), also with the endings
+--- of 'suffixesadd': in TypeScript, './util' is util.ts here, not one in Neovim's folder.
+local function file_under_cursor()
+  local name = vim.fn.expand('<cfile>')
+  if name == '' then
+    return nil, 'E446: No file name under cursor'
+  end
+  if name:find('^%.%.?[/\\]') then
+    local beside = vim.fs.dirname(vim.api.nvim_buf_get_name(0)) .. '/' .. name
+    for _, ending in ipairs(vim.list_extend({ '' }, vim.split(vim.bo.suffixesadd, ',', { trimempty = true }))) do
+      if vim.fn.filereadable(beside .. ending) == 1 then
+        return full(beside .. ending)
+      end
+    end
+  end
+  local found = vim.fn.findfile(name)
+  if found == '' and vim.bo.includeexpr ~= '' then
+    found = found_by_includeexpr()
+  end
+  return full_path(found, 'E447: Can\'t find file "' .. name .. '" in path')
+end
+
 -- Ctrl-W's control forms as the letters they stand for: Ctrl-W Ctrl-S is Ctrl-W s.
 local CONTROL = { ['<C-^>'] = '^', ['<C-_>'] = '_', ['<C-]>'] = ']' }
 for c in ('abcdefghijklmnopqrstuvwxyz'):gmatch('.') do
@@ -309,11 +354,7 @@ function M.wincmd(key, count)
     end
     return split(false, nil, file)
   elseif key == 'f' then
-    local name = vim.fn.expand('<cfile>')
-    if name == '' then
-      return nil, 'E446: No file name under cursor'
-    end
-    local found, why = found_in_path(name, 'E447: Can\'t find file "' .. name .. '" in path')
+    local found, why = file_under_cursor()
     if not found then
       return nil, why
     end

@@ -741,6 +741,66 @@ t.test('Ctrl-W f follows a symbolic link in a file:// link before a .. after it'
   expect_windows({ { 'window', 'split', 'above', 'file', file_at(dir .. '/other/x.txt') } })
 end)
 
+t.test('Ctrl-W f finds what gf finds: through includeexpr, and beside the file', function()
+  commands()
+  local buf, name = t.document('main.py', {})
+  local dir = vim.fs.dirname(vim.fs.normalize(name))
+  vim.fn.mkdir(dir .. '/pkg/folder', 'p')
+  vim.fn.writefile({ 'x' }, dir .. '/pkg/mod.py')
+  -- Characters that would end a string or a command, if the name were ever read as one; Windows has no | and ".
+  local odd = vim.fn.has('win32') == 0 and "it's|\"x.py" or "it's.py"
+  vim.fn.writefile({ 'x' }, dir .. '/pkg/' .. odd)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'pkg.mod', './pkg/mod.py', 'pkg.' .. odd:gsub('%.py$', ''), 'pkg.none', 'pkg.folder' })
+  vim.o.path = dir
+  vim.bo[buf].includeexpr = "substitute(v:fname, '\\.', '/', 'g')"
+  vim.bo[buf].suffixesadd = '.py'
+  vim.opt.isfname:append({ "'", '|', '"' })
+  t.forget()
+  local history, seen = vim.fn.histnr(':'), {}
+  local watch = vim.api.nvim_create_autocmd({ 'CmdlineEnter', 'ModeChanged' }, {
+    callback = function(ev) seen[#seen + 1] = ev.event end,
+  })
+  local mod = { 'window', 'split', 'above', 'file', file_at(dir .. '/pkg/mod.py') }
+  t.type('1G<C-w>f')
+  t.type('2G<C-w>f')
+  t.type('3G<C-w>f')
+  expect_windows({ mod, mod, { 'window', 'split', 'above', 'file', file_at(dir .. '/pkg/' .. odd) } })
+  t.forget()
+  for line, missing in pairs({ [4] = 'pkg.none', [5] = 'pkg.folder' }) do
+    vim.v.errmsg = ''
+    t.type(line .. 'G<C-w>f')
+    t.ok(vim.v.errmsg:find('E447: Can\'t find file "' .. missing .. '"', 1, true), vim.v.errmsg)
+  end
+  t.eq({}, sent_windows())
+  t.eq({}, seen, 'no command line or other mode is seen')
+  t.eq(history, vim.fn.histnr(':'), 'nothing in the history')
+  vim.api.nvim_del_autocmd(watch)
+  t.type('1G:wincmd f<CR>')
+  expect_windows({ mod })
+end)
+
+t.test('Ctrl-W f reads ./ and ../ from the file\'s folder, with its endings, before Neovim\'s folder', function()
+  commands()
+  local buf, name = t.document('src/main.ts', { './util', '../up/b' })
+  local src = vim.fs.dirname(vim.fs.normalize(name))
+  local top = vim.fs.dirname(src)
+  for _, file in ipairs({ src .. '/util.ts', top .. '/util.ts', top .. '/up/b.d.ts' }) do
+    vim.fn.mkdir(vim.fs.dirname(file), 'p')
+    vim.fn.writefile({ 'x' }, file)
+  end
+  vim.bo[buf].suffixesadd = '.ts,.d.ts'
+  local before = vim.fn.getcwd()
+  vim.cmd.cd(vim.fn.fnameescape(top)) -- where another util.ts is
+  t.forget()
+  t.type('1G<C-w>f')
+  t.type('2G<C-w>f')
+  vim.cmd.cd(vim.fn.fnameescape(before))
+  expect_windows({
+    { 'window', 'split', 'above', 'file', file_at(src .. '/util.ts') },
+    { 'window', 'split', 'above', 'file', file_at(top .. '/up/b.d.ts') },
+  })
+end)
+
 t.test(':wincmd, :only and :resize send the same as the keys', function()
   commands()
   for _, line in ipairs({ 'wincmd l', '2wincmd w', 'only', 'only!', 'resize +5', 'resize -2', 'resize 10',

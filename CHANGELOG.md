@@ -39,6 +39,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   Split Editor* in Eclipse mode): before, they only went back and forth between the two halves.
 - Eclipse started from inside another Vim or Neovim (`:!eclipse &`): the plug-in's own Neovim no longer
   loads that one's support files, which could give errors at every start or break `:checkhealth`.
+- `Ctrl-W f` finds what `gf` finds: a name the file type translates (Python's `import pkg.mod` is
+  `pkg/mod.py`), and one that starts with `./` or `../`, wherever Neovim's folder is.
 
 ### Security
 
