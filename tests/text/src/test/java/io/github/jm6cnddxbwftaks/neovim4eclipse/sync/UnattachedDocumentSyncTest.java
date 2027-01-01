@@ -1348,6 +1348,7 @@ class UnattachedDocumentSyncTest {
             document.set("alpha\nbeta\ngamma\n");
             HeldUi ui = new HeldUi();
             ui.syncAtOnce = true; // the pushes read the document
+            @SuppressWarnings("resource") // moveTo below closes it
             UnattachedDocumentSync old = new UnattachedDocumentSync(document, buffer, neovim, ui);
             old.start();
             boolean split = when.startsWith("below");

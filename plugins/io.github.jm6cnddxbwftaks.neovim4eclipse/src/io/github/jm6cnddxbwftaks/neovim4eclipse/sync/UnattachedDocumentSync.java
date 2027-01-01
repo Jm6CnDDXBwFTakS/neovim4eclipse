@@ -24,7 +24,6 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.LateAnswerException;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.UiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineRangeEdit.Edit;
-import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineTextUtil;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.UnpushedEdits;
 
 /**
@@ -322,6 +321,7 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     }
 
     /** The sync that carries the buffer's text now: this one, or the last it moved to. Any thread. */
+    @SuppressWarnings("resource") // borrowed, not opened here: whoever holds the sync closes it
     private UnattachedDocumentSync current() {
         UnattachedDocumentSync sync = this;
         for (UnattachedDocumentSync next = movedTo; next != null; next = next.movedTo) {

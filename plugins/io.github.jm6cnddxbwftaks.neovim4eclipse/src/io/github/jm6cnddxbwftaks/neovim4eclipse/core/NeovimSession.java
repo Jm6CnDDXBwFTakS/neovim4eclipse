@@ -97,11 +97,9 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     private static final Logger LOG = Logger.getLogger(NeovimSession.class.getName());
 
-    /** Upper bound for any single RPC round trip. */
-    private static final long RPC_TIMEOUT_SEC = Rpc.TIMEOUT_SEC;
     /**
      * Upper bound for the per-key state read. Short on purpose: if Neovim unexpectedly defers the
-     * request, a keystroke should cost a fraction of a second, not {@value #RPC_TIMEOUT_SEC}s.
+     * request, a keystroke should cost a fraction of a second, not {@value Rpc#TIMEOUT_SEC}s.
      */
     private static final long STATE_TIMEOUT_MS = 750;
     /**
@@ -569,7 +567,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * @param clipboard the system clipboard: receives text yanked in Neovim, and is read when Neovim
      *                  pastes from {@code "+} or {@code "*}
      * @param clientVersion this plug-in's version (OSGi {@code major.minor.micro.qualifier}), reported to Neovim
-     * @throws Exception if the process cannot start or does not answer within {@value #RPC_TIMEOUT_SEC}s per call
+     * @throws Exception if the process cannot start or does not answer within {@value Rpc#TIMEOUT_SEC}s per call
      */
     public static NeovimSession start(String nvimPath, List<String> extraArgs, ClipboardPort clipboard,
             String clientVersion) throws Exception {
