@@ -294,14 +294,36 @@ public final class NvimExecutable {
      * spelling: Windows ignores the case of its name, and Neovim takes {@code Shell} just the same
      * ({@link EnvVariables}).
      *
-     * @param env     the child's environment, changed in place
-     * @param windows whether Windows rules apply
+     * <h2>Why the dedicated Neovim does not get {@link #OTHER_VIMS}</h2>
+     * An Eclipse started from inside a Vim or a Neovim ({@code :!eclipse &}) inherits what that one
+     * set for the programs it runs. {@code VIMRUNTIME} then made the dedicated Neovim load the other
+     * one's runtime files: with a 0.12's, {@code :checkhealth} failed with E5009, with Vim's, every
+     * start showed errors. They are also not the files the plug-in checked ({@code PluginNeovim}).
+     * The dedicated Neovim finds its own beside its program. A program the user named with
+     * {@code -Dneovim4eclipse.nvim} keeps them: one built from source and not installed needs
+     * {@code VIMRUNTIME=runtime} to start. What users may have set on purpose stays for both: {@code NVIM_APPNAME},
+     * {@code VIMINIT}, {@code NVIM_LOG_FILE}, {@code NVIM_LISTEN_ADDRESS}, the {@code XDG_*} folders.
+     *
+     * @param env       the child's environment, changed in place
+     * @param windows   whether Windows rules apply
+     * @param dedicated whether the plug-in's own Neovim is started, not a program the user named
      */
-    public static void prepareEnvironment(Map<String, String> env, boolean windows) {
+    public static void prepareEnvironment(Map<String, String> env, boolean windows, boolean dedicated) {
         if (windows) {
             EnvVariables.remove(env, "SHELL", true);
         }
+        if (dedicated) {
+            for (String variable : OTHER_VIMS) {
+                EnvVariables.remove(env, variable, windows);
+            }
+        }
     }
+
+    /**
+     * What a running Vim or Neovim sets for the programs it starts, about itself: its folders, its
+     * config file, its server's address. See {@link #prepareEnvironment}.
+     */
+    static final List<String> OTHER_VIMS = List.of("VIM", "VIMRUNTIME", "MYVIMRC", "NVIM");
 
     /**
      * Why {@link #embedCommand} refuses {@code configured} (the {@link NeovimOption} value). Example:

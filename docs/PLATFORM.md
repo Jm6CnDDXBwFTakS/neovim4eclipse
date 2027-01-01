@@ -47,6 +47,10 @@ Maven/Tycho builds the OSGi plug-in, feature, and p2 update site. Unit tests (`t
 - On Windows, `SHELL` is not passed on (`NvimExecutable.prepareEnvironment`): Eclipse started from Git Bash
   inherits `SHELL=/usr/bin/bash`, which Neovim would combine with `cmd.exe`'s flags, so `:!` commands failed.
   Neovim then uses `cmd.exe`; set `'shell'` and its flags in `init.lua` for another shell.
+- The dedicated Neovim does not get `VIM`, `VIMRUNTIME`, `MYVIMRC` and `NVIM`: what a running Vim or Neovim
+  tells the programs it starts about itself. From an Eclipse started there with `:!eclipse &`, they made the
+  dedicated Neovim load the other one's support files. A program named with `-Dneovim4eclipse.nvim` keeps
+  them, since a Neovim built from source and not installed needs `VIMRUNTIME`.
 - Simplest install: *Get Neovim* (docs/USER_GUIDE.md, "Get Neovim"), with no `-Dneovim4eclipse.nvim`. It downloads
   through Eclipse's proxy settings (`IProxyService.select` per address, as p2 does; Eclipse's
   *Native* reads environment variables and GNOME on Linux, the Windows settings on Windows, nothing

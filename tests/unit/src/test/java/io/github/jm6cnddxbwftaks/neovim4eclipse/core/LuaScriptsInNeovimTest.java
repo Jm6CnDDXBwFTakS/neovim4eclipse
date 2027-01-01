@@ -228,7 +228,7 @@ class LuaScriptsInNeovimTest {
         cmd.addAll(List.of(what));
         try {
             ProcessBuilder builder = new ProcessBuilder(cmd).redirectErrorStream(true).directory(WORK.toFile());
-            NvimExecutable.prepareEnvironment(builder.environment(), io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil.isWindows());
+            NvimExecutable.prepareEnvironment(builder.environment(), io.github.jm6cnddxbwftaks.neovim4eclipse.util.PlatformUtil.isWindows(), false);
             // The harness's t.wait_for waits as every test does (TestWait), not with a limit of its own.
             builder.environment().put("TEST_WAIT_MS", Long.toString(TestWait.millis()));
             Process process = builder.start();

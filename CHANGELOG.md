@@ -37,6 +37,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   emoji on the last row was cut off at the bottom.
 - `gt`, `gT` and the `:tab…` commands that go to another tab leave Eclipse's own split halves (*Toggle
   Split Editor* in Eclipse mode): before, they only went back and forth between the two halves.
+- Eclipse started from inside another Vim or Neovim (`:!eclipse &`): the plug-in's own Neovim no longer
+  loads that one's support files, which could give errors at every start or break `:checkhealth`.
 
 ### Security
 

@@ -263,7 +263,7 @@ class ManualChecksTest {
         Files.writeString(alpha.resolve("check.lua"), check);
         ProcessBuilder builder = new ProcessBuilder(TestNeovim.PATH, "--clean", "--headless", "notes.txt", "-c", "source " + file,
                 "-c", "luafile check.lua", "-c", "qa!").directory(alpha.toFile()).redirectErrorStream(true);
-        NvimExecutable.prepareEnvironment(builder.environment(), PlatformUtil.isWindows());
+        NvimExecutable.prepareEnvironment(builder.environment(), PlatformUtil.isWindows(), false);
         builder.environment().put("TEST_WAIT_MS", Long.toString(TestWait.millis()));
         Process nvim = builder.start();
         nvim.getOutputStream().close(); // no input: a script that waited for a key would hang

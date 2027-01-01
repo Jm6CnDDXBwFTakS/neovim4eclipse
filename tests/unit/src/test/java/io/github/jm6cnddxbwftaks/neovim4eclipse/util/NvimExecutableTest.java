@@ -254,17 +254,36 @@ class NvimExecutableTest {
     @Test
     void shellIsDroppedOnWindowsOnly() {
         Map<String, String> windows = new HashMap<>(Map.of("SHELL", "/usr/bin/bash", "PATH", "C:\\bin"));
-        NvimExecutable.prepareEnvironment(windows, true);
+        NvimExecutable.prepareEnvironment(windows, true, false);
         assertEquals(Map.of("PATH", "C:\\bin"), windows);
 
         Map<String, String> linux = new HashMap<>(Map.of("SHELL", "/bin/zsh", "PATH", "/usr/bin"));
-        NvimExecutable.prepareEnvironment(linux, false);
+        NvimExecutable.prepareEnvironment(linux, false, false);
         assertEquals(Map.of("SHELL", "/bin/zsh", "PATH", "/usr/bin"), linux);
 
         // Windows ignores the case of the name, and Neovim takes 'shell' from Shell just the same.
         Map<String, String> otherCase = new HashMap<>(Map.of("Shell", "/usr/bin/bash", "Path", "C:\\bin"));
-        NvimExecutable.prepareEnvironment(otherCase, true);
+        NvimExecutable.prepareEnvironment(otherCase, true, false);
         assertEquals(Map.of("Path", "C:\\bin"), otherCase);
+    }
+
+    /**
+     * An Eclipse started with {@code :!eclipse &} from a Neovim or a Vim has that one's folders in its
+     * environment; the plug-in's own Neovim must not load them. A program the user named keeps
+     * everything, and what users set on purpose stays for both.
+     */
+    @Test
+    void theDedicatedNeovimGetsNothingAnotherVimSaysAboutItself() {
+        Map<String, String> inherited = Map.of("VIM", "/usr/share/nvim", "VIMRUNTIME", "/usr/share/nvim/runtime",
+                "MYVIMRC", "/home/you/.vimrc", "NVIM", "/run/nvim.1.0",
+                "NVIM_APPNAME", "eclipse-nvim", "VIMINIT", "set nu", "NVIM_LOG_FILE", "/tmp/log");
+        Map<String, String> dedicated = new HashMap<>(inherited);
+        NvimExecutable.prepareEnvironment(dedicated, false, true);
+        assertEquals(Map.of("NVIM_APPNAME", "eclipse-nvim", "VIMINIT", "set nu", "NVIM_LOG_FILE", "/tmp/log"), dedicated);
+
+        Map<String, String> named = new HashMap<>(inherited);
+        NvimExecutable.prepareEnvironment(named, false, false);
+        assertEquals(inherited, named);
     }
 
     /** The same on the map a real child gets, which is a class of the JDK's own, not a HashMap. */
@@ -276,7 +295,7 @@ class NvimExecutableTest {
         if (windows) {
             env.put("Shell", "/usr/bin/bash"); // the map keeps both spellings, and both would reach the child
         }
-        NvimExecutable.prepareEnvironment(env, windows);
+        NvimExecutable.prepareEnvironment(env, windows, false);
         assertEquals(!windows, env.keySet().stream().anyMatch(name -> name.equalsIgnoreCase("SHELL")), env.keySet().toString());
     }
 

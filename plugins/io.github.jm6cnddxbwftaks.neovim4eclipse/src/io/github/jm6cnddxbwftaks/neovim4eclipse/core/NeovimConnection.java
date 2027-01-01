@@ -218,7 +218,8 @@ final class NeovimConnection implements AutoCloseable {
         List<String> cmd = NvimExecutable.embedCommand(nvimPath, extraArgs);
         // Inherit the environment: Neovim and the programs it runs (:!, :terminal) need PATH and the rest.
         ProcessBuilder pb = new ProcessBuilder(cmd);
-        NvimExecutable.prepareEnvironment(pb.environment(), PlatformUtil.isWindows());
+        NvimExecutable.prepareEnvironment(pb.environment(), PlatformUtil.isWindows(),
+                NvimExecutable.find(nvimPath).kind() == NvimExecutable.Kind.DEDICATED);
         Process process = pb.start();
         LOG.info(() -> "Started Neovim pid=" + process.pid() + " cmd=" + cmd);
         logStderr(process.getErrorStream());
