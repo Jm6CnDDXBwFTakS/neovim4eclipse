@@ -911,6 +911,10 @@ text that tests do not always catch.
 - [`.editorconfig`](.editorconfig) sets indentation and line endings for other files.
 - Comments explain *why*, and name the Eclipse or Neovim concept involved, so that the code teaches
   how it works.
+- No unused imports, private fields or methods, or local variables: in the plug-in and the UI tests
+  they fail the build (`tycho-compiler-plugin` in the root `pom.xml`; that compiler is Eclipse's own,
+  so it finds what the IDE underlines). `tests/unit`, `tests/text` and `tests/swt` are compiled by
+  javac, which has no such check: look at the IDE's warnings there.
 - An exception class of our own extends `util/NeovimExceptionBase` (abstract, unchecked), so that
   `catch (NeovimExceptionBase e)` catches everything the plug-in raises itself. Examples:
   `core/rpc/NeovimErrorException` (Neovim refused a call), `NeovimConnectionClosedException`

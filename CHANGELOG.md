@@ -12,6 +12,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Changed
+
+- For contributors: an unused import, private field or method, or local variable in the plug-in or
+  the UI tests fails the build.
+
 ## [0.4.3] - 2027-01-01
 
 Mostly fixes: for changes that got lost or landed on the wrong line when Eclipse, Neovim and a
