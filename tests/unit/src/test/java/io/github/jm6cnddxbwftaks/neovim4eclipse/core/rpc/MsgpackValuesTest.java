@@ -9,7 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -170,6 +173,23 @@ class MsgpackValuesTest {
     void aHeaderThatAnnouncesTooMuchIsAnIncompleteMessageNotOutOfMemory() {
         assertThrows(MessageInsufficientBufferException.class, () -> decode(hex("dd 7f ff ff ff 01")));
         assertThrows(MessageInsufficientBufferException.class, () -> decode(hex("c6 7f ff ff ff 01 02")));
+    }
+
+    /**
+     * Text that stops in the middle of a character, as a line of a Latin-1 file can, takes nothing
+     * from the message after it, also when one read ends inside that character. Here the string is
+     * {@code ab} and two of the three bytes {@code e6 97 a5} (日), the first read ends after
+     * {@code e6}, and {@code 05} is the next message. msgpack-core 0.9.12 read the missing third byte
+     * from there; with no next message it waited for one.
+     */
+    @Test
+    void aBrokenCharacterSplitBetweenTwoReadsStaysWithinItsString() throws IOException {
+        try (InputStream in = new SequenceInputStream(new ByteArrayInputStream(hex("a4 61 62 e6")),
+                new ByteArrayInputStream(hex("97 05")));
+                MessageUnpacker unpacker = MessagePack.newDefaultUnpacker(in)) {
+            assertEquals("ab\uFFFD", MsgpackValues.unpack(unpacker));
+            assertEquals(5L, MsgpackValues.unpack(unpacker));
+        }
     }
 
     /** A {@code bin} longer than the preallocation limit is read in pieces, all of it. */

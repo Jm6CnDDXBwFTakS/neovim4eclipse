@@ -179,7 +179,7 @@ writer, and a dead process breaks the pipe, which fails the write and frees the 
 `NeovimSession.leaveFolder`, the one bounded wait on the UI thread, sends its request the same way.
 
 The JDK's `sun.misc.Unsafe` warning at start-up comes from msgpack-core itself (its
-`MessageBuffer`); msgpack-core 0.9.12 still prints it on JDK 25.
+`MessageBuffer`); msgpack-core 0.9.15 still prints it on JDK 25.
 
 Found while comparing the clients: `Mode.blocking` is true after `f` (Neovim waits inside the
 command), not after `d` (an operator returns to the main loop as mode `no`).

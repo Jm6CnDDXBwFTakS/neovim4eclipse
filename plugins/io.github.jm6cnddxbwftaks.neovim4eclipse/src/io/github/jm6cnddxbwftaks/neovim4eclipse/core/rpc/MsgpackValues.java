@@ -179,7 +179,9 @@ public final class MsgpackValues {
     /**
      * A {@code bin} payload of {@code length} bytes, read in pieces of at most
      * {@link #PREALLOCATE_LIMIT} so that memory grows only with the bytes that really arrive.
-     * ({@code unpacker.readPayload(length)} allocates the whole array before it reads a byte.)
+     * ({@code unpacker.readPayload(length)} takes as much care since msgpack-core 0.9.13, but reports a
+     * header that lies with one exception or another, by the size it announces; read in pieces, it
+     * is always the one for an incomplete message.)
      */
     private static byte[] readBinary(MessageUnpacker unpacker, int length) throws IOException {
         if (length <= PREALLOCATE_LIMIT) {

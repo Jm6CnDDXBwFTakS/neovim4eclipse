@@ -26,6 +26,13 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   status line, `q:` and in floating windows. Before, they were a few pixels too low or too high, and an
   emoji on the last row was cut off at the bottom.
 
+### Security
+
+- The embedded msgpack-core library is now 0.9.15 (was 0.9.12), which fixes published security
+  problems in reading data that is broken or made to do harm. The plug-in reads only what the Neovim
+  it started sends. One of them could be met without any attack: text that is not valid UTF-8 could
+  now and then break the connection to Neovim, or leave it waiting for more.
+
 ## [0.4.3] - 2027-01-01
 
 Mostly fixes: for changes that got lost or landed on the wrong line when Eclipse, Neovim and a

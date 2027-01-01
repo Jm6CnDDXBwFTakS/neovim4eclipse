@@ -83,7 +83,7 @@
     <!-- Third-party library versions: the ONLY place they are defined. The plug-in build copies
          the jars into plugins/.../lib/ (version-less names, see its pom.xml) and the unit tests
          inherit them through dependencyManagement below. -->
-    <msgpack.version>0.9.12</msgpack.version>
+    <msgpack.version>0.9.15</msgpack.version>
     <!-- The JUnit tag of the tests that use the computer's clipboard, left out unless the
          systemClipboard profile (below) is on, which names a tag no test has. -->
     <clipboard.excludedGroups>systemClipboard</clipboard.excludedGroups>
