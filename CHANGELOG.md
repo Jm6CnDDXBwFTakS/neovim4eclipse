@@ -21,6 +21,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 - Eclipse no longer uses a little more memory each time you switch to another editor or restart
   Neovim, until the editor is closed. New in 0.4.3.
+- On macOS, emoji and letters the text font does not have (Thai, Hindi, Arabic, Hebrew, in some fonts
+  also Chinese, Japanese and Korean) stand level with the letters beside them on Neovim's pages, the
+  status line, `q:` and in floating windows. Before, they were a few pixels too low or too high, and an
+  emoji on the last row was cut off at the bottom.
 
 ## [0.4.3] - 2027-01-01
 

@@ -1684,6 +1684,9 @@ NeovimEditorController ── UI thread ──▶ editor/FloatingWindows
   characters are all as wide as the cells (`TextColumns.even`) and for a word that measures as wide
   as its cells (a font can draw `fi` as one narrower sign); otherwise each character is drawn at its
   column.
+  On macOS a character that is not plain ASCII is drawn through a text layout, kept until
+  the paint ends, on the font's own baseline (`GridCanvas.BaselineText`): `GC.drawString` would put an emoji or
+  a Thai letter, which come from another font, a few pixels too low.
 - **Not see-through** (`Grids.dimsOnly`): a canvas covers the text, so `'winblend'` (the
   `blend` of `hl_attr_define`, in `GridEvent.HlAttr`) cannot be drawn. A blended float with text
   is drawn solid; one with every cell blank and blended is there only to dim the text below

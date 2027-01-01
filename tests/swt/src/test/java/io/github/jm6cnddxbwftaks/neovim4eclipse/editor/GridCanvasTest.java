@@ -3,6 +3,7 @@
 
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import org.eclipse.jface.resource.JFaceResources;
 import org.eclipse.swt.SWT;
@@ -29,6 +31,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
@@ -262,6 +266,128 @@ class GridCanvasTest {
                 if (rgb.red + rgb.green + rgb.blue < 3 * 128) {
                     first = first < 0 ? x : first;
                     last = x;
+                }
+            }
+        }
+        return new int[] { first, last };
+    }
+
+    /**
+     * Text from another font stands on the baseline of the letters beside it. Checked against the
+     * system: in one string, {@code H} and the character share a baseline, so there the character's
+     * ink lies as far below the {@code H}'s as it must in two cells. In Menlo an emoji was 4 pixels
+     * too low, Thai and Hindi 2.
+     */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacTextFromAnotherFontStandsOnTheLettersBaseline() {
+        Map<String, String> samples = Map.of("emoji", "\uD83D\uDE00", "Japanese", "\u65E5", "Korean", "\uD55C", "Thai", "\u0E01",
+                "Hindi", "\u0939", "Arabic", "\u0639", "Hebrew", "\u05E9");
+        for (String name : List.of("Menlo", "Monaco")) {
+            Font font = new Font(Display.getDefault(), name, 12, SWT.NORMAL);
+            try {
+                host.setFont(font);
+                int letter = rowsWithInk(rowOf("H"), 0)[1];
+                samples.forEach((script, text) -> {
+                    ImageData together = image(gc -> gc.drawString("H   " + text, 0, 0, true));
+                    int expected = rowsWithInk(together, widthOf("H   ") - 2)[1] - rowsWithInk(together, 0, widthOf("H"))[1];
+                    int inkEnd = rowsWithInk(rowOf(text), 0)[1];
+                    assertTrue(inkEnd >= 0, script + " in " + name + " shows");
+                    int actual = inkEnd - letter;
+                    assertTrue(Math.abs(expected - actual) <= 1, script + " in " + name + ": its ink ends " + actual
+                            + " pixels below the letters' baseline, in one string with an H " + expected);
+                });
+            } finally {
+                host.setFont(null);
+                font.dispose();
+            }
+        }
+    }
+
+    /** An emoji ends above its row's bottom, so on the last row of a page none of it is cut off there. */
+    @Test
+    @EnabledOnOs(OS.MAC)
+    void onMacAnEmojiIsNotCutOffAtTheBottomOfTheLastRow() {
+        for (String name : List.of("Menlo", "Monaco")) {
+            Font font = new Font(Display.getDefault(), name, 12, SWT.NORMAL);
+            try {
+                host.setFont(font);
+                int[] rows = rowsWithInk(rowOf("\uD83D\uDE00"), 0);
+                assertTrue(rows[1] >= 0 && rows[1] < canvas.cellHeight(), name + ": ink from " + rows[0] + " to " + rows[1]
+                        + " in a row " + canvas.cellHeight() + " high");
+            } finally {
+                host.setFont(null);
+                font.dispose();
+            }
+        }
+    }
+
+    /**
+     * What the font has itself is drawn as {@code drawString} draws it, pixel for pixel: plain letters
+     * on every system, and on macOS, where they take the other way, an accented letter and the lines
+     * of a floating window's border, which must join.
+     */
+    @Test
+    void theFontsOwnCharactersAreDrawnWhereTheyWere() {
+        host.setFont(JFaceResources.getTextFont());
+        for (String text : List.of("x", "g", "\u00E9", "\u2502", "\u2500")) {
+            int shift = Math.max(0, (canvas.cellHeight() - fontHeight()) / 2);
+            ImageData plain = image(gc -> gc.drawString(text, 0, shift, true));
+            assertArrayEquals(plain.data, rowOf(text).data, text);
+        }
+    }
+
+    /** What {@code draw} paints in the host's font, black on white. */
+    private ImageData image(Consumer<GC> draw) {
+        Image image = new Image(Display.getDefault(), 200, 80);
+        GC gc = new GC(image);
+        try {
+            gc.setBackground(new Color(255, 255, 255));
+            gc.fillRectangle(0, 0, 200, 80);
+            gc.setForeground(new Color(0, 0, 0));
+            gc.setFont(host.getFont());
+            draw.accept(gc);
+            return image.getImageData();
+        } finally {
+            gc.dispose();
+            image.dispose();
+        }
+    }
+
+    /** A grid of the one cell {@code text}, painted into an image higher than its row: what reaches below it shows. */
+    private ImageData rowOf(String text) {
+        canvas.show(new GridSnapshot(1004, 1, 1, List.of(text), new int[1], Map.of(),
+                new GridEvent.DefaultColors(GridEvent.NO_COLOR, GridEvent.NO_COLOR), -1, -1));
+        canvas.setSize(200, 80);
+        return image(canvas::paint);
+    }
+
+    private int widthOf(String text) {
+        int[] width = new int[1];
+        image(gc -> width[0] = gc.stringExtent(text).x);
+        return width[0];
+    }
+
+    private int fontHeight() {
+        int[] height = new int[1];
+        image(gc -> height[0] = gc.getFontMetrics().getHeight());
+        return height[0];
+    }
+
+    /** The first and last y with ink from column {@code x} of the image on; -1 for none. */
+    private static int[] rowsWithInk(ImageData image, int x) {
+        return rowsWithInk(image, x, image.width);
+    }
+
+    private static int[] rowsWithInk(ImageData image, int from, int to) {
+        int first = -1;
+        int last = -1;
+        for (int y = 0; y < image.height; y++) {
+            for (int x = from; x < to; x++) {
+                RGB rgb = rgbAt(image, x, y);
+                if (rgb.red + rgb.green + rgb.blue < 600) {
+                    first = first < 0 ? y : first;
+                    last = y;
                 }
             }
         }

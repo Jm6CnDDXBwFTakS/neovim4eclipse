@@ -14,6 +14,7 @@ import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
+import org.eclipse.swt.graphics.TextLayout;
 import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Composite;
 
@@ -47,6 +48,13 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
  * A row drawn by the character made one for nearly every cell, and making and freeing them took a
  * quarter of the UI thread's time in the UI tests. In a font with ligatures a word's signs can join
  * ({@code !=} in Fira Code).
+ *
+ * <p>A character the font does not have (an emoji, a Thai letter) comes from another font. macOS would
+ * put it on that font's baseline, an emoji 3 to 5 pixels below the letters beside it and cut off at the
+ * bottom of the last row, so there it is drawn on the editor font's baseline ({@link BaselineText}).
+ * The rows keep the height of the editor's lines, so what reaches higher over the baseline than the
+ * font's own letters, such as a Thai letter with two marks above it, goes into the row above, and on the
+ * first row its top is cut off; a mark far below a letter can still lose a pixel on the last row.
  *
  * <h2>The cursor</h2>
  * Neovim's cursor, when it is on this grid, is a block (the cell in reversed colors), or a thin bar
@@ -240,6 +248,15 @@ final class GridCanvas extends Canvas {
      * Package-visible for the pixel tests, which paint into an image.
      */
     void paint(GC gc) {
+        BaselineText text = new BaselineText(gc);
+        try {
+            paint(gc, text);
+        } finally {
+            text.dispose();
+        }
+    }
+
+    private void paint(GC gc, BaselineText onBaseline) {
         Point size = getSize();
         int editorFg = look.foreground();
         int editorBg = look.background();
@@ -290,7 +307,7 @@ final class GridCanvas extends Canvas {
                 }
                 int right = cells.x(end) - 1;
                 gc.setForeground(color(cellColors(row, col, editorFg, editorBg)[0]));
-                gc.drawString(text, x, y + ascentShift, true);
+                onBaseline.draw(text, x, y + ascentShift);
                 if (attr.underline()) {
                     gc.drawLine(x, y + h - 1, right, y + h - 1);
                 }
@@ -354,6 +371,65 @@ final class GridCanvas extends Canvas {
         bold = null;
         italic = null;
         boldItalic = null;
+    }
+
+    /**
+     * Draws text so that characters of other fonts stand on the same baseline as the {@link GC}'s own
+     * font's: in a {@link TextLayout} whose line has that font's metrics, whatever is in it
+     * ({@link TextLayout#setFixedLineMetrics}). Without that, a line that holds only an emoji is as high
+     * as the emoji font wants, with its baseline lower down.
+     *
+     * <p>Only on macOS, where {@code GC.drawString} puts such text at the wrong height, and only for a cell
+     * that is not plain ASCII: words are drawn with {@code drawString}, as everywhere else. Each
+     * character keeps its layout until the paint ends, since laying text out takes about ten times as
+     * long as drawing it, and a window's border repeats a few characters over and over. Use:
+     * {@link #draw} for each cell or word, with the font set in the {@code GC}, then {@link #dispose}.
+     */
+    private static final class BaselineText {
+
+        private static final boolean MAC = "cocoa".equals(SWT.getPlatform());
+
+        private final GC gc;
+        private final Map<StyledCell, TextLayout> layouts = new HashMap<>(); // empty in most paints
+
+        /** What a layout is made for: a cell's text in one of the fonts (plain, bold, italic). */
+        private record StyledCell(Font font, String text) {
+        }
+
+        BaselineText(GC gc) {
+            this.gc = gc;
+        }
+
+        /** Draws {@code text}, one cell's or a word of plain characters, with its line's top at {@code y}. */
+        void draw(String text, int x, int y) {
+            if (!MAC || isAscii(text)) {
+                gc.drawString(text, x, y, true);
+                return;
+            }
+            layouts.computeIfAbsent(new StyledCell(gc.getFont(), text), this::layout).draw(gc, x, y);
+        }
+
+        private TextLayout layout(StyledCell cell) {
+            TextLayout layout = new TextLayout(gc.getDevice());
+            layout.setFont(cell.font());
+            layout.setFixedLineMetrics(gc.getFontMetrics());
+            layout.setText(cell.text());
+            return layout;
+        }
+
+        /** Whether {@code text} has only ASCII characters, which every text font has itself. */
+        private static boolean isAscii(String text) {
+            for (int i = 0; i < text.length(); i++) {
+                if (text.charAt(i) > '~') {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void dispose() {
+            layouts.values().forEach(TextLayout::dispose);
+        }
     }
 
     /** SWT 4.17+: a {@link Color} from RGB values holds no system resource and needs no dispose. */
