@@ -41,6 +41,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   loads that one's support files, which could give errors at every start or break `:checkhealth`.
 - `Ctrl-W f` finds what `gf` finds: a name the file type translates (Python's `import pkg.mod` is
   `pkg/mod.py`), and one that starts with `./` or `../`, wherever Neovim's folder is.
+- `:match`, the flash after a yank and jump labels show a color scheme's reversed colors as Neovim does
+  (retrobox and desert use them): before, text and background were exchanged, or the background was missing.
 
 ### Security
 

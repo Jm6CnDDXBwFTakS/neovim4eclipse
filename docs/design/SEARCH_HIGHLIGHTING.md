@@ -241,7 +241,9 @@ background alone could not be read, with its own text color it can, and a flash 
 user defines, `Mine guibg=#112233`) keeps the editor's syntax colors. A group without a 24-bit
 background (`ErrorMsg`, which sets only a text color, or a colorscheme for terminals only) is not
 shown. The colors are read at each update, not kept: `:highlight Mine guibg=#445566` after the
-`:match` changes no colorscheme, but redraws, and the new color goes out as a change.
+`:match` changes no colorscheme, but redraws, and the new color goes out as a change. A group with
+`reverse` (retrobox's `Error`, desert's `ErrorMsg`) is sent with its two colors exchanged, as Neovim draws it; a
+color it does not set comes from `Normal`.
 
 **In Neovim: `LuaScripts.HIGHLIGHTS`**, beside `LuaScripts.SEARCH` and built the same way: a
 decoration provider's `on_win` schedules the work (a flash's extmark comes and goes with a redraw,

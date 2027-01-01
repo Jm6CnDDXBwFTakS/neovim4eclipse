@@ -39,7 +39,8 @@
 -- Colors. The group's own, its links followed (`nvim_get_hl` with `link = false`): the background,
 -- and the text color when the group sets one, since Neovim pairs them (the default `IncSearch` is a
 -- light yellow with dark text, which a dark Eclipse theme's light text could not be read on). A
--- group without a 24-bit background (a colorscheme for terminals only) is not shown. The colors are
+-- group without a 24-bit background (a colorscheme for terminals only) is not shown. `reverse` swaps
+-- the two first, as Neovim does when it draws (`drawn`). The colors are
 -- read at each update, not kept: `:highlight Mine guibg=#112233` after the `:match` changes no
 -- colorscheme, but redraws, and the new color is sent as a change.
 --
@@ -103,16 +104,27 @@ vim.api.nvim_create_autocmd('WinClosed', {
     views[win] = nil
   end,
 })
+-- The colors a group is drawn in, background then text, each nil when none is set. A group with
+-- `reverse` swaps them, and Neovim takes the one it does not set from Normal. Example: retrobox's
+-- Error is red text on the editor's own background, with reverse: a red block is drawn.
+local function drawn(hl)
+  if not hl.reverse then
+    return hl.bg, hl.fg
+  end
+  local normal = vim.api.nvim_get_hl(0, { name = 'Normal', link = false })
+  return hl.fg or normal.fg, hl.bg or normal.bg
+end
+
 -- A group's colors, { bg, fg }, or false for a group without a 24-bit background; looked up
 -- once per update in colors, a table of that update's own.
 local function color(colors, name)
   if colors[name] == nil then
     local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = name, link = false })
-    if ok and hl.bg then
-      colors[name] = { hl.bg, hl.fg or -1 }
-    else
-      colors[name] = false
+    local bg, fg
+    if ok then
+      bg, fg = drawn(hl)
     end
+    colors[name] = bg and { bg, fg or -1 } or false
   end
   return colors[name]
 end
@@ -168,11 +180,11 @@ local function jump_color(colors, name)
   local key = '\0' .. name
   if colors[key] == nil then
     local ok, hl = pcall(vim.api.nvim_get_hl, 0, { name = name, link = false })
-    if ok and (hl.bg or hl.fg) then
-      colors[key] = { hl.bg or -1, hl.fg or -1, hl.bold == true }
-    else
-      colors[key] = false
+    local bg, fg
+    if ok then
+      bg, fg = drawn(hl)
     end
+    colors[key] = (bg or fg) and { bg or -1, fg or -1, hl.bold == true } or false
   end
   return colors[key]
 end
