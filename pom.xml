@@ -101,6 +101,10 @@
     <eclipse.jface.text.version>3.26.0</eclipse.jface.text.version>
     <eclipse.core.runtime.version>3.32.0</eclipse.core.runtime.version>
     <eclipse.osgi.version>3.22.0</eclipse.osgi.version>
+    <!-- No jar: the version of org.eclipse.ui.workbench inside that release, by which the feature
+         refuses an older Eclipse (its feature.xml has the copy, and says why this bundle).
+         OldestEclipseTest compares it with the Eclipse the tests run in. -->
+    <eclipse.workbench.version>3.134.0</eclipse.workbench.version>
   </properties>
 
   <dependencyManagement>

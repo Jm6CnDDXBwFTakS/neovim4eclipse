@@ -27,6 +27,8 @@ To use the plug-in in your own Eclipse, without building it.
 - Eclipse IDE **2024-12 (4.34) or newer**, any package (Java, C/C++, Committers, ...), running on
   Java 21 or newer (the Eclipse packages bring their own Java 21+). Every release is installed into
   the oldest and the newest Eclipse before it is published: tested up to 2026-12 (4.42).
+  Another program built on that Eclipse or a newer one (DBeaver, for example) is best effort: the
+  plug-in installs where the Eclipse parts it uses are there, but is not tested in it.
 - **No Neovim of your own.** On the first start the plug-in offers to install its
   *dedicated Neovim* (0.13.0), used only by Eclipse. **This is the recommended way**: it is the
   version this release is tested with, and it leaves any Neovim you already have alone. Your

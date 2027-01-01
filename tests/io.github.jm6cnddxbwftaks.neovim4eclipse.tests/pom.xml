@@ -195,6 +195,8 @@
           <appArgLine>-pluginCustomization ${project.basedir}/test-customization.ini</appArgLine>
           <systemProperties>
             <nvim.path>${nvim.path}</nvim.path>
+            <!-- What the feature asks for; OldestEclipseTest compares it with the Eclipse running. -->
+            <eclipse.workbench.version>${eclipse.workbench.version}</eclipse.workbench.version>
             <!-- How long a test waits (EndToEndTestBase.TIMEOUT_MS); see testing/TestWait. -->
             <test.wait.seconds>${test.wait.seconds}</test.wait.seconds>
             <!-- The folder no test may write outside of (testing/TestIsolation checks the data home

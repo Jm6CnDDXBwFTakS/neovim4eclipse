@@ -14,6 +14,10 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Changed
 
+- The plug-in asks only for the Eclipse parts it uses, no longer for the whole Eclipse Platform. So a
+  program built on Eclipse that has its own version of some other part no longer refuses the install
+  with "Only one of the following can be installed at once". Such programs are best effort: the plug-in
+  is tested in Eclipse only. It still needs Eclipse 2024-12 (4.34) or newer.
 - For contributors: every warning Eclipse gives about the Java code with its settings as they come (an
   unused import, a stream never closed, a raw type) fails the build, in the plug-in and in all tests.
 

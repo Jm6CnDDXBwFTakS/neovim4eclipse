@@ -72,10 +72,10 @@ import common.VersionCopies;
  *
  * <h2>The steps of {@code oldest <release>}</h2>
  * The same downloads for that release (its drop found on its p2 repository's page), then: stop if
- * it needs a newer Java (that upgrade is its own commit, first); read the eight test jars'
- * versions from its {@code plugins/} folder; set the entry's Java to the plug-in's; set {@code <eclipse-repo.url>} and those
+ * it needs a newer Java (that upgrade is its own commit, first); read the versions of the
+ * test jars and the workbench from its {@code plugins/} folder; set the entry's Java to the plug-in's; set {@code <eclipse-repo.url>} and those
  * {@code <eclipse.*.version>} properties, the first smoke entry, the {@code [eclipse.oldest]}
- * copies and the changelog; run every test ({@code LikeCi}) and install into the new oldest
+ * copies, the feature's copy of the workbench's version and the changelog; run every test ({@code LikeCi}) and install into the new oldest
  * and the newest Eclipse; commit.
  *
  * <p>Every step before the commit only reads, downloads into {@code .tool-cache/eclipse-upgrade/} or
@@ -266,7 +266,7 @@ public final class EclipseUpgradeTool {
         String drop = EclipseFiles.dropIn(Http.text(EclipseFiles.UPDATES + to.number() + "/"), to);
         EclipseFiles.checkDropDate(drop);
         Downloads d = downloads(drop, to);
-        // Always unpacked: the test jars' versions come from its plugins/ folder.
+        // Always unpacked: the bundles' versions come from its plugins/ folder.
         Platform.Installation eclipse = unpack(d, to, tests);
         int java = javaVersionFile();
         OptionalInt needs = requiredJava(eclipse);
@@ -279,30 +279,33 @@ public final class EclipseUpgradeTool {
             // The newest is installed into too, after every test: find its Java now, not after that run.
             javaHomeFor(smokeEntry(NEWEST).java());
         }
-        Map<String, String> jars = EclipseFiles.testJarVersions(pluginEntries(eclipse));
+        Map<String, String> bundles = EclipseFiles.bundleVersions(pluginEntries(eclipse));
+        List<VersionCopies.Copy> workbench = copies(EclipseFiles.WORKBENCH);
         List<VersionCopies.Copy> names = copies("eclipse.oldest");
         List<VersionCopies.Copy> numbers = copies("eclipse.oldest.number");
         List<String> plan = new ArrayList<>(List.of(
                 "pom.xml: <eclipse-repo.url>" + EclipseFiles.repoUrl(to) + "</eclipse-repo.url>",
-                "pom.xml: " + String.join(", ", jars.entrySet().stream().map(e -> e.getKey() + " " + e.getValue()).toList()),
+                "pom.xml: " + String.join(", ", bundles.entrySet().stream().map(e -> e.getKey() + " " + e.getValue()).toList()),
                 "smoke entry " + (OLDEST + 1) + " in " + String.join(" and ", WORKFLOWS) + ": " + to.number() + " on Java " + java
                         + ", " + d.ciUrl(),
                 "rewrite " + from.name() + " and " + from.number() + " to " + to.name() + " and " + to.number()
                         + " in " + files(names, numbers) + " (" + VersionCopies.FILE + ")",
+                "the oldest workbench the feature installs into: " + bundles.get(EclipseFiles.WORKBENCH) + " in " + files(workbench, List.of()),
                 Changelog.FILE + ", Unreleased, Changed: " + EclipseFiles.oldestEntry(from, to)));
         plan.add(tests ? "java releng/tools/ci/LikeCi.java; install the built site into " + to + " and " + newest
                 : "no tests (--no-tests)");
         boolean committed = commit("Raise the oldest supported Eclipse from " + from + " to " + to + ", then commit", plan,
                 "Move the oldest supported Eclipse to " + to, () -> {
                     String pom = EclipseFiles.withProperty(read("pom.xml"), "eclipse-repo.url", EclipseFiles.repoUrl(to));
-                    for (Map.Entry<String, String> jar : jars.entrySet()) {
-                        pom = EclipseFiles.withProperty(pom, jar.getKey(), jar.getValue());
+                    for (Map.Entry<String, String> bundle : bundles.entrySet()) {
+                        pom = EclipseFiles.withProperty(pom, bundle.getKey(), bundle.getValue());
                     }
                     write("pom.xml", pom);
-                    ok("pom.xml: " + to.name() + " and its test jars");
+                    ok("pom.xml: " + to.name() + " and its bundles' versions");
                     setSmokeEntry(OLDEST, new EclipseRelease.SmokeEntry(to.number(), java, d.ciUrl(), d.ciSha512()));
                     rewrite(names, to.name());
                     rewrite(numbers, to.number());
+                    rewrite(workbench, bundles.get(EclipseFiles.WORKBENCH));
                     Changelog.Removed earlier = Changelog.withoutEntry(read(Changelog.FILE), EclipseFiles.OLDEST_ENTRY);
                     // Two raises before a release (2025-06, then 2025-12): users had the released floor, not the one between.
                     EclipseRelease was = earlier.entry() == null ? from : EclipseFiles.wasIn(earlier.entry()).orElse(from);

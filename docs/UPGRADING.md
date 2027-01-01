@@ -25,7 +25,7 @@ The safe loop for any upgrade:
 | What | Source of truth | Copies (checked by `VersionConsistencyTest` unless noted) |
 |------|-----------------|-----------------------------------------------------------|
 | Java release (minimum JRE) | `<java.release>` in the root `pom.xml` | listed under `[java.release]` in `releng/version-copies.txt`: `.java-version`; `Bundle-RequiredExecutionEnvironment` in both `MANIFEST.MF`; `jre.compilation.profile` in the plug-in's `build.properties`; "JDK/Java/JavaSE-N" in README, CONTRIBUTING, docs/HOWTO_ECLIPSE, docs/LEARNING |
-| Eclipse release (oldest supported) | `<eclipse-repo.url>` in the root `pom.xml` | the release name (`2024-12`) and its number (`4.34`) where `releng/version-copies.txt` lists them, sections `[eclipse.oldest]` and `[eclipse.oldest.number]` (docs, `feature.xml` with its `org.eclipse.platform` import, workflow comments); the first entry of the smoke job in `update-site.yml` and `rehearse-release.yml` (checked: its number and that its download is that release's). Not checked: the jar versions for `tests/text` and `tests/swt` (the `<eclipse.*.version>` properties). `java releng/tools/eclipse/EclipseUpgrade.java oldest <release>` moves all of them |
+| Eclipse release (oldest supported) | `<eclipse-repo.url>` in the root `pom.xml` | the release name (`2024-12`) and its number (`4.34`) where `releng/version-copies.txt` lists them, sections `[eclipse.oldest]` and `[eclipse.oldest.number]` (docs, `feature.xml`, workflow comments); the workbench's version in that release, by which the feature refuses an older Eclipse (`<eclipse.workbench.version>` in the root `pom.xml`, copied into `feature.xml`; `OldestEclipseTest` compares it with the Eclipse the UI tests run in); the first entry of the smoke job in `update-site.yml` and `rehearse-release.yml` (checked: its number and that its download is that release's). Not checked: the jar versions for `tests/text` and `tests/swt` (the other `<eclipse.*.version>` properties). `java releng/tools/eclipse/EclipseUpgrade.java oldest <release>` moves all of them |
 | Eclipse release (newest tested) | the second entry (`eclipse: '4.41'`, its `java`, `platform-url` and `platform-sha512`) of the `smoke` job in `.github/workflows/update-site.yml` | the same entry in `rehearse-release.yml`; the README's "tested up to 2026-09 (4.41)" and the copies in sections `[eclipse.newest]` and `[eclipse.newest.number]`. `java releng/tools/eclipse/EclipseUpgrade.java newest` moves them |
 | Embedded library (msgpack-core) | `<msgpack.version>` in the root `pom.xml` | none; `BundleClassPathConsistencyTest` checks the jar list. `plugins/.../licenses/` is compared by `Dependencies.java` |
 | JUnit | `<junit.version>` in the root `pom.xml` | none |
@@ -205,11 +205,12 @@ and puts the working tree back if a step fails. Downloads are kept in
 - **`oldest <release>`** finds the release's drop on its p2 repository's page
   (`https://download.eclipse.org/eclipse/updates/4.38/`), downloads its Platform the same way,
   stops if it needs a newer Java than the plug-in is built for (raise the Java release first, in a
-  commit of its own), and reads the eight `<eclipse.*.version>` properties (text, equinox.common,
-  core.commands, swt, jface, jface.text, core.runtime, osgi) from the Platform's `plugins/` folder:
-  `tests/text` and `tests/swt` take these jars from Maven Central, and they should be the ones the
-  plug-in is built against. Then it sets `<eclipse-repo.url>` and those properties, the first smoke
-  entry (on the plug-in's Java), the `[eclipse.oldest]` copies and the changelog, runs every test (`LikeCi`), installs
+  commit of its own), and reads the nine `<eclipse.*.version>` properties from the Platform's
+  `plugins/` folder. Eight (text, equinox.common, core.commands, swt, jface, jface.text,
+  core.runtime, osgi) are jars `tests/text` and `tests/swt` take from Maven Central, which should be
+  the ones the plug-in is built against; the ninth, the workbench, is what the feature asks for. Then it sets `<eclipse-repo.url>` and those properties, the first smoke
+  entry (on the plug-in's Java), the `[eclipse.oldest]` copies, the feature's copy of the workbench's
+  version and the changelog, runs every test (`LikeCi`), installs
   into the new oldest and the newest Eclipse, and commits. What stays yours: the release notes,
   the workarounds for older releases, and the comments that name the old release for itself
   (such as 4.34's `eclipse.ini`, which does not start on Java 24).
@@ -236,9 +237,12 @@ release newer than the smoke job's.
 
 The smoke entries are pinned rather than looked up at run time, so a release of the plug-in never
 fails just because Eclipse shipped that day. `Require-Bundle` and `Import-Package` in `MANIFEST.MF`
-have no version ranges, so nothing but the feature's `org.eclipse.platform` import (`version="4.34.0"
-match="greaterOrEqual"`) stops an install on an Eclipse older than the target; the target release
-is the promise.
+have no version ranges, so nothing but the feature's import of the bundle `org.eclipse.ui.workbench`
+(`match="greaterOrEqual"`) stops an install on an Eclipse older than the target; the
+target release is the promise. Each Eclipse release raises that bundle's version (3.133.0 in 4.33,
+3.134.0 in 4.34, 3.135.0 in 4.35), so it tells the releases apart. Asking for the feature
+`org.eclipse.platform` instead would need one exact version of every bundle in it, which a program
+built on Eclipse need not have.
 
 **By hand**, if the tool cannot run: the same edits. For the newest, the second smoke entry in both
 workflows (`eclipse`; `java`, the higher of `.java-version` and the release's
@@ -246,10 +250,10 @@ workflows (`eclipse`; `java`, the higher of `.java-version` and the release's
 `<drop>/eclipse-4.41-checksums`, for example
 `curl -sSfL https://download.eclipse.org/eclipse/downloads/drops4/R-4.41-202608281142/eclipse-4.41-checksums | grep platform-4.41-linux-gtk-x86_64`)
 and the `[eclipse.newest]` copies; then `releng/smoke-install.sh` into that Eclipse
-(docs/PACKAGING.md). For the oldest, `<eclipse-repo.url>`, the eight jar versions (the folder names
+(docs/PACKAGING.md). For the oldest, `<eclipse-repo.url>`, the nine `<eclipse.*.version>` properties (the folder names
 in the release's `plugins/`, `org.eclipse.text_3.14.200.v20240915-0736.jar` meaning `3.14.200`),
-the first smoke entry (its `java` as `.java-version`; older drops name their checksums `checksum/eclipse-<version>-SUMSSHA512`)
-and the `[eclipse.oldest]` copies. `VersionConsistencyTest` lists every copy still missed.
+the first smoke entry (its `java` as `.java-version`; older drops name their checksums `checksum/eclipse-<version>-SUMSSHA512`),
+the `[eclipse.oldest]` copies and `[eclipse.workbench.version]`'s. `VersionConsistencyTest` lists every copy still missed.
 
 ## Embedded library (msgpack-core)
 

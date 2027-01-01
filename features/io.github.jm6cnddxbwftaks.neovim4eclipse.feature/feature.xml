@@ -30,8 +30,15 @@ Eclipse Public License 2.0, which is available at https://www.eclipse.org/legal/
 SPDX-License-Identifier: EPL-2.0
    </license>
 
+   <!-- The oldest Eclipse the plug-in installs into, named by one bundle: each Eclipse release raises
+        the workbench's version, and the one below is the oldest supported release's (the source of
+        this copy is <eclipse.workbench.version> in the root pom.xml). The bundles the plug-in uses are
+        required by its own MANIFEST.MF, which p2 reads too.
+        Not the feature org.eclipse.platform: it asks for one exact version of every bundle in it, so a
+        program built on Eclipse without that feature, which has another version of one of them,
+        could not install the plug-in ("Only one of the following can be installed at once"). -->
    <requires>
-      <import feature="org.eclipse.platform" version="4.34.0" match="greaterOrEqual"/>
+      <import plugin="org.eclipse.ui.workbench" version="3.134.0" match="greaterOrEqual"/>
    </requires>
 
    <plugin

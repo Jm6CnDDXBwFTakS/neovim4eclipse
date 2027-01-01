@@ -51,7 +51,6 @@ releng/smoke-install.sh  tests the "(20\d\d-\d\d) or newer"
 [eclipse.oldest.number]
 README.md  \*\*20\d\d-\d\d \((4\.\d+)\) or newer\*\*
 features/io.github.jm6cnddxbwftaks.neovim4eclipse.feature/feature.xml  Eclipse 20\d\d-\d\d \((4\.\d+)\) or newer
-features/io.github.jm6cnddxbwftaks.neovim4eclipse.feature/feature.xml  "org\.eclipse\.platform" version="(4\.\d+)\.0"
 .github/workflows/update-site.yml  into Eclipse (4\.\d+), the oldest
 .github/workflows/release.yml  into Eclipse (4\.\d+) as a smoke test
 .github/workflows/rehearse-release.yml  Eclipse (4\.\d+) and the newest Eclipse
@@ -75,6 +74,11 @@ docs/PACKAGING.md  newest Eclipse release \((4\.\d+)\)
 # comments may stand ((?s) lets a comment span lines), so the pattern never reaches another plug-in's.
 [tycho.version]
 releng/sign/pom.xml  (?s)<artifactId>tycho-gpg-plugin</artifactId>\s*(?:<!--(?:(?!-->).)*-->\s*)*<version>([^<]+)</version>
+
+# The workbench bundle's version in the oldest supported Eclipse, which p2 compares at install: a
+# feature.xml cannot use ${...}. EclipseUpgrade.java oldest rewrites both.
+[eclipse.workbench.version]
+features/io.github.jm6cnddxbwftaks.neovim4eclipse.feature/feature.xml  "org\.eclipse\.ui\.workbench" version="(\d+\.\d+\.\d+)"
 
 # The Ubuntu release CI's Linux jobs run on, <ci.ubuntu> in the root pom.xml: GitHub's runner
 # label in every workflow (a runs-on line cannot read a Maven property), wherever it stands: a

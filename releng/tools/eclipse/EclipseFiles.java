@@ -49,14 +49,17 @@ public final class EclipseFiles {
     /** A release's drop folder: {@code R-4.41-202608281142}, the Platform number then when it was built. */
     private static final Pattern DROP = Pattern.compile("R-(4\\.\\d+)-(\\d{4})(\\d{2})\\d{6}");
 
-    /**
-     * The jars {@code tests/text} and {@code tests/swt} take from Maven Central, by the property in
-     * the root {@code pom.xml} that holds each one's version and the bundle it is. They must be the
-     * versions the oldest supported release has, the ones the plug-in is built against.
-     */
-    static final Map<String, String> TEST_JARS = jars();
+    /** The property with the workbench's version, which the feature copies to refuse an older Eclipse. */
+    static final String WORKBENCH = "eclipse.workbench.version";
 
-    private static Map<String, String> jars() {
+    /**
+     * The bundles whose version in the oldest supported release the root {@code pom.xml} holds, by
+     * the property that holds it: the jars {@code tests/text} and {@code tests/swt} take from Maven
+     * Central, which must be the ones the plug-in is built against, and the {@link #WORKBENCH}.
+     */
+    static final Map<String, String> BUNDLES = bundles();
+
+    private static Map<String, String> bundles() {
         Map<String, String> m = new LinkedHashMap<>();
         m.put("eclipse.text.version", "org.eclipse.text");
         m.put("eclipse.equinox.common.version", "org.eclipse.equinox.common");
@@ -66,6 +69,7 @@ public final class EclipseFiles {
         m.put("eclipse.jface.text.version", "org.eclipse.jface.text");
         m.put("eclipse.core.runtime.version", "org.eclipse.core.runtime");
         m.put("eclipse.osgi.version", "org.eclipse.osgi");
+        m.put(WORKBENCH, "org.eclipse.ui.workbench");
         return java.util.Collections.unmodifiableMap(m);
     }
 
@@ -216,18 +220,18 @@ public final class EclipseFiles {
     }
 
     /**
-     * The {@link #TEST_JARS} properties and the version each bundle has in a Platform's
+     * The {@link #BUNDLES} properties and the version each bundle has in a Platform's
      * {@code plugins/} folder, whose entries are {@code <bundle>_<major>.<minor>.<micro>.<qualifier>}
      * jars or folders: {@code org.eclipse.text_3.14.200.v20240915-0736.jar} gives
      * {@code eclipse.text.version} 3.14.200. Maven Central publishes them without the qualifier.
      * The per-platform SWT fragment ({@code org.eclipse.swt.gtk.linux.x86_64_3.128.0…}) is a
      * bundle of another name, so the host's {@code org.eclipse.swt} is the one read.
      */
-    static Map<String, String> testJarVersions(List<String> pluginEntries) {
+    static Map<String, String> bundleVersions(List<String> pluginEntries) {
         Map<String, String> versions = new LinkedHashMap<>();
         List<String> missing = new ArrayList<>();
-        for (Map.Entry<String, String> jar : TEST_JARS.entrySet()) {
-            Pattern p = Pattern.compile(Pattern.quote(jar.getValue()) + "_(\\d+\\.\\d+\\.\\d+)(?:\\.[^/]*)?(?:\\.jar)?");
+        for (Map.Entry<String, String> bundle : BUNDLES.entrySet()) {
+            Pattern p = Pattern.compile(Pattern.quote(bundle.getValue()) + "_(\\d+\\.\\d+\\.\\d+)(?:\\.[^/]*)?(?:\\.jar)?");
             TreeSet<String> found = new TreeSet<>();
             for (String entry : pluginEntries) {
                 Matcher m = p.matcher(entry);
@@ -236,13 +240,13 @@ public final class EclipseFiles {
                 }
             }
             if (found.size() != 1) {
-                missing.add(jar.getValue() + (found.isEmpty() ? " (none)" : " (" + found + ")"));
+                missing.add(bundle.getValue() + (found.isEmpty() ? " (none)" : " (" + found + ")"));
             } else {
-                versions.put(jar.getKey(), found.first());
+                versions.put(bundle.getKey(), found.first());
             }
         }
         if (!missing.isEmpty()) {
-            throw new ToolFailure("the Platform's plugins/ folder should hold one version of each test jar: " + missing);
+            throw new ToolFailure("the Platform's plugins/ folder should hold one version of each of these bundles: " + missing);
         }
         return versions;
     }

@@ -114,18 +114,20 @@ class EclipseUpgradeTest {
     }
 
     @Test
-    void theTestJarsVersionsComeFromThePluginsFolder() {
+    void theBundlesVersionsComeFromThePluginsFolder() {
         List<String> plugins = List.of("org.eclipse.text_3.14.200.v20240915-0736.jar", "org.eclipse.equinox.common_3.19.200.v20241004-0654.jar",
                 "org.eclipse.core.commands_3.12.200.v20240627-1019.jar", "org.eclipse.swt_3.128.0.v20241113-2009.jar",
                 "org.eclipse.swt.gtk.linux.x86_64_3.128.0.v20241113-2009.jar", "org.eclipse.jface_3.35.100.v20241003-1431.jar",
                 "org.eclipse.jface.text_3.26.0.v20241115-1108.jar", "org.eclipse.core.runtime_3.32.0.v20241003-0436.jar",
-                "org.eclipse.osgi_3.22.0.v20241030-2121.jar", "org.eclipse.ui.ide_3.22.400.v20241108-1031", "org.eclipse.textx_9.9.9.jar");
-        Map<String, String> v = EclipseFiles.testJarVersions(plugins);
-        assertEquals(List.copyOf(EclipseFiles.TEST_JARS.keySet()), List.copyOf(v.keySet()));
+                "org.eclipse.osgi_3.22.0.v20241030-2121.jar", "org.eclipse.ui.ide_3.22.400.v20241108-1031",
+                "org.eclipse.ui.workbench_3.134.0.v20241107-2150.jar", "org.eclipse.ui.workbench.texteditor_3.18.0.v20241108-1031.jar", "org.eclipse.textx_9.9.9.jar");
+        Map<String, String> v = EclipseFiles.bundleVersions(plugins);
+        assertEquals(List.copyOf(EclipseFiles.BUNDLES.keySet()), List.copyOf(v.keySet()));
         assertEquals("3.14.200", v.get("eclipse.text.version"));
         assertEquals("3.128.0", v.get("eclipse.swt.version"), "the host bundle, not the platform fragment");
         assertEquals("3.35.100", v.get("eclipse.jface.version"), "jface, not jface.text");
-        assertThrows(ToolFailure.class, () -> EclipseFiles.testJarVersions(plugins.subList(1, plugins.size())), "no org.eclipse.text");
+        assertEquals("3.134.0", v.get(EclipseFiles.WORKBENCH), "the workbench, not workbench.texteditor");
+        assertThrows(ToolFailure.class, () -> EclipseFiles.bundleVersions(plugins.subList(1, plugins.size())), "no org.eclipse.text");
     }
 
     // ------------------------------------------------------------ the edits
