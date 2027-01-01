@@ -80,6 +80,11 @@ NeovimEditorController ─UI thread─▶ SearchHighlighter.show ─▶ invalida
   match that begins above the view and ends in it is found, and it stops after `'redrawtime'`
   (2 s by default), as Neovim's own highlighting does: `foo\_.*bar` makes each end search scan
   towards the end of the file.
+  The walk ends with `winrestview()`, which makes Neovim redraw the window, and a redraw asks for
+  the matches again. So the next update takes the walk's answer instead of walking again, if
+  nothing changed meanwhile (the text, the lines, the pattern, the cursor, the Visual area); it
+  causes no redraw, and Neovim rests. An answer is taken once: any later redraw walks afresh.
+  Without that, `/foo\nbar` kept a processor core busy while its matches were shown.
 - **Only changes are sent.** Each window's last list is kept, as text. `n`, which moves the cursor
   between the same matches, sends nothing: the editor decides the current match from the caret.
   With matches, the buffer's change count (`changedtick`) is part of the list: after an edit the
@@ -253,8 +258,8 @@ shown. The colors are read at each update, not kept: `:highlight Mine guibg=#445
 color it does not set comes from `Normal`.
 
 **In Neovim: `LuaScripts.HIGHLIGHTS`**, beside `LuaScripts.SEARCH` and built the same way: a
-decoration provider's `on_win` schedules the work for the current window (a flash's extmark comes and goes with a redraw,
-`:match` redraws); the window's visible lines and the editor's are looked at (`SEARCH_VIEW` and
+decoration provider's `on_win` schedules the work for the current window (a flash's extmark comes and
+goes with a redraw, `:match` redraws); the window's visible lines and the editor's are looked at (`SEARCH_VIEW` and
 `SEARCH_RESEND` reach both modules); a change is sent, with the buffer's change count when there
 are highlights. Sent: `eclipse_highlights(buf, ranges, win, labels)` (the labels: "Jump labels" below), six numbers per highlight, lowest
 priority first: the range as a search match's, the background and the text color (`-1` for none).

@@ -18,7 +18,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   the next lines run in that file, as in Vim. Before, it closed about half a second later, and what was
   typed next ran as Normal mode commands there.
 - With `'cmdheight'` 2 or more and `'laststatus'` 0 or 1, Neovim no longer keeps a processor core busy
-  after it has shown a message. On Windows it could stop answering altogether.
+  after it has shown a message, nor does it after a search across lines (`/foo\nbar`), whatever the
+  settings. On Windows it could stop answering altogether.
 
 ## [0.4.4] - 2027-01-01
 

@@ -144,6 +144,50 @@ t.test('a pattern across lines is found with its end on the next line', function
   t.eq(1, vim.fn.line('.'), 'the cursor is where the search left it')
 end)
 
+t.test('across lines, the redraw a search causes itself does not search again, any other does', function()
+  local m = start({ 'foo', 'bar', 'x-foo', 'bar' })
+  local walks, real = 0, vim.fn.winrestview
+  vim.fn.winrestview = function(view) -- once per walk, and what makes Neovim redraw
+    walks = walks + 1
+    return real(view)
+  end
+  --- What update() finds, and how often it walked.
+  local function look(why, want, want_walks)
+    walks = 0
+    t.eq(want, matches(m), why)
+    t.eq(want_walks, walks, why .. ': walks')
+  end
+  --- Selects with keys, Visual mode and all, and leaves the cursor where it was.
+  local function select(keys)
+    vim.cmd('normal! ' .. keys .. '\27')
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+  end
+  local ok, err = pcall(function()
+    local first, second = { 1, 0, 2, 3 }, { 3, 2, 4, 3 }
+    t.type('/foo\\nbar<CR>')
+    look('the search', { first, second }, 1)
+    look('its own redraw', { first, second }, 0)
+    look('a later redraw', { first, second }, 1)
+    vim.api.nvim_buf_set_lines(0, 0, 1, false, { 'fox' })
+    look('an edit in between', { second }, 1)
+    look('the own redraw of that one', { second }, 0)
+    t.type('/\\<foo\\nbar<CR>')
+    look('foo begins a word', { second }, 1)
+    look('its own redraw', { second }, 0)
+    vim.cmd('noautocmd setlocal iskeyword+=-') -- no OptionSet: seen all the same
+    look('x-foo is one word now', {}, 1)
+    vim.cmd('setlocal iskeyword-=-')
+    t.type('/\\%Vfoo\\nbar<CR>')
+    select('1GVj')
+    look('not in the last Visual area', {}, 1)
+    select('3GVj')
+    look('another area, nothing else', { second }, 1)
+    look('its own redraw', { second }, 0)
+  end)
+  vim.fn.winrestview = real
+  assert(ok, err)
+end)
+
 t.test('only the visible lines are searched', function()
   local lines = {}
   for i = 1, 200 do

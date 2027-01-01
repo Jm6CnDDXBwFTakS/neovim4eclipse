@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.core;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TestNeovim;
  * <p>Example: after a message, with {@code 'cmdheight'} 2 and {@code 'laststatus'} 0, Neovim 0.13.0 redraws
  * its own command-line window at every redraw, and {@code LuaScripts.SEARCH} and {@code LuaScripts.HIGHLIGHTS}
  * answered each redraw of any window. Hence every combination of the two options here, after a message.
+ * And a search across lines ({@code /foo\nbar}) is found by moving the cursor and putting it back, which
+ * redraws the window searched; done again at that redraw, it never ended.
  */
 @Tag("integration")
 class NeovimAtRestIntegrationTest {
@@ -46,6 +49,14 @@ class NeovimAtRestIntegrationTest {
         return ((Number) s.lua("return " + lua)).longValue();
     }
 
+    /** Waits until Neovim rests, over a whole span that began after what the test did last. */
+    private static void waitForRest(NeovimSession s, String after) throws Exception {
+        long now = number(s, "at_rest.spans");
+        TestWait.until("Neovim to rest " + after,
+                () -> number(s, "at_rest.spans >= " + (now + 2) + " and at_rest.rounds or 1e6") <= FEW,
+                () -> "it goes round and round");
+    }
+
     @Test
     void neovimRestsAfterAMessageForEveryLaststatusAndCmdheight() throws Exception {
         TestNeovim.require();
@@ -57,12 +68,25 @@ class NeovimAtRestIntegrationTest {
                     String options = "cmdheight=" + ch + " laststatus=" + ls;
                     s.lua("vim.api.nvim_echo({ { 'a message' } }, false, {}) return 0");
                     s.lua("vim.cmd('set " + options + "') return 0");
-                    long set = number(s, "at_rest.spans");
-                    // + 2: the span the options were set in does not count, only a whole one after it
-                    TestWait.until("Neovim to rest with " + options,
-                            () -> number(s, "at_rest.spans >= " + (set + 2) + " and at_rest.rounds or 1e6") <= FEW,
-                            () -> "it goes round and round");
+                    waitForRest(s, "with " + options);
                 }
+            }
+        }
+    }
+
+    /** {@code $} too: it leaves a column ("the end") that not every way to put a cursor back can set. */
+    @Test
+    void neovimRestsWhileASearchAcrossLinesIsHighlighted() throws Exception {
+        TestNeovim.require();
+        try (NeovimSession s = NeovimSession.start(TestNeovim.PATH, List.of("--clean"))) {
+            s.setEditorSizeAsync(80, 20);
+            s.showBuffer(new DocumentBuffer(""));
+            s.setBufferLines(List.of("foo", "bar", "foo", "bar"));
+            s.lua(COUNT_ROUNDS);
+            for (String keys : List.of("/foo\\nbar<CR>", "$", "v$", "<Esc>", "/none\\nhere<CR>")) {
+                s.inputAsync(keys);
+                s.queuedWorkDone().get(TestWait.millis(), TimeUnit.MILLISECONDS);
+                waitForRest(s, "after " + keys);
             }
         }
     }

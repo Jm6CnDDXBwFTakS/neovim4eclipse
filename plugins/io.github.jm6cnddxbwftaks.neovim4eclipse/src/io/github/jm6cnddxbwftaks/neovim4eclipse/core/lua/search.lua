@@ -51,6 +51,15 @@
 -- begins inside another is not one, as in Neovim's hlsearch), and stops after `'redrawtime'`, as
 -- Neovim's own highlighting does.
 --
+-- Not again for its own redraw. That walk moves the cursor, and `winrestview()`, which puts it back,
+-- makes Neovim redraw the window whether or not anything moved. The redraw asks for the matches again
+-- ("When." below), so a walk at every redraw would never end: `/foo\nbar` kept a processor core busy
+-- for as long as its matches were shown. So the next update, the one that redraw asks for, takes the walk's
+-- answer instead of walking again, if nothing changed meanwhile (`walk_depends_on`). It moves nothing,
+-- so no redraw follows, and Neovim rests. An answer is taken once: any later redraw walks afresh.
+-- Not `cursor()` or `setpos()` instead of `winrestview()`: they redraw nothing, but cannot put back
+-- the column `$` leaves (the end of whatever line comes next).
+--
 -- When. A decoration provider's `on_win` runs at every redraw of a window, which is exactly when
 -- the highlights may have changed: a new pattern, `:noh`, a typed character, an edit, a scroll. It
 -- only schedules the work (`vim.schedule`, once per batch: twenty `Ctrl-E` compute once), since
@@ -90,6 +99,9 @@ local star_pattern = nil
 local sent = {}
 -- The lines each window's editor shows, { top, bottom }, as Eclipse last reported them.
 local views = {}
+-- The walks for matches across lines that each window's last update did ("Not again for its own redraw."
+-- above), each { depends = what it read, as text, ranges = what it found }.
+local walked = {}
 
 local function notify(...)
   local chan = vim.g.neovim4eclipse_channel
@@ -135,6 +147,7 @@ vim.api.nvim_create_autocmd('WinClosed', {
   group = group,
   callback = function(ev)
     local win = tonumber(ev.match)
+    walked[win] = nil
     sent[win] = nil
     views[win] = nil
   end,
@@ -391,8 +404,22 @@ end
 M.has_upper = has_upper
 M.ex_pattern = ex_pattern
 
--- The matches of pat in win's lines top to bottom, as the flat list sent to Eclipse.
-local function matches(win, pat, top, bottom)
+-- What a walk for pat in win's lines top to bottom reads, as text, to tell whether something changed
+-- since the last update. Besides the lines and the text (its change count), a pattern can name the
+-- cursor (`\%#`) and the Visual area (`\%V`), or the last one once Visual mode is over. Not all it
+-- could read is here (an option such as `'iskeyword'` for `\<`, a mark for `\%'m`): one changed in the
+-- moment between a walk and its own redraw is seen at the redraw after that.
+local function walk_depends_on(win, buf, pat, top, bottom)
+  return vim.inspect({
+    buf, vim.api.nvim_buf_get_changedtick(buf), pat, top, bottom, vim.api.nvim_win_get_cursor(win),
+    vim.api.nvim_get_mode().mode, vim.fn.getpos('v'),
+    vim.fn.visualmode(), vim.api.nvim_buf_get_mark(buf, '<'), vim.api.nvim_buf_get_mark(buf, '>'),
+  })
+end
+
+-- The matches of pat in win's lines top to bottom, as the flat list sent to Eclipse (the caller's own:
+-- it may add to it). `before`: the walks of win's last update, whose answers may be taken.
+local function matches(win, pat, top, bottom, before)
   local ranges = {}
   local buf = vim.api.nvim_win_get_buf(win)
   if not pat:find('\\n') and not pat:find('\\_') then
@@ -405,6 +432,12 @@ local function matches(win, pat, top, bottom)
       end
     end
     return ranges
+  end
+  local depends = walk_depends_on(win, buf, pat, top, bottom)
+  for _, walk in ipairs(before) do
+    if walk.depends == depends then
+      return vim.list_slice(walk.ranges)
+    end
   end
   -- Across lines: walk the matches with the cursor, then put the view back as it was. The walk
   -- starts a screen above the top, so that a match that begins there and ends in view is found,
@@ -498,6 +531,8 @@ local function matches(win, pat, top, bottom)
     end)
     vim.fn.winrestview(view)
   end)
+  walked[win] = walked[win] or {}
+  table.insert(walked[win], { depends = depends, ranges = vim.list_slice(ranges) })
   return ranges
 end
 
@@ -528,6 +563,8 @@ function M.update(win)
   if not vim.api.nvim_win_is_valid(win) then
     return {}
   end
+  local before = walked[win] or {}
+  walked[win] = nil -- taken now or never: only the next update is the walks' own redraw
   local pat, star, magic = current_pattern()
   local ranges = {}
   local buf = vim.api.nvim_win_get_buf(win)
@@ -545,23 +582,23 @@ function M.update(win)
         if vtop < top then
           first, second = second, first
         end
-        ranges = matches(win, effective, first[1], first[2])
+        ranges = matches(win, effective, first[1], first[2], before)
         -- A match across lines between the two can be found from both: kept once.
         local seen = {}
         for i = 1, #ranges, 4 do
           seen[ranges[i] .. ':' .. ranges[i + 1]] = true
         end
-        local more = matches(win, effective, second[1], second[2])
+        local more = matches(win, effective, second[1], second[2], before)
         for i = 1, #more, 4 do
           if not seen[more[i] .. ':' .. more[i + 1]] then
             vim.list_extend(ranges, { more[i], more[i + 1], more[i + 2], more[i + 3] })
           end
         end
       else
-        ranges = matches(win, effective, math.min(top, vtop), math.max(bottom, vbottom))
+        ranges = matches(win, effective, math.min(top, vtop), math.max(bottom, vbottom), before)
       end
     else
-      ranges = matches(win, effective, top, bottom)
+      ranges = matches(win, effective, top, bottom, before)
     end
   end
   -- With matches, the buffer's change count is part of what was sent: after an edit the editor may
