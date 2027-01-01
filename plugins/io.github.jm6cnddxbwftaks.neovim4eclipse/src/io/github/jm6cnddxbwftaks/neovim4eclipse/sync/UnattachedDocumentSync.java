@@ -321,13 +321,9 @@ public final class UnattachedDocumentSync implements AutoCloseable {
     }
 
     /** The sync that carries the buffer's text now: this one, or the last it moved to. Any thread. */
-    @SuppressWarnings("resource") // borrowed, not opened here: whoever holds the sync closes it
     private UnattachedDocumentSync current() {
-        UnattachedDocumentSync sync = this;
-        for (UnattachedDocumentSync next = movedTo; next != null; next = next.movedTo) {
-            sync = next;
-        }
-        return sync;
+        // Each step is one rename of the file, so this goes only a few calls deep.
+        return movedTo == null ? this : movedTo.current(); // set once, never back to null
     }
 
     /** How often {@link #open()} asks in all for a buffer a plug-in's handler holds up. */

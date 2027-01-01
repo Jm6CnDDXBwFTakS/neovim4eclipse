@@ -742,6 +742,7 @@ then open `plugins/.../META-INF/MANIFEST.MF` and click *Launch an Eclipse applic
 | `features/...feature` | the installable feature |
 | `releng/...updatesite` | the p2 update site and its ZIP |
 | `releng/eclipse-formatter.xml` | the Java formatter profile |
+| `releng/eclipse-compiler.prefs` | what Eclipse's compiler reports as an error in the plug-in and the UI tests (unused code, a resource never closed) |
 | `releng/release-notes.sh` | prints a version's `CHANGELOG.md` section, the release notes |
 | `releng/tools/` | developer tools run with `java`: `release/Release.java` (a release, step by step), `neovim/NeovimUpgrade.java` (a move to a new Neovim release), `maven/MavenUpgrade.java` (a move to a new Maven or Maven wrapper), `javarelease/JavaUpgrade.java` (a raise of the Java release the plug-in needs), `dependencies/Dependencies.java` (a move of the libraries, Maven plug-ins and GitHub Actions to their newest releases), `eclipse/EclipseUpgrade.java` (a move of the oldest supported or the newest tested Eclipse; its `smoke` installs this checkout into both), `runner/UbuntuUpgrade.java` (a move of the Ubuntu release CI's Linux jobs run on), `ci/LikeCi.java` (the tests as CI runs them), `checks/ManualChecks.java` (the manual checks), `checks/InstallCheck.java` (a release installed from the update site), `marketplace/Marketplace.java` (the Marketplace listing's page, pictures and logo PNGs); `common/` holds what they share. All but LikeCi need a JDK of release 22 or newer |
 | `releng/marketplace/` | the Eclipse Marketplace listing's fields and description, facts filled in by `tools/marketplace/Marketplace.java` |
@@ -918,10 +919,15 @@ text that tests do not always catch.
 - [`.editorconfig`](.editorconfig) sets indentation and line endings for other files.
 - Comments explain *why*, and name the Eclipse or Neovim concept involved, so that the code teaches
   how it works.
-- No unused imports, private fields or methods, or local variables: in the plug-in and the UI tests
-  they fail the build (`tycho-compiler-plugin` in the root `pom.xml`; that compiler is Eclipse's own,
-  so it finds what the IDE underlines). `tests/unit`, `tests/text` and `tests/swt` are compiled by
-  javac, which has no such check: look at the IDE's warnings there.
+- No unused imports, private fields or methods, or local variables, and nothing `AutoCloseable` (a
+  stream, a socket) that is clearly never closed: in the plug-in and the UI tests they fail the build.
+  The compiler there is Eclipse's own, so it finds what the IDE underlines;
+  `releng/eclipse-compiler.prefs` says which checks are errors, and why. `tests/unit`, `tests/text` and
+  `tests/swt` are compiled by javac, which has no such checks: look at the IDE's warnings there.
+- No `@SuppressWarnings("resource")` where the code can show who closes the object instead: a
+  try-with-resources, or a method that returns an object others hold without keeping it in a local
+  variable (`UnattachedDocumentSync.current`). In the plug-in and the UI tests a suppression does not
+  silence the error anyway.
 - An exception class of our own extends `util/NeovimExceptionBase` (abstract, unchecked), so that
   `catch (NeovimExceptionBase e)` catches everything the plug-in raises itself. Examples:
   `core/rpc/NeovimErrorException` (Neovim refused a call), `NeovimConnectionClosedException`

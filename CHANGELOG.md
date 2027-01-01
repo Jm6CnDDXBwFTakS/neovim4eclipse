@@ -15,7 +15,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 ### Changed
 
 - For contributors: an unused import, private field or method, or local variable in the plug-in or
-  the UI tests fails the build.
+  the UI tests fails the build, and so does a stream or another resource that is clearly
+  never closed.
 
 ### Fixed
 

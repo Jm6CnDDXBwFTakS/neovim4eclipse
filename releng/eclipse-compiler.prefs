@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2027 Jm6CnDDXBwFTakS
+# SPDX-License-Identifier: EPL-2.0
+#
+# What Eclipse's compiler reports as an error in the plug-in and the UI tests, so that the build fails on it.
+# The root pom.xml passes this file to that compiler (tycho-compiler-plugin). It finds what the IDE underlines; as a
+# warning, a finding would wait for someone who opens the file in Eclipse. CONTRIBUTING.md, "Style", says more.
+#
+# A file, not the compiler's -err option, for the resource check: -err has one name, "resource", for both checks below
+# and a third.
+# The names are those of Eclipse's own settings (org.eclipse.jdt.core.JavaCore).
+
+# Unused code.
+org.eclipse.jdt.core.compiler.problem.unusedImport=error
+org.eclipse.jdt.core.compiler.problem.unusedPrivateMember=error
+org.eclipse.jdt.core.compiler.problem.unusedLocal=error
+# Comments are read too: an import that only a {@link SystemClipboard} uses is used.
+org.eclipse.jdt.core.compiler.doc.comment.support=enabled
+
+# A stream, a socket or another AutoCloseable that is made and closed on no path.
+# Example: new FileInputStream(file).read(); instead: try (InputStream in = new FileInputStream(file)) { in.read(); }
+org.eclipse.jdt.core.compiler.problem.unclosedCloseable=error
+# Not the check for one that may be left open: it cannot tell an object that is handed on, and closed by who holds
+# it then, from a forgotten one. Example: a sync that the editor manager keeps in a map until the editor closes.
+org.eclipse.jdt.core.compiler.problem.potentiallyUnclosedCloseable=ignore

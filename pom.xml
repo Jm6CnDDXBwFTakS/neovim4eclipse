@@ -276,15 +276,13 @@
           <configuration>
             <useProjectSettings>false</useProjectSettings>
             <release>${java.release}</release>
-            <!-- Unused code fails the build: an import, a private field or method, a local variable. This
-                 compiler is Eclipse's own, so it finds what the IDE underlines, but without this the
-                 build passes and the warning waits for someone who opens the file in Eclipse. Only the
+            <!-- This compiler is Eclipse's own, so it can fail the build on what the IDE only underlines:
+                 unused code, a stream never closed. The file says which checks, and why each. Only the
                  plug-in and the UI tests are compiled by it; javac, which compiles tests/unit,
-                 tests/text and tests/swt, has no such check.
-                 enableJavadoc: an import that only a comment uses ({@link SystemClipboard}) is used. -->
+                 tests/text and tests/swt, has no such checks. -->
             <compilerArgs>
-              <arg>-enableJavadoc</arg>
-              <arg>-err:+unusedImport,unusedPrivate,unusedLocal</arg>
+              <arg>-properties</arg>
+              <arg>${maven.multiModuleProjectDirectory}/releng/eclipse-compiler.prefs</arg>
             </compilerArgs>
           </configuration>
         </plugin>

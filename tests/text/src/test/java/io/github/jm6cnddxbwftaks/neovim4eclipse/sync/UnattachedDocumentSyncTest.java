@@ -1348,39 +1348,39 @@ class UnattachedDocumentSyncTest {
             document.set("alpha\nbeta\ngamma\n");
             HeldUi ui = new HeldUi();
             ui.syncAtOnce = true; // the pushes read the document
-            @SuppressWarnings("resource") // moveTo below closes it
-            UnattachedDocumentSync old = new UnattachedDocumentSync(document, buffer, neovim, ui);
-            old.start();
-            boolean split = when.startsWith("below");
-            if (split) {
-                neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("be\rta")));
+            try (UnattachedDocumentSync old = new UnattachedDocumentSync(document, buffer, neovim, ui)) {
+                old.start();
+                boolean split = when.startsWith("below");
+                if (split) {
+                    neovim.neovimChanged(buffer, new BufferChange(1, 2, List.of("be\rta")));
+                    ui.runHeld();
+                }
+                IDocument renamed = new Document(document.get());
+                if (when.equals("shown")) {
+                    old.hold();
+                    neovim.neovimChanged(buffer, x);
+                    ui.runHeld();
+                } else if (!when.endsWith("after")) {
+                    neovim.neovimChanged(buffer, x);
+                }
+                UnattachedDocumentSync next = old.moveTo(renamed);
+                if (when.equals("renamed twice")) {
+                    renamed = new Document(document.get());
+                    next = next.moveTo(renamed);
+                }
+                if (when.endsWith("after")) {
+                    neovim.neovimChanged(buffer, x);
+                }
                 ui.runHeld();
+                assertEquals(split ? "alpha\nbe\rta\ngamma\n" : "lpha\nbeta\ngamma\n", renamed.get(), when);
+                neovim.pushed.clear();
+                neovim.runQueued();
+                assertEquals(List.of(split ? List.of("alpha", "be", "ta", "gamma") : List.of("lpha", "beta", "gamma")),
+                        neovim.pushed, when);
+                old.resume(); // after the move: nothing left to do
+                assertEquals(List.of(), neovim.queued, when);
+                next.close();
             }
-            IDocument renamed = new Document(document.get());
-            if (when.equals("shown")) {
-                old.hold();
-                neovim.neovimChanged(buffer, x);
-                ui.runHeld();
-            } else if (!when.endsWith("after")) {
-                neovim.neovimChanged(buffer, x);
-            }
-            UnattachedDocumentSync next = old.moveTo(renamed);
-            if (when.equals("renamed twice")) {
-                renamed = new Document(document.get());
-                next = next.moveTo(renamed);
-            }
-            if (when.endsWith("after")) {
-                neovim.neovimChanged(buffer, x);
-            }
-            ui.runHeld();
-            assertEquals(split ? "alpha\nbe\rta\ngamma\n" : "lpha\nbeta\ngamma\n", renamed.get(), when);
-            neovim.pushed.clear();
-            neovim.runQueued();
-            assertEquals(List.of(split ? List.of("alpha", "be", "ta", "gamma") : List.of("lpha", "beta", "gamma")),
-                    neovim.pushed, when);
-            old.resume(); // after the move: nothing left to do
-            assertEquals(List.of(), neovim.queued, when);
-            next.close();
         }
     }
 

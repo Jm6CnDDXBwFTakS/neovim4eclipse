@@ -49,7 +49,7 @@ class SpdxHeaderTest {
 
     /** The extensions of files that need the header (after the last dot, case as written). */
     private static final Set<String> NEED_HEADER = Set.of("java", "lua", "xml", "sh", "bash", "yml", "css", "html", "ini",
-            "svg", "properties", "txt", "example");
+            "svg", "properties", "prefs", "txt", "example");
 
     /**
      * Files with no extension that need the header: Git's and the editors' settings, and the Neovim
