@@ -10,9 +10,7 @@ import java.util.logging.Logger;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
-import org.eclipse.swt.widgets.Listener;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.WheelScroll;
 
@@ -63,8 +61,7 @@ final class NeovimWheel {
     private final BooleanSupplier sideways;
     /** Receives the cells to scroll sideways, positive right. */
     private final IntConsumer neovimColumns;
-    private final Display display;
-    private final Listener filter = this::onWheel;
+    private final CleanupList cleanup = new CleanupList();
 
     NeovimWheel(StyledText widget, BooleanSupplier forward, IntSupplier pageRows, IntConsumer neovim,
             BooleanSupplier sideways, IntConsumer neovimColumns) {
@@ -74,15 +71,13 @@ final class NeovimWheel {
         this.neovim = neovim;
         this.sideways = sideways;
         this.neovimColumns = neovimColumns;
-        this.display = widget.getDisplay();
-        display.addFilter(SWT.MouseVerticalWheel, filter);
-        display.addFilter(SWT.MouseHorizontalWheel, filter);
+        cleanup.filter(widget.getDisplay(), SWT.MouseVerticalWheel, this::onWheel);
+        cleanup.filter(widget.getDisplay(), SWT.MouseHorizontalWheel, this::onWheel);
     }
 
     /** Stops forwarding. UI thread. */
     void dispose() {
-        display.removeFilter(SWT.MouseVerticalWheel, filter);
-        display.removeFilter(SWT.MouseHorizontalWheel, filter);
+        cleanup.run();
     }
 
     /**

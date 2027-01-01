@@ -129,6 +129,11 @@ abstract class EndToEndTestBase {
      * it brings the one editor left to the front by itself.
      */
     private ExpectedLog splitsLog;
+    /**
+     * What a {@link CleanupList} logs during the test; a warning fails it: a part of a closed editor that could not
+     * be taken back, which nobody would notice otherwise.
+     */
+    private ExpectedLog cleanupLog;
 
     /**
      * Whether Eclipse asked before it closes ({@link NeovimExit}) until the first test took that out. The run
@@ -142,6 +147,7 @@ abstract class EndToEndTestBase {
     void openEditor() throws Exception {
         repairs = ExpectedLog.of(TextRepairs.class, Level.FINE);
         splitsLog = ExpectedLog.of(EditorSplits.class);
+        cleanupLog = ExpectedLog.of(CleanupList.class);
         // An error dialog fails the test instead of stalling the run (UiTestSupport.watchForErrorDialogs).
         UiTestSupport.watchForErrorDialogs();
         // -Dnvim.path reaches the plug-in as its startup option -Dneovim4eclipse.nvim (the test pom's
@@ -315,6 +321,11 @@ abstract class EndToEndTestBase {
         if (splits != null) {
             splits.close();
         }
+        ExpectedLog cleanups = cleanupLog;
+        cleanupLog = null;
+        if (cleanups != null) {
+            cleanups.close();
+        }
         if (unreported != null || duringCleanup != null) {
             fail("An error dialog opened and was closed (not answered): "
                     + (unreported != null ? unreported : duringCleanup)
@@ -329,6 +340,9 @@ abstract class EndToEndTestBase {
         }
         if (splits != null) {
             splits.assertNothingAtOrAbove(Level.WARNING);
+        }
+        if (cleanups != null) {
+            cleanups.assertNothingAtOrAbove(Level.WARNING);
         }
     }
 

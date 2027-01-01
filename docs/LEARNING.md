@@ -246,6 +246,15 @@ The rules this code follows everywhere:
 - **Listeners**: `VerifyKeyListener` can veto a key (`event.doit = false`) before the widget acts;
   `KeyListener` only observes; `FocusListener`, `PaintListener`, `ControlListener` (resize) are used by
   the overlays.
+- **Listeners you add, you remove.** A listener is a reference: the widget holds the listener, and the
+  listener holds the object that added it, with all its parts. Java frees an object only when nothing
+  refers to it any more, so a closed object whose listener is still on a living widget stays in memory,
+  doing nothing. Example: an editor's text widget lives until its tab closes, but the plug-in makes a
+  new `NeovimEditorController` at each switch to the editor. One listener nobody removed once kept every
+  old controller: 42 of them after 40 switches between two editors. `editor/CleanupList` adds a
+  listener and notes its removal in one call, and closing the object runs the list;
+  `LeftoverObjectsEndToEndTest` counts the plug-in's objects after an editor is left, closed or
+  renamed, and after *Restart Neovim*.
 
 ### 1.6 How a key press travels
 
@@ -1197,6 +1206,15 @@ asking for it works. See CONTRIBUTING.md, "Test helpers and fakes", for where th
 ---
 
 ## Part 4: Recipes
+
+**Add a part to an attached editor.** A part is an object that watches the text widget or the session
+while Neovim has the editor, such as `NeovimWheel`. Make it in `NeovimEditorController`'s constructor,
+and take it back in the next line: `cleanup.add("the mouse wheel", wheel::dispose)`. Inside the part,
+add listeners through a `CleanupList` of its own, and let `dispose()` run that list:
+`cleanup.listen(widget, SWT.Paint, e -> draw())` for a widget, `cleanup.filter(display, ...)` for a
+display filter, `cleanup.add(what, undo)` for anything else. Parts are taken back newest first, so one
+may still use the parts it was built on. `LeftoverObjectsEndToEndTest` needs no change: it counts every
+class of the plug-in, and fails if the part stays in memory.
 
 **Change or add Lua that runs in Neovim.** Edit the file in `core/lua/` (or the short script in
 `core/LuaScripts`) and its spec in `tests/unit/src/test/lua/`; run the specs with

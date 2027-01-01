@@ -17,6 +17,11 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 - For contributors: an unused import, private field or method, or local variable in the plug-in or
   the UI tests fails the build.
 
+### Fixed
+
+- Eclipse no longer uses a little more memory each time you switch to another editor or restart
+  Neovim, until the editor is closed. New in 0.4.3.
+
 ## [0.4.3] - 2027-01-01
 
 Mostly fixes: for changes that got lost or landed on the wrong line when Eclipse, Neovim and a

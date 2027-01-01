@@ -129,11 +129,6 @@ public final class NeovimEditorController implements AutoCloseable {
      * ({@link #onModeChanged}). Read on any thread.
      */
     private volatile boolean commandWindowShown;
-    /**
-     * Follows Eclipse's theme into Neovim's {@code 'background'} ({@link #followTheme}): at each of
-     * the editor's paints, as {@link OverlayFrame} notices a change of the editor's colors.
-     */
-    private final Listener themeFollower = e -> followTheme();
     /** Whether the {@code 'background'} last sent was dark; {@code null} before the first. UI thread. */
     private Boolean darkSent;
     /** The left mouse button, handed to Neovim in normal and visual mode. */
@@ -193,6 +188,12 @@ public final class NeovimEditorController implements AutoCloseable {
      * keeps them from sending anything to Neovim.
      */
     private volatile boolean started;
+    /**
+     * What {@link #close} takes back, newest first. Every part made and every listener added below goes on it in the
+     * next line; one that does not can keep this controller in memory for as long as the editor is open. The one
+     * exception is the push at Esc ({@link #start}).
+     */
+    private final CleanupList cleanup = new CleanupList();
     /** When false, keys go to Eclipse (plain editing); Neovim session stays alive. */
     private volatile boolean neovimModeActive = true;
 
@@ -247,6 +248,7 @@ public final class NeovimEditorController implements AutoCloseable {
         this.keyInterceptor.setCtrlKeyFilter(letter -> hasFocusedFloat() || EditorKeyContext.isCtrlKeyNormal(letter));
         this.keyInterceptor.setInsertCtrlKeyFilter(letter -> hasFocusedFloat() || EditorKeyContext.isCtrlKeyInsert(letter));
         this.synchronizer = new BufferSynchronizer(documentOf(editor), buffer, session, SwtUiExecutor.INSTANCE);
+        cleanup.add("the text sync", synchronizer::close);
         this.offsets = new WidgetOffsets(styledText, viewerOf(editor));
         this.buffer = buffer;
         this.foldMirror = session.foldsEnabled() && viewerOf(editor) instanceof ProjectionViewer projection
@@ -256,11 +258,14 @@ public final class NeovimEditorController implements AutoCloseable {
                 : null;
         StyledTextCaret caret = new StyledTextCaret(styledText, offsets);
         if (foldMirror != null) {
+            cleanup.add("the folds", foldMirror::close);
             caret.setFoldPlaces(foldMirror::captionOffset, foldMirror::afterFoldOffset); // a closed fold's caption, and the line after it for a selection's end
         }
         this.viewport = new ViewportFollower(styledText, new ViewportSession(session, buffer), viewportEditor);
+        cleanup.add("the view", viewport::close);
         this.caretSync = new CaretSync(caret, session, SwtUiExecutor.INSTANCE,
                 () -> documentOf(editor), this::isNeovimModeActive, synchronizer::isApplyingRemote);
+        cleanup.add("the cursor", caretSync::dispose);
         this.synchronizer.setCaretKeeper((edit, eclipseAhead) ->
                 caretSync.beforeNeovimChange(edit, eclipseAhead, session::getLastCursor));
         this.documentPush = new DocumentPush(new SessionPushTarget(session, buffer, window, windowFolder(editor)),
@@ -291,8 +296,11 @@ public final class NeovimEditorController implements AutoCloseable {
         this.synchronizer.setInsertMode(session::isTypingMode);
         this.synchronizer.setRepairReporting(new RepairNotice(editor, session));
         this.insertTracker = new InsertTracker(documentOf(editor), this::isTrackableInsertChange);
+        cleanup.add("the insert's lines", insertTracker::dispose);
         this.modeStatus = new ModeStatusContribution();
+        cleanup.add("the status bar item", modeStatus::dispose);
         this.cursorStyle = new CursorStyleController(styledText);
+        cleanup.add("the caret's shape", cursorStyle::dispose);
         ITextViewer textViewer = viewerOf(editor);
         if (session.searchEnabled() && textViewer != null && SearchHighlighter.supports(textViewer)) {
             SearchHighlighter[] made = new SearchHighlighter[1];
@@ -304,28 +312,37 @@ public final class NeovimEditorController implements AutoCloseable {
                 }
             });
             this.searchHighlighter = made[0];
+            cleanup.add("the search matches", searchHighlighter::dispose);
+            cleanup.add("the search colors", searchColors::dispose);
         } else {
             this.searchColors = null;
             this.searchHighlighter = null;
         }
         this.neovimHighlighter = session.highlightsEnabled() && textViewer != null && SearchHighlighter.supports(textViewer)
                 ? new NeovimHighlighter(textViewer) : null;
+        if (neovimHighlighter != null) {
+            cleanup.add("Neovim's highlights", neovimHighlighter::dispose);
+        }
 
         this.keyViewer = viewerExtensionOf(editor); // the key interceptor goes there in start()
         // A rename begun in normal mode and accepted with Enter ends the insert typed for it.
         this.linkedEditWatch = new LinkedEditWatch(() -> documentOf(editor), this::leaveInsertAtCaret);
+        cleanup.add("the watch on a rename", linkedEditWatch::insertEnded); // one may still be going on
         this.selectionView = new VisualSelectionView(caret, new BlockOverlay(styledText, offsets),
                 caretSync::runAsFromNeovim);
+        cleanup.add("the visual selection", selectionView::dispose);
         this.keyContext = new EditorKeyContext(styledText, session::getMode, this::isNeovimModeActive,
                 this::commandLineHasFocus, session::isNeovimDrivenInsert, session::completesInNeovim,
                 () -> session.completesInNeovim() && (session.takesEveryCtrlLetter() || keyInterceptor.isCtrlXPending()),
                 this::hasFocusedFloat);
+        cleanup.add("the Vim key contexts", keyContext::dispose);
         // A key can change which letters are Neovim's without a mode change (KeyRouter): Ctrl-N starts
         // a completion and Ctrl-X waits for its second key, and then every Ctrl letter is Neovim's;
         // an insert becomes Neovim-driven. Look after each key.
         keyInterceptor.setAfterKey(keyContext::update);
         this.commandLineEdits = new CommandLineEditHandlers(
                 editor.getSite().getService(IHandlerService.class), this::pasteIntoCommandLine);
+        cleanup.add("the command line's edit commands", commandLineEdits::dispose);
         this.earlyPaste = new EarlyPaste(styledText, new EarlyPaste.Neovim() {
             @Override
             public boolean takesPaste() {
@@ -337,9 +354,12 @@ public final class NeovimEditorController implements AutoCloseable {
                 session.pasteIntoInsertAsync(text, () -> SwtUiExecutor.INSTANCE.asyncExec(() -> notTaken.accept(text)));
             }
         });
+        cleanup.add("the early paste", earlyPaste::dispose);
         this.commandWindowPanel = new NeovimWindowPanel(styledText, new PanelCommands(session),
                 () -> session.bottomRows().command(), this::onCommandLineStateChanged);
+        cleanup.add("the command-line window", commandWindowPanel::dispose);
         this.floatingWindows = new FloatingWindows(styledText, this::floatMouse, this::mouseThroughFloat);
+        cleanup.add("the floating windows", floatingWindows::dispose);
         // Neovim's floats count their columns from Neovim's leftcol, which the editor cannot always
         // scroll to (docs/design/VIEWPORT.md, "Where Eclipse cannot follow"); the follower knows it.
         floatingWindows.followNeovimLeftCol(viewport::neovimLeftColAhead);
@@ -347,6 +367,7 @@ public final class NeovimEditorController implements AutoCloseable {
                 () -> !closed && neovimModeActive && session.commandLineOpen(),
                 this::abandonLine,
                 () -> !closed && neovimModeActive ? session.pluginFloat() : -1, session::moveOutOfFloatAsync);
+        cleanup.add("the watch on the focus", lineOnFocusLoss::dispose);
         this.statusLineRow = STATUS_ROWS.rowFor(styledText, window, window::winid, new SessionStatusLines(session));
         // Under Neovim's floats, highest first: the q: panel, then the status line's row.
         commandWindowPanel.lieUnder(floatingWindows);
@@ -354,6 +375,7 @@ public final class NeovimEditorController implements AutoCloseable {
         this.lineInput = new LineInputMethod(styledText, this::compositionCell, this::commitComposition,
                 cursorStyle::composing, () -> !closed && composesInNeovim(session.commandLineOpen()),
                 () -> compositionPlace(session, session.commandLineOpen()));
+        cleanup.add("the input method", lineInput::dispose);
         // A press NeovimMouse takes for Neovim no other display filter sees: it also ends the
         // keyboard watch a closed page editor started (KeyboardHandBack, whose own filter misses it).
         this.mouse = new NeovimMouse(styledText, offsets::toModel, () -> documentOf(editor),
@@ -362,10 +384,12 @@ public final class NeovimEditorController implements AutoCloseable {
                     lineInput.endComposition(); // before the line goes: the composition is Neovim's either way
                     abandonLineAndFloat();
                 }, this::leaveFloatForEclipse);
+        cleanup.add("the mouse", mouse::dispose);
         this.wheel = new NeovimWheel(styledText, this::neovimHandlesMouse, viewport::rows,
                 lines -> session.scrollLinesAsync(buffer, lines, viewportEditor.lastTopLine() + 1),
                 () -> neovimHandlesMouse() && !styledText.getWordWrap(), // wrapped, nothing scrolls sideways
                 cells -> session.scrollColumnsAsync(buffer, cells));
+        cleanup.add("the mouse wheel", wheel::dispose);
         keyInterceptor.setSyncPointSupplier(this::consumeSyncPoint);
         keyInterceptor.setCompletion(this::runCompletion);
         keyInterceptor.setEclipseBinding(this::runEclipseBinding);
@@ -375,6 +399,7 @@ public final class NeovimEditorController implements AutoCloseable {
         this.otherCommandWatch = new OtherCommandWatch(
                 editor.getSite().getWorkbenchWindow().getWorkbench().getService(ICommandService.class),
                 styledText, keyInterceptor::cancelCtrlX);
+        cleanup.add("the watch on commands", otherCommandWatch::dispose);
     }
 
     /**
@@ -392,11 +417,21 @@ public final class NeovimEditorController implements AutoCloseable {
         // mode in m2e's POM editor), since a listener added to the widget runs after them.
         if (keyViewer != null) {
             keyViewer.prependVerifyKeyListener(keyInterceptor);
+            cleanup.add("the keys", () -> keyViewer.removeVerifyKeyListener(keyInterceptor));
         } else {
             styledText.addVerifyKeyListener(keyInterceptor);
+            cleanup.add("the keys", () -> {
+                if (!styledText.isDisposed()) {
+                    styledText.removeVerifyKeyListener(keyInterceptor);
+                }
+            });
         }
         keyInterceptor.install(styledText); // an Esc that Eclipse took first (linked mode) still ends insert mode
+        cleanup.add("the watch on Esc", () -> keyInterceptor.uninstall(styledText));
         // At Esc and at a sync point, only the lines typed since Neovim's buffer last equaled the document.
+        // Not on the clean-up list: an Esc pressed just before this editor is left is handled after that, and looks
+        // here for the push of the buffer it was pressed in (NeovimSession.handingOver). The next editor's takes its
+        // place; until then the session keeps this one controller.
         session.setLeaveInsertPush(buffer, () -> {
             try {
                 synchronizer.pushChangedLinesToNeovim();
@@ -426,36 +461,51 @@ public final class NeovimEditorController implements AutoCloseable {
                 LOG.log(Level.FINE, "the editor's view at Esc", e);
             }
         });
+        cleanup.add("the view at Esc", () -> session.setLeaveInsertView(null)); // the next editor's attach sets its own
 
         session.setTypedTextSource(this::takeTypedText);
+        cleanup.add("the typed text", () -> session.setTypedTextSource(null));
         session.setComposing(lineInput::composing);
+        cleanup.add("the word being composed", () -> session.setComposing(null));
         session.setInsertEnding(() -> insertsEnding.get() > 0);
+        cleanup.add("the insert's end", () -> session.setInsertEnding(null));
 
         session.focus(focusTarget);
-        styledText.addListener(SWT.Paint, themeFollower);
+        cleanup.add("the focus", () -> session.releaseFocus(focusTarget));
+        cleanup.listen(styledText, SWT.Paint, e -> followTheme()); // as OverlayFrame notices a change of the editor's colors
         followTheme();
         session.addCursorListener(cursorListener);
+        cleanup.add("the cursor listener", () -> session.removeCursorListener(cursorListener));
         session.addSelectionListener(selectionListener);
-        styledText.addListener(SWT.MouseDown, endCompletionListener);
-        styledText.addListener(SWT.FocusOut, endCompletionListener);
+        cleanup.add("the selection listener", () -> session.removeSelectionListener(selectionListener));
+        cleanup.listen(styledText, SWT.MouseDown, endCompletionListener);
+        cleanup.listen(styledText, SWT.FocusOut, endCompletionListener);
         // A float reported before this editor listened (it lives in this editor's tab page, and
         // Neovim showed it again when the tab page came back) would stay unseen until it changes.
         onFloatingWindows(session.floatingWindows());
         if (foldMirror != null) {
             session.addFoldStateListener(foldListener);
+            cleanup.add("the fold listener", () -> session.removeFoldStateListener(foldListener));
             session.addFoldCommandListener(foldCommandListener);
+            cleanup.add("the fold command listener", () -> session.removeFoldCommandListener(foldCommandListener));
             session.addLinesPushedListener(linesPushedListener);
+            cleanup.add("the lines pushed listener", () -> session.removeLinesPushedListener(linesPushedListener));
         }
         session.addWrapListener(wrapListener);
+        cleanup.add("the wrap listener", () -> session.removeWrapListener(wrapListener));
         session.addTopLineListener(topLineListener);
+        cleanup.add("the top line listener", () -> session.removeTopLineListener(topLineListener));
         if (searchHighlighter != null) {
             session.addSearchListener(searchListener); // the attach's window switch has them sent (SEARCH)
+            cleanup.add("the search listener", () -> session.removeSearchListener(searchListener));
         }
         if (neovimHighlighter != null) {
             session.addHighlightsListener(highlightsListener); // as the matches (HIGHLIGHTS)
+            cleanup.add("the highlights listener", () -> session.removeHighlightsListener(highlightsListener));
         }
 
         modeStatus.addTo(editor.getEditorSite());
+        cleanup.add("the status bar", () -> modeStatus.removeFrom(editor.getEditorSite()));
 
         // Before the push, as in setNeovimModeActive: a word half composed in the text leaves the document.
         compositionsFollow(session.commandLineOpen());
@@ -1767,74 +1817,7 @@ public final class NeovimEditorController implements AutoCloseable {
         }
         closed = true;
         ToggleButtonRefresh.request(); // greys the toolbar button out, unless another editor attaches
-        try {
-            session.releaseFocus(focusTarget);
-            if (!styledText.isDisposed()) {
-                styledText.removeListener(SWT.Paint, themeFollower);
-            }
-            session.removeCursorListener(cursorListener);
-            session.removeSelectionListener(selectionListener);
-            session.removeFoldStateListener(foldListener);
-            session.removeFoldCommandListener(foldCommandListener);
-            session.removeLinesPushedListener(linesPushedListener);
-            session.removeWrapListener(wrapListener);
-            session.removeTopLineListener(topLineListener);
-            session.removeSearchListener(searchListener);
-            session.removeHighlightsListener(highlightsListener);
-            session.setLeaveInsertView(null); // the next editor's attach sets its own
-            session.setTypedTextSource(null);
-            session.setComposing(null);
-            session.setInsertEnding(null);
-        } catch (Exception e) {
-            LOG.log(Level.FINE, "remove listeners", e);
-        }
-        try {
-            if (foldMirror != null) {
-                foldMirror.close();
-            }
-            viewport.close();
-            caretSync.dispose();
-            mouse.dispose();
-            wheel.dispose();
-            commandLineEdits.dispose();
-            earlyPaste.dispose();
-            lineInput.dispose();
-            commandWindowPanel.dispose();
-            floatingWindows.dispose();
-            lineOnFocusLoss.dispose();
-            if (!styledText.isDisposed()) {
-                styledText.removeListener(SWT.MouseDown, endCompletionListener);
-                styledText.removeListener(SWT.FocusOut, endCompletionListener);
-            }
-            selectionView.dispose();
-            if (searchHighlighter != null) {
-                searchColors.dispose();
-                searchHighlighter.dispose();
-            }
-            if (neovimHighlighter != null) {
-                neovimHighlighter.dispose();
-            }
-            if (keyViewer != null) {
-                keyViewer.removeVerifyKeyListener(keyInterceptor);
-            } else {
-                styledText.removeVerifyKeyListener(keyInterceptor);
-            }
-            keyInterceptor.uninstall(styledText);
-            linkedEditWatch.insertEnded(); // stops listening to a rename still going on
-        } catch (Exception e) {
-            LOG.log(Level.FINE, "removeVerifyKeyListener", e);
-        }
-        keyContext.dispose(); // deactivates the Vim key contexts
-        otherCommandWatch.dispose();
-        try {
-            synchronizer.close();
-            insertTracker.dispose();
-        } catch (Exception e) {
-            LOG.log(Level.FINE, "synchronizer.close", e);
-        }
-        modeStatus.removeFrom(editor.getEditorSite());
-        modeStatus.dispose();
-        cursorStyle.dispose();
+        cleanup.run();
         LOG.fine("Detached Neovim from editor: " + editor.getTitle());
     }
 

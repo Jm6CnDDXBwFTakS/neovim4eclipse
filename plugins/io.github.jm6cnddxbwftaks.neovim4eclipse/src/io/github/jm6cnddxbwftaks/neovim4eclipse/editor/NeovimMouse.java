@@ -17,9 +17,7 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
-import org.eclipse.swt.widgets.Listener;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.MouseInput;
 
@@ -71,8 +69,7 @@ final class NeovimMouse {
     private final Runnable onPress;
     /** Runs on a press that stays Eclipse's: Neovim moves out of a plug-in's float with the keyboard there. */
     private final Runnable onEclipsePress;
-    private final Display display;
-    private final Listener filter = this::onMouse;
+    private final CleanupList cleanup = new CleanupList();
 
     /** True from a forwarded press until its release: moves are drags, and the release is ours. */
     private boolean pressed;
@@ -97,17 +94,14 @@ final class NeovimMouse {
         this.neovim = neovim;
         this.onPress = onPress;
         this.onEclipsePress = onEclipsePress;
-        this.display = widget.getDisplay();
         for (int type : new int[] { SWT.MouseDown, SWT.MouseMove, SWT.MouseUp, SWT.MouseDoubleClick }) {
-            display.addFilter(type, filter);
+            cleanup.filter(widget.getDisplay(), type, this::onMouse);
         }
     }
 
     /** Stops forwarding. UI thread. */
     void dispose() {
-        for (int type : new int[] { SWT.MouseDown, SWT.MouseMove, SWT.MouseUp, SWT.MouseDoubleClick }) {
-            display.removeFilter(type, filter);
-        }
+        cleanup.run();
     }
 
     private void onMouse(Event event) {

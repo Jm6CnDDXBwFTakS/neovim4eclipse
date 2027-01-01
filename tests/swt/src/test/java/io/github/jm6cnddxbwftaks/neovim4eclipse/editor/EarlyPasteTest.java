@@ -114,4 +114,15 @@ class EarlyPasteTest {
         widget.insert("PQ");
         assertEquals("aPQb", widget.getText());
     }
+
+    /**
+     * The editor's widget lives on when the user switches to another editor, and each switch back makes a new
+     * {@code EarlyPaste}: one listener left behind by each kept every old controller in memory.
+     */
+    @Test
+    void disposedItLeavesNoListenerOnTheWidget() {
+        int before = widget.getListeners(SWT.Dispose).length;
+        paste.dispose();
+        assertEquals(before - 1, widget.getListeners(SWT.Dispose).length);
+    }
 }

@@ -2542,6 +2542,7 @@ reason is gone.
 | Mode, cursor and typing state; reading it from Neovim and publishing it | `core/StateSync` (Neovim seen through `StateSync.Neovim`, listeners through `StateSync.Listeners`) | `StateSyncTest` (fake: blocked gate, unattached buffer, visual selection, when Eclipse may type, suppressed events) |
 | Session listeners (mode, buffer change, cursor, selection, IDE action) | `core/SessionEvents` (on `core/ListenerList`) | `SessionEventsTest`, `ListenerListTest` |
 | Session facade | `core/NeovimSession` | `NeovimSessionIntegrationTest` (needs nvim) |
+| What an editor's parts take back when Neovim leaves it: listeners, overlays, syncs, so that no closed controller piles up in memory | `editor/CleanupList` (run by `NeovimEditorController.close`, newest first, each step on its own) | `tests/swt` `CleanupListTest`; UI `LeftoverObjectsEndToEndTest` (counts the plug-in's objects) |
 | Overlay colors | `util/OverlayColors` | `OverlayColorsTest` |
 | Ctrl-key ids and defaults | `util/VimCtrlKeys` | `VimCtrlKeysTest`, `PluginXmlConsistencyTest` |
 | Eclipse glue | `editor/*`, `prefs/*` | `tests/swt` for widgets and the preference pages' bodies (`OverlayFrameTest`, `BlockOverlayTest`, `WidgetOffsetsTest`, `FloatingWindowsTest`, `CtrlKeysPageTest`); UI test fragment `tests/...neovim4eclipse.tests` for the workbench (`VimKeyContextsTest`, `MenuVisibilityTest`, ...) |

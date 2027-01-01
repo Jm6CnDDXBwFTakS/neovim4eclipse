@@ -8,9 +8,7 @@ import java.util.function.Consumer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Point;
-import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
-import org.eclipse.swt.widgets.Listener;
 
 /**
  * Gives Neovim what Eclipse's Paste would insert while Neovim, not Eclipse, types: a paste is typing, and goes
@@ -51,24 +49,20 @@ final class EarlyPaste {
     }
 
     private final StyledText widget;
-    private final Display display;
     private final Neovim neovim;
-    private final Listener filter = this::onVerify;
+    private final CleanupList cleanup = new CleanupList();
     /** Text Neovim did not take is going in: Eclipse's, whatever Neovim does now. */
     private boolean insertingGivenBack;
 
     EarlyPaste(StyledText widget, Neovim neovim) {
         this.widget = widget;
-        this.display = widget.getDisplay();
         this.neovim = neovim;
-        display.addFilter(SWT.Verify, filter);
-        widget.addListener(SWT.Dispose, e -> dispose()); // the display outlives an editor that failed to open
+        cleanup.filter(widget.getDisplay(), SWT.Verify, this::onVerify);
+        cleanup.listen(widget, SWT.Dispose, e -> dispose()); // the display outlives an editor that failed to open
     }
 
     void dispose() {
-        if (!display.isDisposed()) {
-            display.removeFilter(SWT.Verify, filter);
-        }
+        cleanup.run();
     }
 
     private void onVerify(Event event) {

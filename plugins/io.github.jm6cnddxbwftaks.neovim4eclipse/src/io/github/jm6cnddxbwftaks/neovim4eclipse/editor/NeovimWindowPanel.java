@@ -353,7 +353,9 @@ final class NeovimWindowPanel {
             return;
         }
         boolean hadFocus = hasFocus();
-        display.removeFilter(SWT.FocusIn, abandonOnFocusElsewhere);
+        if (!display.isDisposed()) {
+            display.removeFilter(SWT.FocusIn, abandonOnFocusElsewhere);
+        }
         if (!host.isDisposed()) {
             host.removeControlListener(repositionOnResize);
             host.removePaintListener(repositionOnPaint);

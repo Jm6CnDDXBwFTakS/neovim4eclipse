@@ -413,6 +413,10 @@ No mocking framework is used; tests use real JFace objects and small hand-writte
   bug that made the two copies differ passed every test that did not look at the line it hit. A
   test whose texts may rightly differ when it ends (Neovim mode switched off, say) says so with
   `@TextMayDiffer("why")`; a repair still fails it.
+- `LiveObjects` (UI tests): how many objects of each of the plug-in's classes are in use, from Java's own class
+  histogram. `LeftoverObjectsEndToEndTest` does a thing once, counts, does it several times more and counts again:
+  a class whose number rose with it keeps its objects. If it fails, look for a listener nobody removes, in the
+  smallest class it names; a class that may grow for a good reason goes on its list, with the reason.
 - `TestWait` (`tests/io...tests/shared`, used by every test module): how long a test waits for something it
   expects, 15 s unless `-Dtest.wait.seconds=N` says otherwise. Every wait uses it (`TestWait.millis()`,
   or `EndToEndTestBase.TIMEOUT_MS` in the UI tests), never a number of its own; see
@@ -865,6 +869,9 @@ text that tests do not always catch.
    `nvim_get_mode`.
 6. **Never pull the whole buffer after every key.** The buffer's line events say what changed;
    `NvimKeys.isBufferMutating` lists the exceptions.
+7. **Take back every listener.** One left on a widget, the display or the session keeps the object that
+   added it in memory (docs/LEARNING.md, 1.5). Add it through a `CleanupList`, which notes its removal in
+   the same call. Older classes that add and remove by hand are fine as they are.
 
 ## Making a change
 

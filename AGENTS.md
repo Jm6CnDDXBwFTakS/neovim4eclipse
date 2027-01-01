@@ -130,6 +130,9 @@ Follow [docs/UPGRADING.md](docs/UPGRADING.md). In short:
   waits at most 1 s before a project delete, and the first editor's attach (and the next one
   after a restart) starts the editing Neovim synchronously (`util/BusyStart`), so that keys
   typed meanwhile reach it in order.
+- A listener added to a widget, the display or the session is removed when its owner closes: add it through
+  `editor/CleanupList`, which does both. One left behind keeps every closed editor controller in memory;
+  `LeftoverObjectsEndToEndTest` counts the plug-in's objects and fails.
 - Copy and paste only through `core/SystemClipboard` (the tests put a clipboard in memory there), never
   SWT's `Clipboard`; `ClipboardLookupTest` checks. A test that needs the real one, Eclipse's own Paste
   in an editor included, is tagged `systemClipboard` (CONTRIBUTING.md, "The clipboard in tests").
