@@ -14,6 +14,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Fixed
 
+- The mode (`NORMAL`, `INSERT`) no longer disappears from a status bar too narrow for everything in it,
+  such as the one of DBeaver's SQL editor: it is now the first item there, and the last one is cut instead.
 - Ex mode (`1q:`) stays open when a line goes to another file (`:b other.txt`, `:exe "e other.txt"`), and
   the next lines run in that file, as in Vim. Before, it closed about half a second later, and what was
   typed next ran as Normal mode commands there.

@@ -93,7 +93,7 @@ public final class ModeStatusContribution extends ContributionItem {
             IStatusLineManager statusLine = site.getActionBars().getStatusLineManager();
             if (statusLine.find(getId()) == null) {
                 manager = statusLine;
-                statusLine.add(this);
+                StatusBarLabels.addFirst(statusLine, this); // cut last when the bar is too narrow
                 statusLine.update(true);
             }
         } catch (Exception e) {

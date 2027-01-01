@@ -47,6 +47,9 @@ mode; the change applies immediately:
 `ECLIPSE` shows while Neovim mode is off, even with `mode` turned off. Hovering the mode shows
 Vim's own wording.
 
+The mode is the first item, before Eclipse's (`Writable`, `Insert`). When a window is too narrow for
+all of them, Eclipse cuts the last one first, so the mode is the one that stays.
+
 The mode uses the names of lualine and most Neovim statuslines: `NORMAL`, `INSERT`, `VISUAL`,
 `V-LINE`, `V-BLOCK`, `SELECT`, `S-LINE`, `S-BLOCK`, `O-PENDING` (after `d`), `REPLACE`, `V-REPLACE`
 (`gR`), `COMMAND`, `EX`. Parentheses say where one command after `Ctrl-O` goes back to, as in Vim:

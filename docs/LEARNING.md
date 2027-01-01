@@ -1301,6 +1301,8 @@ widgets in `fill(Composite)`; Eclipse disposes them and calls `fill` again whene
 pixels: characters times the average width for free text, `GC.textExtent` of the widest text for a
 known set of texts (capitals are wider than the average). Leave Eclipse room: when the bar is too full it
 cuts the rightmost items first, after its message area is down to a third (`util/StatusBarWidths`).
+`manager.add` puts an item there; one the user must always see goes to the front with
+`manager.appendToGroup(StatusLineManager.BEGIN_GROUP, item)` (`StatusBarLabels.addFirst`).
 Example: `editor/ModeStatusContribution` with `editor/StatusBarLabels`; a new mode text goes in the
 one table of `util/ModeLabels` and its test.
 

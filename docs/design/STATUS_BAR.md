@@ -10,6 +10,10 @@ Removed). What follows was written for the three parts of before; the mode's nam
 width (sections on the mode) are unchanged, the statusline's label, its width and the cap are
 history.
 
+The mode is the bar's first item: a bar too narrow for everything cuts its last item first
+(section 3), which was the mode while it was added last. Example: DBeaver's SQL editor, whose bar
+holds two items more than a text editor's, showed no mode in a window 1300 pixels wide.
+
 Before 0.3.0 the Eclipse status bar showed Vim's mode, the pending command and Neovim's statusline in three
 labels. A single bold, centered label 420 pixels wide, holding all three joined, did not work:
 longer text was cut with "...", and Neovim evaluated the statusline 300 columns wide, so its `%=`

@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -73,6 +74,18 @@ class StatusBarEndToEndTest extends EndToEndTestBase {
             typeSlowly("q");
         }
         waitForLabel("NORMAL");
+    }
+
+    /**
+     * The mode comes before Eclipse's own items ({@code Writable}), so that a bar too narrow for all
+     * cuts one of them and not the mode ({@code StatusBarLabelsTest} narrows one).
+     */
+    @Test
+    void theModeIsTheFirstItem() {
+        waitForLabel("NORMAL");
+        List<String> texts = statusLineTexts(editor);
+        assertTrue(texts.contains("Writable") && texts.indexOf("NORMAL") < texts.indexOf("Writable"),
+                "the mode, then Eclipse's items: " + texts);
     }
 
     /**
@@ -195,17 +208,18 @@ class StatusBarEndToEndTest extends EndToEndTestBase {
         typeSlowly(":echo \"hello\"\r");
         waitUntil("hello under the status line", TIMEOUT_MS, () -> {
             settle();
-            return helloUnderTheRow(window);
+            return underTheRow(window, "hello");
         }, () -> "; floats " + visibleFloats() + ", row " + statusRowBounds(window));
         settle();
         settle();
-        assertTrue(helloUnderTheRow(window), "still there: " + visibleFloats());
+        assertTrue(underTheRow(window, "hello"), "still there: " + visibleFloats());
     }
 
-    private boolean helloUnderTheRow(int window) {
+    /** Whether {@code text} shows on a row below window {@code window}'s status line, and nothing covers that line. */
+    private boolean underTheRow(int window, String text) {
         Rectangle row = statusRowBounds(window);
         return row != null && floatsOver(row).isEmpty() && visibleFloatCanvases().stream()
-                .anyMatch(c -> text(c).contains("hello") && c.getBounds().y >= row.y + row.height);
+                .anyMatch(c -> text(c).contains(text) && c.getBounds().y >= row.y + row.height);
     }
 
     /**

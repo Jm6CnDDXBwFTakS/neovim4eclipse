@@ -1062,7 +1062,10 @@ editors on one file (`:vsplit`), each paints only its own window's flash and mat
 (`util/StatusItem`), and `ECLIPSE` while Neovim mode is off: `editor/StatusBarLabels` owns the
 label and sizes it to the mode's widest text as drawn. `util/ModeLabels` is one table of every
 Neovim mode string with its label (`V-REPLACE`), its tooltip in Vim's wording
-(`-- VREPLACE --`) and its group, which picks the color. Design and the mode table:
+(`-- VREPLACE --`) and its group, which picks the color. The item is the bar's first
+(`StatusBarLabels.addFirst`, JFace's `BEGIN_GROUP`): a bar too narrow cuts its last item first, and
+added last, the mode was missing in DBeaver's SQL editor, whose bar holds more than a text
+editor's. Design and the mode table:
 [design/STATUS_BAR.md](design/STATUS_BAR.md). A preference change reaches the item through
 `Activator.applyStatusItems` and redraws via `EditorAttachManager.refreshStatusLine`.
 

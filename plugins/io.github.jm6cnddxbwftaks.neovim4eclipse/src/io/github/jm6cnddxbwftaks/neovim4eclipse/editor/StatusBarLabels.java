@@ -6,7 +6,10 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import java.util.List;
 import java.util.Set;
 
+import org.eclipse.jface.action.IContributionItem;
+import org.eclipse.jface.action.IStatusLineManager;
 import org.eclipse.jface.action.StatusLineLayoutData;
+import org.eclipse.jface.action.StatusLineManager;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.CLabel;
 import org.eclipse.swt.graphics.Color;
@@ -42,8 +45,8 @@ final class StatusBarLabels {
     private List<String> modeTexts;
 
     /**
-     * Creates the mode's label at the end of {@code bar}, the status bar's composite, if
-     * {@code parts} holds it.
+     * Creates the mode's label as the last child of {@code bar} so far, the status bar's composite
+     * (Eclipse fills its items in their order, {@link #addFirst}), if {@code parts} holds it.
      *
      * @param font      the label's font (bold); {@code null} keeps the bar's
      * @param modeTexts every text the label may show; it is as wide as the widest
@@ -65,6 +68,27 @@ final class StatusBarLabels {
         }
         label.setLayoutData(new StatusLineLayoutData());
         fit();
+    }
+
+    /**
+     * Adds {@code item} to {@code bar} as the first item, right after Eclipse's message.
+     *
+     * <p>Why first: a bar too narrow for its items keeps a third of its width for the message and takes
+     * the rest from the items, the last one first (JFace's {@code StatusLine.StatusLineLayout}).
+     * {@code bar.add} puts an item last, so the mode was the first to go. Example: DBeaver's SQL
+     * editor shows two items more than a plain text editor, and in a window 1300 pixels wide the mode
+     * was not there at all. In a bar with room the other items stay where they are: they end at
+     * the bar's right edge, and this one takes its width from the message.
+     *
+     * <p>{@link StatusLineManager#BEGIN_GROUP} is the marker Eclipse has for that place. A program
+     * with a bar of its own making may lack it: the item then goes to the end.
+     */
+    static void addFirst(IStatusLineManager bar, IContributionItem item) {
+        if (bar.find(StatusLineManager.BEGIN_GROUP) != null) {
+            bar.appendToGroup(StatusLineManager.BEGIN_GROUP, item);
+        } else {
+            bar.add(item);
+        }
     }
 
     /** The parts that have a label. */
