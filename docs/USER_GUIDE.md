@@ -1132,7 +1132,8 @@ window is an Eclipse editor, and it is a window of your own Neovim, the one behi
 your colorscheme's error color and warnings in its warning color. `:messages` again shows the new
 history in every messages editor, and brings the one you used last to the front. `q` closes it, as
 `q` closes Neovim's own message pager (so `q:` there closes it too; `Ctrl-F` on its `:` line opens
-the command-line window, over the messages editor).
+the command-line window, over the messages editor). While the history is empty, as after
+`:messages clear`, `:messages` opens nothing, as in a terminal.
 
 <a id="help-in-the-view-help"></a>
 

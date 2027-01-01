@@ -396,11 +396,11 @@ tab in the saved layout, which the plug-in closes at the start (`NeovimPageEdito
 The tests' Eclipse saves its layout differently from yours, so only a real restart shows it.
 
 1. Open `n4e-alpha`'s `notes.txt`, type `:help`, Enter; then click `notes.txt` and type
-   `:messages`, Enter.
-   ⇒ *Neovim: help* and *Neovim: messages* below `notes.txt`, as two tabs.
+   `:checkhealth`, Enter (not `:messages`, which opens nothing while the history is empty).
+   ⇒ *Neovim: help* and *Neovim: checkhealth* below `notes.txt`, as two tabs.
 2. *File › Exit*, then start the same Eclipse again (run this card's `launch` again).
-   ⇒ `notes.txt` is back, attached to Neovim; no *Neovim: help* or *Neovim: messages* tab and no
-   empty tab, not even for a moment.
+   ⇒ `notes.txt` is back, attached to Neovim; no *Neovim: help* or *Neovim: checkhealth* tab and
+   no empty tab, not even for a moment.
 
 **Expect:** each step's result, after its ⇒. If an empty tab shows for a moment at the start, note
 it: closing the page editors at Eclipse's exit as well would avoid it.
