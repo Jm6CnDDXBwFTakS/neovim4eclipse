@@ -301,3 +301,24 @@ t.test("a config's own message target is kept when 'cmdheight' goes from 0 to 1"
   vim.cmd('set cmdheight=1')
   t.eq('msg', ui2.cfg.msg.targets.default, "the config's choice, not moved back to 'cmd'")
 end)
+
+t.test("an error of the plug-in's holds the mode back for a while, as Neovim's own does", function()
+  local messages = start().msg
+  messages.cmd.last_msg = 0
+  vim.api.nvim_echo({ { 'a note' } }, true, {})
+  t.eq(0, messages.cmd.last_msg, 'a note does not')
+  vim.api.nvim_echo({ { 'E37: No write since last change' } }, true, { err = true })
+  t.wait_for('the time of the error kept', function()
+    return messages.cmd.last_msg > 0
+  end)
+end)
+
+t.test("the mode goes on ui2's line, but not with 'cmdheight' 0", function()
+  local messages = start().msg
+  local insert = { { 0, '-- INSERT --', 0 } }
+  messages.msg_showmode(insert)
+  t.eq(insert, messages.virt.last[messages.virt.idx.mode])
+  vim.cmd('set ch=0')
+  messages.msg_showmode(insert)
+  t.eq({}, messages.virt.last[messages.virt.idx.mode])
+end)

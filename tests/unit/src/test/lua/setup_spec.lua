@@ -653,3 +653,11 @@ t.test('an insert begun with multicursors clears them and lands at the main curs
   t.type('Qj')
   t.eq(1, marks(), 'a cursor made in Normal mode stays')
 end)
+
+t.test("'showmode' stays as init.lua has it, on or off", function()
+  for _, wanted in ipairs({ true, false }) do
+    vim.o.showmode = wanted
+    t.setup()
+    t.eq(wanted, vim.o.showmode)
+  end
+end)

@@ -1065,7 +1065,8 @@ Neovim mode string with its label (`V-REPLACE`), its tooltip in Vim's wording
 (`-- VREPLACE --`) and its group, which picks the color. The item is the bar's first
 (`StatusBarLabels.addFirst`, JFace's `BEGIN_GROUP`): a bar too narrow cuts its last item first, and
 added last, the mode was missing in DBeaver's SQL editor, whose bar holds more than a text
-editor's. Design and the mode table:
+editor's. Neovim's own `-- INSERT --` on ui2's line is `'showmode'`'s, which the plug-in leaves to
+`init.lua` (`core/lua/setup.lua`). Design and the mode table:
 [design/STATUS_BAR.md](design/STATUS_BAR.md). A preference change reaches the item through
 `Activator.applyStatusItems` and redraws via `EditorAttachManager.refreshStatusLine`.
 

@@ -12,6 +12,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Changed
+
+- Neovim's own line under the editor names the mode (`-- INSERT --`, `-- VISUAL LINE --`) as in a
+  terminal: the plug-in no longer turns `'showmode'` off. To see the mode in Eclipse's status bar
+  alone, put `vim.o.showmode = false` in your `init.lua`.
+
 ### Fixed
 
 - The mode (`NORMAL`, `INSERT`) no longer disappears from a status bar too narrow for everything in it,

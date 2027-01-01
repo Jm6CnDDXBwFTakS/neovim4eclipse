@@ -50,6 +50,13 @@ Vim's own wording.
 The mode is the first item, before Eclipse's (`Writable`, `Insert`). When a window is too narrow for
 all of them, Eclipse cuts the last one first, so the mode is the one that stays.
 
+Neovim names the mode too, on its line under the editor: `-- INSERT --`, `-- VISUAL LINE --`, and
+nothing in Normal mode, as in a terminal. `'showmode'` decides (on by default). Example: with
+lualine, or to have the mode in the status bar alone, put `vim.o.showmode = false` in `init.lua`.
+With `'cmdheight'` 0 Neovim has no row for it, and the status bar is where it shows.
+The mode takes the place of a message that was on the line, as in a terminal; an error stays about two
+seconds first.
+
 The mode uses the names of lualine and most Neovim statuslines: `NORMAL`, `INSERT`, `VISUAL`,
 `V-LINE`, `V-BLOCK`, `SELECT`, `S-LINE`, `S-BLOCK`, `O-PENDING` (after `d`), `REPLACE`, `V-REPLACE`
 (`gR`), `COMMAND`, `EX`. Parentheses say where one command after `Ctrl-O` goes back to, as in Vim:

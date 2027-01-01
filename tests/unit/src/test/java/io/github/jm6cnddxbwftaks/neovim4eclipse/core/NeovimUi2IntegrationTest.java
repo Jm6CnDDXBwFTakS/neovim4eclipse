@@ -352,4 +352,24 @@ class NeovimUi2IntegrationTest {
             assertTrue(!String.valueOf(s.lua(marks)).contains("[+"), "no spill mark beside it");
         }
     }
+
+    /**
+     * With {@code 'cmdheight'} 0, output of several lines in an insert is whole: {@code 'showmode'}'s
+     * {@code -- INSERT --} does not take its last line's place.
+     */
+    @Test
+    void withCmdheightZeroTheModeTakesNoLineOfTheOutput() throws Exception {
+        try (NeovimSession s = start("--clean", "--cmd", "set cmdheight=0")) {
+            List<List<FloatWindow>> reports = new CopyOnWriteArrayList<>();
+            s.addFloatingWindowListener(reports::add);
+            waitFor(() -> number(s, "return require('vim._core.ui2').wins.cmd") > 0, "ui2's line");
+            long cmd = number(s, "return require('vim._core.ui2').wins.cmd");
+            s.input("i<C-o>:echo \"one\\ntwo\\nthree\"<CR>");
+            waitFor(() -> {
+                FloatWindow line = window(reports, cmd);
+                return line != null && text(line).contains("one") && text(line).contains("three");
+            }, "the three lines, the last one too");
+            assertTrue(!text(window(reports, cmd)).contains("INSERT"), text(window(reports, cmd)));
+        }
+    }
 }

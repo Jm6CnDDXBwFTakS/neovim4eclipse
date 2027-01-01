@@ -89,6 +89,68 @@ class StatusBarEndToEndTest extends EndToEndTestBase {
     }
 
     /**
+     * With {@code 'showmode'} on, Neovim's default, its line under the status line names the mode
+     * too, as in a terminal; the user's {@code noshowmode} leaves it to the status bar.
+     */
+    @Test
+    void neovimsLineNamesTheModeAsShowmodeSays() throws Exception {
+        int window = currentWindow();
+        typeSlowly("i");
+        waitUntil("-- INSERT -- under the status line", TIMEOUT_MS, () -> {
+            settle();
+            return underTheRow(window, "-- INSERT --");
+        }, () -> "; floats " + visibleFloats() + ", row " + statusRowBounds(window));
+        UiTestSupport.escape(widget);
+        waitUntil("the mode gone from Neovim's line", TIMEOUT_MS, () -> {
+            settle();
+            return !underTheRow(window, "INSERT");
+        }, () -> "; floats " + visibleFloats());
+        SessionProbe.lua(session, "vim.o.showmode = false return 0");
+        try {
+            typeSlowly("i");
+            waitForLabel("INSERT");
+            UiTestSupport.escape(widget);
+            waitForLabel("NORMAL");
+            typeSlowly(":echo \"hello\"\r"); // drawn after all the insert could have shown
+            waitUntil("hello under the status line", TIMEOUT_MS, () -> {
+                settle();
+                return underTheRow(window, "hello");
+            }, () -> "; floats " + visibleFloats());
+            typeSlowly("i");
+            waitForLabel("INSERT");
+            settle();
+            assertFalse(underTheRow(window, "-- INSERT --"), "'showmode' off: " + visibleFloats());
+        } finally {
+            SessionProbe.lua(session, "vim.o.showmode = true return 0");
+            UiTestSupport.escape(widget);
+        }
+    }
+
+    /**
+     * With {@code 'cmdheight'} 0 there is no row for it, and the mode does not cover the status line,
+     * as in a terminal; Eclipse's status bar names it.
+     */
+    @Test
+    void withCmdheight0TheModeDoesNotCoverTheStatusLine() {
+        int window = currentWindow();
+        typeSlowly(":set ch=0\r");
+        try {
+            waitUntil("the status row on the bottom edge", TIMEOUT_MS, () -> {
+                settle();
+                return statusRowBounds(window) != null && session.commandLineRows() == 0;
+            });
+            typeSlowly("i");
+            waitForLabel("INSERT");
+            settle();
+            assertTrue(floatsOver(statusRowBounds(window)).isEmpty(), "nothing over it: " + visibleFloats());
+            UiTestSupport.escape(widget);
+            waitForLabel("NORMAL");
+        } finally {
+            backToCmdheight1();
+        }
+    }
+
+    /**
      * The status row under the editor's text ({@link StatusLineRow}): the visible row canvas child of
      * the widget that lies just above the command line's row and shows window {@code window}'s grid;
      * {@code null} when none is shown.

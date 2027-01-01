@@ -201,7 +201,21 @@ messages.msg_show = function(kind, content, ...)
       return
     end
   end
+  -- The mode ('showmode') is drawn on the same line and replaces the message there. ui2 holds it
+  -- back for two seconds after one of Neovim's own errors (`emsg`), so that it can be read. The
+  -- plug-in's are `echoerr` (nvim_echo with err = true), which ui2 does not count. Example:
+  -- a :w that Eclipse could not do says why, and an `i` right after would wipe it unread.
+  if errors[kind] then
+    messages.cmd.last_msg = os.time()
+  end
   return msg_show(kind, content, ...)
+end
+-- With the overlay, no mode and no recording on the line, as in Neovim with 'cmdheight' 0: the line
+-- has no row of its own. ui2 leaves them out by the option, which is 1 here (see above). Example:
+-- `i`, then Ctrl-O and an :echo of three lines: `-- INSERT --` would stand where the third belongs.
+local msg_showmode = messages.msg_showmode
+messages.msg_showmode = function(content, ...)
+  return msg_showmode(overlay and {} or content, ...)
 end
 -- The "[+N]" ui2 keeps for the line's rows past its one is put where its target says,
 -- 'msg' again by the time the expanded line collapses: it would show beside the next

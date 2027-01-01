@@ -6,7 +6,10 @@
 --   decides how long Neovim waits for a mapping's second key. A shorter wait made a slowly typed
 --   `[d` Vim's older `[d` (search for a macro definition, E388) instead of the diagnostics mapping,
 --   as it does in plain Neovim when the pause is longer than the wait.
--- - `showmode=false`: Eclipse shows the mode in its own status line.
+-- - `showmode` is left alone: on, Neovim's default, its own line under the editor says `-- INSERT --`
+--   or `-- VISUAL LINE --` as in a terminal, beside the mode in Eclipse's status bar, which a narrow
+--   window can cut off. A statusline plug-in's user turns it off as anywhere (`vim.o.showmode = false`
+--   in `init.lua`); this runs after `init.lua`, so a value set here would undo that.
 -- - Autocmds emit `eclipse_mode` (the mode, and whether the current window is a plug-in's focused
 --   floating window: LuaScripts.WINDOWS' `focused_float`), `eclipse_insert_ending` (an insert is about
 --   to end; the same second value; `eclipse_typed_text` instead where Eclipse may have typed it:
@@ -63,7 +66,6 @@ package.cpath = without_working_folder(package.cpath)
 -- are left as init.lua and Neovim's defaults have them, as in a terminal: this runs after
 -- init.lua, so a value set here would undo the user's (LuaScripts.SEARCH follows each of them).
 vim.opt.showcmd = true
-vim.opt.showmode = false
 -- The user's insert-mode mappings and abbreviations stay: the text Eclipse typed is
 -- re-typed into Neovim with nvim_feedkeys(text, 'n'), which applies none of them, so a
 -- `jk` -> <Esc> mapping cannot end that re-typing half way (docs/design/INSERT_CTRL_KEYS.md, section 3).
