@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.4.5] - 2027-01-01
+
 ### Changed
 
 - Neovim's own line under the editor names the mode (`-- INSERT --`, `-- VISUAL LINE --`) as in a
