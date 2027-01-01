@@ -112,8 +112,9 @@ jobs:
           java-version-file: .java-version   # the JDK version, kept in one file
           cache: maven   # caches ~/.m2/repository, keyed on the pom.xml files
       # The Maven wrapper downloads Maven itself on a fresh runner (setup-java's cache holds
-      # ~/.m2/repository, not ~/.m2/wrapper), once, with no retry of its own; one dropped
-      # connection there failed the whole job. Tried up to three times here, so later steps find it.
+      # ~/.m2/repository, not ~/.m2/wrapper), and a failed download there fails the whole job. Its
+      # own retries (since 3.4.0) are seconds apart; these three tries, 15 s apart, outlast a longer
+      # outage. In a step of its own, so that later steps find Maven.
       - name: Download Maven (retried)
         run: for try in 1 2 3; do ./mvnw -B -q --version && break; [ "$try" = 3 ] && exit 1; sleep 15; done
       # Only when release.yml passes a version. inputs.version is empty or absent otherwise, and an
@@ -222,8 +223,9 @@ jobs:
           # which resolves the whole reactor, saves the Linux cache instead.
           cache-read-only: true
       # The Maven wrapper downloads Maven itself on a fresh runner (setup-java's cache holds
-      # ~/.m2/repository, not ~/.m2/wrapper), once, with no retry of its own; one dropped
-      # connection there failed the whole job. Tried up to three times here, so later steps find it.
+      # ~/.m2/repository, not ~/.m2/wrapper), and a failed download there fails the whole job. Its
+      # own retries (since 3.4.0) are seconds apart; these three tries, 15 s apart, outlast a longer
+      # outage. In a step of its own, so that later steps find Maven.
       - name: Download Maven (retried)
         run: for try in 1 2 3; do ./mvnw -B -q --version && break; [ "$try" = 3 ] && exit 1; sleep 15; done
       # As in the build job: the archive Get Neovim installs, its SHA-256 checked.
@@ -278,8 +280,9 @@ jobs:
           java-version-file: .java-version   # the JDK version, kept in one file
           cache: maven
       # The Maven wrapper downloads Maven itself on a fresh runner (setup-java's cache holds
-      # ~/.m2/repository, not ~/.m2/wrapper), once, with no retry of its own; one dropped
-      # connection there failed the whole job. Tried up to three times here, so later steps find it.
+      # ~/.m2/repository, not ~/.m2/wrapper), and a failed download there fails the whole job. Its
+      # own retries (since 3.4.0) are seconds apart; these three tries, 15 s apart, outlast a longer
+      # outage. In a step of its own, so that later steps find Maven.
       - name: Download Maven (retried)
         run: for try in 1 2 3; do ./mvnw -B -q --version && break; [ "$try" = 3 ] && exit 1; sleep 15; done
       # As in the build job (-U included), so a release is tested at the version it ships with.
