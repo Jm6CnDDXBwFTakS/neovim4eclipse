@@ -51,7 +51,7 @@ class QuickfixEndToEndTest extends EndToEndTestBase {
     }
 
     /** The current quickfix list's entries' texts, as Neovim has them. */
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings("unchecked") // the script below returns a list of texts
     private List<String> texts() {
         return (List<String>) SessionProbe.lua(session,
                 "return vim.tbl_map(function(i) return i.text end, vim.fn.getqflist())");

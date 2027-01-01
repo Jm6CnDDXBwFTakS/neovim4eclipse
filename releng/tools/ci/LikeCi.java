@@ -65,7 +65,7 @@ import java.util.stream.Stream;
  * is in front, so typing elsewhere fails those tests, and touches nothing else).
  *
  * <p>Without {@code --clean} a run builds on the {@code target/} folders already there, which is
- * faster but can test stale code: javac does not recompile a class whose source did not change,
+ * faster but can test stale code: the compiler does not recompile a class whose source did not change,
  * so a caller of a changed method fails with {@code NoSuchMethodError}, and it keeps the old text
  * of a changed {@code static final String}. A runner always starts from a fresh checkout, so
  * {@code --clean} is also the closer copy of CI. Not while a runtime Eclipse started from the IDE

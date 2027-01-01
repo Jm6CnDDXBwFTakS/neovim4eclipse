@@ -70,7 +70,7 @@ public final class BusyStart {
         if (failure[0] != null) {
             throw failure[0];
         }
-        @SuppressWarnings("unchecked")
+        @SuppressWarnings("unchecked") // the work above put it there, and it returns a T
         T started = (T) result[0];
         return started;
     }

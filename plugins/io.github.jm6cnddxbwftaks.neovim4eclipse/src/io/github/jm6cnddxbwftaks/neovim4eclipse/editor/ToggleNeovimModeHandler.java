@@ -86,7 +86,8 @@ public class ToggleNeovimModeHandler extends AbstractHandler implements IElement
      * step with the editor (switch editors, and the button would still show the old one's mode).
      */
     @Override
-    public void updateElement(UIElement element, @SuppressWarnings("rawtypes") Map parameters) {
+    public void updateElement(UIElement element,
+            @SuppressWarnings("rawtypes") /* the interface declares a plain Map */ Map parameters) {
         ToggleButtonState state = state();
         element.setChecked(state.checked());
         element.setTooltip(state.tooltip());

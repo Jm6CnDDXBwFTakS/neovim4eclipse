@@ -168,7 +168,7 @@ public final class DependabotRules {
         }
     }
 
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings("unchecked") // YAML: a map whose keys are texts
     private static Map<String, Object> map(Object o, String what) {
         if (!(o instanceof Map)) {
             throw failure(what + " should be a map of keys");

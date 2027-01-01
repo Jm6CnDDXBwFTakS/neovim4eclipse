@@ -107,7 +107,7 @@ The UI tests need `-Pui` (off by default because they open a window); run them a
 editor or session code. Every run that starts Neovim needs `-Dnvim.path` (enforced): the tests use
 folders of their own under `target/`, without the dedicated Neovim (CONTRIBUTING.md, "Your Neovim
 config and the UI tests"). Run `LikeCi` before every push; compile at the least. Each test module writes a JaCoCo coverage report to `target/site/jacoco/index.html` (see
-CONTRIBUTING.md, "Code coverage"; one report per module, they cannot be merged).
+CONTRIBUTING.md, "Code coverage"; one report per module, nothing merges them).
 
 Use the Maven wrapper (`./mvnw`), not a system Maven.
 
@@ -193,7 +193,7 @@ Follow [docs/UPGRADING.md](docs/UPGRADING.md). In short:
   recompiled and fail at run time with `NoSuchMethodError` (in UI tests: every attach times out).
   Delete `plugins/.../target/classes` (not `clean`) and build again.
 - The same goes for a changed `static final String` constant (such as a short `LuaScripts` script,
-  a text block): javac copies its text into every class that uses it, so those classes keep the old
+  a text block): the compiler copies its text into every class that uses it, so those classes keep the old
   text until they are recompiled. Delete `plugins/.../target/classes` after changing one. A file in
   `core/lua/` needs no such rebuild of other classes, but it is a resource: the build copies it
   beside the classes (for the plug-in's jar Tycho's compiler, which copies what `src/` holds besides

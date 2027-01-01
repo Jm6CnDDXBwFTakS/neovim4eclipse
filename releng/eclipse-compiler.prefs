@@ -1,24 +1,65 @@
 # SPDX-FileCopyrightText: 2027 Jm6CnDDXBwFTakS
 # SPDX-License-Identifier: EPL-2.0
 #
-# What Eclipse's compiler reports as an error in the plug-in and the UI tests, so that the build fails on it.
-# The root pom.xml passes this file to that compiler (tycho-compiler-plugin). It finds what the IDE underlines; as a
-# warning, a finding would wait for someone who opens the file in Eclipse. CONTRIBUTING.md, "Style", says more.
+# Every warning that Eclipse's compiler gives about Java code with its settings as they come, as an error. The root
+# pom.xml passes this file to that compiler, for the plug-in and for every test module, so that nobody has to open the
+# project in Eclipse to find them (CONTRIBUTING.md, "Style").
 #
-# A file, not the compiler's -err option, for the resource check: -err has one name, "resource", for both checks below
-# and a third.
-# The names are those of Eclipse's own settings (org.eclipse.jdt.core.JavaCore).
+# Why errors, when the pom.xml also fails the build on a warning (-failOnWarning): that fails only after the
+# class files are written, so the next build finds nothing to compile, and passes. An error writes none.
+# Why both: a later compiler may warn about something this list does not know; -failOnWarning stops the build then, and
+# the warning's name goes in here.
+#
+# The names are those of Eclipse's own settings. What each means is on the page Window > Preferences > Java > Compiler >
+# Errors/Warnings, and in the documentation of org.eclipse.jdt.core.JavaCore.
 
-# Unused code.
-org.eclipse.jdt.core.compiler.problem.unusedImport=error
-org.eclipse.jdt.core.compiler.problem.unusedPrivateMember=error
-org.eclipse.jdt.core.compiler.problem.unusedLocal=error
+# Left out on purpose: problem.tasks (a TODO comment: Eclipse lists those as tasks), problem.reportPreviewFeatures (the build
+# turns no preview feature on), and what Eclipse reports as an "info", not a warning.
+
+# A @SuppressWarnings holds for these errors as it does for Eclipse's warnings.
+org.eclipse.jdt.core.compiler.problem.suppressOptionalErrors=enabled
 # Comments are read too: an import that only a {@link SystemClipboard} uses is used.
 org.eclipse.jdt.core.compiler.doc.comment.support=enabled
 
-# A stream, a socket or another AutoCloseable that is made and closed on no path.
-# Example: new FileInputStream(file).read(); instead: try (InputStream in = new FileInputStream(file)) { in.read(); }
+org.eclipse.jdt.core.compiler.problem.annotationSuperInterface=error
+org.eclipse.jdt.core.compiler.problem.APILeak=error
+org.eclipse.jdt.core.compiler.problem.comparingIdentical=error
+org.eclipse.jdt.core.compiler.problem.deadCode=error
+org.eclipse.jdt.core.compiler.problem.deprecation=error
+org.eclipse.jdt.core.compiler.problem.discouragedReference=error
+org.eclipse.jdt.core.compiler.problem.finallyBlockNotCompletingNormally=error
+org.eclipse.jdt.core.compiler.problem.finalParameterBound=error
+org.eclipse.jdt.core.compiler.problem.forbiddenReference=error
+org.eclipse.jdt.core.compiler.problem.hiddenCatchBlock=error
+org.eclipse.jdt.core.compiler.problem.incompatibleNonInheritedInterfaceMethod=error
+org.eclipse.jdt.core.compiler.problem.incompatibleOwningContract=error
+org.eclipse.jdt.core.compiler.problem.incompleteEnumSwitch=error
+org.eclipse.jdt.core.compiler.problem.insufficientResourceAnalysis=error
+org.eclipse.jdt.core.compiler.problem.methodWithConstructorName=error
+org.eclipse.jdt.core.compiler.problem.missingSerialVersion=error
+org.eclipse.jdt.core.compiler.problem.noEffectAssignment=error
+org.eclipse.jdt.core.compiler.problem.noImplicitStringConversion=error
+org.eclipse.jdt.core.compiler.problem.nonnullParameterAnnotationDropped=error
+org.eclipse.jdt.core.compiler.problem.nonnullTypeVariableFromLegacyInvocation=error
+org.eclipse.jdt.core.compiler.problem.nullReference=error
+org.eclipse.jdt.core.compiler.problem.nullUncheckedConversion=error
+org.eclipse.jdt.core.compiler.problem.overridingPackageDefaultMethod=error
+org.eclipse.jdt.core.compiler.problem.pessimisticNullAnalysisForFreeTypeVariables=error
+org.eclipse.jdt.core.compiler.problem.rawTypeReference=error
+org.eclipse.jdt.core.compiler.problem.redundantNullAnnotation=error
+org.eclipse.jdt.core.compiler.problem.staticAccessReceiver=error
+org.eclipse.jdt.core.compiler.problem.terminalDeprecation=error
+org.eclipse.jdt.core.compiler.problem.typeParameterHiding=error
+org.eclipse.jdt.core.compiler.problem.uncheckedTypeOperation=error
 org.eclipse.jdt.core.compiler.problem.unclosedCloseable=error
-# Not the check for one that may be left open: it cannot tell an object that is handed on, and closed by who holds
-# it then, from a forgotten one. Example: a sync that the editor manager keeps in a map until the editor closes.
-org.eclipse.jdt.core.compiler.problem.potentiallyUnclosedCloseable=ignore
+org.eclipse.jdt.core.compiler.problem.unhandledWarningToken=error
+org.eclipse.jdt.core.compiler.problem.unlikelyCollectionMethodArgumentType=error
+org.eclipse.jdt.core.compiler.problem.unstableAutoModuleName=error
+org.eclipse.jdt.core.compiler.problem.unusedImport=error
+org.eclipse.jdt.core.compiler.problem.unusedLabel=error
+org.eclipse.jdt.core.compiler.problem.unusedLambdaParameter=error
+org.eclipse.jdt.core.compiler.problem.unusedLocal=error
+org.eclipse.jdt.core.compiler.problem.unusedPrivateMember=error
+org.eclipse.jdt.core.compiler.problem.unusedTypeArgumentsForMethodInvocation=error
+org.eclipse.jdt.core.compiler.problem.unusedWarningToken=error
+org.eclipse.jdt.core.compiler.problem.varargsArgumentNeedCast=error

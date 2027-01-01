@@ -295,7 +295,11 @@ and actions* above); the bullets say what each needs besides, and how to move it
   release notes for removed parameters; Tycho also sets which Java the build itself needs. A new
   Tycho may change how `tycho-gpg-plugin` finds the key (see the comments in
   `releng/sign/pom.xml`), so test signing with a throwaway key before the next release:
-  `releng/sign.sh` has the commands at its top.
+  `releng/sign.sh` has the commands at its top. A new Tycho brings a newer Eclipse compiler, which may
+  warn about something the old one let pass, and a warning fails the build (CONTRIBUTING.md, "Style"):
+  put the code right in a commit of its own before the upgrade's, and add the warning's name to
+  `releng/eclipse-compiler.prefs`. A newer Java release, Eclipse or library can stop the build the same way, by
+  deprecating something the code calls.
 - **Maven plug-ins**: change the matching `<maven-...-plugin.version>` property in the root
   `pom.xml` only.
 - **Maven and the Maven wrapper**: `java releng/tools/maven/MavenUpgrade.java` (a JDK of release

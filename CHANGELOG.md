@@ -14,9 +14,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ### Changed
 
-- For contributors: an unused import, private field or method, or local variable in the plug-in or
-  the UI tests fails the build, and so does a stream or another resource that is clearly
-  never closed.
+- For contributors: every warning Eclipse gives about the Java code with its settings as they come (an
+  unused import, a stream never closed, a raw type) fails the build, in the plug-in and in all tests.
 
 ### Fixed
 
