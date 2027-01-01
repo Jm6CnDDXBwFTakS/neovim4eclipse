@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.4.4] - 2027-01-01
+
 ### Added
 
 - `:checkhealth neovim4eclipse` and *Report a Problem* list the versions of Eclipse's main parts
