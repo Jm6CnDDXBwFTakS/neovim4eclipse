@@ -19,7 +19,7 @@ public class DetachHandler extends AbstractHandler {
     @Override
     public Object execute(ExecutionEvent event) throws ExecutionException {
         IWorkbenchWindow window = HandlerUtil.getActiveWorkbenchWindow(event);
-        if (EditorAttachManager.getInstance().getActiveController() == null) {
+        if (EditorAttachManager.getInstance().attachedEditor() == null) {
             MessageDialog.openInformation(window.getShell(), "Neovim", "Neovim is not attached to this editor.");
             return null;
         }

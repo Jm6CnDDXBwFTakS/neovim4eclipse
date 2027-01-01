@@ -97,12 +97,12 @@ class ProjectFilesEndToEndTest extends EndToEndTestBase {
     /** Waits until Neovim has moved Eclipse into the editor titled {@code title}, attached. */
     private ITextEditor waitForFollowInto(String title) {
         waitUntil(title + "'s editor to be opened and attached", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && !c.isClosed() && c.getEditor().getTitle().equals(title)
                     && page().getActiveEditor() != null && page().getActiveEditor().getTitle().equals(title);
         }, () -> "; open: " + Arrays.stream(page().getEditorReferences()).map(IEditorReference::getTitle).toList());
         settle();
-        return EditorAttachManager.getInstance().getActiveController().getEditor();
+        return EditorAttachManager.getInstance().activeControllerForTests().getEditor();
     }
 
     private Object bufferOption(String option) {

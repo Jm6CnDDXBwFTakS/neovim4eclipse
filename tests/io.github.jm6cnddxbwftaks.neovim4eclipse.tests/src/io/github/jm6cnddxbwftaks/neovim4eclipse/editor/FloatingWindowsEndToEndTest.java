@@ -283,7 +283,7 @@ class FloatingWindowsEndToEndTest extends EndToEndTestBase {
         String text = document.get();
         SessionProbe.lua(session, OPEN_PROMPT);
         floatShowing("> ");
-        EditorAttachManager.getInstance().getActiveController().lineInputForTests().composed("x<y", 3);
+        EditorAttachManager.getInstance().activeControllerForTests().lineInputForTests().composed("x<y", 3);
         floatShowing("> x<y");
         assertEquals(text, document.get());
     }

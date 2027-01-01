@@ -240,9 +240,7 @@ public final class HostCommands {
         if (editor == null) {
             return;
         }
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
-        if (controller != null && controller.getEditor() == editor && !controller.isClosed()) {
-            runOnUi(() -> controller.showMessage(message, error));
+        if (EditorAttachManager.getInstance().showMessage(editor, message, error)) {
             return;
         }
         try {

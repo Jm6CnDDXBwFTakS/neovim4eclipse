@@ -86,7 +86,7 @@ class CommandBoxEndToEndTest extends EndToEndTestBase {
      */
     @Test
     void eclipseModeClosesAnOpenLine() {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         openCommandLine(widget, "");
         try {
             controller.setNeovimModeActive(false);

@@ -42,7 +42,7 @@ class JumpLabelsEndToEndTest extends EndToEndTestBase {
     }
 
     private List<JumpLabelPainter.Painted> labels() {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         return controller == null ? List.of() : controller.jumpLabelsForTests();
     }
 

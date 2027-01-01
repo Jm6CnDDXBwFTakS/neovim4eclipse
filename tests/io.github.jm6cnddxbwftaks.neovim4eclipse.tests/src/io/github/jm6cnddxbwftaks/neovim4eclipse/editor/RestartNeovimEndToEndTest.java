@@ -264,7 +264,7 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
         assertNotSame(session, fresh, "a new Neovim");
         assertFalse(session.isAlive(), "the old one is stopped");
         waitUntil("Neovim attached again", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == editor && !c.isClosed();
         });
         assertEquals("0", eval(fresh, "exists('g:set_by_hand')"), "what was set by hand is gone");
@@ -327,7 +327,7 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
 
         waitUntil("the dialog that says why", TIMEOUT_MS, () -> dialogs.contains(NeovimLeftNotice.TITLE));
         assertTrue(Activator.getDefault().currentSession() == null, "no new Neovim after the dialog closed");
-        assertTrue(EditorAttachManager.getInstance().getActiveController() == null, "the editor is detached");
+        assertTrue(EditorAttachManager.getInstance().activeControllerForTests() == null, "the editor is detached");
         page().activate(other);
         EditorAttachManager.getInstance().attachActiveEditor(); // as the window's activation does
         UiTestSupport.runUntilIdle(TIMEOUT_MS);
@@ -439,7 +439,7 @@ class RestartNeovimEndToEndTest extends EndToEndTestBase {
     /** Waits until Neovim is attached to {@code target} (not with waitForAttach: it settles the old session). */
     private static void attachedTo(ITextEditor target, String what) {
         waitUntil(what, TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == target && !c.isClosed();
         });
     }

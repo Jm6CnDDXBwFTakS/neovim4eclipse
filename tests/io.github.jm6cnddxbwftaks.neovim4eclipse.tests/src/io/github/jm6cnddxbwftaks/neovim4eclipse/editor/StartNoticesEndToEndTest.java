@@ -188,7 +188,7 @@ class StartNoticesEndToEndTest extends EndToEndTestBase {
         NeovimSession fresh = Activator.getDefault().currentSession();
         // Not waitForAttach: its settle asks the base's session, which the restart stopped.
         waitUntil("Neovim attached again", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == editor && !c.isClosed();
         });
         String progpath = eval(fresh, "v:progpath");

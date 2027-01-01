@@ -36,16 +36,14 @@ public final class SendKeyHandler extends AbstractHandler {
             page.sendKey(key);
             return null;
         }
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
-        if (key == null || controller == null || controller.isClosed()) {
-            LOG.warning("Ctrl-key command ran but there is nothing to send to: command=" + commandId
-                    + ", key=" + key + ", controller=" + controller);
+        // The key context is only active while the attached editor's text widget or its : line has the focus,
+        // so that editor is the right target, and which one it is needs no further check.
+        if (key == null || !EditorAttachManager.getInstance().sendKey(key)) {
+            LOG.warning("Ctrl-key command ran but there is nothing to send: command=" + commandId + ", key=" + key
+                    + ", attached editor=" + EditorAttachManager.getInstance().attachedEditor());
             return null;
         }
-        // The key context is only active while this editor's text widget or its : box has focus, so
-        // the attached controller is the right target; no further editor identity check is needed.
         LOG.fine(() -> "Ctrl-key command " + commandId + " -> " + key);
-        controller.sendKey(key);
         return null;
     }
 }

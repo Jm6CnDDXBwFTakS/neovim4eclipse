@@ -585,7 +585,7 @@ class SearchGalleryTest extends EndToEndTestBase {
         }
         page().activate(java);
         settle();
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         SessionProbe.lua(session, PinnedPlugins.loadFlash(flash.get()));
         session.inputAsync("gg0:lua vim.schedule(function() require('flash').jump() end)<CR>");
         session.inputAsync("f");

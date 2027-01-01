@@ -16,6 +16,7 @@ import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.PlatformUI;
+import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
@@ -97,9 +98,8 @@ public final class NeovimPageOpener {
      * typed), else the active editor unless it is a page editor itself. {@code null} if none.
      */
     private static IEditorPart cameFrom(IWorkbenchPage page) {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
-        IEditorPart attached = controller == null || controller.isClosed() ? null
-                : EditorAttachManager.getInstance().workbenchPartOf(controller.getEditor());
+        ITextEditor text = EditorAttachManager.getInstance().attachedEditor();
+        IEditorPart attached = text == null ? null : EditorAttachManager.getInstance().workbenchPartOf(text);
         if (attached != null && attached.getSite().getPage() == page) {
             return attached;
         }

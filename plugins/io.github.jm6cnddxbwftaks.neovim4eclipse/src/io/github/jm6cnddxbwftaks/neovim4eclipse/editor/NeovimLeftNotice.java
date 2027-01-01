@@ -56,10 +56,7 @@ public final class NeovimLeftNotice {
      * no editor in front there is no line to show it on, and only the log tells. UI thread.
      */
     public static void sayReplaced() {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
-        if (controller != null) {
-            HostCommands.showMessage(controller.getEditor(), REPLACED, true);
-        }
+        HostCommands.showMessage(EditorAttachManager.getInstance().attachedEditor(), REPLACED, true); // nothing for null
     }
 
     /** Shows the dialog. UI thread. */

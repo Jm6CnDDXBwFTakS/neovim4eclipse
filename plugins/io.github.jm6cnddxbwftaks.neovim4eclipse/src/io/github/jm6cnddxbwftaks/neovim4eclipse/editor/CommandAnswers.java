@@ -74,8 +74,7 @@ final class CommandAnswers {
         IWorkbenchPage page = window == null ? null : window.getActivePage();
         IEditorPart front = page == null ? null : page.getActiveEditor();
         ITextEditor text = front == null || front instanceof NeovimPageEditor ? null : EditorAttachManager.textEditorOf(front);
-        NeovimEditorController controller = manager.getActiveController();
-        boolean attached = text != null && controller != null && controller.getEditor() == text && !controller.isClosed();
-        return WaitAnswer.front(front instanceof NeovimPageEditor, text != null, manager.isAutoAttach(), attached);
+        return WaitAnswer.front(front instanceof NeovimPageEditor, text != null, manager.isAutoAttach(),
+                manager.isAttachedTo(text));
     }
 }

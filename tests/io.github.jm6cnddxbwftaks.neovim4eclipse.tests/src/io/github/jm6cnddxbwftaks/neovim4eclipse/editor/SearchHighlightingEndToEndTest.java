@@ -30,7 +30,7 @@ class SearchHighlightingEndToEndTest extends EndToEndTestBase {
 
     @AfterEach
     void noHighlights() throws Exception {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         if (controller != null && !controller.isNeovimModeActive()) {
             runCommand(TOGGLE);
         }

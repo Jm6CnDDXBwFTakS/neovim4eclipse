@@ -549,7 +549,7 @@ class CommandWindowEndToEndTest extends EndToEndTestBase {
     void ctrlFOnTheColonLineOpensTheWindowWithItsLine() {
         openCommandLine(widget, "echo 42");
         // On Neovim's line, Vim's Ctrl keys come through Eclipse's key bindings (SendKeyHandler), as here.
-        EditorAttachManager.getInstance().getActiveController().sendKey("<C-f>");
+        EditorAttachManager.getInstance().activeControllerForTests().sendKey("<C-f>");
         GridCanvas canvas = panelShowing("echo 42");
         waitUntil("the command-line window open", TIMEOUT_MS, session::isCommandWindowOpen);
         UiTestSupport.requireKeyboardFocus(canvas, TIMEOUT_MS);

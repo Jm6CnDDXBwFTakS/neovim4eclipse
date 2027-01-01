@@ -146,8 +146,7 @@ final class PageCommandsRun {
 
     /** The code editor the page came from: the attached one, or {@code null}. */
     private static ITextEditor code() {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
-        return controller == null || controller.isClosed() ? null : controller.getEditor();
+        return EditorAttachManager.getInstance().attachedEditor();
     }
 
     private static void error(NeovimPageEditor page, String message) {

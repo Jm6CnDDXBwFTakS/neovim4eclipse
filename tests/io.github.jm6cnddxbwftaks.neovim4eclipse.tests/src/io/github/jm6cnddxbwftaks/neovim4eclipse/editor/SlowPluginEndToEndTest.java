@@ -145,10 +145,10 @@ class SlowPluginEndToEndTest extends EndToEndTestBase {
     void neovimModeStaysOffWhenAPluginsWaitIsOver() throws Exception {
         try (ExpectedLog log = ExpectedLog.of(DocumentPush.class)) {
             ITextEditor other = openOtherHeldUp(log);
-            NeovimEditorController held = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController held = EditorAttachManager.getInstance().activeControllerForTests();
             held.setNeovimModeActive(false);
             endTheWait();
-            NeovimEditorController again = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController again = EditorAttachManager.getInstance().activeControllerForTests();
             assertNotSame(held, again, "attached anew");
             assertFalse(again.isNeovimModeActive());
             page().closeEditor(other, false);

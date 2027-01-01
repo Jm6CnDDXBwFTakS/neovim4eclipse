@@ -204,6 +204,15 @@ extends, `'mouse'`, `'mousetime'` and `<2-LeftMouse>` mappings apply, and a clic
 
 `EditorAttachManager` + `EarlyStartup` register `IPartListener2` so opening/activating a text editor attaches Neovim, once it is the page's active editor: Neovim follows the editor Eclipse makes active. An editor that only opens is left alone, such as the new half of Eclipse's *Toggle Split Editor* on macOS, where the first half stays active. One controller is active at a time (switching editors detaches/reattaches).
 
+The manager keeps that controller (`NeovimEditorController`) to itself. Code that needs the attached editor asks the
+manager, which makes the checks in one place (is there one, is it still open, is it this editor's):
+`attachedEditor()`, `isAttachedTo(editor)`, `isNeovimModeOn(editor)`, and, to act there, `sendKey(key)`,
+`toggleNeovimMode(editor)` and `showMessage(editor, ...)`. These three return `false` if there is no attached editor, the
+last two also if it is another one. Example:
+`HostCommands.showMessage` then uses Eclipse's status line instead. A command that needs something else of the editor gets
+a method there, not the controller: it is closed at each switch, and code that kept one would act on an editor the
+user has left.
+
 ### 6. One Neovim buffer per document
 
 `EditorAttachManager` keeps a `DocumentBuffer` per open `IDocument` (two editors on one file share

@@ -19,6 +19,7 @@ import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.commands.IElementUpdater;
 import org.eclipse.ui.handlers.HandlerUtil;
 import org.eclipse.ui.menus.UIElement;
+import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ToggleButtonState;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ToggleButtonState.Editor;
@@ -67,18 +68,15 @@ public class ToggleNeovimModeHandler extends AbstractHandler implements IElement
 
     @Override
     public Object execute(ExecutionEvent event) throws ExecutionException {
-        NeovimEditorController controller = controllerOfActiveEditor();
-        if (controller == null) {
+        // No confirmation dialog: the button and the status line show the resulting mode.
+        if (!EditorAttachManager.getInstance().toggleNeovimMode(activeTextEditor())) {
             // Normally unreachable (the command is disabled then), but a refresh may still be on its way.
             MessageDialog.openInformation(HandlerUtil.getActiveShell(event), "Neovim",
                     "Neovim is not attached to this editor. It attaches to text editors by itself; if it"
                             + " did not, it may have failed to start (Window > Preferences > Neovim shows which"
                             + " Neovim it runs). To try again: Neovim > Attach Neovim (also in"
                             + " Quick Access, Ctrl+3).");
-            return null;
         }
-        // No confirmation dialog: the button and the status line show the resulting mode.
-        controller.toggleNeovimMode(); // asks ToggleButtonRefresh to redraw the button
         return null;
     }
 
@@ -117,35 +115,29 @@ public class ToggleNeovimModeHandler extends AbstractHandler implements IElement
 
     /** Greys the command out, or enables it, for the active editor; fires a change if it changed. */
     private void recomputeEnabled() {
-        setBaseEnabled(controllerOfActiveEditor() != null);
+        setBaseEnabled(EditorAttachManager.getInstance().isAttachedTo(activeTextEditor()));
     }
 
     private static ToggleButtonState state() {
-        NeovimEditorController controller = controllerOfActiveEditor();
-        return ToggleButtonState.of(editorKind(), controller != null && controller.isNeovimModeActive(),
+        return ToggleButtonState.of(editorKind(), EditorAttachManager.getInstance().isNeovimModeOn(activeTextEditor()),
                 WelcomeNotice.toggleKey(),
                 WelcomeNotice.keyBinding(ToggleButtonState.ATTACH_COMMAND_ID, null));
     }
 
     private static Editor editorKind() {
-        IEditorPart active = activeEditor();
-        if (active == null) {
+        if (activeEditor() == null) {
             return Editor.NONE;
         }
-        if (EditorAttachManager.textEditorOf(active) == null) {
+        ITextEditor text = activeTextEditor();
+        if (text == null) {
             return Editor.NOT_TEXT;
         }
-        return controllerOfActiveEditor() != null ? Editor.ATTACHED : Editor.TEXT_WITHOUT_NEOVIM;
+        return EditorAttachManager.getInstance().isAttachedTo(text) ? Editor.ATTACHED : Editor.TEXT_WITHOUT_NEOVIM;
     }
 
-    /** The controller of the editor in front, or {@code null} if Neovim is attached elsewhere or nowhere. */
-    private static NeovimEditorController controllerOfActiveEditor() {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
-        if (controller == null || controller.isClosed()) {
-            return null;
-        }
-        IEditorPart active = activeEditor();
-        return active != null && EditorAttachManager.textEditorOf(active) == controller.getEditor() ? controller : null;
+    /** The text editor in front (of a multi-page editor, the page shown), or {@code null} if it is none. */
+    private static ITextEditor activeTextEditor() {
+        return EditorAttachManager.textEditorOf(activeEditor()); // null for null
     }
 
     /**

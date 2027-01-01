@@ -53,7 +53,7 @@ class NormalModeCompositionEndToEndTest extends EndToEndTestBase {
     }
 
     private LineInputMethod lineInput() {
-        return EditorAttachManager.getInstance().getActiveController().lineInputForTests();
+        return EditorAttachManager.getInstance().activeControllerForTests().lineInputForTests();
     }
 
     /** One composing step, as the text widget gets it from SWT; answers the event, its type cleared if a filter took it. */

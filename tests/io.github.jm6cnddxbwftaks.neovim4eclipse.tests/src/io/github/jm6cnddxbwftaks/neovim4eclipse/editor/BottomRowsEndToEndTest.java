@@ -88,7 +88,7 @@ class BottomRowsEndToEndTest extends EndToEndTestBase {
 
     /** The rows the front editor keeps under its text. */
     private static int editorRowsBelow() {
-        return EditorAttachManager.getInstance().getActiveController().statusLineRowForTests().rowsForTests();
+        return EditorAttachManager.getInstance().activeControllerForTests().statusLineRowForTests().rowsForTests();
     }
 
     /**

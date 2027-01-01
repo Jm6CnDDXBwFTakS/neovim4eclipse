@@ -62,8 +62,8 @@ public final class ReportProblemHandler extends AbstractHandler {
         Display display = shell != null ? shell.getDisplay() : Display.getCurrent(); // a handler runs on the UI thread
         Activator plugin = Activator.getDefault();
         NeovimSession session = plugin == null ? null : plugin.currentSession();
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
-        String editor = controller == null || controller.isClosed() ? "" : describe(controller);
+        ITextEditor attached = EditorAttachManager.getInstance().attachedEditor();
+        String editor = attached == null ? "" : describe(attached);
         List<String> preferences = plugin == null ? List.of() : changedPreferences(plugin.getPreferenceStore());
         List<String> warnings = plugin == null ? List.of() : plugin.recentWarnings();
         String pluginVersion = plugin == null ? "" : plugin.getBundle().getVersion().toString();
@@ -120,13 +120,12 @@ public final class ReportProblemHandler extends AbstractHandler {
         dialog.open();
     }
 
-    /** The active editor's kind and Neovim mode: {@code a .java file in the Java Editor, Neovim mode on}. */
-    private static String describe(NeovimEditorController controller) {
-        ITextEditor editor = controller.getEditor();
+    /** The attached editor's kind and Neovim mode: {@code a .java file in the Java Editor, Neovim mode on}. */
+    private static String describe(ITextEditor editor) {
         IEditorInput input = editor.getEditorInput();
         String name = editor.getEditorSite() == null ? null : editor.getEditorSite().getRegisteredName();
         return RepairReport.fileKind(input == null ? null : input.getName(), name)
-                + ", Neovim mode " + (controller.isNeovimModeActive() ? "on" : "off");
+                + ", Neovim mode " + (EditorAttachManager.getInstance().isNeovimModeOn(editor) ? "on" : "off");
     }
 
     /**

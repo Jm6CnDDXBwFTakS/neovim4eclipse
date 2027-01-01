@@ -70,7 +70,7 @@ class FoldingEndToEndTest extends EndToEndTestBase {
         foldEditor = (ITextEditor) IDE.openEditor(page(), file, "io.github.jm6cnddxbwftaks.neovim4eclipse.tests.foldingEditor", true);
         foldWidget = widgetOf(foldEditor);
         waitUntil("Neovim to attach to the folding editor", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == foldEditor && !c.isClosed();
         });
         waitUntil("the folds in Neovim", TIMEOUT_MS,
@@ -463,7 +463,7 @@ class FoldingEndToEndTest extends EndToEndTestBase {
         Object bufnr = SessionProbe.lua(session, "return vim.api.nvim_get_current_buf()");
         page().activate(editor);
         waitUntil("Neovim in test.txt", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == editor && !c.isClosed();
         });
         waitUntil("Neovim's window on test.txt", TIMEOUT_MS, () -> Boolean.TRUE.equals(
@@ -475,7 +475,7 @@ class FoldingEndToEndTest extends EndToEndTestBase {
                 "the reload took the folds in A.fold's window");
         page().activate(foldEditor);
         waitUntil("Neovim back in A.fold", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == foldEditor && !c.isClosed();
         });
         waitUntil("m closed in Neovim again", TIMEOUT_MS, () -> closedInNeovim(2),
@@ -597,7 +597,7 @@ class FoldingEndToEndTest extends EndToEndTestBase {
         foldEditor = null;
         page().activate(editor);
         waitUntil("Neovim back in test.txt", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == editor && !c.isClosed();
         });
         waitUntil("folding off in Neovim's window", TIMEOUT_MS,

@@ -365,7 +365,7 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
         assertNotSame(session, fresh, "a new Neovim");
         waitUntil("the keyboard back in test.txt after Restart Neovim", TIMEOUT_MS, () -> {
             UiTestSupport.settle(fresh, TIMEOUT_MS);
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return pages().isEmpty() && c != null && c.getEditor() == editor && widget.isFocusControl();
         }, () -> "; pages open: " + pages().size()
                 + ", active part: " + (page().getActivePart() == null ? null : page().getActivePart().getTitle())
@@ -389,7 +389,7 @@ class NeovimPagesEndToEndTest extends EndToEndTestBase {
         page().closeEditor(editor, false);
         waitUntil("no code editor open", TIMEOUT_MS, () -> {
             settle();
-            return EditorAttachManager.getInstance().getActiveController() == null;
+            return EditorAttachManager.getInstance().activeControllerForTests() == null;
         });
         page().activate(help);
         UiTestSupport.requireKeyboardFocus(help.canvasForTests(), TIMEOUT_MS);

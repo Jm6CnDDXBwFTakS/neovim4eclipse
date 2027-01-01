@@ -98,7 +98,7 @@ final class TextCheck {
     /** Presses {@code Esc}; returns why normal mode was not reached, or {@code null}. */
     private static String backToNormalMode(NeovimSession session, long timeoutMs) {
         String mode = session.getMode();
-        NeovimEditorController active = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController active = EditorAttachManager.getInstance().activeControllerForTests();
         StyledText widget = active == null || active.isClosed() ? null : EndToEndTestBase.widgetOf(active.getEditor());
         if (session.isTypingMode() && widget != null && !widget.isDisposed()) {
             // Eclipse types (insert or replace mode): the editor's own Esc ends that and pushes.

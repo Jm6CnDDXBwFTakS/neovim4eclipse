@@ -342,7 +342,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         cursorTo("beta", 2);
         input.japanese();
         compose("ka", "か");
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         controller.setNeovimModeActive(false);
         try {
             await("the composition over", () -> !composing());
@@ -365,7 +365,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         cursorTo("beta", 2);
         input.japanese();
         compose("ka", "か");
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         controller.setNeovimModeActive(false);
         try {
             await("the composition over", () -> !composing());
@@ -385,7 +385,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
     @Test
     void switchingToNeovimModeTakesEclipsesCompositionOut() {
         cursorTo("beta", 2);
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         controller.setNeovimModeActive(false);
         try {
             input.japanese();
@@ -411,7 +411,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
      */
     @Test
     void twoSwitchesWhileComposingKeepTheText() {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         try {
             for (String between : List.of("", "kiku")) {
                 cursorTo("beta", 2);
@@ -501,7 +501,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         waitForAttach(editor, "test.txt again");
         requireKeyboardFocus(widget, TIMEOUT_MS);
         input.direct();
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         controller.setNeovimModeActive(false);
         try {
             widget.setCaretOffset(text.indexOf("beta") + 2);
@@ -589,7 +589,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
      */
     @Test
     void anInsertThatEndsHandsOverNoComposingText() {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         SessionProbe.lua(session, "vim.keymap.set('i', '<C-t>', '<Esc>')");
         for (Runnable end : List.<Runnable>of(() -> SessionProbe.lua(session, "vim.cmd.stopinsert()"),
                 () -> controller.sendKey("<Esc>"), () -> controller.sendKey("<C-t>"))) {
@@ -641,7 +641,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         input.japanese();
         input.type("ka");
         await("か in the text", () -> document.get().equals("alpha\nbexyかta\ngamma\n"));
-        EditorAttachManager.getInstance().getActiveController().sendKey("<C-w>");
+        EditorAttachManager.getInstance().activeControllerForTests().sendKey("<C-w>");
         expectText(text);
         await("Eclipse typing again", session::isEclipseTypingReady);
         assertEquals("i", session.getMode());
@@ -1045,7 +1045,7 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
         expectText("alpha\nbexyta\ngamma\n");
         input.japanese();
         CountDownLatch busy = keepNeovimBusy();
-        EditorAttachManager.getInstance().getActiveController().sendKey("<C-w>");
+        EditorAttachManager.getInstance().activeControllerForTests().sendKey("<C-w>");
         return busy;
     }
 
@@ -1129,17 +1129,17 @@ class InputMethodEndToEndTest extends EndToEndTestBase {
 
     /** For a failure's message, also while Neovim is detached. */
     private String drawn() {
-        return EditorAttachManager.getInstance().getActiveController() == null ? "Neovim detached"
+        return EditorAttachManager.getInstance().activeControllerForTests() == null ? "Neovim detached"
                 : composing() ? "drawn at " + box().toDisplay(0, 0) : "not drawn";
     }
 
     /** The candidate list, for a failure's message. */
     private String list() {
-        return EditorAttachManager.getInstance().getActiveController() == null || box() == null ? "-" : input.describeList(box());
+        return EditorAttachManager.getInstance().activeControllerForTests() == null || box() == null ? "-" : input.describeList(box());
     }
 
     private Canvas box() {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         assertNotNull(controller, "Neovim attached to the editor");
         return controller.lineInputForTests().boxForTests();
     }

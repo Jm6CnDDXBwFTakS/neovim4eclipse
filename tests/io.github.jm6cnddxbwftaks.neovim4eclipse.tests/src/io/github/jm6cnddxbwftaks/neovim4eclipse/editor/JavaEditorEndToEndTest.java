@@ -1199,7 +1199,7 @@ class JavaEditorEndToEndTest extends EndToEndTestBase {
     @Test
     void theToggleKeyIsThePluginsInTheJavaEditorInBothModes() throws Exception {
         openJava("A.java", CALLER);
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         for (String mode : List.of("Neovim mode", "Eclipse mode")) {
             assertEquals(WelcomeNote.TOGGLE_COMMAND_ID,
                     KeyBindings.commandIdFor(WelcomeNote.DEFAULT_TOGGLE_SEQUENCE), mode);

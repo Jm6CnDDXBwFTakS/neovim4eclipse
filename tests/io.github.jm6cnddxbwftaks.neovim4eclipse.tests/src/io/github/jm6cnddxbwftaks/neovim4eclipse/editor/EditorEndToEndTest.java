@@ -1165,7 +1165,7 @@ class EditorEndToEndTest extends EndToEndTestBase {
             NeovimEditorController.startedHookForTests = null;
             assertEquals(1, failed.size());
             assertTrue(failed.get(0).isClosed(), "the failed controller was closed");
-            assertNull(manager.getActiveController(), "no controller attached");
+            assertNull(manager.activeControllerForTests(), "no controller attached");
 
             type(widgetOf(second), 'x');
             settle();
@@ -2564,10 +2564,10 @@ class EditorEndToEndTest extends EndToEndTestBase {
     @Test
     void escThenAKeyThenARenameWhileNeovimIsBusy() throws Exception {
         typeThenWhileNeovimIsBusy("NEW", "x", () -> {
-            NeovimEditorController before = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController before = EditorAttachManager.getInstance().activeControllerForTests();
             project.getFile("test.txt").move(project.getFile("renamed.txt").getFullPath(), true, null);
             waitUntil("the editor to attach to the renamed file", TIMEOUT_MS, () -> {
-                NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+                NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
                 return c != null && c != before;
             });
         });
@@ -2664,7 +2664,7 @@ class EditorEndToEndTest extends EndToEndTestBase {
             settle();
             type(widget, "gg@q");
             waitUntil("Neovim waiting for the character of f", TIMEOUT_MS, session::isWaitingForArgument);
-            NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
             controller.setNeovimModeActive(false);
             if (edited) {
                 document.replace(0, 0, "top\n");
@@ -2692,7 +2692,7 @@ class EditorEndToEndTest extends EndToEndTestBase {
                 + " vim.g.test_header_added = true vim.api.nvim_buf_set_lines(ev.buf, 0, 0, true, { 'header' }) end end })"
                 + " vim.cmd('noautocmd bwipeout! ' .. vim.fn.bufnr('test.txt')) return true");
         try {
-            NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
             controller.setNeovimModeActive(false);
             controller.setNeovimModeActive(true);
             settle();
@@ -2776,7 +2776,7 @@ class EditorEndToEndTest extends EndToEndTestBase {
         StyledText braceWidget = (StyledText) braceEditor.getAdapter(Control.class);
         IDocument braceDocument = braceEditor.getDocumentProvider().getDocument(braceEditor.getEditorInput());
         waitUntil("Neovim to attach to Brace.java", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == braceEditor;
         });
         settle();
@@ -2991,7 +2991,7 @@ class EditorEndToEndTest extends EndToEndTestBase {
             type(widget, "gg");
             type(widget, 'A');
             waitUntil("Eclipse typing", TIMEOUT_MS, session::isEclipseTypingReady);
-            EditorAttachManager.getInstance().getActiveController().sendKey("<C-d>");
+            EditorAttachManager.getInstance().activeControllerForTests().sendKey("<C-d>");
             expectText("beta\ngamma\n");
             assertTrue(session.isTypingMode(), "still in the insert");
             // The Esc pushes the deletion to Neovim; its echo must not delete "beta" as well.
@@ -3418,7 +3418,7 @@ class EditorEndToEndTest extends EndToEndTestBase {
      */
     @Test
     void anEditWhileNeovimModeIsOffReachesNeovimWhenItIsBackOn() throws Exception {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         runCommand("io.github.jm6cnddxbwftaks.neovim4eclipse.commands.toggleMode");
         assertFalse(controller.isNeovimModeActive());
         document.replace(0, 0, "zeta\n");

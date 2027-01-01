@@ -718,7 +718,7 @@ class SplitsEndToEndTest extends EndToEndTestBase {
         ITextEditor upper = onScreen(other).y < onScreen(editor).y ? other : editor;
         ITextEditor lower = upper == other ? editor : other;
         settle();
-        NeovimEditorController attached = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController attached = EditorAttachManager.getInstance().activeControllerForTests();
         assertSame(page().getActiveEditor(), attached == null ? null : attached.getEditor(),
                 "Neovim in the half Eclipse made active");
         ITextEditor active = (ITextEditor) page().getActiveEditor();

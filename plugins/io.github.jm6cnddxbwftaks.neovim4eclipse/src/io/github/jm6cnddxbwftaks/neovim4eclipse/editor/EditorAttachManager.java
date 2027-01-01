@@ -275,10 +275,10 @@ public final class EditorAttachManager {
                 if (closed == null) {
                     return;
                 }
-                if (isAttachedTo(closed)) {
+                if (isAttachedPart(closed)) {
                     // Re-checked later: by then the next editor may already be attached, and stays so.
                     SwtUiExecutor.INSTANCE.asyncExec(() -> {
-                        if (isAttachedTo(closed)) {
+                        if (isAttachedPart(closed)) {
                             detachQuietly();
                         }
                     });
@@ -309,7 +309,7 @@ public final class EditorAttachManager {
 
     /** Redraws the status bar of the attached editor (a status bar preference changed). */
     public void refreshStatusLine() {
-        NeovimEditorController controller = getActiveController();
+        NeovimEditorController controller = liveController();
         if (controller != null) {
             controller.refreshStatusLine();
         }
@@ -317,13 +317,91 @@ public final class EditorAttachManager {
 
     /** Re-applies the Ctrl-key choices to the attached editor (a Ctrl-key preference changed). */
     public void refreshKeyContext() {
-        NeovimEditorController controller = getActiveController();
+        NeovimEditorController controller = liveController();
         if (controller != null) {
             controller.refreshKeyContext();
         }
     }
 
-    public synchronized NeovimEditorController getActiveController() {
+    // ---- what the rest of the plug-in may ask of the attached editor ----
+    //
+    // The controller itself is never handed out: who had it would have to check each time that it is there, still open
+    // and the one for the editor meant, and could keep it past its end. Here the check is made once (liveController),
+    // and every call says what it does when Neovim is attached elsewhere or nowhere.
+
+    /** The text editor Neovim is attached to (of a multi-page editor, the page), or {@code null}. Any thread. */
+    ITextEditor attachedEditor() {
+        NeovimEditorController controller = liveController();
+        return controller == null ? null : controller.getEditor();
+    }
+
+    /** Whether Neovim is attached to text editor {@code editor}; {@code false} for {@code null}. Any thread. */
+    boolean isAttachedTo(ITextEditor editor) {
+        return liveController(editor) != null;
+    }
+
+    /** Whether Neovim is attached to {@code editor} and has its keys: {@code false} in Eclipse mode. Any thread. */
+    boolean isNeovimModeOn(ITextEditor editor) {
+        NeovimEditorController controller = liveController(editor);
+        return controller != null && controller.isNeovimModeActive();
+    }
+
+    /**
+     * Switches {@code editor} between Neovim and Eclipse mode. UI thread.
+     *
+     * @return {@code false}, and nothing is done, if Neovim is not attached to it
+     */
+    boolean toggleNeovimMode(ITextEditor editor) {
+        NeovimEditorController controller = liveController(editor);
+        if (controller == null) {
+            return false;
+        }
+        controller.toggleNeovimMode(); // asks ToggleButtonRefresh to redraw the button
+        return true;
+    }
+
+    /**
+     * Sends {@code key} (Neovim notation, {@code <C-v>}) to Neovim as if typed in the attached editor; in Eclipse mode
+     * it is dropped. UI thread.
+     *
+     * @return {@code false} if Neovim is attached to no editor
+     */
+    boolean sendKey(String key) {
+        NeovimEditorController controller = liveController();
+        if (controller == null) {
+            return false;
+        }
+        controller.sendKey(key);
+        return true;
+    }
+
+    /**
+     * Shows {@code message} on Neovim's own line in {@code editor}. Any thread; off the UI thread it is queued there.
+     *
+     * @return {@code false}, and nothing is shown, if Neovim is not attached to {@code editor}
+     */
+    boolean showMessage(ITextEditor editor, String message, boolean error) {
+        NeovimEditorController controller = liveController(editor);
+        if (controller == null) {
+            return false;
+        }
+        HostCommands.runOnUi(() -> controller.showMessage(message, error)); // nothing if it has closed by then
+        return true;
+    }
+
+    /** The controller while it drives an editor, or {@code null}. Call it outside this lock: its methods may take others. */
+    private synchronized NeovimEditorController liveController() {
+        return activeController == null || activeController.isClosed() ? null : activeController;
+    }
+
+    /** {@link #liveController()} if it drives {@code editor}, else {@code null}. */
+    private NeovimEditorController liveController(ITextEditor editor) {
+        NeovimEditorController controller = liveController();
+        return controller != null && controller.getEditor() == editor ? controller : null;
+    }
+
+    /** The controller itself, closed or not, for tests that look inside it. */
+    synchronized NeovimEditorController activeControllerForTests() {
         return activeController;
     }
 
@@ -502,7 +580,7 @@ public final class EditorAttachManager {
         }
         try {
             if (textEditorOf(multiPage) == null) {
-                if (isAttachedTo(multiPage)) {
+                if (isAttachedPart(multiPage)) {
                     detachForGood(); // switched to a form page: hand keys back to Eclipse
                 }
             } else if (autoAttach) {
@@ -568,7 +646,8 @@ public final class EditorAttachManager {
         return TextPages.textPage(ranIn.get().editor(), ranIn.get().document());
     }
 
-    private synchronized boolean isAttachedTo(IEditorPart editor) {
+    /** Whether the workbench part Neovim is attached through is {@code editor}: for a multi-page editor the host, not its page. */
+    private synchronized boolean isAttachedPart(IEditorPart editor) {
         return activeController != null && editor.equals(attachedPart);
     }
 
@@ -590,8 +669,8 @@ public final class EditorAttachManager {
      *
      * @param manual {@code true} when triggered by the user from the menu (currently informational)
      */
-    public NeovimEditorController attach(IEditorPart editor, boolean manual) throws Exception {
-        return attach(editor, manual, false);
+    public void attach(IEditorPart editor, boolean manual) throws Exception {
+        attach(editor, manual, false);
     }
 
     /** @param takeNeovimCursor Neovim jumped into this editor's document: keep Neovim's cursor */
@@ -1445,7 +1524,7 @@ public final class EditorAttachManager {
             if (old != null && isShownInAnotherEditor(editor)) {
                 return false;
             }
-            wasAttached = isAttachedTo(editor);
+            wasAttached = isAttachedPart(editor);
             if (wasAttached) {
                 // The controller goes, but the document's sync is not handed the document, as
                 // detachQuietly would: it would push the old document just before the buffer

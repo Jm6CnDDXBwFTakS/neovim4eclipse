@@ -112,12 +112,12 @@ class QuickfixEndToEndTest extends EndToEndTestBase {
 
         session.inputAsync("]q");
         waitUntil("z.txt's editor", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && !c.isClosed() && c.getEditor().getTitle().equals("z.txt");
         });
         waitUntil("the cursor on the warning's column", TIMEOUT_MS, () -> List.of(2, 8).equals(
                 cursor().stream().map(QuickfixEndToEndTest::number).toList()), () -> "; it is " + cursor());
-        ITextEditor opened = EditorAttachManager.getInstance().getActiveController().getEditor();
+        ITextEditor opened = EditorAttachManager.getInstance().activeControllerForTests().getEditor();
         waitUntil("the caret there too", TIMEOUT_MS,
                 () -> widgetOf(opened).getCaretOffset() == 12, () -> "; it is at " + widgetOf(opened).getCaretOffset());
     }

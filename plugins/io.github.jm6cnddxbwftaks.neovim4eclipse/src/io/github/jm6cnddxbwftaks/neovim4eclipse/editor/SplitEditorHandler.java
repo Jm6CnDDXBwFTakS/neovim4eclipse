@@ -15,6 +15,7 @@ import org.eclipse.e4.ui.workbench.modeling.EModelService;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.handlers.HandlerUtil;
+import org.eclipse.ui.texteditor.ITextEditor;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
@@ -53,10 +54,11 @@ public final class SplitEditorHandler extends AbstractHandler {
             return null;
         }
         boolean oneAboveTheOther = "true".equals(event.getParameter(HORIZONTAL_PARAMETER));
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        EditorAttachManager manager = EditorAttachManager.getInstance();
+        ITextEditor attached = manager.attachedEditor();
         NeovimSession session = Activator.getDefault().currentSession();
-        boolean neovim = controller != null && controller.isNeovimModeActive() && session != null
-                && EditorAttachManager.getInstance().workbenchPartOf(controller.getEditor()) == editor;
+        boolean neovim = attached != null && manager.isNeovimModeOn(attached) && session != null
+                && manager.workbenchPartOf(attached) == editor;
         // Read each time (a local preference, no Neovim call), so a change applies at once.
         boolean eclipseSplits = Activator.getDefault().getPreferenceStore().getBoolean(PreferenceConstants.ECLIPSE_SPLITS);
         if (neovim && !eclipseSplits) {

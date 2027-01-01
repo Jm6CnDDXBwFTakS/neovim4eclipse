@@ -40,7 +40,7 @@ class StatusBarEndToEndTest extends EndToEndTestBase {
         store().setToDefault(PreferenceConstants.STATUS_MODE);
         // No controller when the test failed with the editor gone: the preferences are restored
         // anyway, and the test's own failure is the one reported.
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         if (controller != null) {
             controller.setNeovimModeActive(true);
             settle();
@@ -372,9 +372,9 @@ class StatusBarEndToEndTest extends EndToEndTestBase {
         store().setValue(PreferenceConstants.STATUS_MODE, false);
         waitUntil("no mode label", TIMEOUT_MS, () -> !statusLineTexts(editor).contains("NORMAL"),
                 () -> "; it shows " + statusLineTexts(editor));
-        EditorAttachManager.getInstance().getActiveController().setNeovimModeActive(false);
+        EditorAttachManager.getInstance().activeControllerForTests().setNeovimModeActive(false);
         waitForLabel("ECLIPSE");
-        EditorAttachManager.getInstance().getActiveController().setNeovimModeActive(true);
+        EditorAttachManager.getInstance().activeControllerForTests().setNeovimModeActive(true);
         waitUntil("the indicator gone again", TIMEOUT_MS, () -> !statusLineTexts(editor).contains("ECLIPSE"),
                 () -> "; it shows " + statusLineTexts(editor));
     }

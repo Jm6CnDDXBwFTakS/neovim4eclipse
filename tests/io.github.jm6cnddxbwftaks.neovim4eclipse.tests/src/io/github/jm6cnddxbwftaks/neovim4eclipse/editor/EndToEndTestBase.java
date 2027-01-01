@@ -177,7 +177,7 @@ abstract class EndToEndTestBase {
         widget = widgetOf(editor);
 
         waitUntil("Neovim to attach", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == editor && !c.isClosed();
         });
         // Focus-dependent behavior (the Vim key context, the keys typed into Neovim's command line) needs the
@@ -700,7 +700,7 @@ abstract class EndToEndTestBase {
         NeovimSession fresh = Activator.getDefault().currentSession();
         assertTrue(fresh != null, "Restart Neovim started no new Neovim (see the test Eclipse's log)");
         waitUntil("Neovim attached again, a new one", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == editor && !c.isClosed() && fresh != used && fresh.isAlive();
         });
         return fresh;
@@ -732,7 +732,7 @@ abstract class EndToEndTestBase {
 
     void waitForAttach(ITextEditor target, String what) {
         waitUntil("Neovim to attach to " + what, TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == target && !c.isClosed();
         });
         settle();
@@ -752,7 +752,7 @@ abstract class EndToEndTestBase {
     void activateWhileNeovimIsBusy(ITextEditor next) {
         page().activate(next);
         waitUntil("the next editor to attach", TIMEOUT_MS, () -> {
-            NeovimEditorController c = EditorAttachManager.getInstance().getActiveController();
+            NeovimEditorController c = EditorAttachManager.getInstance().activeControllerForTests();
             return c != null && c.getEditor() == next;
         });
     }

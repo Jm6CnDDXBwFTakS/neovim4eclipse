@@ -110,7 +110,7 @@ class LargeFileEndToEndTest extends EndToEndTestBase {
      */
     @Test
     void neovimModeOffAndOnInAnInsertKeepsTheTypedTextOnce() {
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         runCommandLine(widget, "7000");
         for (String after : new String[] { "", "def", "def\rghi\rjkl", "def\rghi" }) {
             boolean twice = after.equals("def\rghi");

@@ -327,7 +327,7 @@ class MessagesPageEndToEndTest extends EndToEndTestBase {
             return messagesPages().isEmpty();
         });
         assertTrue(editor.getSite().getPage().getEditorReferences().length > 0);
-        NeovimEditorController controller = EditorAttachManager.getInstance().getActiveController();
+        NeovimEditorController controller = EditorAttachManager.getInstance().activeControllerForTests();
         assertTrue(controller != null && controller.getEditor() == editor, "the code is still attached");
     }
 
@@ -369,7 +369,7 @@ class MessagesPageEndToEndTest extends EndToEndTestBase {
         page().activate(editor);
         UiTestSupport.requireKeyboardFocus(widget, TIMEOUT_MS);
         waitUntil("the code with the focus again", TIMEOUT_MS,
-                () -> EditorAttachManager.getInstance().getActiveController().hasFocus());
+                () -> EditorAttachManager.getInstance().activeControllerForTests().hasFocus());
         colon("echo 'still the code'");
         expectShown("still the code");
     }
@@ -455,7 +455,7 @@ class MessagesPageEndToEndTest extends EndToEndTestBase {
         waitUntil("the command-line window closed and the code with the focus", TIMEOUT_MS, () -> {
             settle();
             return "".equals(SessionProbe.lua(session, "return vim.fn.getcmdwintype()"))
-                    && EditorAttachManager.getInstance().getActiveController().hasFocus();
+                    && EditorAttachManager.getInstance().activeControllerForTests().hasFocus();
         });
         type(widget, "iafter q colon");
         type(widget, "\u001b");
