@@ -12,302 +12,221 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+Mostly fixes: for changes that got lost or landed on the wrong line when Eclipse, Neovim and a
+plug-in acted at the same moment; for input methods (Japanese, Chinese, Korean); and for saving.
+`:set ff` and `:w ++ff` are new, and the key that switches Neovim mode is now `Ctrl+Shift+F2`.
+
 ### Added
 
-- `:set ff=unix` and `:set ff=dos` convert the file's line endings, `:set ff?` says which it has, and so does a
-  status line that shows it. Before, the option said `unix` for every file, and setting it did nothing.
-  `:w ++ff=dos`, `:w ++ff=dos other.txt` and `:saveas ++ff=dos new.txt` write those line endings.
-- A file with both kinds of line endings (CRLF and LF) shows a message when you open it, with how many lines
-  have each and how to make them one kind. The plug-in never converts a file by itself.
+- `:set ff=unix` and `:set ff=dos` convert the file's line endings, and `:set ff?` says which it
+  has. `:w ++ff=dos`, `:w ++ff=dos other.txt` and `:saveas ++ff=dos new.txt` write those line
+  endings; `:w ++ff=dos` converts the open file too, for good. Eclipse's *Undo* takes a conversion
+  back, `u` does not. Before, the option said `unix` for every file, and setting it did nothing.
+- Opening a file with both kinds of line endings (CRLF and LF) shows a message: how many lines have
+  each, and how to make them one kind. The plug-in never converts a file by itself.
 
 ### Changed
 
-- The key that switches between Neovim and Eclipse mode is `Ctrl+Shift+F2` (`Cmd+Shift+F2` on macOS),
-  and no longer `Ctrl+Shift+M`. In the Java editor `Ctrl+Shift+M` is Eclipse's *Add Import*, which ran
-  instead. To have the old key back in the other editors, bind *Neovim: Toggle Neovim / Eclipse Mode* to
-  it under *Preferences → General → Keys*; a key you chose there yourself stays.
-- When Neovim ends by itself (a crash), a new one starts for the editors at once, and a line says so.
-  The editor in front stayed without Neovim: `dd` was typed into the file as two letters, no message
-  came, and *Neovim → Attach Neovim* did nothing. If Neovim ended before you typed or clicked anything,
-  none is started, and a dialog says so, so that a Neovim that always crashes is not started again and
-  again.
-- For contributors: the tests no longer use the computer's clipboard, so a run on macOS or Windows
-  leaves what you copied alone. The few tests about the real one run in CI, on Linux, and with
-  `LikeCi --clipboard` (CONTRIBUTING.md, "The clipboard in tests").
-- For contributors: `LikeCi` without options now runs what `--all` ran, and `--ci-only` runs only CI's
-  test groups, as `LikeCi` without options did. `--all` is gone, and Maven's profile `-Pall` is now
-  `-PbeforePush`: other switches add tests that neither name covered (`--download`, `--clipboard`).
-- For contributors: `LikeCi` also types Japanese through a real input method: on Linux in a session of
-  its own, where IBus, Anthy and a few more programs are installed, on Windows with the Microsoft IME
-  and on macOS with Apple's input method where Japanese is installed, on your desktop, for about ten
-  seconds and under a minute (CONTRIBUTING.md, "The input method tests"). One short manual check of the
-  input method is left, `ime-keys`, for macOS.
-- For contributors: a Maven profile that does not exist (`-Pall`, a misspelled `-Pintegraton`) stops the
-  build. Maven only warned, and the build passed without that profile's tests.
+- The key that switches between Neovim and Eclipse mode is now `Ctrl+Shift+F2` (`Cmd+Shift+F2` on
+  macOS). The old one, `Ctrl+Shift+M`, is *Add Import* in the Java editor, which ran instead. A key
+  you chose yourself stays. To have the old one back in the other editors, bind *Neovim: Toggle
+  Neovim / Eclipse Mode* to it under *Preferences → General → Keys*.
+- When Neovim crashes, a new one starts for the open editors at once, and a line says so. Before,
+  the editor stayed without Neovim, and `dd` typed two letters into the file. A Neovim that ends
+  before you typed or clicked anything is not started again; a dialog says so.
+- For contributors: `LikeCi` without options runs what `--all` ran, and `--ci-only` runs only CI's
+  test groups. `--all` is gone, and Maven's profile `-Pall` is now `-PbeforePush`. A profile that
+  does not exist stops the build.
+- For contributors: the tests leave your clipboard alone, unless you run `LikeCi --clipboard`.
+  `LikeCi` also types Japanese through a real input method where one is installed (CONTRIBUTING.md,
+  "The clipboard in tests" and "The input method tests"). On Windows and macOS this runs on your
+  desktop, for up to a minute: leave the keyboard and the mouse alone.
 
 ### Fixed
 
-- An emoji typed or inserted in one go (a key of your keyboard layout, say) reaches Neovim as one character: on
-  the `:` line, in a plug-in's prompt, in `q:`, in a page such as `:messages`, and after a command such as `r`
-  or `f`. It arrived as `??`; after `r` the file got a `?`, and a search opened. Some Chinese and Japanese
-  characters (𠮷) had the same fault.
-- On macOS, a click in the text or a switch to another window or application while an input method's
-  text (Japanese, Chinese, Korean) was being composed on Neovim's `:` line no longer deletes the first
-  characters of the file when typing goes on. Example: `:abc`, Japanese, `kyou` (今日), a click in
-  the text, then typing: the file's first two characters were gone, as many as had been composed.
-- An input method (Japanese, Chinese, Korean) used in Normal mode no longer types into the file. Its
-  composing text went into the document and into Neovim's undo history, the file was marked changed,
-  and `u` brought the composing text back as text. Now it is shown at the cursor, and only what you
-  commit reaches Neovim, as typed keys: after `r` or `f`, a committed `か` is the character they wait
-  for. A click in the text while composing moves the cursor there and drops what was being composed.
-  The same goes for Replace mode and an insert recorded into a macro; an insert Eclipse types
-  composes into the text as before.
-- Once an input method's composition is over, it leaves no underline on the file's own letters. When the
-  file's first line was drawn anew while you composed on Neovim's `:` line (new search highlights, say), its
-  first letters were underlined, as many as were composed, and could stay so.
-- On macOS, an input method works in Neovim's command-line window (`q:`) and in the page editors
-  (`:help`, `:messages`). The Enter that keeps the composed text ran the line instead, and the text was
-  lost. Example: `q:`, `i`, Japanese, `ka`, Enter. What you are composing is shown there at the cursor, as
-  on the `:` line, and the list of candidates opens under it instead of in the corner of the screen.
-- Korean typed on Neovim's `:` line: a new syllable stands behind the one before it. Example: 한글. Until the
-  next key, its ㄱ was drawn over the 한.
-- On macOS, the first key after an input method's committed text is no longer lost when it repeats the
-  text's second character. Example: on the `:` line, Pinyin, `ls` and Enter, the keyboard switched to
-  English, `s`: the line stayed `:ls`. In Normal mode the same key was lost as a command.
-- On Windows, switching to another application while composing no longer sends the composition to
-  Neovim. The Microsoft IME commits it as the window loses the focus: on the command line `:abc`
-  became `:abcか`, and in Normal mode it ran as keys. Now it is dropped, as on macOS and, unless the
-  input method is set to commit then, on Linux.
-- A Neovim plug-in that changes the text above while an input method composes in an insert (a "last
-  changed" stamp from a timer, say) no longer costs you the letters after the composition: its next
-  step replaced them. The same after a key that deletes what is being composed and that the input method
-  lets through (`Ctrl+Backspace`, `Ctrl+U`, *Undo*, on Linux): going on composing replaced the
-  letters after it, and could join the next line to this one.
-- A word composed right after a `Ctrl` key of Neovim's in an insert (`Ctrl-W`, then Japanese at once) is no
-  longer lost, nor put at the end of the line, when Neovim is slow to answer the key (a plug-in that works on
-  `CursorMovedI`, say). A word being composed as an insert begins goes into the insert.
-- When Neovim ends an insert, or gets a `Ctrl` key in one (`Ctrl-O`, `Ctrl-W`), while an input method
-  composes in it, `.` and `u` no longer know the text that was only being composed: `u` brought it back
-  as text. The composition ends there; `Ctrl-W` deletes the word before it.
-- A word still being composed when a Neovim plug-in ends the insert, or when the `:` line or float it was for closes, no
-  longer runs as commands in Normal mode: on Linux, where some input methods (Korean ones, say) commit it a moment
-  later, and in Replace mode with every input method, at the `Enter` meant for the word. Nor is a word cut in two
-  in the text or a plug-in's prompt over it: its first letters typed, the rest run as commands.
-- Changing between Neovim mode and Eclipse mode while an input method is composing no longer damages the
-  file. On Linux, after Eclipse mode was chosen the next key replaced the file's first characters, also
-  when another editor was activated in between, and detaching Neovim deleted the first one. The other
-  way round, `か` composed in Eclipse mode stayed in the file and the rest of the word was lost, as when
-  Neovim ended the insert by itself or was attached to the editor at that moment. Now what is being composed is dropped (an input method on Linux
-  that is set to commit then still has its text typed). In an insert Eclipse types it goes on.
-- A change a Neovim plug-in makes in answer to one of Eclipse's (a formatter or a "last changed" stamp
-  that runs on `TextChanged`, after Eclipse's *Undo*, say), or to a file being opened, now reaches
-  Eclipse. It was missing there, and Eclipse's next change took it out of Neovim too.
-- A command typed just before Eclipse changes the text by itself (`dd`, then at once *Undo* in the
-  Edit menu) changes the line it was typed on. When Eclipse's change added or removed lines above, it
-  changed another line.
-- In a linked rename (Alt+Shift+R), `ciw` on a name that stands behind another one on its line now
-  types the new name in its place. In `foo = foo;`, `ciw` on the second name typed it after the `;`.
-- Keys typed quickly in a linked rename (`xx`, `~~`), and one key that changes the name several times
-  (`Ctrl-W`, `.` after a `ciw`, a mapping), change every occurrence on the line. The second change took
-  the first one back from the other names and ended the rename.
-- A change Eclipse makes right after a key (`x`, `p`, `r`, `u` and others, or a key that begins an
-  insert), within about a millisecond, or while a macro (`@q`) plays is no longer lost. Example: a
-  format or a refactoring that ends just as you type. A macro's own changes stay too, unless Eclipse
-  changed a line between the first and the last one the macro changed, or changed the file and you
-  switched to another editor before the macro ended: then it can be run again.
-- The changes of a macro that ends with the first key of a mapping (`dd<Space>`, with a mapping
-  `<Space>w`) are shown once Neovim stops waiting for the mapping's next key. They came only with your
-  next key, and a change Eclipse or a Neovim plug-in made before it could take them out or land on
-  another line.
-- A change made just before a switch to another editor (`dd`, then at once `Ctrl-F6`), or by a macro
-  that ends during one, stays, also when you go back and forth between two editors while Neovim is
-  busy. If it came at a bad moment, the old text came back. If Eclipse had also
-  just changed the text by itself, the change could go over another line.
-- Neovim mode switched off and on while a macro waits for a key no longer loses what the macro did.
-- The changes of a macro that runs longer than a minute all come when it ends. The ones made after the
-  first minute landed on the wrong lines.
-- A change Eclipse makes (a refactoring, a paste) while a Neovim command works for more than ten seconds
-  no longer undoes what the command changed, in Neovim only: the next `dd` could then delete one line in
-  Eclipse and another in Neovim. Keys typed near the end of such a wait are no longer lost.
-- When Eclipse's own change could not be sent to Neovim (a plug-in held it up), the
-  next `dd` or other change no longer lands on the wrong line. Below lines that Eclipse added or
-  removed it does nothing, and Eclipse's text is sent again.
-- Text typed just before `Esc` and a switch to another editor stays right when Neovim is busy (a slow
-  plug-in). A key typed after the `Esc` (`x`) could change the other file, or put a piece of it into the
-  first one, and `u` in the first file could bring up the other file's text. Of several lines typed, the
-  last ones could come twice. With one file open in two editors, the `x` could change a line the other
-  editor showed.
-- Text typed before `Esc` no longer comes twice when a Neovim plug-in does something slow each time the
-  cursor moves in insert mode: when it waits for an answer (from a language server, say), even for a
-  moment, when it keeps Neovim busy for more than five seconds, or when it holds back a letter. Longer
-  than 25 seconds, it still can.
-- A key typed just before a switch to another editor (`x`, then at once `Ctrl-F6`) keeps its change when
-  the file is renamed or moved while Neovim is still busy. The change was lost.
-- A change Neovim makes to a file in the background (a plug-in's timer) while Eclipse changes that file
-  too, within a few milliseconds, stays in Neovim. Eclipse had it, but Neovim lost it.
-- When Eclipse adds or removes lines in a file in the background (a refactoring, *Organize Imports*) and
-  Neovim changes that file within the same few milliseconds, Neovim's change goes to the right line. It
-  replaced another line, in the file and in Neovim. The same held for a file you had just left with text
-  Neovim did not have yet. If both change the same lines, Eclipse's stay.
-- A Neovim plug-in that runs a Normal-mode command by itself while you type (smooth scrolling, a timer's
-  `:normal! zz`) no longer costs you the next letters, and `.` repeats all you typed.
-- When a Neovim plug-in ends your insert by itself (`stopinsert`), Neovim has the text you typed before anything
-  else happens. The plug-in's `InsertLeave` handlers (a formatter, say), what it does next and your next key all
-  work on the text you see, and `.` repeats what you typed. Before, that text was lost.
-- Text you typed or pasted can no longer run as commands when a Neovim plug-in ends your insert (`stopinsert`) in
-  the same moment as you press Esc or a `Ctrl` key. A pasted `:!command` and its line break could. Nor can it
-  answer a plug-in's prompt window that opens at that moment.
-- When a Neovim plug-in opens a prompt window while you insert, your insert goes on in the file. The letters you
-  typed next were commands: `CD` deleted the rest of a line.
-- Text that a Neovim plug-in marked as unsaved in a prompt window of its own is kept, in a hidden buffer, when Eclipse
-  closes that window or the editor under it. So are a floating file list's changes (oil.nvim) when the editor closes.
-- A question a plug-in asks on Neovim's command line while you insert, or in an `InsertLeave` handler (`input()`, for a
-  password, say), gets your keys. The first of them, or all, went into the file. Typed text the plug-in puts aside
-  meanwhile and gives back only later, from a timer, no longer runs as commands.
-- Text typed very fast after `i`, `o` or another key that starts an insert can no longer lose letters. If
-  Neovim's answer to that key came at just the wrong moment, only one letter of the word was left.
-- Eclipse's Paste pressed very fast after `i` or another key that starts an insert no longer loses text: the pasted
-  text, or the letters typed right after it.
+A sentence with "before" says what went wrong until now.
+
+#### Typing, changes and macros
+
+- Letters typed, or text pasted, very quickly after `i`, `o` or another key that starts an insert
+  are no longer lost.
+- When Eclipse changes the text (*Undo*, a format, a refactoring) at the same moment as a Neovim
+  command or macro, or while Neovim is busy for long, both changes stay, each on its line. Before,
+  the command's change was lost or landed on another line. Two cases are left, in which you run the
+  command or macro again:
+  - If a plug-in held up Eclipse's change, a command below the lines Eclipse added or removed does
+    nothing.
+  - A macro's change is dropped if Eclipse changed a line within its range, or if Eclipse changed
+    the file and you switched editors before the macro ended.
+- A change made, or text typed, just before a switch to another editor (`dd`, then at once
+  `Ctrl-F6`) stays, in the right file, also when Neovim is busy or the file is renamed meanwhile.
+  Before, it could get lost, come twice, or change the other file.
+- Text typed before `Esc` no longer comes twice when a plug-in does something slow at each cursor
+  move in insert mode, unless that takes longer than 25 seconds.
+- A file in the background that Neovim and Eclipse change within the same few milliseconds keeps
+  both changes, each on its line. If both change the same lines, Eclipse's stay.
+- Macros:
+  - One that saves or closes (`ddZZ`, `dd:wq`) saves its own change too.
+  - One that runs longer than a minute no longer changes the wrong lines.
+  - One that ends with the first key of a mapping shows its changes without waiting for your next
+    key.
+  - One that waits for a key keeps its changes when you switch Neovim mode off and on.
+- Switching Neovim mode off and on in the middle of an insert no longer doubles the text typed so
+  far.
+- `R` and `gR` write over the text however slowly you type, and `Backspace`, a count and `.` work
+  with them as in Vim. Before, letters typed after a short pause were inserted. Content assist and
+  automatic brackets do not run there.
+- After an Eclipse command on a visual selection (*Move Lines*, *Shift Right*, *Undo*), `d` and the
+  other commands act on the lines Eclipse marks, not on others. A block selection ends.
+- In a linked rename (Alt+Shift+R), `ciw` on the second of two equal names on a line types the new
+  name in its place, and keys typed quickly, or one key that changes the name several times
+  (`Ctrl-W`), change every occurrence.
+- An emoji, or a rare Chinese or Japanese character (𠮷), typed in one go reaches Neovim whole: on
+  the `:` line, in `q:`, in a page such as `:messages`, in a plug-in's prompt, and after `r` or `f`.
+  Before, it arrived as `??`.
 - Text with Windows line endings pasted on the `:` line no longer brings a `^M` along.
-- A macro that saves or closes (`ddZZ`, `dd:wq`, `dd:q`) no longer loses the change it made before. Eclipse
-  saved the text from before the macro, and closed the editor without asking.
-- A file keeps its own line endings (CRLF or LF) when you empty it, or put a `^M` at the end of its first line.
-  After `ggdG`, then `u`, `p` or typing, its lines came back with your computer's: on Windows a file with LF got
-  CRLF, and Git showed every line as changed.
-- In a file with both kinds of line endings (CRLF and LF), an edit no longer lands on the wrong line, and
-  lines you did not change keep their line ending (until you put a `^M` into the text). `i`, `Esc` and then `4Gdd` could delete line 3 in Eclipse
-  and line 4 in Neovim.
+- On Windows and macOS, a block copied with `Ctrl-V` and `y` pastes as a block with `"*p` too, not
+  as whole lines.
+
+#### Neovim plug-ins
+
+- A change a plug-in makes in answer to one of Eclipse's (a formatter that runs on `TextChanged`,
+  after Eclipse's *Undo*, say), or to a file being opened, reaches Eclipse. Before, it was missing
+  there.
+- A plug-in that runs a Normal-mode command while you type (smooth scrolling, `:normal! zz` from a
+  timer) no longer costs you the next letters.
+- When a plug-in ends your insert (`stopinsert`), the text you typed is in Neovim before anything
+  else happens: the plug-in's `InsertLeave` handlers see it, and `.` repeats it. Before, it was
+  lost, or could run as commands, as a pasted `:!command` with its line break could.
+- When a plug-in opens a prompt window while you insert, your insert goes on in the file. Before,
+  the next letters ran as commands.
+- A question a plug-in asks on the command line while you insert (`input()`, for a password, say)
+  gets your keys. Before, they went into the file.
+- Text a plug-in marked as unsaved in its own window (a prompt, oil.nvim's file list) is kept, in a
+  hidden buffer, when Eclipse closes that window or the editor under it.
+- Opening a file works when a plug-in's handler (`TabNew`, `BufEnter` and the like) is slow, waits,
+  fails or puts another file into the new window. Before, your keys changed the previous file, out
+  of sight, or Eclipse jumped back to the previous editor. `Ctrl+C`, where you gave it to Neovim,
+  interrupts a busy plug-in. One case is left: while a plug-in waits for more than five seconds,
+  keys can still go to the previous file.
+- When a plug-in wipes a file's buffer (`:bwipeout!`), Eclipse asks about unsaved changes once, not
+  again after *Cancel*.
+
+#### Input methods (Japanese, Chinese, Korean)
+
+- In Normal and Replace mode, and while a macro is recorded, composing no longer types into the file
+  or the undo history. What you compose is shown at the cursor, and only what you commit reaches
+  Neovim, as keys: after `r` or `f`, `か` is the character they wait for.
+- Composing no longer damages the text around it. Before, what you typed next could replace letters
+  of the file: after a click or a switch to another window while composing on the `:` line (macOS),
+  after a switch between Neovim and Eclipse mode, and when a plug-in or a `Ctrl` key changed the
+  text in the middle of a word. Outside an insert, a click or a mode switch now drops what you are
+  composing (some input methods on Linux still type it).
+- A word composed right after a `Ctrl` key in an insert (`Ctrl-W`, then Japanese at once) is no
+  longer lost when Neovim is slow to answer the key.
+- When the insert, the `:` line or the float a word is composed for ends first, the word is dropped.
+  Before, its letters could run as commands.
+- `u` and `.` no longer know text that was only being composed.
+- On Windows, switching to another application while composing drops the composition, as on macOS.
+  Before, it was sent to Neovim: `:abc` became `:abcか`.
+- On macOS, input methods work in `q:` and on the `:help` and `:messages` pages. Before, the Enter
+  that keeps the composed text ran the line, and the text was lost.
+- On macOS, the first key after a committed text is no longer lost when it repeats the text's second
+  character (`ls`, then `s`).
+- On the `:` line, a new Korean syllable stands behind the one before it, not over it. No underline
+  is left on the file's own letters after composing.
+
+#### Opening and saving files
+
 - `:w` after the file was moved, renamed or deleted outside the editor (`:!mv % %.bak`) writes the
-  editor's text again. Outside a project it wrote an empty file and emptied the editor; in a project it
-  said "written", wrote nothing, and the editor closed.
+  editor's text again. Before, it wrote an empty file, or nothing at all while it said "written".
 - `:w` after another program changed the file asks before it overwrites that change, and `:w!`
-  overwrites it. In an editor without changes of its own, both said "written" and wrote nothing.
-- `:e`, `:split` and `:tabedit` of a file made outside Eclipse (`git pull`, `:!touch src/New.java`) open
-  the project's file, as `gf` does. It opened as a file without a project, and a second editor on it
-  could lose its text and fail to save. A write or `:file` into a folder made outside Eclipse (`:!mkdir
-  docs`) works at once too, no longer E212.
-- Closing an editor or a page with its tab's x while a `:` line is open cancels the line. The keys typed
-  in the next editor went into that line.
-- `:cfdo %s/old/new/` followed by `:wa` (or `:wqa`, `:xa`) writes the files that have no editor open.
-  Their changes were lost without a message. An editor opened on such a file before that shows the
-  change, unsaved.
-- `:wqa` keeps everything open, with E162, when an editor's save failed without a message, as the
-  plug-in manifest editor's can. That editor closed, and its changes were lost.
-- `R` and `gR` write over the text however slowly you type. After a short pause the letters were
-  inserted. `Backspace`, a count and `.` work as in Vim. Neovim types there, so content assist and
-  automatic brackets do not.
-- After an Eclipse command on a visual selection (*Move Lines*, *Shift Right*, *Undo*), `d` and the other
-  commands act on the lines Eclipse marks. They took other lines. A block selection ends.
-- `:e out.txt` of a file the project links to (*Link to file in the file system*) opens the linked file.
-  It came up as `[New]`, and with a missing target the editor showed only "File not found".
-- `:e` of a new file in a linked folder, then `:w`, makes the file in the folder the link names. It was
-  written into a hidden folder inside the project, and the editor then showed an empty file.
-- `:w! out.txt` over a linked file that is open in another editor is refused (E139), also by a second
-  link to the same file. `:e` of a link to a device or a pipe says that it is not a file,
-  and so does a write there, with `!` too: Eclipse could hang. A write to a link whose path variable is not
-  defined is refused as well: it said "written", and the text was nowhere.
-- `:w out.txt` in the editor of `out.txt` itself saves it when `out.txt` is one of Eclipse's links. It was
-  refused as if another file were there (E13, or E139 with `!`). So do `:up`, `:wq` and `:x`.
-- When a link to a missing file is deleted after `:e` and before the first `:w` (by a `git pull`, say),
-  `:w` writes the plain file of that name, with `!` if one is there. If the name leads to another place by
-  then, `:w` is refused and names that place. It wrote the link's old target and reported E212, or opened
-  Eclipse's Save As dialog.
-- When the name of a new file becomes one of Eclipse's links before the first `:w`, the write is refused.
-  The text went into a hidden file in the project, and the editor showed the link's file instead.
-- `:w ++p` of a file in a linked folder no longer leaves empty folders in the project.
-- Keys typed in an editor just opened wait for it when a Neovim plug-in works for more than five seconds
-  as it opens (on `TabNew`, `BufEnter` and the like). They changed the previous file, out of sight, until
-  you left the editor and came back. `Ctrl+C`, where you gave it to Neovim, interrupts the plug-in. If the
-  plug-in waits instead (for an answer, or for a key), the editor works once that is over; keys typed
-  during a wait of more than five seconds can still go to the previous file, except those typed right
-  after `:e name` in one go, which are dropped.
-- Opening a file no longer jumps back to the previous editor ("Tabpage was closed immediately") when a
-  Neovim plug-in waits, even for a moment, as a window or tab page opens (`TabNew`, `WinNew`).
-- An error in a Neovim plug-in's handler for `BufNew`, `TabNew`, `WinNew` or `BufWinEnter` no longer keeps
-  an opened file from Neovim, with the keys going to the previous file; the error is shown. The same for a
-  handler that puts another file into the new window. When a handler closes every new tab page, so that Neovim cannot
-  show the file, keys typed in its editor no longer change the previous file.
-- `:saveas!` that Eclipse refuses no longer takes a file out of Neovim's lists. A file added with `:badd`, or one of the
-  quickfix list's, was gone after it (`:cfirst`: "E92: Buffer 2 not found").
-- Eclipse asks once about unsaved changes when a Neovim plug-in wipes a file's buffer (`:bwipeout!`).
-  After *Cancel* the same question came again.
-- After *Restart Neovim*, or when a new Neovim takes the place of one that crashed, a command over many
-  files (`:cfdo %s/old/new/ | update`) changes the text of the open editors you have not been to since,
-  too. It changed their files on disk instead, without the editor's unsaved changes, and the editor did
-  not show it.
-- A file changed by `:cfdo` that no editor shows no longer loses its change without a word. Until `:wa`
-  writes it, `:qa` closes nothing and names the file (`:qa!` drops the change), *Restart Neovim* names it
-  in its question, and closing Eclipse asks first.
-- Neovim's "modified" flag of a file opened with unsaved changes was, rarely, not set, so that `:update`
-  did not save it.
-- Neovim mode switched off and on in the middle of an insert no longer doubles the text typed so far. In a
-  file of more than 20,000 lines the doubled text stayed in Neovim, and the next change put it into the file.
-- The first `:w` of a new file in a project uses the encoding the file's text or type names (an XML file's
-  `encoding="UTF-8"`, `.properties`), not always the project's. Eclipse read an `é` back as another
+  overwrites it. Before, in an editor without changes of its own, both said "written" and wrote
+  nothing.
+- `:wqa` keeps everything open, with E162, when an editor could not be saved and gave no message.
+  Before, that editor closed, and its changes were lost.
+- `:cfdo %s/old/new/` and the like no longer lose their changes in files no editor shows. `:wa`
+  writes those files. Until then `:qa` closes nothing and names them (`:qa!` drops the changes), and
+  *Restart Neovim* and closing Eclipse ask first.
+- After Neovim was restarted, `:cfdo %s/old/new/ | update` changes the text in the open editors.
+  Before, it changed their files on disk, without the editors' unsaved changes.
+- `:e`, `:split` and `:tabedit` of a file made outside Eclipse (`git pull`, `:!touch src/New.java`)
+  open the project's file, and a write into a folder made outside Eclipse works at once. Before, the
+  file opened as one without a project, and a second editor on it could lose its text.
+- Files linked into a project (*Link to file in the file system*, and linked folders): `:e` opens
+  the linked file, a new file goes into the folder the link names, and `:w out.txt` in the editor of
+  `out.txt` itself saves it. Before, the text could end up in a hidden file, or nowhere. A write is
+  refused, with `!` too, and a message says why:
+  - when the linked file is open in another editor,
+  - when the link leads to a device or a pipe, or uses a path variable that is not defined,
+  - at the first `:w` of a new file whose name has come to lead to another place since you opened
+    it.
+- `:w ++p` of a file in a linked folder leaves no empty folders in the project.
+- Eclipse reads a new file, and a copy (`:w copy.properties`), as it was written. A new file's first
+  `:w` uses the encoding its text or type names (an XML file's `encoding="UTF-8"`, `.properties`). A
+  copy keeps the original's encoding, and Eclipse is told which. Before, an `é` came back as another
   character, and the next save lost it.
-- After a project is renamed, Neovim works in its new folder. `:w copy.txt` in an open editor wrote into the
-  folder above it, outside every project, and `:e src/b.txt` opened an empty new file there.
-- On a `:help` or `:messages` page, a `:` line you had begun is drawn again when you come back from another
-  program. Neovim still had it and took your next keys into it, but nothing was shown.
-- The mouse wheel stops at the end of the file where the editor stops. In a file that fits the window one
-  notch down moved the caret, so that `dd` deleted another line, and after scrolling on past the end the first
-  notches back up did nothing. The last lines no longer stay hidden under the status line.
-- A click on the line of a collapsed method or other fold puts the caret on the letter you clicked, so `*`,
-  `K` and `gd` act on that word. It went to the start of the line, and still does where the fold begins above
-  the line you see (a method with `@Override`).
-- One Eclipse change in several places (*Rename*, *Format*, *Replace All*) keeps your marks and the jump list's
-  places on the lines in between. They were gone, and still go when there are more than 1,000 such places, or
-  when they are more than 20,000 lines (or about 1 MB of text) apart.
-- A text Eclipse only shows (an old revision from a file's history, the source of a class in a library) can no longer
-  be changed from Neovim: `dd` answers E21, as Vim does for its help pages. The line went from the view, and
-  `:w` said "written" though nothing was stored. `:w` now says that there is no file, and `:w name` writes a copy.
-- `:w notes.txt` in an untitled editor can be tried again after it failed (a letter the project's encoding does
-  not have, for example). Every later try answered E139, "File is loaded in another buffer", until Eclipse exited.
-- `Ctrl-W f`, `:sfind` and `:tabfind` on a `file://` link open the file it names, as `gf` does. They opened an
-  empty new file with the link as its name. Any other link (`https://`) is now "Can't find file in path".
-- `:w name`, in an editor that has a file, over a file that is in the quickfix list keeps the list's entry: `:cnext` still goes there. It said
-  E92, "Buffer not found", since the write had wiped that file's buffer. The same for a list or `:badd` on the
-  same line as the write, before or after it: `:w! b.txt | vimgrep /x/j *.txt`, `:badd b.txt | w! b.txt`.
-- Closing the editor of a new file (`:e new.txt`), or saving it with *Save As*, `Ctrl+S` or *Save All*, leaves
-  another editor on that file alone. If another program had made the file in the meantime and you opened it from
-  the project too, the second editor lost its document, and saving it failed. The first editor's text also no
-  longer comes back at a later `:e new.txt`, after the file was deleted.
-- A *Save As* that failed, for a character the file's encoding does not have, say, no longer leaves that text
-  behind. The file it was to replace opened with it, not with its own, until Eclipse was restarted. The
-  same for a file that another kind of editor has open: it opened with that text after that editor was closed.
-- `:tabn $`, `:tabn +2`, `:tabn -` and the same in front (`:$tabn`) go to that editor tab. They did nothing.
-  `:tabn #` and `:0tabn` say that they are refused.
-- `:e! %`, or `:e!` with the file's own name, reverts the editor as `:e!` does, and without the `!` it is refused
-  while there are changes (E37). Both did nothing, without a message.
-- `:%bd`, `:bd 3` and `:bd name` close every editor of a file that is open more than once, as after a
-  `:split`. One of them stayed open. Eclipse asks about the file's changes once.
-- `gf`, a mark or a quickfix entry into a file the desktop has a program for (often a `.py` or `.sh`) opens it in the
-  Text Editor, as `:e` does. Nothing happened, without a message.
-- `:w copy.properties` makes a copy that Eclipse reads as it was written. Eclipse picks the encoding by the type of
-  file, and a copy of a UTF-8 file showed `ü` as two wrong characters. The same for a copy over an existing
-  file (`:w! other.txt`). A copy in plain ASCII no longer gets an encoding setting, which it does not need.
-- On Windows and macOS, a block copied with `Ctrl-V` and `y` pastes as a block with `"*p` too. It came back as
-  whole lines; `p` and `"+p` were right.
-- After *Select All* and *Delete*, `u` brings back the line break at the file's end too. Text typed in place of the old
-  one, in an insert begun after the deletion, gets one, as after `ggdG`. The file was saved without it.
-- A file emptied and saved is no longer marked as changed by `i` and `Esc`, `x` or `~`. They put a line break into it.
-- Undo after a text without a last line break was pasted over the whole file gives the file back as it was. With `u` it
-  lost its own last line break. With Ctrl+Z Neovim took it for one more, empty line, and `Gdd` deleted that
-  one, not the last line of the text; the same when only the last line break was deleted.
-- `:file name` no longer makes Eclipse stutter for as long as a build runs: the rename waits in the background,
-  and Eclipse shows that, with *Cancel*. A change made meanwhile, by a mapping say, stops the rename, as unsaved
-  changes do.
+- A *Save As* that failed no longer leaves its text behind for the next editor on that file, and
+  `:w notes.txt` in an untitled editor can be tried again after it failed (E139 until Eclipse
+  exited).
+- Closing the editor of a new file (`:e new.txt`), or saving it with *Save As*, `Ctrl+S` or *Save
+  All*, leaves another editor on the same file alone. Before, that one could no longer save.
+- After a project is renamed, Neovim works in its new folder. Before, `:w copy.txt` wrote into the
+  folder above.
+- A file opened with unsaved changes is always "modified" in Neovim. Before, the mark was missing in
+  rare cases, and `:update` did not save the file.
+- `:file name` no longer makes Eclipse stutter while a build runs: the rename waits in the
+  background, with *Cancel*. A change made meanwhile stops it.
+
+#### Line endings and the end of the file
+
+- A file keeps its own line endings (CRLF or LF) when you empty it, or put a `^M` at the end of its
+  first line. Before, on Windows a file with LF got CRLF, and Git showed every line as changed.
+- In a file with both kinds of line endings, an edit no longer lands on the wrong line, and lines
+  you did not change keep their own, until you put a `^M` into the text.
+- After you empty a file (`ggdG`, or *Select All* and *Delete*), the line break at its end comes
+  back with `u`, and with text you type in a new insert. Undoing a paste over the whole file brings
+  it back too. Before, the file was saved without it.
+- A file emptied and saved is not marked as changed by `i` and `Esc`.
+
+#### Commands and the editor
+
+- Closing an editor with its tab's x while a `:` line is open cancels the line. Before, the keys
+  typed in the next editor went into it.
+- A `:` line you had begun on a `:help` or `:messages` page is drawn again when you come back from
+  another program.
+- `:tabn $`, `:tabn +2`, `:tabn -` and `:$tabn` go to that editor tab. Before, they did nothing.
+  `:tabn #` and `:0tabn` are refused, with a message.
+- `:%bd`, `:bd 3` and `:bd name` close every editor of a file that is open more than once. Before,
+  one stayed open.
+- `:e! %`, and `:e!` with the file's own name, revert the editor as `:e!` does. Without the `!` they
+  are refused while there are changes (E37). Before, they did nothing.
+- `gf`, a mark or a quickfix entry into a file the desktop has a program for (often a `.py` or
+  `.sh`) opens it in the Text Editor. Before, nothing happened.
+- `Ctrl-W f`, `:sfind` and `:tabfind` on a `file://` link open the file it names, as `gf` does. Any
+  other link (`https://`) gives "Can't find file in path". Before, both opened an empty new file.
+- The quickfix list and `:badd` keep their files after a `:w name` over one of them or a refused
+  `:saveas!`. Before, `:cnext` or `:cfirst` said E92.
+- A text Eclipse only shows (an old revision, a library's source) can no longer be changed from
+  Neovim: `dd` answers E21, and `:w` says that there is no file. `:w name` writes a copy.
+- The mouse wheel stops at the end of the file. Before, in a short file one notch moved the caret,
+  so that `dd` deleted another line. The last lines no longer stay hidden under the status line.
+- A click on the line of a closed fold puts the caret on the letter you clicked, so `*`, `K` and
+  `gd` act on that word. Where the fold begins above the line you see (a method with `@Override`),
+  it still goes to the start of the line.
+- *Rename*, *Format* and *Replace All* keep your marks and the jump list's places on the lines in
+  between, unless there are more than 1,000 changed places, or they span more than 20,000 lines or
+  about 1 MB.
 
 ### Security
 
 - `:w out.txt` no longer overwrites a file outside the project without `!` when `out.txt` is one of
-  Eclipse's own links (*Link to file in the file system*, or a file in a linked folder). Neovim sees no
-  file at that name, so it gave no E13. If the link's target does not exist, the write needs `!` too, and
-  the message names the place, as for a symbolic link. A cloned project can bring such links along in its
-  `.project` file.
-- `:w new.txt`, `:saveas` and the first `:w` of a new file look once more, right before they write, at where the name
-  leads. While they waited for a build or a `git pull`, a file or a link could appear at the name, and the text went
-  over that file, or through the link over one outside the project, without `!`.
+  Eclipse's links, or lies in a linked folder. A cloned project can bring such links along in its
+  `.project` file. If the link's target does not exist, the write needs `!` too, and the message
+  names the place, as for a symbolic link.
+- The first write to a new name (`:w new.txt`, `:saveas`, the first `:w` of a new file) checks once
+  more, right before it writes, where the name leads. Before, a file or link that appeared while the
+  write waited for a build was written over, or through, without `!`.
 
 ## [0.4.2] - 2026-12-23
 
