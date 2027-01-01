@@ -313,6 +313,19 @@ t.test("an error of the plug-in's holds the mode back for a while, as Neovim's o
   end)
 end)
 
+t.test('an error shown elsewhere than on the line does not hold the mode back', function()
+  local ui2 = start()
+  local messages = ui2.msg
+  ui2.cfg.msg.targets.default = 'msg' -- as a config's ui2 settings do
+  messages.cmd.last_msg = 0
+  vim.api.nvim_echo({ { 'E37: No write since last change' } }, true, { err = true })
+  t.wait_for('the error in the message window', function()
+    local lines = vim.api.nvim_buf_get_lines(ui2.bufs.msg, 0, -1, false)
+    return table.concat(lines):find('E37', 1, true) ~= nil
+  end)
+  t.eq(0, messages.cmd.last_msg)
+end)
+
 t.test("the mode goes on ui2's line, but not with 'cmdheight' 0", function()
   local messages = start().msg
   local insert = { { 0, '-- INSERT --', 0 } }

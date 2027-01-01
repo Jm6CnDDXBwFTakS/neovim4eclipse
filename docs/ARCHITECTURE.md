@@ -1212,6 +1212,10 @@ What the plug-in adds, all in `LuaScripts.UI2`, the one place it talks to ui2:
   through: ui2 grows the option to 1 while a line is open, the window shrinks, and the text moves
   (the bullet above); drawing over the status row is Neovim's own picture with 0, without the
   move.
+- **The mode on the line** (`-- INSERT --`, as `'showmode'` says) waits two seconds after an error of
+  the plug-in's on that line, as ui2 makes it wait after Neovim's own, so that the error can be
+  read. With a `'cmdheight'` of 0 ui2 is given no mode: the line has no row for it, and in output of
+  several lines it would take the last one's place.
 - **Each window as wide as the screen.** ui2 opens them 10,000 cells wide and lets Neovim clip
   them; a multigrid UI is sent the full width, past the editor's limit on a float's cells.
 - **The windows' ids** go to Eclipse (`eclipse_ui2_windows`) at start and whenever ui2 makes one
