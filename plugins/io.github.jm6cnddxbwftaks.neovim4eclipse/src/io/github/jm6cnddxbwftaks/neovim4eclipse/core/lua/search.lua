@@ -54,7 +54,15 @@
 -- When. A decoration provider's `on_win` runs at every redraw of a window, which is exactly when
 -- the highlights may have changed: a new pattern, `:noh`, a typed character, an edit, a scroll. It
 -- only schedules the work (`vim.schedule`, once per batch: twenty `Ctrl-E` compute once), since
--- `on_win` must not change anything. A window's matches are sent only when they differ from what
+-- `on_win` must not change anything. And only for the current window, the one `M.update()` works on:
+-- scheduled work wakes Neovim, which then redraws whatever it thinks needs it, so answering a window
+-- that is redrawn every time never ends. Example: after a message, with `'cmdheight'` 2 and
+-- `'laststatus'` 0, Neovim 0.13.0 redraws its own command-line window (ui2's) at every redraw; an
+-- `on_win` that answered it too kept a processor core busy for good, and on Windows Neovim no longer
+-- read its input (NeovimAtRestIntegrationTest). The one exception: when another window has become the
+-- current one since the last update, the redraw of any window is answered, once. Neovim need not
+-- redraw the window it goes back to. Example: `:noh` in a float with the keyboard, then `q` closes
+-- it; the editor below kept its matches painted. A window's matches are sent only when they differ from what
 -- was sent for it last, so `n`, which moves the cursor between the same matches, sends nothing;
 -- with matches, the buffer's change count counts as part of them, so they are sent again after an
 -- edit, which may have made the editor drop one it touched: Eclipse picks the match under the caret
@@ -571,13 +579,17 @@ function M.update(win)
 end
 
 local scheduled = false
+local updated = nil -- the window the last scheduled update was for
 vim.api.nvim_set_decoration_provider(ns, {
-  on_win = function()
-    if not scheduled then
+  on_win = function(_, win)
+    -- not every window, or Neovim may never come to rest ("When." above)
+    local current = vim.api.nvim_get_current_win()
+    if not scheduled and (win == current or current ~= updated) then
       scheduled = true
       vim.schedule(function()
         scheduled = false
-        pcall(M.update)
+        updated = vim.api.nvim_get_current_win()
+        pcall(M.update, updated)
       end)
     end
     return false -- no on_line calls: nothing is drawn here

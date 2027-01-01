@@ -46,9 +46,10 @@
 --
 -- Which lines, and when. As LuaScripts.SEARCH: the window's visible lines and the editor's
 -- (`M.set_view`, sent with LuaScripts.SEARCH_VIEW), worked out in work that a decoration provider's
--- `on_win` schedules at each redraw (a flash's extmark comes and goes, `:match` redraws), and sent
--- only when they changed; with highlights, the buffer's change count counts as part of them, so
--- they are sent again after an edit, which may have made the editor drop one it touched.
+-- `on_win` schedules at each redraw of the current window (which redraws count, and why not all:
+-- search.lua, "When."; a flash's extmark comes and goes, `:match` redraws), and sent only when they
+-- changed; with highlights, the buffer's change count counts as part of them, so they are sent again
+-- after an edit, which may have made the editor drop one it touched.
 -- `M.resend()` (LuaScripts.SEARCH_RESEND) sends them in any case.
 --
 -- Sent: `eclipse_highlights(buf, ranges, win, labels)`, where `ranges` is a flat list of six
@@ -357,13 +358,17 @@ function M.update(win)
 end
 
 local scheduled = false
+local updated = nil -- the window the last scheduled update was for
 vim.api.nvim_set_decoration_provider(ns, {
-  on_win = function()
-    if not scheduled then
+  on_win = function(_, win)
+    -- not every window, or Neovim may never come to rest (search.lua, "When.")
+    local current = vim.api.nvim_get_current_win()
+    if not scheduled and (win == current or current ~= updated) then
       scheduled = true
       vim.schedule(function()
         scheduled = false
-        pcall(M.update)
+        updated = vim.api.nvim_get_current_win()
+        pcall(M.update, updated)
       end)
     end
     return false -- no on_line calls: nothing is drawn here

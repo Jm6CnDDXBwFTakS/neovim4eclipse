@@ -955,6 +955,9 @@ The editor shows the text `a foo b foo`, and the user types `/foo` and Enter.
    Neovim jumps to the first match and redraws its window with every match highlighted.
 2. The redraw calls the decoration provider's `on_win` (`LuaScripts.SEARCH`). It changes nothing
    itself (Neovim forbids that while it draws), only schedules `M.update`, which runs right after.
+   It answers the current window's redraws (and, once after a switch to another window, any): scheduled
+   work wakes Neovim, which may redraw some other window again each time, and answering that one too
+   would never stop (search.lua, "When.").
 3. `M.update` takes the pattern (the typed text while the box is open, else register `/`), adds
    `\c` or `\C` for `'smartcase'`, and calls `matchbufline()` over the visible lines: matches at
    bytes 2 to 5 and 8 to 11 of line 1. They differ from what was sent last, so it sends

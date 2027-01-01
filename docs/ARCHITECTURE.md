@@ -1043,7 +1043,7 @@ The search options (`hlsearch`, `incsearch`, `ignorecase`, `smartcase`, `wrapsca
 the user's: `init.lua` and Neovim's defaults set them, as in a terminal; the plug-in sets none.
 
 The matches Neovim highlights are painted in the editor too: `LuaScripts.SEARCH` finds them in the
-window's visible lines at each redraw (a decoration provider's `on_win`) and sends
+window's visible lines at each redraw of it (a decoration provider's `on_win`) and sends
 `eclipse_search` when they change; `SearchPort` hands them to the attached editor, whose
 `editor/SearchHighlighter` merges a background into the viewer's text presentation, so the syntax
 colors stay. Neovim's own highlights from the user's config, the flash after a yank and window

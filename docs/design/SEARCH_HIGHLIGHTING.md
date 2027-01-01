@@ -51,7 +51,13 @@ NeovimEditorController ─UI thread─▶ SearchHighlighter.show ─▶ invalida
 - **When.** A decoration provider's `on_win` runs at every redraw of a window. A redraw is exactly
   when the highlights may have changed: a new pattern, `:noh`, a typed character, an edit, a
   scroll. `on_win` must not change anything, so it only schedules the work, once per batch:
-  twenty `Ctrl-E` give twenty `on_win` calls and one computation.
+  twenty `Ctrl-E` give twenty `on_win` calls and one computation. It does so for the current window
+  only, the one whose matches are computed. Scheduled work wakes Neovim, and Neovim then redraws
+  what it thinks needs it: with `'cmdheight'` 2 or more and `'laststatus'` 0 or 1, after a message,
+  Neovim 0.13.0 redraws its own command-line window every time. Answering that one too would
+  schedule, redraw and schedule again without end (`NeovimAtRestIntegrationTest`). Once after the
+  current window has become another one, any window's redraw counts: Neovim need not redraw the
+  window it goes back to (`:noh` in a float with the keyboard, then the float closed).
 - **Only the visible lines.** `matchbufline(buf, pattern, top, bottom)` takes 0.1 to 0.2 ms over
   60 lines, whatever the file's size. The whole buffer takes 2.5 ms at 2,000 lines, 8 ms at 10,000
   and 114 ms at 100,000 (Neovim 0.12.6, headless and with a UI attached).
@@ -247,7 +253,7 @@ shown. The colors are read at each update, not kept: `:highlight Mine guibg=#445
 color it does not set comes from `Normal`.
 
 **In Neovim: `LuaScripts.HIGHLIGHTS`**, beside `LuaScripts.SEARCH` and built the same way: a
-decoration provider's `on_win` schedules the work (a flash's extmark comes and goes with a redraw,
+decoration provider's `on_win` schedules the work for the current window (a flash's extmark comes and goes with a redraw,
 `:match` redraws); the window's visible lines and the editor's are looked at (`SEARCH_VIEW` and
 `SEARCH_RESEND` reach both modules); a change is sent, with the buffer's change count when there
 are highlights. Sent: `eclipse_highlights(buf, ranges, win, labels)` (the labels: "Jump labels" below), six numbers per highlight, lowest
