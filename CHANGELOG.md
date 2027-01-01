@@ -12,6 +12,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+## [0.4.3] - 2027-01-01
+
 Mostly fixes: for changes that got lost or landed on the wrong line when Eclipse, Neovim and a
 plug-in acted at the same moment; for input methods (Japanese, Chinese, Korean); and for saving.
 `:set ff` and `:w ++ff` are new, and the key that switches Neovim mode is now `Ctrl+Shift+F2`.
