@@ -641,6 +641,8 @@ The tagged tests run:
   a change to `ClipboardBridge`. By hand: `-PsystemClipboard` beside `-Pui` or `-PbeforePush`.
 
 While they run, copy nothing, and do not run them at once on two systems that share a clipboard.
+Runs without them can go at the same time: a release starts Windows' one-core run beside the Mac's full
+one ([docs/MANUAL_CHECKS.md](docs/MANUAL_CHECKS.md), card `rl-tests-windows-1core`).
 `ClipboardLookupTest` fails if any other source uses SWT's clipboard. It cannot see a test that runs
 Eclipse's own Copy, Cut or Paste in an editor: tag such a test.
 

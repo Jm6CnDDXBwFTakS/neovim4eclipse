@@ -733,7 +733,8 @@ java releng/tools/ci/LikeCi.java --download --clipboard
 
 **Expect:** every module passes, on the commit `check` printed. Copy nothing while it runs, here or
 in a virtual machine that shares its clipboard: `--clipboard` adds the tests that use the computer's
-own (CONTRIBUTING.md, "The clipboard in tests"). Leave the keyboard and the mouse alone when LikeCi
+own (CONTRIBUTING.md, "The clipboard in tests"). `rl-tests-windows-1core` may run at the same time; it
+does not use the clipboard. Leave the keyboard and the mouse alone when LikeCi
 says the input method tests type Japanese (under a minute). `InputMethodEndToEndTest` must not be in the
 list of skips: it skips only where *Japanese – Romaji* is not added. Without the Accessibility
 permission the tests that send real keys and clicks are skipped; card `rl-real-input-macos` runs
@@ -770,24 +771,6 @@ grep -l "Accessibility not granted" tests/io.github.jm6cnddxbwftaks.neovim4eclip
 
 **Expect:** each step's result, after its ⇒.
 
-### `rl-tests-windows` Every test on Windows
-
-- **On:** any
-- **Launch:** none
-- **Areas:** always
-
-In Git Bash:
-
-```sh
-java releng/tools/ci/LikeCi.java --download --clipboard
-```
-
-**Expect:** every module passes, on the commit `check` printed. Copy nothing while it runs, as in
-`rl-tests-macos`, and do not run the two at the same time where they share a clipboard. Leave the
-keyboard and the mouse alone when LikeCi says the input method tests press real keys (about ten
-seconds). `InputMethodEndToEndTest` must not be in the list of skips: those tests stand for a
-person's checks on Windows, and they skip only where Japanese is not installed.
-
 ### `rl-tests-windows-1core` Every test on Windows, on one core
 
 - **On:** any
@@ -796,6 +779,13 @@ person's checks on Windows, and they skip only where Japanese is not installed.
 
 A loaded machine shows timing bugs a fast one hides (CONTRIBUTING.md, "Tests on a loaded
 machine"); right before the release.
+
+Run it first of the two Windows runs, and at the same time as `rl-tests-macos`: without `--clipboard`
+it leaves the computer's clipboard alone, so the two cannot disturb each other where Windows is a
+virtual machine that shares the Mac's. The full run, `rl-tests-windows`, follows once the Mac's has
+ended; the other way round, Windows would first wait for the Mac with nothing to do. If a test that
+measures time (tagged `timeoutReliant`) fails on either system while both run on one computer, run
+that system's tests again with nothing beside them before looking for a bug.
 
 In Git Bash, pin that shell to core 0, then run LikeCi from it, telling each JVM it has one core
 (CONTRIBUTING.md, "Tests on a loaded machine", says why both). Open a new Git Bash afterward to
@@ -807,6 +797,24 @@ JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=1 java releng/tools/ci/LikeCi.java
 ```
 
 **Expect:** every module passes.
+
+### `rl-tests-windows` Every test on Windows
+
+- **On:** any
+- **Launch:** none
+- **Areas:** always
+
+After `rl-tests-windows-1core` and after `rl-tests-macos` has ended, in Git Bash:
+
+```sh
+java releng/tools/ci/LikeCi.java --download --clipboard
+```
+
+**Expect:** every module passes, on the commit `check` printed. Copy nothing while it runs, as in
+`rl-tests-macos`, and do not run the two at the same time where they share a clipboard. Leave the
+keyboard and the mouse alone when LikeCi says the input method tests press real keys (about ten
+seconds). `InputMethodEndToEndTest` must not be in the list of skips: those tests stand for a
+person's checks on Windows, and they skip only where Japanese is not installed.
 
 ### `rl-publish` Release installable
 
