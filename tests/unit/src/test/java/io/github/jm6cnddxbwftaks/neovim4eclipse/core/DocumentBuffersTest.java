@@ -140,21 +140,21 @@ class DocumentBuffersTest {
             long win = Long.parseLong(String.valueOf(args.get(0)));
             return win < 0 ? 1000L : win; // -1: the home window
         });
-        buffers.show(before, new EditorWindow(), "");
+        buffers.show(before, new EditorWindow(), "", false);
         assertEquals(1001, buffers.attachedWin());
 
         answers.put("CREATE_DOCUMENT_BUFFER", List.of(6L, true, false));
         answers.put("OPEN_WINDOW", new IllegalStateException("Invalid tabpage id: 3")); // a handler closed it
         DocumentBuffer next = new DocumentBuffer("/ws/b.txt");
         EditorWindow window = new EditorWindow();
-        assertThrows(Exception.class, () -> buffers.show(next, window, ""));
+        assertThrows(Exception.class, () -> buffers.show(next, window, "", false));
 
-        assertEquals("SHOW_WINDOW [-1, 1]", calls.get(calls.size() - 1), calls.toString());
+        assertEquals("SHOW_WINDOW [-1, 1, 0]", calls.get(calls.size() - 1), calls.toString());
         assertEquals(List.of(1, 1000), List.of(buffers.attachedBufnr(), buffers.attachedWin()));
         assertNull(buffers.attachedDocument());
 
         answers.put("OPEN_WINDOW", 1002L); // the user comes back to the editor
-        buffers.show(next, window, "");
+        buffers.show(next, window, "", false);
         assertEquals(List.of(6, 1002), List.of(buffers.attachedBufnr(), buffers.attachedWin()));
     }
 
@@ -248,9 +248,9 @@ class DocumentBuffersTest {
         }
 
         // These documents have no editor window: both are shown in the home window (-1).
-        int back = calls.indexOf("SHOW_WINDOW [-1, 6]");
+        int back = calls.indexOf("SHOW_WINDOW [-1, 6, 0]");
         assertTrue(back >= 0, calls.toString());
-        assertEquals("SHOW_WINDOW [-1, 1]", calls.get(back + 1), "then the home buffer");
+        assertEquals("SHOW_WINDOW [-1, 1, 0]", calls.get(back + 1), "then the home buffer");
         assertEquals(1, buffers.attachedBufnr(), "the home buffer is attached");
         assertTrue(calls.contains("CLOSE_DOCUMENT_BUFFER [5]"), calls.toString());
     }
@@ -277,7 +277,7 @@ class DocumentBuffersTest {
         assertEquals(9, buffers.attachedBufnr(), "the new home buffer is attached");
         assertEquals(1000, buffers.attachedWin(), "in the home window");
         assertTrue(calls.contains("nvim_buf_attach [" + Handle.buffer(9) + ", true, {}]"), calls.toString());
-        assertTrue(calls.contains("SHOW_WINDOW [-1, 9]"), calls.toString());
+        assertTrue(calls.contains("SHOW_WINDOW [-1, 9, 0]"), calls.toString());
     }
 
     /** The new home buffer is wiped at once as well: nothing is shown, and the window id is never -2. */
@@ -314,7 +314,7 @@ class DocumentBuffersTest {
         assertEquals(7, buffers.attachedBufnr());
         assertNull(buffers.documentOf(5), "the wiped number is no document's");
         assertEquals(doc, buffers.documentOf(7));
-        assertTrue(calls.contains("SHOW_WINDOW [-1, 7]"), calls.toString());
+        assertTrue(calls.contains("SHOW_WINDOW [-1, 7, 0]"), calls.toString());
     }
 
     /**
@@ -331,12 +331,12 @@ class DocumentBuffersTest {
                 : Long.parseLong((String) args.get(0)));
         answers.put("CREATE_DOCUMENT_BUFFER", List.of(7L, true, false));
 
-        buffers.show(doc, new EditorWindow(), "/ws");
+        buffers.show(doc, new EditorWindow(), "/ws", false);
 
         assertEquals(7, doc.bufnr);
         assertEquals(7, buffers.attachedBufnr());
         assertTrue(calls.stream().anyMatch(c -> c.startsWith("OPEN_WINDOW [7, ")), calls.toString());
-        assertTrue(calls.contains("SHOW_WINDOW [1001, 7]"), calls.toString());
+        assertTrue(calls.contains("SHOW_WINDOW [1001, 7, 0]"), calls.toString());
         assertEquals(1001, buffers.attachedWin(), "the editor's new window, not the home window");
     }
 
@@ -422,7 +422,7 @@ class DocumentBuffersTest {
                 : Long.parseLong((String) args.get(0)));
         answers.put("CREATE_DOCUMENT_BUFFER", List.of(bufnr, true, false));
         EditorWindow window = new EditorWindow();
-        buffers.show(new DocumentBuffer(name), window, "/ws");
+        buffers.show(new DocumentBuffer(name), window, "/ws", false);
         calls.clear();
         return window;
     }
@@ -436,7 +436,7 @@ class DocumentBuffersTest {
         answers.put("nvim_get_mode", Map.of("mode", "n", "blocking", false)); // Neovim is not busy
         answers.put("CREATE_DOCUMENT_BUFFER", List.of(5L, true, false));
         busy.checkAfter(1);
-        assertThrows(LateAnswerException.class, () -> buffers.show(document, window, "/ws"));
+        assertThrows(LateAnswerException.class, () -> buffers.show(document, window, "/ws", false));
         return opening;
     }
 
@@ -450,10 +450,10 @@ class DocumentBuffersTest {
 
         opening.complete(1001L);
         answers.put("SHOW_WINDOW", 1001L);
-        buffers.show(a, window, "/ws");
+        buffers.show(a, window, "/ws", false);
 
         assertEquals(1, calls.stream().filter(call -> call.startsWith("OPEN_WINDOW ")).count(), calls.toString());
-        assertTrue(calls.contains("SHOW_WINDOW [1001, 5]"), calls.toString());
+        assertTrue(calls.contains("SHOW_WINDOW [1001, 5, 0]"), calls.toString());
         assertEquals(1001, buffers.attachedWin());
         assertSame(a, buffers.attachedDocument());
     }
@@ -468,7 +468,7 @@ class DocumentBuffersTest {
 
         answers.put("OPEN_WINDOW", 1002L);
         answers.put("SHOW_WINDOW", 1002L);
-        buffers.show(a, window, "/ws");
+        buffers.show(a, window, "/ws", false);
         assertEquals(1002, buffers.attachedWin());
     }
 
@@ -489,7 +489,7 @@ class DocumentBuffersTest {
             return new CompletableFuture<>();
         });
         busy.checkAfter(1);
-        buffers.show(new DocumentBuffer("/ws/a.txt"), new EditorWindow(), "/ws");
+        buffers.show(new DocumentBuffer("/ws/a.txt"), new EditorWindow(), "/ws", false);
         assertEquals(1001, buffers.attachedWin());
         assertTrue(heldUp[0]);
         assertFalse(busy.isLong());
@@ -505,7 +505,7 @@ class DocumentBuffersTest {
         assertFalse(buffers.isWhereShown());
         opening.complete(1001L);
         answers.put("SHOW_WINDOW", 1001L);
-        buffers.show(a, window, "/ws");
+        buffers.show(a, window, "/ws", false);
         assertTrue(buffers.isWhereShown());
     }
 
@@ -518,8 +518,8 @@ class DocumentBuffersTest {
             showHeldUp(a, window).completeExceptionally(new IllegalStateException("a handler's error"));
         }
         answers.put("OPEN_WINDOW", new CompletableFuture<>());
-        assertThrows(IllegalStateException.class, () -> buffers.show(a, window, "/ws"));
-        assertThrows(LateAnswerException.class, () -> buffers.show(a, window, "/ws"), "a later visit tries again");
+        assertThrows(IllegalStateException.class, () -> buffers.show(a, window, "/ws", false));
+        assertThrows(LateAnswerException.class, () -> buffers.show(a, window, "/ws", false), "a later visit tries again");
     }
 
     /** Shows {@code document}, whose buffer's making a plug-in's {@code BufAdd} handler holds up. */
@@ -590,11 +590,11 @@ class DocumentBuffersTest {
         EditorWindow window = new EditorWindow();
         CompletableFuture<Object> opening = showHeldUp(a, window);
         for (int i = 0; i < 2 * DocumentBuffers.MOST_LATE_SHOWS; i++) {
-            assertThrows(LateAnswerException.class, () -> buffers.show(a, window, "/ws"));
+            assertThrows(LateAnswerException.class, () -> buffers.show(a, window, "/ws", false));
         }
         opening.complete(1001L);
         answers.put("SHOW_WINDOW", 1001L);
-        buffers.show(a, window, "/ws");
+        buffers.show(a, window, "/ws", false);
         assertEquals(1001, buffers.attachedWin());
     }
 
@@ -649,7 +649,7 @@ class DocumentBuffersTest {
         answers.put("OPEN_WINDOW", 1002L);
         answers.put("CREATE_DOCUMENT_BUFFER", List.of(5L, true, false));
         DocumentBuffer a = new DocumentBuffer("/ws/a.txt");
-        buffers.show(a, new EditorWindow(), "/ws");
+        buffers.show(a, new EditorWindow(), "/ws", false);
         calls.clear();
         answers.put("CLOSE_WINDOW", List.of(1000L, 1L));
 
@@ -688,7 +688,7 @@ class DocumentBuffersTest {
 
         assertEquals(9, buffers.attachedBufnr());
         assertEquals(1000, buffers.attachedWin());
-        assertTrue(calls.contains("SHOW_WINDOW [-1, 9]"), calls.toString());
+        assertTrue(calls.contains("SHOW_WINDOW [-1, 9, 0]"), calls.toString());
     }
 
     /**
@@ -708,7 +708,7 @@ class DocumentBuffersTest {
         }
 
         assertEquals(List.of("RELEASE_BUFFER [5, 1]", "nvim_buf_attach [" + Handle.buffer(9) + ", true, {}]",
-                "SHOW_WINDOW [-1, 9]", "CLOSE_DOCUMENT_BUFFER [5]"), calls, "no call to ask for the home buffer");
+                "SHOW_WINDOW [-1, 9, 0]", "CLOSE_DOCUMENT_BUFFER [5]"), calls, "no call to ask for the home buffer");
         assertEquals(9, buffers.attachedBufnr());
     }
 
@@ -727,7 +727,7 @@ class DocumentBuffersTest {
 
         assertEquals(1, buffers.attachedBufnr(), "the home buffer is attached");
         assertNull(buffers.attachedDocument(), "no closed document");
-        assertTrue(calls.contains("SHOW_WINDOW [-1, 1]"), "and Neovim shows it: " + calls);
+        assertTrue(calls.contains("SHOW_WINDOW [-1, 1, 0]"), "and Neovim shows it: " + calls);
     }
 
     /** The switch to the home buffer in that close fails too: logged at WARNING, saying what failed. */

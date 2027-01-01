@@ -12,6 +12,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Fixed
+
+- Ex mode (`1q:`) stays open when a line goes to another file (`:b other.txt`, `:exe "e other.txt"`), and
+  the next lines run in that file, as in Vim. Before, it closed about half a second later, and what was
+  typed next ran as Normal mode commands there.
+
 ## [0.4.4] - 2027-01-01
 
 ### Added

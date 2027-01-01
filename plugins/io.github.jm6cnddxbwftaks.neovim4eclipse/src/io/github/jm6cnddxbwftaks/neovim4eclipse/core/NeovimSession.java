@@ -1185,6 +1185,11 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         return floatsDrawn;
     }
 
+    /** The command-line window as last reported; for an editor that starts listening now. */
+    public CommandWindowView commandWindow() {
+        return commandWindow;
+    }
+
     /** Whether Neovim's command-line window is open. */
     public boolean isCommandWindowOpen() {
         return commandWindow.open();
@@ -1394,9 +1399,21 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      *               folder if none was. Ignored when {@code 'autochdir'} is set.
      */
     public void showWindow(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
+        showWindow(buffer, window, folder, false);
+    }
+
+    /**
+     * {@link #showWindow(DocumentBuffer, EditorWindow, String)}, told what becomes of Ex mode.
+     *
+     * @param keepExMode whether Ex mode stays open when its lines run in this window: {@code true} when
+     *               Neovim itself went to this file ({@code :b other.txt} typed there) and the editor
+     *               draws Ex mode's window ({@link #commandWindow}) and gives it the keyboard; else Ex mode
+     *               ends, or its next line would be typed into the file
+     */
+    public void showWindow(DocumentBuffer buffer, EditorWindow window, String folder, boolean keepExMode) throws Exception {
         int before = buffers.attachedBufnr();
         try {
-            buffers.show(buffer, window, folder);
+            buffers.show(buffer, window, folder, keepExMode);
         } finally {
             if (buffers.attachedBufnr() != before) {
                 keyInput.onAttachedBufferChanged(); // a macro still playing is in the other buffer

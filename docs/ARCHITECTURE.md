@@ -1444,7 +1444,15 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   adapter (`neovim.lua`), the one place that knows Neovim's Ex mode inside, which turns Ex mode off
   on a Neovim whose code it does not know (a fingerprint of it), and the policy (`init.lua`): the
   gate, a `WinEnter` guard that ends Ex mode when Neovim's window leaves it, and Ex mode opened
-  again after an Eclipse command. Each file's comments list its rules.
+  again after an Eclipse command. After a jump of Neovim's own (`:b`), the show of the editor
+  Eclipse brings to the front (`windows/init.lua`) leaves Neovim in Ex mode's window, so Ex mode
+  stays open. That editor draws the window from the start and gives it the keyboard
+  (`NeovimEditorController.start`), since Neovim reported it to the editor left; what its attach
+  sends for Neovim's current window (word wrap, the lines shown) finds Ex mode's there and is sent
+  again once that closes. Where Eclipse has no editor for the file (`:exe "e nosuch.txt"`), the
+  attached one, which draws the window still, is shown again and Ex mode stays open too. A show for
+  any other reason (Detach, then Attach Neovim) ends Ex mode: one value, `takeNeovimCursor`, tells
+  the editor and Neovim which it is. Each file's comments list its rules.
 - **Working folder:** the controller sets the window's folder (`:lcd`, silently) to the editor's project
   root, or the file's folder outside a project, so that `:e` completion and `:!` start there.
   A relative `:e`, `:w` or `:wq` name is then relative to that folder, as in Neovim: `HOST_COMMANDS`

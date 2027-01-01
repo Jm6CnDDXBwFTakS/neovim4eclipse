@@ -608,12 +608,14 @@ elsewhere) closes it. `gQ` no longer enters Ex mode in Neovim. Its lines follow 
 other commands is refused (in Ex mode, a block such as `if`, `q`, `endif` is one line, so a block
 whose `:append` text or heredoc holds a line like `q` is refused too). After a command that brings
 another editor to the front (`:e other.txt`, `:tabn`), Ex mode opens again in that editor and its
-lines run there; its transcript starts over, its history stays. `:b` is Neovim's own: Ex mode stays
-open, its lines then running in the buffer jumped to. After `:q`, `:wq` or `:x` it stays closed, as
+lines run there; its transcript starts over, its history stays. When Neovim itself goes to another
+file (`:b other.txt`, `:exe "e other.txt"`), Ex mode stays open, and its next lines run in that file,
+whose editor Eclipse brings to the front. Where Eclipse has no editor for it (`:exe "e nosuch.txt"`), Neovim
+comes back to the file in front, and Ex mode stays open there. After `:q`, `:wq` or `:x` it stays closed, as
 in Neovim, and after Eclipse's other commands too (`:wa`, `:bd`, `:close`, `:qa`, and `:e` of a
 file another editor shows), which Eclipse carries out after the line: type `1q:` again. Ex mode
-also ends whenever Neovim moves to another window by itself (`:exe "e other.txt"`), so that the
-next keys are not typed into that file. Errors of Eclipse's commands (`E37`) show on the message
+also ends whenever Neovim moves to another window (a click in another editor, a plug-in that enters
+one), so that the next keys are not typed into the file there. Errors of Eclipse's commands (`E37`) show on the message
 line, not in Ex mode's window.
 
 Ex mode is on only with the Neovim the plug-in was checked against (Neovim offers no API for it,

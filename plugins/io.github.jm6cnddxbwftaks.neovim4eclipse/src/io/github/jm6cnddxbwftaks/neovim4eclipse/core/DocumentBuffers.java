@@ -411,7 +411,7 @@ final class DocumentBuffers {
      * the buffer on first use (an editor without a window of its own).
      */
     void show(DocumentBuffer buffer) throws Exception {
-        show(buffer, null, "");
+        show(buffer, null, "", false);
     }
 
     /**
@@ -427,16 +427,18 @@ final class DocumentBuffers {
      * @param folder the folder for {@code :lcd} when the window is opened ({@link LuaScripts#OPEN_WINDOW}),
      *               normally the editor's project; {@code null} or "" for a document with no folder
      *               of its own (an untitled one): see {@link #folderOfNewWindow}
+     * @param keepExMode whether Ex mode stays open when its lines run in this window
+     *               ({@link LuaScripts#SHOW_WINDOW}): only when the editor draws Ex mode's window
      * @throws LateAnswerException when a handler of a plug-in's, run by the show, waits in Neovim's own
      *                             loop: show again once its call is over. After
      *                             {@link #MOST_LATE_SHOWS} in a row an {@link IllegalStateException}
      * @throws Exception           when it failed for another reason: Neovim is in the home window then
      *                             ({@link #goHomeAfter})
      */
-    void show(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
+    void show(DocumentBuffer buffer, EditorWindow window, String folder, boolean keepExMode) throws Exception {
         lastShowFailed = true; // until it is done
         try {
-            showOrMakeAnew(buffer, window, folder);
+            showOrMakeAnew(buffer, window, folder, keepExMode);
         } catch (LateAnswerException e) {
             if (window != null && !e.isFor(window.lateCall)) { // the same call: a second visit during one wait
                 window.lateShows++;
@@ -489,9 +491,10 @@ final class DocumentBuffers {
         return !lastShowFailed;
     }
 
-    private void showOrMakeAnew(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
+    private void showOrMakeAnew(DocumentBuffer buffer, EditorWindow window, String folder, boolean keepExMode)
+            throws Exception {
         focusedPage = EditorWindow.UNKNOWN; // an editor shown takes the focus from any page
-        if (showOnce(buffer, window, folder) != BUFFER_GONE) {
+        if (showOnce(buffer, window, folder, keepExMode) != BUFFER_GONE) {
             return;
         }
         // Wiped in Neovim, and no BufWipeout notice closed the editor (yet): a plug-in's
@@ -503,7 +506,7 @@ final class DocumentBuffers {
         // user keeps the editor (Cancel when asked about unsaved changes), the new buffer serves it.
         LOG.fine(() -> "Buffer " + buffer.bufnr + " (" + buffer.name + ") was wiped in Neovim; made anew");
         forget(buffer.bufnr);
-        if (showOnce(buffer, window, folder) == BUFFER_GONE) {
+        if (showOnce(buffer, window, folder, keepExMode) == BUFFER_GONE) {
             throw new IllegalStateException("Buffer " + buffer.bufnr + " (" + buffer.name
                     + ") was wiped in Neovim as soon as it was made");
         }
@@ -514,7 +517,7 @@ final class DocumentBuffers {
      * file as a document's from then on, and neither reads nor writes it itself. Without the document's
      * text at first ({@link DocumentBuffer#isLoaded}). Input thread.
      *
-     * @throws LateAnswerException as {@link #show(DocumentBuffer, EditorWindow, String)} does; the next
+     * @throws LateAnswerException as {@link #show(DocumentBuffer, EditorWindow, String, boolean)} does; the next
      *                             call takes the buffer this one began to make
      */
     Handle open(DocumentBuffer buffer) throws Exception {
@@ -535,12 +538,12 @@ final class DocumentBuffers {
     }
 
     /**
-     * One try of {@link #show(DocumentBuffer, EditorWindow, String)}: returns the window shown, or
+     * One try of {@link #show(DocumentBuffer, EditorWindow, String, boolean)}: returns the window shown, or
      * {@link #BUFFER_GONE} when the buffer this session made for {@code buffer} was wiped in Neovim,
      * and nothing was shown. When SHOW_WINDOW found it gone, the attachment already names it (set
      * before the switch); when OPEN_WINDOW did, before any window was given, nothing was attached.
      */
-    private int showOnce(DocumentBuffer buffer, EditorWindow window, String folder) throws Exception {
+    private int showOnce(DocumentBuffer buffer, EditorWindow window, String folder, boolean keepExMode) throws Exception {
         Handle target = open(buffer);
         // The window attached before, whose folder a new untitled window inherits (folderOfNewWindow).
         int before = attachedWin;
@@ -553,7 +556,7 @@ final class DocumentBuffers {
         attachedBufnr = buffer.bufnr;
         attachedDocument = buffer;
         attachedWin = win;
-        int shown = showWindow(win, buffer.bufnr);
+        int shown = showWindow(win, buffer.bufnr, keepExMode);
         if (shown == EditorWindow.UNKNOWN && window != null) {
             // Closed in Neovim since (the WinClosed notice may still be on its way): a new one.
             // SHOW_WINDOW did nothing, so the current window is still the one attached before.
@@ -563,7 +566,7 @@ final class DocumentBuffers {
                 return BUFFER_GONE;
             }
             attachedWin = win;
-            shown = showWindow(win, buffer.bufnr);
+            shown = showWindow(win, buffer.bufnr, keepExMode);
         }
         if (shown != BUFFER_GONE) {
             attachedWin = shown;
@@ -575,7 +578,7 @@ final class DocumentBuffers {
      * The editor's window, opened in a new tabpage on {@code buffer} if it has none in this session;
      * {@link #BUFFER_GONE}, no window opened, when that buffer was wiped in Neovim. Example: a
      * document's second editor is shown for the first time after a plug-in's
-     * {@code :noautocmd bwipeout} of its buffer; {@link #show(DocumentBuffer, EditorWindow, String)}
+     * {@code :noautocmd bwipeout} of its buffer; {@link #show(DocumentBuffer, EditorWindow, String, boolean)}
      * then makes the buffer anew and opens the window on that.
      *
      * @param before the window attached before this show (see {@link #folderOfNewWindow})
@@ -714,11 +717,13 @@ final class DocumentBuffers {
      * returns the window shown: for the home window its (perhaps new) id, which is remembered; for
      * an editor window {@link EditorWindow#UNKNOWN} when it was closed in Neovim; and
      * {@link #BUFFER_GONE}, nothing shown, when the buffer was wiped in Neovim.
+     *
+     * @param keepExMode see {@link #show(DocumentBuffer, EditorWindow, String, boolean)}
      */
-    private int showWindow(int win, int bufnr) throws Exception {
+    private int showWindow(int win, int bufnr, boolean keepExMode) throws Exception {
         boolean toHome = win == EditorWindow.UNKNOWN || win == homeWin;
         Object answer = awaitShown(sendLeavingFloat(LuaScripts.SHOW_WINDOW,
-                List.of(String.valueOf(toHome ? -1 : win), String.valueOf(bufnr))));
+                List.of(String.valueOf(toHome ? -1 : win), String.valueOf(bufnr), keepExMode ? "1" : "0")));
         if (answer instanceof Number n && n.intValue() == BUFFER_GONE) {
             return BUFFER_GONE;
         }
@@ -1239,9 +1244,15 @@ final class DocumentBuffers {
      * buffer in the home window is attached instead. Example: a plug-in runs {@code :bwipeout 4 5}
      * while 5 is attached; closing 4's editor then comes back to the home buffer, not to 5 (which
      * failed with "E86: Buffer 5 does not exist").
+     *
+     * <p>Ex mode, when its lines run in that window, stays open: the attached editor was never left, so it
+     * still draws Ex mode's window and gives it the keyboard. Example: {@code exe "e nosuch.txt"} typed
+     * there, a file Eclipse has no editor for; Neovim comes back to the editor's file, and the next
+     * line is Ex mode's. Ended, {@code 2d} and Enter would be Normal mode's {@code d2<CR>}: three lines gone.
+     * Not in the home window, which is no editor's own: Ex mode ends there.
      */
     void returnToAttached() throws Exception {
-        int shown = showWindow(attachedWin, attachedBufnr);
+        int shown = showWindow(attachedWin, attachedBufnr, attachedWin != homeWin);
         if (shown == BUFFER_GONE) {
             // Wiped in Neovim behind Eclipse's back: a plug-in's :bwipeout of several buffers, the
             // attached one among them. Its editor closes too (the safety net's BufWipeout notice),
@@ -1252,7 +1263,7 @@ final class DocumentBuffers {
         }
         if (shown == EditorWindow.UNKNOWN) {
             attachedWin = homeWin;
-            shown = showWindow(EditorWindow.UNKNOWN, attachedBufnr);
+            shown = showWindow(EditorWindow.UNKNOWN, attachedBufnr, false);
         }
         if (shown == BUFFER_GONE) {
             // Neovim found the buffer the home window was to show gone: the home buffer, wiped as
@@ -1262,7 +1273,7 @@ final class DocumentBuffers {
             renewHome();
             attachHome();
             attachedWin = homeWin;
-            shown = showWindow(EditorWindow.UNKNOWN, attachedBufnr);
+            shown = showWindow(EditorWindow.UNKNOWN, attachedBufnr, false);
         }
         if (shown == BUFFER_GONE) {
             // Wiped again at once: nothing to show. The home window stays the attached one, so that
@@ -1357,7 +1368,7 @@ final class DocumentBuffers {
      *
      * <p>Why the document is looked up here, on the RPC reader thread, and not later where its editor
      * is closed (the UI thread): a show queued before the notice may meanwhile find the buffer gone
-     * and make it anew under another number ({@link #show(DocumentBuffer, EditorWindow, String)}).
+     * and make it anew under another number ({@link #show(DocumentBuffer, EditorWindow, String, boolean)}).
      * Looked up by the reported number on the UI thread, the document would then not be found, and
      * its editor would stay open. Here the number still names it: Neovim sends the notice during the
      * wipe, so before its answer to any later request, and the reader reads Neovim's messages in

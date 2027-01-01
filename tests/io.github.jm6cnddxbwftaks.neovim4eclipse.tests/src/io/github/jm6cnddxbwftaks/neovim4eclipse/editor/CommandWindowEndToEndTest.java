@@ -6,15 +6,20 @@ package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.type;
 import static io.github.jm6cnddxbwftaks.neovim4eclipse.editor.UiTestSupport.waitUntil;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Consumer;
 
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Event;
+import org.eclipse.ui.texteditor.ITextEditor;
+import org.eclipse.ui.texteditor.ITextEditorExtension6;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -123,6 +128,102 @@ class CommandWindowEndToEndTest extends EndToEndTestBase {
         key(canvas, SWT.CR, SWT.CR, 0);
         waitUntil("the clicked line ran", TIMEOUT_MS, () -> Long.valueOf(2).equals(g("n4e_cmdwin")),
                 () -> "; g:n4e_cmdwin is " + g("n4e_cmdwin"));
+    }
+
+    /**
+     * Ex mode ({@code 1q:}) goes along to the file a line jumps to: its window is drawn over that file's editor and has
+     * the keyboard there, though Neovim reported it while the editor left was still the attached one. Else the next
+     * line would be typed into the file. ExModeTest has what Neovim does with the lines.
+     */
+    @Test
+    void exModeIsDrawnOverTheEditorALineJumpsToAndTakesTheNextLine() throws Exception {
+        ITextEditor other = openFile("other.txt", "o1\no2\n");
+        page().activate(editor);
+        waitForAttach(editor, "test.txt");
+        UiTestSupport.requireKeyboardFocus(widget, TIMEOUT_MS);
+        jumpInExMode(other);
+        GridCanvas there = canvasOf(widgetOf(other));
+        assertNotNull(there, "Ex mode drawn over other.txt");
+        waitUntil("Ex mode has the keyboard", TIMEOUT_MS, there::isFocusControl); // by itself: not given to it here
+        keys(there, "1d");
+        key(there, SWT.CR, SWT.CR, 0);
+        expectText(other, "o2\n");
+        expectText(editor, "alpha\nbeta\ngamma\n");
+    }
+
+    /** Opens Ex mode over the test's editor. */
+    private GridCanvas openExMode() {
+        type(widget, "1q:");
+        waitUntil("Ex mode open", TIMEOUT_MS, () -> String.valueOf(SessionProbe.lua(session,
+                "return vim.fn.win_gettype() .. vim.api.nvim_buf_get_name(0)")).matches("command.*Ex mode.*"));
+        return panelShowing("");
+    }
+
+    /** Opens Ex mode over the test's editor and types {@code b other.txt} in it. */
+    private void jumpInExMode(ITextEditor other) {
+        GridCanvas canvas = openExMode();
+        keys(canvas, "b other.txt");
+        key(canvas, SWT.CR, SWT.CR, 0);
+        waitForAttach(other, "other.txt");
+    }
+
+    /**
+     * What an attach sends for Neovim's current window finds Ex mode's there after a jump, and is sent again
+     * once that closes. Word wrap on in the editor left and off in the other: Neovim, whose window went along with
+     * {@code 'wrap'} on, would wrap other.txt's lines where Eclipse does not.
+     */
+    @Test
+    void afterExModeNeovimHasTheWordWrapOfTheEditorJumpedTo() throws Exception {
+        afterAJumpNeovimHasTheWordWrapOfTheEditorJumpedTo(other -> {
+            GridCanvas there = canvasOf(widgetOf(other));
+            keys(there, "vi");
+            key(there, SWT.CR, SWT.CR, 0);
+        });
+    }
+
+    /** The same when Neovim mode is switched off, which closes Ex mode's window, and on again. */
+    @Test
+    void afterNeovimModeOffAndOnNeovimHasTheWordWrapOfTheEditorJumpedTo() throws Exception {
+        afterAJumpNeovimHasTheWordWrapOfTheEditorJumpedTo(other -> {
+            assertTrue(EditorAttachManager.getInstance().toggleNeovimMode(other), "Neovim mode off");
+            waitUntil("Ex mode closed", TIMEOUT_MS, () -> !session.isCommandWindowOpen());
+            settle();
+            assertTrue(EditorAttachManager.getInstance().toggleNeovimMode(other), "Neovim mode on");
+        });
+    }
+
+    private void afterAJumpNeovimHasTheWordWrapOfTheEditorJumpedTo(Consumer<ITextEditor> leaveExMode) throws Exception {
+        ITextEditor other = openFile("other.txt", "o1\no2\n");
+        page().activate(editor);
+        waitForAttach(editor, "test.txt");
+        ((ITextEditorExtension6) editor).setWordWrap(true);
+        try {
+            waitUntil("Neovim wraps test.txt", TIMEOUT_MS, () -> Boolean.TRUE.equals(SessionProbe.lua(session, "return vim.wo.wrap")));
+            jumpInExMode(other);
+            leaveExMode.accept(other);
+            waitUntil("Ex mode closed, other.txt not wrapped", TIMEOUT_MS, () -> "other.txt false".equals(SessionProbe.lua(session,
+                    "return vim.fs.basename(vim.api.nvim_buf_get_name(0)) .. ' ' .. tostring(vim.wo.wrap)")),
+                    () -> "; word wrap in Eclipse " + widgetOf(other).getWordWrap());
+            assertFalse(widgetOf(other).getWordWrap(), "nor in Eclipse");
+        } finally {
+            ((ITextEditorExtension6) editor).setWordWrap(false);
+        }
+    }
+
+    /**
+     * Detach and Attach Neovim with Ex mode open: the attach ends it, since the editor no longer draws its window.
+     * Left open, it would have Neovim in Insert mode, and the next line would be typed into the file.
+     */
+    @Test
+    void exModeEndsWhenItsEditorIsAttachedAgain() throws Exception {
+        openExMode();
+        EditorAttachManager.getInstance().detach();
+        EditorAttachManager.getInstance().attach(editor, true);
+        waitForAttach(editor, "test.txt");
+        waitUntil("Ex mode closed", TIMEOUT_MS, () -> !session.isCommandWindowOpen() && "n".equals(session.getMode()));
+        UiTestSupport.requireKeyboardFocus(widget, TIMEOUT_MS);
+        type(widget, "dd");
+        expectText(editor, "beta\ngamma\n");
     }
 
     @Test

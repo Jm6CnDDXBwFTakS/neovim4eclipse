@@ -213,6 +213,16 @@ final class ViewportFollower {
     }
 
     /**
+     * Sends the editor's word wrap again, though it did not change: Neovim was in Ex mode's window
+     * when {@link #start} sent it, and took nothing. UI thread.
+     */
+    void resendWrap() {
+        if (started && !text.isDisposed()) {
+            neovim.sendWrap(wrap);
+        }
+    }
+
+    /**
      * Neovim's window has {@code line1} (1-based) at its top now, and {@code leftcol} as its first
      * text column ({@code ViewportSize.NO_LEFTCOL}: not reported): the editor scrolls there, unless
      * it is there already (the same view often comes twice for one key). Call it as a change from

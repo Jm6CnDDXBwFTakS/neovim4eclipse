@@ -28,23 +28,31 @@
 -- 2. Ex mode runs only where the adapter knows how it is built (`N.supported()`): on any other
 --    Neovim, `1q:` and `:exmode` say Ex mode is off, and open nothing.
 -- 3. While Ex mode is open, Insert mode is only in its window: Ex mode ends when Neovim's current
---    window leaves it (`WinEnter`, the guard), wherever that came from (a `:b` Eclipse carried out,
---    an `:exe "e x"` Neovim ran, a click in another editor), and Insert mode ends when its window
---    closes by any other way (`CmdwinLeave`: `:exe "only"` closes it from the window it runs in,
---    and no WinEnter follows). Ex mode starts in Insert mode, and without the guard the next lines
---    would be typed into the file the window moved to.
+--    window leaves it (`WinEnter`, the guard), wherever that came from (a click in another editor, a
+--    window a plug-in enters), and Insert mode ends when its window closes by any other way
+--    (`CmdwinLeave`: `:exe "only"` closes it from the window it runs in, and no WinEnter follows).
+--    Ex mode starts in Insert mode, and without the guard the next lines would be typed into the
+--    file the window moved to.
 -- 4. An Eclipse command runs once Ex mode has closed, in the window Ex mode ran in (`after`), as
 --    from the `:` line; then Ex mode opens again in the editor Eclipse brought to the front
 --    (`M.reopen`), as Vim's Ex mode stays after `:e`: only after a command Neovim waited for and
 --    Eclipse answered (`host.answers()`: `:e` of a file no editor shows, `:tabn`, `:sp`), the one
 --    moment it is known which editor is in front. After any other (`:bd`, `:close`, `:wa`, `:e` of
 --    a file another editor shows, which Neovim jumps to itself), Eclipse acts later, and Ex mode
---    stays closed. `:b` is Neovim's own: Ex mode stays open, its lines run in the buffer jumped
---    to. A command Ex mode ends at (`:q`, `:wq`, `:vi`) runs on Ex mode's own exit route, where Ex
+--    stays closed. A command Ex mode ends at (`:q`, `:wq`, `:vi`) runs on Ex mode's own exit route, where Ex
 --    mode has closed before it: it runs at once, and Ex mode stays closed, as in Neovim.
 --    Why after, not in Ex mode's own call: Ex mode runs a line inside `nvim_win_call`, which puts
 --    Neovim's current window back when it returns, while Eclipse has moved to another editor;
 --    Neovim and Eclipse would then show different files.
+-- 5. A file Neovim itself opens in the window Ex mode's lines run in (`:b other.txt`, `:exe "e
+--    other.txt"`) leaves Ex mode open, its next lines running in that file, as in Vim. Eclipse
+--    follows: it brings the file's editor to the front and shows that editor's window, which is this
+--    very window by then (the window travels, docs/design/WINDOWS.md). Entering it would end Ex mode
+--    by rule 3, some moments after the jump, so the show (windows/init.lua, `M.show`), told that
+--    the editor draws Ex mode's window, asks `M.runs_in` and leaves Neovim in Ex mode's window. The same
+--    when Eclipse has no editor for the file (`:exe "e nosuch.txt"`) and shows the attached one
+--    again. A show for any other reason ends Ex mode, also of this very window: after Detach and
+--    Attach Neovim the editor does not draw it, and the next line would be typed into the file.
 --
 -- What Ex mode then does not do as in Vim: its transcript starts over when it opens again after
 -- an Eclipse command (the history stays: Up or `k`); an error of an Eclipse command (E37) shows on
@@ -217,6 +225,12 @@ function M.reopen()
     return
   end
   N.open()
+end
+
+--- Whether Ex mode is open, Neovim is in its window, and its lines run in window win (the one it was opened from).
+--- For the show of an editor (windows/init.lua), which then leaves Neovim where it is.
+function M.runs_in(win)
+  return ex_buf ~= nil and vim.api.nvim_get_current_buf() == ex_buf and vim.fn.win_getid(vim.fn.winnr('#')) == win
 end
 
 package.loaded['neovim4eclipse.ex_mode'] = M

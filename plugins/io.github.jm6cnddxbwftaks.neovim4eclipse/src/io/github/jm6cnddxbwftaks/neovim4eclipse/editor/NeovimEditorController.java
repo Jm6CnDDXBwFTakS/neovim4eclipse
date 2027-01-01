@@ -129,6 +129,15 @@ public final class NeovimEditorController implements AutoCloseable {
      * ({@link #onModeChanged}). Read on any thread.
      */
     private volatile boolean commandWindowShown;
+
+    /**
+     * Whether this editor attached with Ex mode's window open, which a line's jump brought along. What the
+     * attach sends for Neovim's current window (the word wrap, the lines shown, for the matches) was then
+     * skipped, since that window shows another buffer; it is sent again once the window closes. Example:
+     * {@code b other.txt} in Ex mode, from an editor with word wrap to one without: until then Neovim wraps
+     * other.txt's lines, and {@code gj} would land on a row Eclipse does not have.
+     */
+    private volatile boolean attachedInExMode;
     /** Whether the {@code 'background'} last sent was dark; {@code null} before the first. UI thread. */
     private Boolean darkSent;
     /** The left mouse button, handed to Neovim in normal and visual mode. */
@@ -483,6 +492,17 @@ public final class NeovimEditorController implements AutoCloseable {
         // A float reported before this editor listened (it lives in this editor's tab page, and
         // Neovim showed it again when the tab page came back) would stay unseen until it changes.
         onFloatingWindows(session.floatingWindows());
+        // The same for Ex mode's window, which stays open over the file one of its lines jumped to (`b other.txt`):
+        // Neovim reported it to the editor left. Undrawn, it would leave the keyboard with the text, and the next line
+        // would be typed into the file. Only after such a jump, the same condition by which Neovim keeps the window
+        // (SHOW_WINDOW): for any other reason this editor's show closes it.
+        if (takeNeovimCursor && session.isCommandWindowOpen()) {
+            attachedInExMode = true;
+            onCommandWindow(session.commandWindow());
+            if (!session.isCommandWindowOpen()) {
+                onCommandWindow(CommandWindowView.CLOSED); // closed meanwhile, its report maybe handled before the line above
+            }
+        }
         if (foldMirror != null) {
             session.addFoldStateListener(foldListener);
             cleanup.add("the fold listener", () -> session.removeFoldStateListener(foldListener));
@@ -518,12 +538,7 @@ public final class NeovimEditorController implements AutoCloseable {
         // highlights, asked for whether or not Neovim's window changed (a re-attach to the same
         // window fires no WinEnter, and Neovim would send nothing new). Without search highlighting
         // the highlights take Neovim's visible lines alone.
-        if (searchHighlighter != null) {
-            searchHighlighter.setViewListener((top1, bottom1) -> session.setSearchViewAsync(buffer, top1, bottom1));
-        }
-        if (searchHighlighter != null || neovimHighlighter != null) {
-            session.resendSearchAsync(buffer);
-        }
+        askForHighlights();
 
         onModeChanged(session.getMode());
         // Each row's line as last evaluated, until Neovim sends its window's again (a window may
@@ -536,6 +551,16 @@ public final class NeovimEditorController implements AutoCloseable {
             hook.accept(this);
         }
         LOG.fine("Attached Neovim to editor: " + editor.getTitle());
+    }
+
+    /** Sends Neovim the lines this editor shows, then asks for their search matches and highlights. UI thread. */
+    private void askForHighlights() {
+        if (searchHighlighter != null) {
+            searchHighlighter.setViewListener((top1, bottom1) -> session.setSearchViewAsync(buffer, top1, bottom1));
+        }
+        if (searchHighlighter != null || neovimHighlighter != null) {
+            session.resendSearchAsync(buffer);
+        }
     }
 
     /**
@@ -1220,7 +1245,19 @@ public final class NeovimEditorController implements AutoCloseable {
      * takes the mode Neovim is in then. RPC thread.
      */
     private void onCommandWindow(CommandWindowView view) {
-        if (closed || !neovimModeActive) {
+        if (closed) {
+            return;
+        }
+        if (!view.open() && attachedInExMode) { // also in Eclipse mode: switching to it is what closed the window
+            attachedInExMode = false;
+            HostCommands.runOnUi(() -> {
+                if (!closed && !styledText.isDisposed()) {
+                    viewport.resendWrap();
+                    askForHighlights();
+                }
+            });
+        }
+        if (!neovimModeActive) {
             return;
         }
         commandWindowShown = view.open();
@@ -1898,8 +1935,8 @@ public final class NeovimEditorController implements AutoCloseable {
         }
 
         @Override
-        public void showDocumentBuffer() throws Exception {
-            session.showWindow(buffer, window, folder);
+        public void showDocumentBuffer(boolean jumped) throws Exception {
+            session.showWindow(buffer, window, folder, jumped);
         }
 
         @Override

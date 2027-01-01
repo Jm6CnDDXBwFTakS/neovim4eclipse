@@ -95,9 +95,13 @@ public final class DocumentPush {
 
         /**
          * Attaches the document's buffer and window and enters them; Neovim stays in a plug-in's
-         * float only when one the editor draws keeps the keyboard as Neovim's start ends.
+         * float only when one the editor draws keeps the keyboard as Neovim's start ends, and in Ex
+         * mode's window only after a jump.
+         *
+         * @param jumped Neovim itself went to this file, as {@link DocumentPush#start}'s
+         *               {@code takeNeovimCursor} says: Ex mode then stays open
          */
-        void showDocumentBuffer() throws Exception;
+        void showDocumentBuffer(boolean jumped) throws Exception;
 
         /** Sets Neovim's {@code 'tabstop'} and indent options for the document's buffer. */
         void setIndentation(int tabWidth, Indentation indentation) throws Exception;
@@ -285,7 +289,7 @@ public final class DocumentPush {
             return;
         }
         try {
-            nvim.showDocumentBuffer();
+            nvim.showDocumentBuffer(takeNeovimCursor);
         } catch (LateAnswerException e) {
             LOG.log(Level.WARNING, "A Neovim plug-in waits while the document is shown; it is shown again after that", e);
             mirror.pushNotMade();

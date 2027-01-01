@@ -525,7 +525,8 @@ local function shows(win, buf)
 end
 S.shows = shows
 
-function M.show(win, buf)
+--- keep_ex_mode: the editor shown draws Ex mode's window, so Ex mode stays open when its lines run in win.
+function M.show(win, buf, keep_ex_mode)
   if not shows(win, buf) then
     -- -2: wiped in Neovim, Eclipse shows the home buffer; -1: closed in Neovim, Eclipse
     -- opens a new one
@@ -536,7 +537,12 @@ function M.show(win, buf)
   end
   local current = vim.api.nvim_get_current_win()
   set_buf(win, buf)
-  if win ~= current then
+  -- Not out of Ex mode (1q:) when its lines run in win and the editor draws its window: entering win would end it.
+  -- Example: `b other.txt` typed there jumps in win; Eclipse brings other.txt's editor to the front and shows win, which
+  -- shows the file already (ex_mode/init.lua, rule 5). Any other show of win (the same editor attached again) ends Ex
+  -- mode, or the next line would be typed into the file.
+  local ex = package.loaded['neovim4eclipse.ex_mode']
+  if win ~= current and not (keep_ex_mode and ex and ex.runs_in and ex.runs_in(win)) then
     -- BufEnter, with the buffer Eclipse expects
     local ok, err = pcall(insert_goes_on, vim.api.nvim_set_current_win, win)
     if not ok and vim.api.nvim_get_current_win() ~= win then

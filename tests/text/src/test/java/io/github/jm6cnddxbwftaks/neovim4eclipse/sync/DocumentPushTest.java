@@ -61,7 +61,7 @@ class DocumentPushTest {
         }
 
         @Override
-        public void showDocumentBuffer() throws Exception {
+        public void showDocumentBuffer(boolean jumped) throws Exception {
             step("showBuffer");
             if (late != null) {
                 throw new LateAnswerException(late);

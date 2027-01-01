@@ -643,8 +643,9 @@ final class LuaScripts {
 
     /**
      * Makes a window the current one, showing a buffer (arguments: the window id, -1 for the home
-     * window, and the buffer number), and returns the id of the window shown, or without doing
-     * anything -1 when that window was closed in Neovim (Eclipse then opens a new one), -2 when the
+     * window, the buffer number, and {@code "1"} to keep Ex mode open when its lines run in that window,
+     * which its editor then draws, else {@code "0"}), and returns the id of the window shown, or
+     * without doing anything -1 when that window was closed in Neovim (Eclipse then opens a new one), -2 when the
      * buffer was wiped there (Eclipse goes back to the home buffer: {@code DocumentBuffers.returnToAttached}).
      * Example: {@code ("1001", "3")} enters editor B's
      * window, which shows buffer 3 already; Neovim fires {@code BufEnter} for buffer 3 there, which
@@ -652,7 +653,7 @@ final class LuaScripts {
      */
     static final String SHOW_WINDOW = """
             local win, buf = tonumber((select(1, ...))), tonumber((select(2, ...)))
-            return package.loaded['neovim4eclipse.windows'].show(win, buf)
+            return package.loaded['neovim4eclipse.windows'].show(win, buf, (select(3, ...)) == '1')
             """;
 
     /**

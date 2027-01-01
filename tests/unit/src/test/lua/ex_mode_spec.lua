@@ -240,6 +240,43 @@ t.test('Ex mode ends when Neovim\'s window leaves it', function()
   t.eq({ true, false, 0 }, seen, 'open, then no Ex window left')
 end)
 
+t.test('Ex mode stays open when Eclipse shows the window its lines run in, and ends when it shows another', function()
+  -- After `b other.txt` typed in Ex mode, Eclipse brings other.txt's editor to the front and shows
+  -- its window: the one Ex mode's lines run in, which jumped there (rule 5).
+  t.setup()
+  t.run('WINDOWS', tostring(vim.api.nvim_get_current_buf()))
+  t.run('HOST_COMMANDS', t.host_rules)
+  t.run('EX_MODE')
+  local doc = t.document('a.txt', { 'one' })
+  local win = vim.api.nvim_get_current_win()
+  local other = vim.api.nvim_create_buf(true, true)
+  local elsewhere = t.run('OPEN_WINDOW', tostring(other), '')
+  local seen = exmode_during('b ' .. other .. '<CR>', function()
+    local shown = t.run('SHOW_WINDOW', tostring(win), tostring(other), '1')
+    local stays = ex_open()
+    t.run('SHOW_WINDOW', tostring(elsewhere), tostring(doc), '1')
+    return { shown, stays, vim.api.nvim_win_get_buf(win), ex_open(), vim.api.nvim_get_current_win() }
+  end)
+  t.eq({ win, true, other, false, elsewhere }, seen)
+end)
+
+t.test('Ex mode ends when Eclipse shows its editor again without a jump', function()
+  -- After Detach and Attach Neovim: the editor does not draw Ex mode's window, so the next line
+  -- would be typed into the file.
+  t.setup()
+  t.run('WINDOWS', tostring(vim.api.nvim_get_current_buf()))
+  t.run('HOST_COMMANDS', t.host_rules)
+  t.run('EX_MODE')
+  local doc = t.document('a.txt', { 'one' })
+  local win = vim.api.nvim_get_current_win()
+  local seen = exmode_during('', function()
+    local before = ex_open()
+    t.run('SHOW_WINDOW', tostring(win), tostring(doc), '0')
+    return { before, ex_open(), vim.api.nvim_get_current_win() }
+  end)
+  t.eq({ true, false, win }, seen)
+end)
+
 t.test('Ex mode does not open again where no editor is in front', function()
   start()
   exmode('tabn 3<CR>') -- the startup buffer: no document
