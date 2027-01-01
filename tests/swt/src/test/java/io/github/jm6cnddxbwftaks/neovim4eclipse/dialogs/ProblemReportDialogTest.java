@@ -35,6 +35,7 @@ class ProblemReportDialogTest {
     /** A warning that names a file, as a failed push does. */
     private static final String WARNING = "14:03:12 WARNING BufferSynchronizer: Could not push ~/work/secret.txt to Neovim";
     private static final ProblemReport FACTS = new ProblemReport("0.2.16", "4.41.0 (Eclipse IDE for Java Developers)",
+            "workbench 3.140.0, text editor 3.20.200, jface.text 3.31.0, SWT 3.135.0",
             "21.0.5 (Eclipse Adoptium)", "Linux 6.12 aarch64, SWT gtk",
             "Found: dedicated Neovim 0.12.6, checked, /home/u/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim",
             "0.12.6", false, false, Map.of(), List.of(), "a .java file in the Java Editor, Neovim mode on",

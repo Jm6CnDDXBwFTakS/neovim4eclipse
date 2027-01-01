@@ -12,6 +12,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Added
+
+- `:checkhealth neovim4eclipse` and *Report a Problem* list the versions of Eclipse's main parts
+  (workbench, text editor, jface.text, SWT), and name the program when it is another one built on
+  Eclipse, where both said only "unknown" or the program's own build number.
+
 ### Changed
 
 - The plug-in asks only for the Eclipse parts it uses, no longer for the whole Eclipse Platform. So a

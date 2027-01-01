@@ -22,7 +22,8 @@ local function report(info)
 end
 
 local function info(program)
-  return { minimum = '0.12.6', program = program, plugin = '0.2.27', eclipse = '4.38.0',
+  return { minimum = '0.12.6', program = program, plugin = '0.2.27', eclipse = 'Eclipse 4.38.0 (Eclipse IDE)',
+    parts = 'workbench 3.137.0, SWT 3.132.0',
     readers = { 'loaded_netrw', 'loaded_nvim_zip_plugin' } }
 end
 
@@ -35,7 +36,8 @@ t.test(':checkhealth neovim4eclipse: the dedicated Neovim, and what is off for t
   t.ok(text:find('OK Neovim ' .. tostring(vim.version()):match('^%d+%.%d+%.%d+'), 1, true), text)
   t.ok(text:find('OK The dedicated Neovim', 1, true), text)
   t.ok(text:find('Neovim for Eclipse 0.2.27', 1, true), text)
-  t.ok(text:find('Eclipse 4.38.0', 1, true), text)
+  t.ok(text:find('- Eclipse 4.38.0 (Eclipse IDE)\n', 1, true), text)
+  t.ok(text:find('- Eclipse parts: workbench 3.137.0, SWT 3.132.0\n', 1, true), text)
   t.ok(text:find('OK Modelines are off', 1, true), text)
   t.ok(text:find('OK g:loaded_netrw is set', 1, true), text)
 end)
@@ -52,8 +54,8 @@ t.test(':checkhealth neovim4eclipse warns of a program of your own and of what i
 end)
 
 t.test(':checkhealth neovim4eclipse: a Neovim older than the minimum is an error', function()
-  local text = report({ minimum = '99.0.0', program = 'dedicated', plugin = '0.2.27', eclipse = '',
-    readers = {} })
+  local text = report({ minimum = '99.0.0', program = 'dedicated', plugin = '0.2.27', eclipse = 'DBeaver 26.3.1, built on Eclipse',
+    parts = 'workbench 3.139.0', readers = {} })
   t.ok(text:find('ERROR Neovim ', 1, true) and text:find('older than 99.0.0', 1, true), text)
-  t.ok(text:find('Eclipse version unknown', 1, true), text)
+  t.ok(text:find('- DBeaver 26.3.1, built on Eclipse\n', 1, true), text)
 end)

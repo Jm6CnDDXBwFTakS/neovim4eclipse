@@ -53,12 +53,17 @@ class ReportProblemEndToEndTest extends EndToEndTestBase {
             String report = TextFields.text(field); // "\n" line breaks on Windows too, as the report has them
             assertTrue(report.startsWith("### Neovim for Eclipse problem report\n"), report);
             assertTrue(report.contains("- Running: Neovim " + session.neovimVersion() + "\n"), report);
+            // The Eclipse the tests run in, by its own bundles: the release, then the main parts.
+            assertTrue(report.contains("\n- Eclipse: 4."), report);
+            assertTrue(report.contains("\n- Eclipse parts: workbench " + System.getProperty("eclipse.workbench.version")
+                    + ", text editor "), report);
             assertTrue(report.contains("- Active editor: a .txt file in the "), report);
             assertTrue(report.contains(", Neovim mode on\n"), report);
             // The facts name no file. The warnings below them may, as the dialog says above the report.
             int warnings = report.indexOf("\nRecent warnings (");
             assertTrue(warnings > 0, report);
             assertFalse(report.substring(0, warnings).contains("test.txt"), "no file name in the facts: " + report);
+            assertFalse(report.substring(0, warnings).contains(" unknown"), "every version is found: " + report);
             assertTrue(report.substring(warnings).contains(NAMING_WARNING), "the warning, as logged: " + report);
             String home = System.getProperty("user.home");
             assertFalse(home.length() > 1 && report.contains(home), "no home folder: " + report);

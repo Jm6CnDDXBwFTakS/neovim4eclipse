@@ -17,7 +17,8 @@ import org.junit.jupiter.api.Test;
 class ProblemReportTest {
 
     private static ProblemReport report(String neovim, String running, Map<String, String> init, List<String> warnings) {
-        return new ProblemReport("0.2.16.v20261112", "4.41.0 (Eclipse IDE for Java Developers)", "21.0.5 (Eclipse Adoptium)",
+        return new ProblemReport("0.2.16.v20261112", "4.41.0 (Eclipse IDE for Java Developers)",
+                "workbench 3.140.0, text editor 3.20.200, jface.text 3.31.0, SWT 3.135.0", "21.0.5 (Eclipse Adoptium)",
                 "Linux 6.12 aarch64, SWT gtk", neovim, running, false, false, init,
                 List.of("statusMode = false", "showMenu = false"), "a .java file in the Java Editor, Neovim mode on",
                 warnings);
@@ -33,6 +34,7 @@ class ProblemReportTest {
 
                 - Neovim for Eclipse: 0.2.16.v20261112
                 - Eclipse: 4.41.0 (Eclipse IDE for Java Developers)
+                - Eclipse parts: workbench 3.140.0, text editor 3.20.200, jface.text 3.31.0, SWT 3.135.0
                 - Java: 21.0.5 (Eclipse Adoptium)
                 - System: Linux 6.12 aarch64, SWT gtk
                 - Neovim: Found: dedicated Neovim 0.12.6, checked, ~/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim

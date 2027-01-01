@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
  *
  * - Neovim for Eclipse: 0.2.16.v20261112
  * - Eclipse: 4.41.0 (Eclipse IDE for Java Developers)
+ * - Eclipse parts: workbench 3.140.0, text editor 3.20.200, jface.text 3.31.0, SWT 3.135.0
  * - Java: 21.0.5 (Eclipse Adoptium)
  * - System: Linux 6.12 aarch64, SWT gtk
  * - Neovim: Found: dedicated Neovim X.Y.Z, checked, ~/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim
@@ -45,7 +46,8 @@ import java.util.regex.Pattern;
  * Pure Java, unit-tested without Eclipse; {@code editor/ReportProblemHandler} gathers the facts.
  *
  * @param plugin           this plug-in's version
- * @param eclipse          the platform's version and the product's name
+ * @param eclipse          the Eclipse, or the program built on it ({@link EclipseDescription#text})
+ * @param eclipseParts     the versions of Eclipse's main parts ({@link EclipseDescription#partsText})
  * @param java             the Java version and vendor
  * @param system           the operating system, its version and architecture, and SWT's port
  * @param neovim           what the plug-in found to run, as the preference page says it ({@code NvimProbe})
@@ -58,8 +60,8 @@ import java.util.regex.Pattern;
  * @param editor           the active editor's kind and mode, or {@code ""} when none is attached
  * @param warnings         the last warnings ({@link RecentWarnings}), oldest first
  */
-public record ProblemReport(String plugin, String eclipse, String java, String system, String neovim, String running,
-        boolean appNameSet, boolean startupErrors, Map<String, String> initSettings, List<String> preferences,
+public record ProblemReport(String plugin, String eclipse, String eclipseParts, String java, String system, String neovim,
+        String running, boolean appNameSet, boolean startupErrors, Map<String, String> initSettings, List<String> preferences,
         String editor, List<String> warnings) {
 
     /**
@@ -84,6 +86,7 @@ public record ProblemReport(String plugin, String eclipse, String java, String s
         StringBuilder t = new StringBuilder("### Neovim for Eclipse problem report\n\n");
         item(t, "Neovim for Eclipse", plugin);
         item(t, "Eclipse", eclipse);
+        item(t, "Eclipse parts", eclipseParts);
         item(t, "Java", java);
         item(t, "System", system);
         item(t, "Neovim", neovim);

@@ -891,7 +891,10 @@ the page editor ── keys, mouse, size ──▶ NeovimSession (the editing Ne
   `doc/tags`, written by Java beside it (`core/PluginHelp`), so `:help neovim4eclipse` finds it;
   nothing else, so it adds no script that runs by itself. A folder whose name holds a comma is
   refused (`HealthCheck.fitsRuntimepath`): `'runtimepath'` would split it into two entries, the
-  second relative.
+  second relative. Which Eclipse it names (`util/EclipseDescription`, from `editor/RunningEclipse`; the
+  problem report uses the same) is the release where the bundle `org.eclipse.platform` is, else the
+  program built on Eclipse ("DBeaver 26.3.1, built on Eclipse"), and always four parts' versions, which
+  any such program has.
 - **What runs**: `:checkhealth` runs in the editing Neovim, with the user's plug-ins' checks, and
   blocks it while it runs (under a second for a small config), as in a terminal. A help page runs
   what Neovim runs for help there: the user's `ftplugin/help.*` and `FileType help` autocommands,

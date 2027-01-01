@@ -13,8 +13,6 @@ import java.util.logging.Logger;
 
 import org.eclipse.core.commands.AbstractHandler;
 import org.eclipse.core.commands.ExecutionEvent;
-import org.eclipse.core.runtime.IProduct;
-import org.eclipse.core.runtime.Platform;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.SWTException;
@@ -23,13 +21,13 @@ import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IEditorInput;
 import org.eclipse.ui.handlers.HandlerUtil;
 import org.eclipse.ui.texteditor.ITextEditor;
-import org.osgi.framework.Bundle;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.dialogs.ProblemReportDialog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.ExternalBrowser;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.PreferenceConstants;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EclipseDescription;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimOption;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimProbe;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ProblemReport;
@@ -67,7 +65,7 @@ public final class ReportProblemHandler extends AbstractHandler {
         List<String> preferences = plugin == null ? List.of() : changedPreferences(plugin.getPreferenceStore());
         List<String> warnings = plugin == null ? List.of() : plugin.recentWarnings();
         String pluginVersion = plugin == null ? "" : plugin.getBundle().getVersion().toString();
-        String eclipse = eclipseVersion();
+        EclipseDescription eclipse = RunningEclipse.byBuild();
         String java = System.getProperty("java.version") + " (" + System.getProperty("java.vendor") + ")";
         String system = System.getProperty("os.name") + " " + System.getProperty("os.version") + " "
                 + System.getProperty("os.arch") + ", SWT " + SWT.getPlatform();
@@ -91,7 +89,7 @@ public final class ReportProblemHandler extends AbstractHandler {
                 }
             }
             String appName = System.getenv("NVIM_APPNAME");
-            return new ProblemReport(pluginVersion, eclipse, java, system, neovim, running,
+            return new ProblemReport(pluginVersion, eclipse.text(), eclipse.parts(), java, system, neovim, running,
                     appName != null && !appName.isBlank(), startupErrors, settings, preferences, editor, warnings);
         }).whenComplete((report, error) -> {
             try {
@@ -146,20 +144,5 @@ public final class ReportProblemHandler extends AbstractHandler {
             }
         }
         return changed;
-    }
-
-    /**
-     * Eclipse's build and the product's name: {@code 4.41.0.I20260905-1800 (Eclipse IDE for Java
-     * Developers)}. The build is what the launcher sets ({@code eclipse.buildId}), else the platform
-     * feature's bundle version.
-     */
-    private static String eclipseVersion() {
-        String version = System.getProperty("eclipse.buildId", "");
-        if (version.isBlank()) {
-            Bundle platform = Platform.getBundle("org.eclipse.platform");
-            version = platform == null ? "" : platform.getVersion().toString();
-        }
-        IProduct product = Platform.getProduct();
-        return product == null || product.getName() == null ? version : version + " (" + product.getName() + ")";
     }
 }

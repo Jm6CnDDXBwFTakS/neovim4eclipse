@@ -223,7 +223,8 @@ class ChecksGalleryTest {
         String neovimVersion = NeovimVersion.MINIMUM.toString();
         ProblemReportDialog report = new ProblemReportDialog(null, new ProblemReport(
                 FrameworkUtil.getBundle(ProblemReport.class).getVersion().toString(),
-                "4.41.0.I20260905-1800 (Eclipse IDE for Java Developers)", "21.0.5 (Eclipse Adoptium)",
+                "4.41.0.I20260905-1800 (Eclipse IDE for Java Developers)",
+                "workbench 3.140.0, text editor 3.20.200, jface.text 3.31.0, SWT 3.135.0", "21.0.5 (Eclipse Adoptium)",
                 "Linux 6.12 aarch64, SWT gtk",
                 "Found: dedicated Neovim " + neovimVersion + ", checked, /home/you/.local/share/neovim4eclipse-plugin/neovim/la/bin/nvim",
                 neovimVersion, false, false, Map.of("vim.g.neovim4eclipse_folds", "0"), List.of("statusMode = false"),

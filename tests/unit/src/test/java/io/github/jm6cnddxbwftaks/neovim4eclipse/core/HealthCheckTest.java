@@ -14,21 +14,26 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EclipseDescription;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimVersion;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
 
 /** What {@code :checkhealth neovim4eclipse} is given, and the stub file that lets Neovim find it. */
 class HealthCheckTest {
 
+    private static final EclipseDescription ECLIPSE =
+            new EclipseDescription("4.38.0", "Eclipse IDE", "4.38.0", "workbench 3.137.0");
+
     @Test
     void theInfoCarriesWhatOnlyEclipseKnows() {
-        Map<String, Object> table = new HealthCheck.Info(true, "0.2.27", "4.38.0").toLua();
+        Map<String, Object> table = new HealthCheck.Info(true, "0.2.27", ECLIPSE).toLua();
         assertEquals(NeovimVersion.MINIMUM.toString(), table.get("minimum"));
         assertEquals("dedicated", table.get("program"));
         assertEquals("0.2.27", table.get("plugin"));
-        assertEquals("4.38.0", table.get("eclipse"));
+        assertEquals("Eclipse 4.38.0 (Eclipse IDE)", table.get("eclipse"), "the line as it is shown");
+        assertEquals("workbench 3.137.0", table.get("parts"));
         assertEquals(NvimExecutable.READERS_OFF, table.get("readers"));
-        assertEquals("own", new HealthCheck.Info(false, "0.2.27", "").toLua().get("program"));
+        assertEquals("own", new HealthCheck.Info(false, "0.2.27", ECLIPSE).toLua().get("program"));
     }
 
     @Test

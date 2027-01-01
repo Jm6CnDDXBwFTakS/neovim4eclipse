@@ -1172,7 +1172,8 @@ and this guide, where its documentation is.
 
 **`:checkhealth neovim4eclipse`** is the plug-in's own check: which Neovim runs and whether it is new
 enough, whether it is the dedicated Neovim (checked before it started) or a program of your own
-(`-Dneovim4eclipse.nvim`), the plug-in's and Eclipse's versions, and whether what
+(`-Dneovim4eclipse.nvim`), the plug-in's and Eclipse's versions (the release, or the name of another
+program built on Eclipse, and the versions of Eclipse's main parts), and whether what
 [SECURITY.md](../SECURITY.md) turns off for the files you open is still off (modelines, the readers
 of URLs and archives, the `term://` reader). A plain `:checkhealth` runs it among all the others.
 Worth adding to a [problem report](../README.md#reporting-a-problem).

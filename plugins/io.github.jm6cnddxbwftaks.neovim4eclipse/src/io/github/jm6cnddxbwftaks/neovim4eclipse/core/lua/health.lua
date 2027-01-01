@@ -6,11 +6,12 @@
 -- holding the stub `lua/neovim4eclipse/health.lua`, appended to `'runtimepath'` so that
 -- `:checkhealth` finds the check (a folder whose name holds a comma never gets here:
 -- `HealthCheck.fitsRuntimepath`), and what only Eclipse knows (`HealthCheck.Info.toLua`: `minimum`,
--- `program`, `plugin`, `eclipse`, `readers`).
+-- `program`, `plugin`, `eclipse`, `parts`, `readers`).
 --
 -- The report, in three sections: Neovim, its version against the minimum (an error below it) and
 -- whether it is the dedicated Neovim (a warning for a program of the user's: unchecked and
--- unsupported); Eclipse, the plug-in's and Eclipse's versions; Off for the files you open, read
+-- unsupported); Eclipse, the plug-in's version, the Eclipse or the program built on it, and its main
+-- parts' versions (`util/EclipseDescription`); Off for the files you open, read
 -- live, since `init.lua` or a later `:set` may have turned one back on (a warning then): modelines,
 -- each reader of `NvimExecutable.READERS_OFF` (its "already loaded" variable still set), and the
 -- `term://` reader (no `BufReadCmd` left in the group `nvim.terminal`). Example line: `- OK Neovim
@@ -39,7 +40,8 @@ function M.check()
   end
   h.start('Eclipse')
   h.info('Neovim for Eclipse ' .. info.plugin)
-  h.info('Eclipse ' .. (info.eclipse ~= '' and info.eclipse or 'version unknown'))
+  h.info(info.eclipse)
+  h.info('Eclipse parts: ' .. info.parts)
   h.start('Off for the files you open (SECURITY.md)')
   if vim.go.modeline then
     h.warn("Modelines are on again: a file's text can set options", { 'Your init.lua or a :set modeline turned them on' })

@@ -11,7 +11,6 @@ import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jface.preference.IPreferenceStore;
@@ -19,9 +18,7 @@ import org.eclipse.jface.util.IPropertyChangeListener;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
-import org.osgi.framework.Bundle;
 import org.osgi.framework.BundleContext;
-import org.osgi.framework.Version;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.HealthCheck;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.NeovimSession;
@@ -36,6 +33,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.NeovimPageOpener;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.ProjectFolderExit;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.ProjectFolders;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.QuickfixLists;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.RunningEclipse;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.editor.SwtUiExecutor;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.PreferenceConstants;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.ContributionVisibility;
@@ -271,12 +269,9 @@ public class Activator extends AbstractUIPlugin {
     private void installHealthCheck(NeovimSession started) {
         try {
             boolean dedicated = NvimExecutable.find(getNvimExecutable()).kind() == NvimExecutable.Kind.DEDICATED;
-            Bundle platform = Platform.getBundle("org.eclipse.platform");
-            String eclipse = platform == null ? "" : platform.getVersion().getMajor() + "."
-                    + platform.getVersion().getMinor() + "." + platform.getVersion().getMicro();
-            Version own = getBundle().getVersion();
             started.installHealthCheckAsync(HealthCheck.runtimeFolder(PluginFolders.pluginFolder()),
-                    new HealthCheck.Info(dedicated, own.getMajor() + "." + own.getMinor() + "." + own.getMicro(), eclipse));
+                    new HealthCheck.Info(dedicated, RunningEclipse.threeNumbers(getBundle().getVersion()),
+                            RunningEclipse.byRelease()));
         } catch (Exception e) {
             Logger.getLogger(Activator.class.getName()).log(Level.WARNING, "Could not register :checkhealth neovim4eclipse", e);
         }

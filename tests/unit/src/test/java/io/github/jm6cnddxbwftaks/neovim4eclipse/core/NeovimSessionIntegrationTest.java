@@ -28,6 +28,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.Mode;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.rpc.RpcChannel;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.ExpectedLog;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.testing.TestWait;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EclipseDescription;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.BlockSelection;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.CommandWindowView;
@@ -420,7 +421,8 @@ class NeovimSessionIntegrationTest {
     @Test
     void thePluginsOwnHealthCheckReports(@TempDir Path runtime) throws Exception {
         try (NeovimSession s = start()) {
-            s.installHealthCheckAsync(runtime, new HealthCheck.Info(false, "0.2.27", "4.38.0"));
+            s.installHealthCheckAsync(runtime, new HealthCheck.Info(false, "0.2.27",
+                    new EclipseDescription("4.38.0", "Eclipse IDE", "4.38.0", "workbench 3.137.0")));
             List<PageBuffer> pages = pagesOf(s);
             s.commandAsync("checkhealth neovim4eclipse");
             waitFor(() -> !pages.isEmpty(), "the report");
@@ -428,7 +430,8 @@ class NeovimSessionIntegrationTest {
             assertTrue(report.contains("OK Neovim " + s.neovimVersion()), report);
             assertTrue(report.contains("WARNING A Neovim program of your own"), report);
             assertTrue(report.contains("Neovim for Eclipse 0.2.27"), report);
-            assertTrue(report.contains("Eclipse 4.38.0"), report);
+            assertTrue(report.contains("- Eclipse 4.38.0 (Eclipse IDE)\n"), report);
+            assertTrue(report.contains("- Eclipse parts: workbench 3.137.0\n"), report);
             assertTrue(report.contains("OK Modelines are off"), report);
             assertTrue(report.contains("OK The term:// reader is off"), report);
         }
@@ -438,7 +441,7 @@ class NeovimSessionIntegrationTest {
     @Test
     void thePluginsOwnHelpPageIsFound(@TempDir Path runtime) throws Exception {
         try (NeovimSession s = start()) {
-            s.installHealthCheckAsync(runtime, new HealthCheck.Info(false, "0.2.28", ""));
+            s.installHealthCheckAsync(runtime, new HealthCheck.Info(false, "0.2.28", new EclipseDescription("", "", "", "")));
             List<PageBuffer> pages = pagesOf(s);
             s.commandAsync("help neovim4eclipse");
             waitFor(() -> !pages.isEmpty(), "the page");

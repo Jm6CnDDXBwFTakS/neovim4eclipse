@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.EclipseDescription;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimVersion;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
 
@@ -53,9 +54,9 @@ public final class HealthCheck {
      * @param dedicated whether the program is the dedicated Neovim, checked before it started
      *                  ({@code NvimExecutable.Kind.DEDICATED}), rather than one the user named
      * @param plugin    this plug-in's version, as {@code 0.2.27}
-     * @param eclipse   Eclipse's version, as {@code 4.38.0}, or {@code ""} if unknown
+     * @param eclipse   the Eclipse the plug-in runs in, and its parts' versions
      */
-    public record Info(boolean dedicated, String plugin, String eclipse) {
+    public record Info(boolean dedicated, String plugin, EclipseDescription eclipse) {
 
         /** The table {@link LuaScripts#HEALTH_CHECK} reads. */
         Map<String, Object> toLua() {
@@ -63,7 +64,8 @@ public final class HealthCheck {
             table.put("minimum", NeovimVersion.MINIMUM.toString());
             table.put("program", dedicated ? "dedicated" : "own");
             table.put("plugin", plugin);
-            table.put("eclipse", eclipse);
+            table.put("eclipse", eclipse.line());
+            table.put("parts", eclipse.parts());
             table.put("readers", NvimExecutable.READERS_OFF);
             return table;
         }
