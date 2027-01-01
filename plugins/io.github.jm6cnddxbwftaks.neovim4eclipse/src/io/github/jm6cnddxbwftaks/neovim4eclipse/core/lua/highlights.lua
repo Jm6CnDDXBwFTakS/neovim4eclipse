@@ -261,7 +261,11 @@ local function collect(win, buf, top, bottom, out, seen, colors, labels)
     if m.group ~= 'MatchParen' then
       local priority = m.priority or 10
       if m.pattern then
-        local pok, found = pcall(vim.fn.matchbufline, buf, '\\C\\m' .. m.pattern, top, bottom)
+        -- A leading \%#=1 picks Vim's regexp engine and is valid only there (E1281), so the plug-in's
+        -- own \C\m goes behind it, as in search.lua (engine_first).
+        local engine, rest = m.pattern:match('^(\\%%#=%d)(.*)$')
+        local pattern = (engine or '') .. '\\C\\m' .. (rest or m.pattern)
+        local pok, found = pcall(vim.fn.matchbufline, buf, pattern, top, bottom)
         for _, f in ipairs(pok and found or {}) do
           add(priority, f.lnum, f.byteidx, f.lnum, f.byteidx + #f.text, m.group)
         end

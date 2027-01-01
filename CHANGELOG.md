@@ -43,6 +43,7 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   `pkg/mod.py`), and one that starts with `./` or `../`, wherever Neovim's folder is.
 - `:match`, the flash after a yank and jump labels show a color scheme's reversed colors as Neovim does
   (retrobox and desert use them): before, text and background were exchanged, or the background was missing.
+- `:match` and `matchadd()` show a pattern that names its regexp engine (`\%#=1`).
 
 ### Security
 

@@ -227,7 +227,8 @@ Two more kinds of highlight users set up in their `init.lua` reach the editor th
 - **Window matches** (`getmatches()`): `:match`, `:2match`, `matchadd()` with a pattern,
   `matchaddpos()` with positions. Example: `:match Error /\s\+$/` marks trailing white space. A
   pattern is found with `matchbufline()` after `\C` and `\m`, since a match ignores
-  `'ignorecase'` (which `matchbufline()` follows) and `'magic'`.
+  `'ignorecase'` (which `matchbufline()` follows) and `'magic'`. Only a leading `\%#=1`, which picks the
+  regexp engine, stays in front of them: Neovim takes it nowhere else (E1281).
 - **Not matchparen** (group `MatchParen`), on by default: Eclipse's code editors mark the matching
   bracket themselves, and two marks would clash.
 

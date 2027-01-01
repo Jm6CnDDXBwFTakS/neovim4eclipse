@@ -293,3 +293,9 @@ t.test('a reversed group is sent as Neovim draws it: background and text color s
   t.eq({ { 1, 0, 1, 1, 0x9D0006, 0xFBF1C7 }, { 1, 1, 1, 2, 0x9D0006, 0xFEFEFE }, { 1, 2, 1, 3, 0x010101, 0xFEFEFE } }, ranges)
   t.eq({ { 1, 4, 0, 'a', 0x111111, 0x222222, false } }, labels)
 end)
+
+t.test('a match whose pattern picks the regexp engine (\\%#=1) is shown too', function()
+  local m = start({ 'alpha beta' })
+  vim.fn.matchadd('Mine', [[\%#=1\vbe(ta)]])
+  t.eq({ { 1, 6, 1, 10, BG, -1 } }, highlights(m))
+end)
