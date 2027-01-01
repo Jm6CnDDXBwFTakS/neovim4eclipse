@@ -738,6 +738,20 @@ class SplitsEndToEndTest extends EndToEndTestBase {
         keys("<C-w>k");
         waitForActive(upper, "Ctrl-W k: the upper half");
 
+        // To gt the two halves are one tab: it goes on to the next one, and comes back to a half.
+        ITextEditor next = openFile("next-tab.txt", "n\n");
+        for (ITextEditor left : List.of(upper, lower)) {
+            page().activate(left);
+            waitForAttach(left, "a half, before gt");
+            keys("gt");
+            waitForActive(next, "gt: the tab after the halves");
+            waitForAttach(next, "gt: the tab after the halves");
+            keys("gt");
+            waitUntil("gt: back to a half", TIMEOUT_MS,
+                    () -> page().getActiveEditor() == upper || page().getActiveEditor() == lower);
+        }
+        page().closeEditor(next, false);
+
         // Joined from the second half, which closes: the focus must not go with it.
         page().activate(other);
         waitForActive(other, "test.txt's second half");

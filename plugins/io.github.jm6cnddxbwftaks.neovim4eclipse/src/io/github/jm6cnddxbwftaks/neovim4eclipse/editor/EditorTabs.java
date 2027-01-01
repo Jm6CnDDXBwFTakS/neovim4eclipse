@@ -13,6 +13,7 @@ import java.util.logging.Logger;
 import org.eclipse.e4.ui.model.application.ui.MElementContainer;
 import org.eclipse.e4.ui.model.application.ui.MUIElement;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
+import org.eclipse.e4.ui.model.application.ui.basic.MPartStack;
 import org.eclipse.e4.ui.workbench.modeling.EPartService;
 import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IWorkbenchPartSite;
@@ -26,7 +27,8 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.TabNavigation;
  *
  * <p><b>Background: the E4 model.</b> Since Eclipse 4, the workbench window is described by an
  * application model: an editor is an {@link MPart}, and a row of editor tabs is an
- * {@code MPartStack}, the {@link MElementContainer} that is its parent. The children of that stack
+ * {@link MPartStack}, the {@link MElementContainer} that is its parent (Eclipse's two split halves are
+ * inside one part, which is the tab: {@link EditorSplits#stackOf}). The children of that stack
  * are in the order the tabs are shown (including tabs the user dragged around), which is the order
  * Vim counts in. The model part of an editor is a service of its site
  * ({@code site.getService(MPart.class)}), and {@link EPartService} activates another part.
@@ -82,16 +84,20 @@ final class EditorTabs {
             IWorkbenchPartSite site = tab.getSite();
             MPart current = site.getService(MPart.class);
             EPartService partService = site.getService(EPartService.class);
-            if (current == null || partService == null || current.getParent() == null) {
+            // Not simply the part's parent: for one of Eclipse's split halves (Toggle Split Editor) that
+            // is the tab, which holds the two halves, and gt went back and forth between them.
+            MPartStack stack = EditorSplits.stackOf(current);
+            if (stack == null || partService == null) {
                 LOG.fine("No E4 model for the editor's tab; tab command ignored");
                 error.accept("Cannot switch tabs from this editor");
                 return false;
             }
-            List<MPart> tabs = visibleParts(current.getParent());
-            int index = tabs.indexOf(current);
+            List<MPart> tabs = visibleParts(stack);
+            int index = tabs.indexOf(stack.getSelectedElement());
             int target = targetOf.applyAsInt(index, tabs.size());
             if (target >= 0 && target != index) {
-                partService.activate(tabs.get(target), true);
+                // Of two halves the first: Eclipse does not say which one was used last.
+                partService.activate(EditorSplits.partsOf(tab, tabs.get(target)).get(0), true);
             }
             return true;
         } catch (Exception e) {

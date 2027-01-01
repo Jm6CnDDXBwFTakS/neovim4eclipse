@@ -545,7 +545,7 @@ final class EditorSplits {
     }
 
     /** A tab's editor parts: the tab itself, or for Eclipse's split halves the halves. */
-    private static List<MPart> partsOf(IEditorPart part, MPart tab) {
+    static List<MPart> partsOf(IEditorPart part, MPart tab) {
         EModelService models = part.getSite().getService(EModelService.class);
         return models.findElements(tab, null, MPart.class, null).stream()
                 .filter(p -> !(p instanceof MCompositePart)).toList();

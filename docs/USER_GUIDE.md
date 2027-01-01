@@ -401,7 +401,7 @@ Your own mappings of a `Ctrl-W` key win.
 by side) makes the same Vim split in an editor Neovim drives, on the side `'splitbelow'` or
 `'splitright'` says; pressed while more than one editor is on screen, it is `:only`. In an editor
 in Eclipse mode, or one Neovim does not drive, it makes Eclipse's two halves of the editor, as
-always. Such halves (from a workspace that had them) are windows too: `Ctrl-W h/j/k/l`, the sizes
+always. Such halves (from a workspace that had them) are one tab to `gt`, and windows too: `Ctrl-W h/j/k/l`, the sizes
 and `:only` work on them; `Ctrl-W x` and `r` do not, and say so.
 
 **Vim's tabs are Eclipse's editor tabs** here (each editor is a Neovim window in a hidden tab page

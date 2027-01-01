@@ -35,6 +35,8 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   also Chinese, Japanese and Korean) stand level with the letters beside them on Neovim's pages, the
   status line, `q:` and in floating windows. Before, they were a few pixels too low or too high, and an
   emoji on the last row was cut off at the bottom.
+- `gt`, `gT` and the `:tab…` commands that go to another tab leave Eclipse's own split halves (*Toggle
+  Split Editor* in Eclipse mode): before, they only went back and forth between the two halves.
 
 ### Security
 
