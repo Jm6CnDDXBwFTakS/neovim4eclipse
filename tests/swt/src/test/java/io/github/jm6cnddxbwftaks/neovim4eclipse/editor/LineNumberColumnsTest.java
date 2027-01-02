@@ -485,7 +485,9 @@ class LineNumberColumnsTest {
         drawnAgainAfter(() -> text.setTopIndex(20));
         text.setSelection(text.getOffsetAtLine(20), text.getOffsetAtLine(22));
         drawnAgainAfter(() -> columns.visualCursor(text, 22));
-        // The widget tells of the move while the selection, and with it the line above, still stands.
+        // The widget tells of the move while the selection, and with it the line above, still stands. Out
+        // of view, as the text drawn again without the selection would have the numbers checked anyway.
+        text.setTopIndex(40);
         drawnAgainAfter(() -> text.setCaretOffset(text.getOffsetAtLine(25)));
     }
 
@@ -543,11 +545,14 @@ class LineNumberColumnsTest {
      */
     private void drawnAgainAfter(Runnable change) {
         text.setCaret(null);
-        boolean[] drawn = { false };
-        text.addListener(SWT.Paint, e -> drawn[0] = true); // the paints of the opened window are over
-        text.redraw();
-        EventLoop.until("the text drawn", () -> drawn[0]);
-        while (shell.getDisplay().readAndDispatch()) { // and what they queued
+        // Earlier paints, the opened window's and the last step's, are over: one still to come would pass for the change's.
+        for (Control control : List.of(text, columns.columnOf(text).getControl())) {
+            boolean[] drawn = { false };
+            control.addListener(SWT.Paint, e -> drawn[0] = true);
+            control.redraw();
+            EventLoop.until("drawn: " + control, () -> drawn[0]);
+            while (shell.getDisplay().readAndDispatch()) { // and what they queued
+            }
         }
         boolean[] drawnAgain = { false };
         columns.columnOf(text).getControl().addListener(SWT.Paint, e -> drawnAgain[0] = true);

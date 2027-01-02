@@ -1183,7 +1183,9 @@ Each code editor draws its Neovim window's status line in a row under its text
   (`NeovimSession.lineNumbers`). A key that moves the cursor sends nothing: the distances count from
   the editor's caret, which is also right while Eclipse types an insert and Neovim's cursor waits. Only in a visual
   selection is the caret not always on the cursor's line, and there Neovim's own is taken
-  (`VisualSelection.cursorLine1Based`, `LineNumberColumns.visualCursor`).
+  (`VisualSelection.cursorLine1Based`, `LineNumberColumns.visualCursor`). When Eclipse changes that
+  selection itself (Move Lines), Neovim's follows it, and the line comes with that
+  (`NeovimSession.addFollowedSelectionListener`).
 - **Which editors:** `editor/LineNumberColumns` lists every editor Neovim has shown, the background ones
   too (they have no controller, as with the status rows), and decides each anew whenever something
   changed: the state from Neovim, Eclipse's preference, an attach. The attach is announced behind the

@@ -232,6 +232,7 @@ public final class NeovimEditorController implements AutoCloseable {
     };
     private final Consumer<CursorPos> cursorListener = this::onCursorChanged;
     private final Consumer<VisualSelection> selectionListener = this::onVisualSelection;
+    private final Consumer<Integer> followedSelectionListener = this::onFollowedSelection;
     /**
      * A click into the text or a loss of the focus while Neovim completes, or while a
      * {@code Ctrl-X} waits for its second key, ends that ({@link #endCompletion}): the list belongs to the word at the caret, and Neovim would go on
@@ -496,6 +497,9 @@ public final class NeovimEditorController implements AutoCloseable {
         cleanup.add("the cursor listener", () -> session.removeCursorListener(cursorListener));
         session.addSelectionListener(selectionListener);
         cleanup.add("the selection listener", () -> session.removeSelectionListener(selectionListener));
+        session.addFollowedSelectionListener(followedSelectionListener);
+        cleanup.add("the followed selection listener",
+                () -> session.removeFollowedSelectionListener(followedSelectionListener));
         cleanup.listen(styledText, SWT.MouseDown, endCompletionListener);
         cleanup.listen(styledText, SWT.FocusOut, endCompletionListener);
         // A float reported before this editor listened (it lives in this editor's tab page, and
@@ -1857,12 +1861,26 @@ public final class NeovimEditorController implements AutoCloseable {
                 IDocument doc = documentOf(editor);
                 if (doc != null) {
                     selectionView.show(doc, sel);
-                    LINE_NUMBER_COLUMNS.visualCursor(styledText, sel.active() && neovimModeActive ? sel.cursorLine1Based() : 0);
+                    showVisualCursorLine(sel.active() ? sel.cursorLine1Based() : 0);
                 }
             } catch (Exception e) {
                 LOG.log(Level.FINE, "Visual selection apply failed", e);
             }
         });
+    }
+
+    /** Eclipse changed the selection (Move Lines), and Neovim's cursor went along to {@code cursorLine1Based}. */
+    private void onFollowedSelection(int cursorLine1Based) {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> {
+            if (!closed && !styledText.isDisposed()) {
+                showVisualCursorLine(cursorLine1Based);
+            }
+        });
+    }
+
+    /** The line the distances count from in a visual selection, 1-based; 0 without one. In Eclipse mode the caret's. UI thread. */
+    private void showVisualCursorLine(int line1Based) {
+        LINE_NUMBER_COLUMNS.visualCursor(styledText, neovimModeActive ? line1Based : 0);
     }
 
     /** From {@link #close} on, {@code sync} carries the document's changes ({@link BufferSynchronizer#handOverTo}). */

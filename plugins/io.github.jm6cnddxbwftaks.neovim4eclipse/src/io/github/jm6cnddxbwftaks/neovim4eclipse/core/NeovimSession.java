@@ -1124,6 +1124,21 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
     }
 
     /**
+     * Told the line of Neovim's cursor, 1-based, each time Neovim's visual selection was made
+     * Eclipse's ({@link #followSelection}). Example: {@code 5GV}, then Eclipse's Move Lines Down: 6.
+     * Not a {@link #addSelectionListener} report: the editor shows that selection already, as it is its
+     * own, and only the line is news (the distances of {@code 'relativenumber'} count from it, and
+     * the widget cannot tell it: {@code editor/LineNumberColumn}).
+     */
+    public void addFollowedSelectionListener(Consumer<Integer> listener) {
+        events.addFollowedSelectionListener(listener);
+    }
+
+    public void removeFollowedSelectionListener(Consumer<Integer> listener) {
+        events.removeFollowedSelectionListener(listener);
+    }
+
+    /**
      * Notified (on an RPC thread) when Neovim hands a command to Eclipse: {@code :q} typed, from a
      * mapping or a macro, run as {@code :Eclipse quit} (see {@link HostCommand}).
      */
@@ -2589,6 +2604,7 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         if (cursor instanceof List<?> at && at.size() == 2 && at.get(0) instanceof Number line
                 && at.get(1) instanceof Number col) {
             state.rememberCursor(new CursorPos(line.intValue(), col.intValue()));
+            events.followedSelection(line.intValue());
         } else {
             state.publishState(); // visual mode is over: the editor drops a block it shows
         }

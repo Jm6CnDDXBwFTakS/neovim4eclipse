@@ -32,6 +32,8 @@ final class SessionEvents implements StateSync.Listeners {
     private final ListenerList<BufferChange> bufferChangeListeners = new ListenerList<>("buffer change", Level.WARNING);
     private final ListenerList<CursorPos> cursorListeners = new ListenerList<>("cursor", Level.WARNING);
     private final ListenerList<VisualSelection> selectionListeners = new ListenerList<>("selection", Level.WARNING);
+    private final ListenerList<Integer> followedSelectionListeners =
+            new ListenerList<>("followed selection", Level.WARNING);
     private final ListenerList<FoldState> foldListeners = new ListenerList<>("folds", Level.WARNING);
     private final ListenerList<HandFolds.Command> foldCommandListeners = new ListenerList<>("fold command", Level.WARNING);
     private final ListenerList<Integer> linesPushedListeners = new ListenerList<>("lines pushed", Level.WARNING);
@@ -69,6 +71,11 @@ final class SessionEvents implements StateSync.Listeners {
     @Override
     public void selection(VisualSelection selection) {
         selectionListeners.fire(selection);
+    }
+
+    /** Neovim's selection followed Eclipse's (see {@link NeovimSession#addFollowedSelectionListener}). */
+    void followedSelection(int cursorLine1Based) {
+        followedSelectionListeners.fire(cursorLine1Based);
     }
 
     @Override
@@ -225,6 +232,14 @@ final class SessionEvents implements StateSync.Listeners {
 
     void removeSelectionListener(Consumer<VisualSelection> listener) {
         selectionListeners.remove(listener);
+    }
+
+    void addFollowedSelectionListener(Consumer<Integer> listener) {
+        followedSelectionListeners.add(listener);
+    }
+
+    void removeFollowedSelectionListener(Consumer<Integer> listener) {
+        followedSelectionListeners.remove(listener);
     }
 
     void addFoldListener(Consumer<FoldState> listener) {

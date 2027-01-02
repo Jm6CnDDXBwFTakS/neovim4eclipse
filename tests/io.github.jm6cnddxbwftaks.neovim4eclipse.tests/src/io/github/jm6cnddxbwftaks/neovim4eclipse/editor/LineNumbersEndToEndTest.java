@@ -113,6 +113,33 @@ class LineNumbersEndToEndTest extends EndToEndTestBase {
         }
     }
 
+    /**
+     * Eclipse's Move Lines on a visual selection takes Neovim's along ({@code CursorPort.followSelection}),
+     * its cursor too: the distances count from where it is now, and not from the line it was on.
+     */
+    @Test
+    void theDistancesFollowASelectionEclipseMoves() throws Exception {
+        tenLines();
+        typeSlowly(":set relativenumber\r");
+        moveAndExpect("5GV", "moveLineDown", 6);
+        // More lines than one: Eclipse puts its caret at the start of what it moved, and so Neovim's cursor.
+        moveAndExpect("5GVj", "moveLineUp", 4);
+        moveAndExpect("5GVk", "moveLineUp", 3);
+        moveAndExpect("5GVk", "moveLineDown", 5);
+    }
+
+    private void moveAndExpect(String keys, String command, int cursorLine) throws Exception {
+        typeSlowly(keys);
+        settle();
+        runCommand("org.eclipse.ui.edit.text." + command);
+        waitUntil(keys + " " + command + ": Neovim's cursor on line " + cursorLine, TIMEOUT_MS,
+                () -> SessionProbe.lua(session, "return vim.fn.line('.')") instanceof Number line && line.intValue() == cursorLine);
+        expectNumbers(widget, IntStream.rangeClosed(1, 8).mapToObj(line -> String.valueOf(Math.abs(line - cursorLine)))
+                .collect(Collectors.joining(" ")));
+        UiTestSupport.escape(widget);
+        settle();
+    }
+
     private void expectDistancesFromTheCursorAfter(String keys) {
         typeSlowly(keys);
         int cursor = ((Number) SessionProbe.lua(session, "return vim.fn.line('.')")).intValue();
