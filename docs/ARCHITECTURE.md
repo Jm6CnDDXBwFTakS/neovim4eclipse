@@ -1156,6 +1156,47 @@ Each code editor draws its Neovim window's status line in a row under its text
   where its string came from, so such a line (`last_set_sid` -1) is replaced by the default. `core/StatusTracker` passes a window's line
   on only when it changed, to every editor's listener; each row keeps its own window's.
 
+## Neovim's line numbers
+
+`'number'` and `'relativenumber'` are shown by a ruler column of the plug-in's own beside the text
+(`editor/LineNumberColumn`). Neovim says how each window is set, never the numbers.
+
+- **The rules:** Eclipse's own line number column and its preference are read, never changed or
+  hidden. An editor has our column exactly when its window has `'relativenumber'` on, or `'number'` on
+  while Eclipse's numbers are off. One that has no window for a moment (`Ctrl-O` into another file takes
+  it along) keeps what it had until its next one. What stands beside a line is what Neovim would put there
+  (`util/LineNumbers`).
+- **Why a column of our own:** the other two ways were to turn Eclipse's preference on and off, which
+  is one setting for every editor and the user's, or to subclass JFace's `LineNumberRulerColumn`. That
+  one moves its old picture when the text scrolls and draws only the lines that came into view:
+  right for a line's number, which never changes, wrong for a distance, which changes for every line.
+  Ours draws all visible lines each time.
+- **Which Neovim options:** `'number'`, `'relativenumber'`, `'numberwidth'`, and `'cursorline'` with
+  `'cursorlineopt'` for `CursorLineNr`. Not `'statuscolumn'`, `'signcolumn'` or `'foldcolumn'`: these are
+  drawn by Neovim from its own signs and folds, which Eclipse's ruler shows with its own
+  annotations, and a picture of them would take clicks nobody handles.
+- **The way:** `LuaScripts.LINE_NUMBERS` (`core/lua/line_numbers.lua`) sends every window's options and
+  the four groups' colors as `eclipse_line_numbers`, once as it starts and after an `OptionSet`,
+  `ColorScheme` or a window event, the whole state each time, and at `SafeState` if something changed
+  without one of these (`autocmd InsertEnter * set nornu`, `:hi LineNr`); the session keeps the last one
+  (`NeovimSession.lineNumbers`). A key that moves the cursor sends nothing: the distances count from
+  the editor's caret, which is also right while Eclipse types an insert and Neovim's cursor waits. Only in a visual
+  selection is the caret not always on the cursor's line, and there Neovim's own is taken
+  (`VisualSelection.cursorLine1Based`, `LineNumberColumns.visualCursor`).
+- **Which editors:** `editor/LineNumberColumns` lists every editor Neovim has shown, the background ones
+  too (they have no controller, as with the status rows), and decides each anew whenever something
+  changed: the state from Neovim, Eclipse's preference, an attach. The attach is announced behind the
+  document's push (`NeovimSession.announceLineNumbersAsync`), since a new window's options can arrive
+  before Java knows the window's id.
+- **Lines:** the widget's, so a closed fold is one. The empty line Eclipse shows after a file's final
+  newline has no number, as Neovim has no such line (`FinalNewlines.neovimLineCount`). Nothing is drawn
+  beside the rows kept under the text (`util/BottomRows`). A click is passed on to the ruler, so
+  a double-click or the ruler's menu works on the line clicked, as in Eclipse's own columns.
+- **Neovim's width:** its window has the number column too, and `viewport.lua` already adds what
+  stands beside the text (`textoff`) to the size it asks for, so both have as many columns of text.
+- **Colors:** a group's, or Eclipse's preference for line numbers where the group has none. Neovim's
+  built-in gray counts as none (the comment in `line_numbers.lua` says why).
+
 ## Messages and output
 
 Neovim shows its messages itself. `LuaScripts.UI2` turns on Neovim's **ui2** (`vim._core.ui2`, a
@@ -2562,6 +2603,7 @@ reason is gone.
 | One buffer per document | `core/DocumentBuffers` | `NeovimBufferIntegrationTest` (needs nvim) |
 | A window per editor: which token holds which window, the travel swap | `core/EditorWindows`, `core/EditorWindow`; Neovim side `core/DocumentBuffers`, `LuaScripts.WINDOWS` | `EditorWindowsTest`, `windows_spec.lua`, `NeovimWindowsIntegrationTest` (needs nvim) |
 | Status bar parts, messages and output, macro recording | `core/StatusTracker` | `StatusTrackerTest` |
+| `'number'` and `'relativenumber'` beside the text | `LuaScripts.LINE_NUMBERS` (`core/lua/line_numbers.lua`: the options and colors), `util/LineNumbers` (what stands beside a line, the width), `editor/LineNumberColumns` (which editor has a column), `editor/LineNumberColumn` (draws it) | `line_numbers_spec.lua`, `LineNumbersTest`, `tests/swt` `LineNumberColumnsTest`, UI `LineNumbersEndToEndTest` |
 | A status line plug-in's `'statusline'` drawn under the editor | `LuaScripts.STATUS_LINE` (`core/lua/statusline.lua`: evaluated per window, sent when `'statusline'` changes), `util/StatusLines` (the cells), `core/StatusTracker` (a line older by Neovim's number than the one drawn is dropped), `editor/StatusRows` (draws a window's newest line when it paints), `editor/StatusLineRow` (the row) | `LualineIntegrationTest` and UI `LualineEndToEndTest` (lualine, pinned: its mode names following the mode, the file's name, `[+]` once the document changed; the UI test restarts Neovim after each test) |
 | The status bar's labels: mode texts, widths, the cap, which parts show | `util/ModeLabels`, `util/StatusBarWidths`, `util/StatusItem`, `editor/StatusBarLabels`, `editor/ModeStatusContribution` | `ModeLabelsTest`, `StatusBarWidthsTest`, `StatusItemTest`, `tests/swt` `StatusBarLabelsTest`, `state_snapshot_spec.lua`, UI `StatusBarEndToEndTest` |
 | Ordered RPC thread | `core/InputThread` | `InputThreadTest` |

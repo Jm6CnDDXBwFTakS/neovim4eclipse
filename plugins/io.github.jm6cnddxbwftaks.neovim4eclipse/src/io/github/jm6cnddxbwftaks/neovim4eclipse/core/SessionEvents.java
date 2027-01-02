@@ -43,6 +43,7 @@ final class SessionEvents implements StateSync.Listeners {
     private final ListenerList<GridSnapshot> pageGridListeners = new ListenerList<>("page grid", Level.WARNING);
     private final ListenerList<GridSnapshot> pageStatusListeners = new ListenerList<>("page status line", Level.WARNING);
     private final ListenerList<BottomRows> bottomRowsListeners = new ListenerList<>("bottom rows", Level.WARNING);
+    private final ListenerList<Void> lineNumbersListeners = new ListenerList<>("line numbers", Level.WARNING);
     private final ListenerList<String> cmdlineTypeListeners = new ListenerList<>("command line", Level.WARNING);
     private final ListenerList<CommandWindowView> commandWindowListeners = new ListenerList<>("command-line window",
             Level.WARNING);
@@ -171,6 +172,19 @@ final class SessionEvents implements StateSync.Listeners {
 
     void removeBottomRowsListener(Consumer<BottomRows> listener) {
         bottomRowsListeners.remove(listener);
+    }
+
+    /** What {@code NeovimSession.lineNumbers} answers, or which editor's window is which, may have changed. */
+    void lineNumbers() {
+        lineNumbersListeners.fire(null);
+    }
+
+    void addLineNumbersListener(Consumer<Void> listener) {
+        lineNumbersListeners.add(listener);
+    }
+
+    void removeLineNumbersListener(Consumer<Void> listener) {
+        lineNumbersListeners.remove(listener);
     }
 
     void addPageGridListener(Consumer<GridSnapshot> listener) {

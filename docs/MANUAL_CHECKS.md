@@ -257,7 +257,7 @@ xattr -l ~/var/n4e-checks/xdg/neovim4eclipse-plugin/neovim/ma/bin/nvim
 
 - **On:** any
 - **Launch:** none
-- **Areas:** editor/SearchHighlighter.java, editor/NeovimHighlighter.java, editor/JumpLabelPainter.java, editor/SearchColors.java, editor/ThemeColorSource.java, util/OverlayColors.java, editor/GridCanvas.java, editor/NeovimPage*.java, editor/WindowPane.java, util/ViewText.java, core/HealthCheck.java, editor/NeovimWindowPanel.java, editor/FloatingWindows.java, util/FloatPlacement.java, util/GridSnapshot.java, /plugins/io.github.jm6cnddxbwftaks.neovim4eclipse/css/**, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/SearchGalleryTest.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/PairsPage.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/GalleryCamera.java
+- **Areas:** editor/SearchHighlighter.java, editor/NeovimHighlighter.java, editor/JumpLabelPainter.java, editor/SearchColors.java, editor/ThemeColorSource.java, util/OverlayColors.java, editor/GridCanvas.java, editor/StyledFonts.java, editor/NeovimPage*.java, editor/WindowPane.java, util/ViewText.java, core/HealthCheck.java, editor/NeovimWindowPanel.java, editor/FloatingWindows.java, util/FloatPlacement.java, util/GridSnapshot.java, /plugins/io.github.jm6cnddxbwftaks.neovim4eclipse/css/**, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/SearchGalleryTest.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/PairsPage.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/GalleryCamera.java
 
 Whether a color reads well is for a person to judge; the painting itself is tested
 (`SearchHighlighterTest`, `SearchHighlightingEndToEndTest`). The gallery takes the pictures in two
@@ -411,7 +411,7 @@ it: closing the page editors at Eclipse's exit as well would avoid it.
 
 - **On:** linux, macos, windows
 - **Launch:** checks
-- **Areas:** core/lua/windows/floats.lua, editor/FloatingWindows.java, editor/EditorKeyContext.java, util/KeyContextRule.java, editor/GridCanvas.java, editor/CursorStyleController.java, editor/LineOnFocusLoss.java, util/Grids.java, util/FloatWindow.java, util/FloatPlacement.java, util/EnterDecision.java
+- **Areas:** core/lua/windows/floats.lua, editor/FloatingWindows.java, editor/EditorKeyContext.java, util/KeyContextRule.java, editor/GridCanvas.java, editor/StyledFonts.java, editor/CursorStyleController.java, editor/LineOnFocusLoss.java, util/Grids.java, util/FloatWindow.java, util/FloatPlacement.java, util/EnterDecision.java
 
 Pickers are tested at pinned commits: Telescope, snacks.nvim and fzf-lua (`PickersEndToEndTest`,
 `SnacksPicker*Test`, `FzfLua*Test`; fzf-lua only where `fzf` is on `PATH`, `live_grep` and snacks'
@@ -493,11 +493,11 @@ Eclipse you start macOS does that, and only step 2 shows it. Add a Japanese inpu
 
 ## Status line and command line
 
-### `sl-pictures` The status rows and a box scrolled sideways, in pictures
+### `sl-pictures` The status rows, a box scrolled sideways and the line numbers, in pictures
 
 - **On:** linux, macos, windows
 - **Launch:** none
-- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, util/StatusLines.java, core/lua/statusline.lua, core/lua/ui2.lua, core/lua/windows/floats.lua, core/lua/viewport.lua, editor/ViewportFollower.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, util/FloatWindow.java, editor/GridCanvas.java, util/CellMetrics.java, editor/TextColumns.java, util/ColumnStarts.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/StatusGalleryTest.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/PairsPage.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/GalleryCamera.java
+- **Areas:** editor/StatusLineRow.java, editor/StatusRows.java, editor/LineNumberColumn.java, util/StatusLines.java, core/lua/statusline.lua, core/lua/ui2.lua, core/lua/windows/floats.lua, core/lua/viewport.lua, editor/ViewportFollower.java, util/Grids.java, editor/FloatingWindows.java, util/FloatPlacement.java, util/FloatWindow.java, editor/GridCanvas.java, editor/StyledFonts.java, util/CellMetrics.java, editor/TextColumns.java, util/ColumnStarts.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/StatusGalleryTest.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/PairsPage.java, /tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/src/**/GalleryCamera.java
 
 What the rows show and where are tested: the line itself (`status_line_spec.lua`,
 `StatusLinesTest`), the row and its margin (`StatusLineRowTest`, `StatusRowsTest`), both editors
@@ -505,8 +505,10 @@ side by side, a message under the status line, `'cmdheight'` 0 with the `:` line
 output and one key taking it away (`StatusBarEndToEndTest`; a page editor's in
 `MessagesPageEndToEndTest`), where ui2's windows lie (`FloatPlacementTest`, `GridsTest`), and a box
 under the cursor in an editor scrolled sideways (`FloatingWindowsEndToEndTest`, with the test
-font). How the rows look beside Eclipse's own editor frame, and whether the box sits under the
-caret with the system's own fonts, need a person. The gallery draws both, in a light and a dark
+font), and the line numbers (`LineNumbersTest`, `LineNumberColumnsTest`, `LineNumbersEndToEndTest`).
+How the rows look beside Eclipse's own editor frame, whether the box sits under the
+caret with the system's own fonts, and whether a line number stands on its line's baseline need a
+person. The gallery draws them, in a light and a dark
 test Eclipse (`StatusGalleryTest`), so a person looks at pictures instead of setting the editors
 up by hand. Per platform, since the fonts and the editor frame are the platform's.
 `editor/NeovimEditorController.java`, which makes the rows, is not among its files: it changes in
@@ -526,7 +528,7 @@ xvfb-run -a -s "-screen 0 1600x1000x24" ./mvnw verify -Pgallery -Dnvim.path=/pat
 
 1. Open `tests/io.github.jm6cnddxbwftaks.neovim4eclipse.tests/target/gallery/status.html` in a
    browser.
-   ⇒ Each of the four pictures is there in the light and the dark theme, side by side.
+   ⇒ Each of the six pictures is there in the light and the dark theme, side by side.
 2. Look at each pair against the text above it.
    ⇒ Each editor's status line names its own file and reaches its editor's right edge, the ruler
    at the end, with an empty row under it, and nothing of Eclipse's frame (tabs, scroll bars,
@@ -536,7 +538,9 @@ xvfb-run -a -s "-screen 0 1600x1000x24" ./mvnw verify -Pgallery -Dnvim.path=/pat
    where the picture has the block caret over it), not a character to its left or right, nor above
    the line (where cells were once rounded to whole pixels, on macOS it sat 18 points short at
    column 80; where they were counted from one average width, 2 points off at column 249; columns
-   now come from the text's own layout, `editor/TextColumns`).
+   now come from the text's own layout, `editor/TextColumns`). In the two pictures of the line
+   numbers each number stands level with its line's text, readable and dimmer than it, and none of
+   Neovim's is beside the rows under the text.
 
 **Expect:** each step's result, after its ⇒.
 

@@ -11,8 +11,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.ImageData;
@@ -23,6 +26,8 @@ import org.eclipse.swt.graphics.Rectangle;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.ui.IWorkbenchPage;
+import org.eclipse.ui.editors.text.EditorsUI;
+import org.eclipse.ui.texteditor.AbstractDecoratedTextEditorPreferenceConstants;
 import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
@@ -33,7 +38,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.gallery.GalleryCamera;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.gallery.PairsPage;
 
 /**
- * The status rows' and the sideways scroll's pictures of the manual checks' gallery, for card
+ * The status rows', the sideways scroll's and the line numbers' pictures of the manual checks' gallery, for card
  * {@code sl-pictures}: on each platform a person looks at {@code status.html} instead of setting
  * up two editors and a box by hand. What they judge
  * is how the plug-in's rows and floats sit beside Eclipse's own frame, with the platform's own
@@ -87,7 +92,17 @@ class StatusGalleryTest extends EndToEndTestBase {
                             + "picture may leave out the blinking caret). It is red, or the inverse of that red "
                             + "where the picture has the block caret over it: dark teal in the light theme, pale "
                             + "cyan in the dark one. The box's left edge, where its border starts, is right under "
-                            + "that cell's left edge: not a character to its left or right."));
+                            + "that cell's left edge: not a character to its left or right."),
+            new Picture("numbers", "Neovim's line numbers",
+                    "lines.txt with :set number relativenumber and the cursor on line 7: 7 at the column's left "
+                            + "edge beside the cursor's line, and 1, 2, 3 away from it above and below, at the "
+                            + "right. Each number stands on its line's baseline, in the text's font, dimmer than "
+                            + "the text but readable. No number beside the two rows under the text."),
+            new Picture("numbers-beside", "The same beside Eclipse's own line numbers",
+                    "With Eclipse's Show line numbers on as well: its numbers 1 to 20 at the left, as without "
+                            + "the plug-in, and the distances in a column of their own between them and the text, 0 "
+                            + "beside the cursor's line. (Eclipse's go on beside the rows under the text, where "
+                            + "the lines they belong to are covered.)"));
 
     /** The second editor's text: column 90 lies past the editor's right edge at the test window's width. */
     private static final String WIDE = "Wil1.".repeat(20) + "\n"
@@ -164,6 +179,8 @@ class StatusGalleryTest extends EndToEndTestBase {
             settle();
             waitForNeovimIn(project.getFile("wide.txt"));
             takeSideways(wideText);
+            page.closeEditor(wide, false); // the editors side by side leave the numbers little room
+            takeNumbers();
         } finally {
             writePage();
         }
@@ -226,6 +243,44 @@ class StatusGalleryTest extends EndToEndTestBase {
         GalleryCamera.save(wideText, new Rectangle(x0, Math.max(0, caret.y - line / 2), x1 - x0, 4 * line + line / 2), taken,
                 "sideways zoom (" + theme + ")");
         enlarge(taken, 4, out.resolve(file(theme, "sideways-zoom")));
+    }
+
+    /** Twenty lines with {@code 'number'} and {@code 'relativenumber'}, without and with Eclipse's own numbers. */
+    private void takeNumbers() throws Exception {
+        ITextEditor lines = openFile("lines.txt", IntStream.rangeClosed(1, 20).mapToObj(n -> "The text of line " + n)
+                .collect(Collectors.joining("\n", "", "\n")));
+        StyledText text = widgetOf(lines);
+        UiTestSupport.focusWithoutTakingTheFront(text, TIMEOUT_MS);
+        waitForNeovimIn(project.getFile("lines.txt"));
+        IPreferenceStore eclipses = EditorsUI.getPreferenceStore();
+        String key = AbstractDecoratedTextEditorPreferenceConstants.EDITOR_LINE_NUMBER_RULER;
+        boolean before = eclipses.getBoolean(key);
+        try {
+            eclipses.setValue(key, false);
+            session.inputAsync("7G");
+            session.inputAsync(":set number relativenumber<CR>");
+            takeNumbers(text, "7", "numbers");
+            eclipses.setValue(key, true);
+            takeNumbers(text, "0", "numbers-beside");
+        } finally {
+            eclipses.setValue(key, before);
+            session.inputAsync(":set nonumber norelativenumber<CR>");
+            settle();
+        }
+    }
+
+    /** Takes picture {@code name} once the cursor's line, 7, has {@code label} beside it. */
+    private void takeNumbers(StyledText text, String label, String name) throws IOException {
+        waitUntil("line 7 numbered " + label, TIMEOUT_MS, () -> {
+            settle();
+            LineNumberColumn column = NeovimEditorController.lineNumberColumnForTests(text);
+            return column != null && label.equals(column.labelAt(6)) && "1".equals(column.labelAt(5));
+        });
+        Composite area = text.getParent(); // the text and the ruler beside it
+        GalleryCamera.drain(area.getDisplay());
+        Rectangle a = area.getClientArea();
+        GalleryCamera.save(area, new Rectangle(0, 0, Math.min(a.width, 460), a.height), out.resolve(file(theme, name)),
+                name + " (" + theme + ")");
     }
 
     private static Composite commonAncestor(Control one, Control two) {

@@ -25,7 +25,7 @@ The toolbar button (*Neovim: Toggle Neovim / Eclipse Mode*) turns Neovim mode of
 editor in front. Neovim keeps running; that editor just stops using it.
 
 - **Keys are Eclipse's:** its own typing, caret and shortcuts. The Eclipse status bar shows
-  `ECLIPSE`; Neovim's status line under the text stays as it was.
+  `ECLIPSE`; Neovim's status line under the text and its line numbers stay as they were.
 - **Neovim's screen is put away:** its floating windows, completion list and search highlights are
   hidden, a `:` line you were typing is abandoned, and a picker or the command-line window is
   closed.
@@ -127,6 +127,40 @@ ui2's own settings apply too, in `init.lua`. Example:
 `require('vim._core.ui2').enable({ msg = { targets = 'msg' } })` puts messages in that window at
 the bottom right also with the row there. ui2 is still experimental, so its settings may change
 with a new Neovim.
+
+## Line numbers (`:set number`, `:set relativenumber`)
+
+An editor shows the line numbers its Neovim window has, in a column between Eclipse's ruler and the
+text. They are off until you ask for them, as in Neovim, in `init.lua` or with `:set`:
+
+```lua
+vim.o.relativenumber = true -- how far each line is from the cursor's: the count for j and k
+vim.o.number = true         -- with both on, the cursor's line has its own number, at the left
+```
+
+With both, the cursor on line 12 and `3j` in mind, the lines around it read 2, 1, **12**, 1, 2, 3. A
+closed fold counts as one line, as it does for `j`. The distances follow the cursor in every mode, also
+while you type in insert mode, and an editor in the background keeps its numbers.
+
+Eclipse's own line numbers (*Preferences → General → Editors → Text Editors → Show line numbers*) are
+yours to choose; the plug-in does not change them:
+
+| Eclipse's line numbers | `'number'` | `'relativenumber'` | both |
+| --- | --- | --- | --- |
+| off | Neovim's | the distances, 0 at the cursor | the distances, the cursor's line its own number |
+| on | nothing more: they are there | the distances, beside Eclipse's | the distances, beside Eclipse's |
+
+`'numberwidth'` is the column's least width; it grows with the number of lines in the file, also with
+distances alone. The colors are your colorscheme's `LineNr`,
+`LineNrAbove`, `LineNrBelow`, and with `'cursorline'` on `CursorLineNr` for the cursor's line.
+Without a colorscheme the numbers have Eclipse's color for line numbers, since the gray Neovim comes
+with is chosen for its own background and is hard to read on Eclipse's dark one.
+
+Each window has its own options, as in Neovim: `:setlocal nornu` takes the numbers from this editor
+alone. The numbers stay while Neovim mode is off, and go with *Detach Neovim*. Neovim's other columns
+are not drawn: `'statuscolumn'`, `'signcolumn'` and `'foldcolumn'` hold what Eclipse's ruler shows its
+own way (breakpoints, problems, folds), and a click there is Eclipse's. So numbers a plug-in puts
+into `'statuscolumn'` are not seen; `'number'` and `'relativenumber'` are.
 
 ## Messages and errors
 

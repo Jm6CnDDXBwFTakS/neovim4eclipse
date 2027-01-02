@@ -19,6 +19,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewText;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineNumbers;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.QuickfixEntries;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHighlight;
@@ -184,6 +185,13 @@ final class NotificationBridge implements Incoming {
          * its own window's ({@code editor/StatusLineRow}).
          */
         void onStatusLines(List<StatusLines.Stamped> lines);
+
+        /**
+         * How every window numbers its lines ({@link LuaScripts#LINE_NUMBERS}): Neovim's whole state,
+         * not a change to it. Sent while the script installs, and after an option, a color or the
+         * windows changed it.
+         */
+        void onLineNumbers(LineNumbers.State state);
 
         /**
          * The rows a status line takes under an editor's window ({@link LuaScripts#STATUS_LINE}'s
@@ -407,6 +415,7 @@ final class NotificationBridge implements Incoming {
             case "eclipse_status_rows" -> sink.onStatusRows(
                     !args.isEmpty() && args.get(0) instanceof Number rows && rows.intValue() == 0 ? 0 : 1);
             case "eclipse_status_lines" -> sink.onStatusLines(StatusLines.all(args.isEmpty() ? null : args.get(0)));
+            case "eclipse_line_numbers" -> sink.onLineNumbers(LineNumbers.read(args));
             case "eclipse_view_page" -> onViewPage(args);
             case "eclipse_echo" -> onEcho(args);
             case "eclipse_cmdwin" -> onCommandWindow(args);

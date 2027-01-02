@@ -15,6 +15,9 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimModes;
  *
  * @param block for a blockwise selection, what each line covers as Neovim's {@code getregionpos()}
  *              reports it (see {@link BlockSelection}); empty otherwise
+ * @param cursorLine1Based the line Neovim's cursor is on: the end's, except with {@code 'selection'}
+ *              {@code exclusive}, where the end is the last character selected and can be on the line
+ *              before ({@link LuaScripts#STATE_SNAPSHOT}). Example: {@code vj0}
  */
 public record VisualSelection(
         boolean active,
@@ -23,10 +26,17 @@ public record VisualSelection(
         int startCol0Based,
         int endLine1Based,
         int endCol0Based,
-        List<BlockSelection.ByteRange> block) {
+        List<BlockSelection.ByteRange> block,
+        int cursorLine1Based) {
 
     public VisualSelection {
         block = List.copyOf(block);
+    }
+
+    /** A selection with Neovim's cursor on its end's line. */
+    public VisualSelection(boolean active, String mode, int startLine1Based, int startCol0Based,
+            int endLine1Based, int endCol0Based, List<BlockSelection.ByteRange> block) {
+        this(active, mode, startLine1Based, startCol0Based, endLine1Based, endCol0Based, block, endLine1Based);
     }
 
     /** A selection without block lines (characterwise, linewise, or a block not yet read). */

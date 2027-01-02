@@ -148,7 +148,7 @@ final class StatusRows {
 
     /**
      * Takes away the row of the editor whose widget is {@code text}, and the margin it added: Neovim
-     * leaves that editor for good ({@code NeovimEditorController#releaseStatusRow}). UI thread.
+     * leaves that editor for good ({@code NeovimEditorController#releaseWindowViews}). UI thread.
      */
     void release(StyledText text) {
         for (Entry entry : entries) {

@@ -51,6 +51,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.InsertReplay;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LatestValue;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineNumbers;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHighlight;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimExecutable;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PageBuffer;
@@ -340,6 +341,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
      * read on any.
      */
     private volatile BottomRows bottomRows = BottomRows.DEFAULT;
+    /** How each window numbers its lines, as last sent; written on the reader thread, read on any. */
+    private volatile LineNumbers.State lineNumbers = LineNumbers.State.NONE;
     /** Neovim's screen grids, from its UI events ({@code ext_multigrid}); RPC reader thread only. */
     private final Grids grids = new Grids();
     /**
@@ -640,6 +643,8 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
             session.foldsEnabled = Boolean.TRUE.equals(await(api.execLua(LuaScripts.FOLDS, List.of())));
             // Each editor's status line, drawn under its text (LuaScripts.STATUS_LINE).
             await(api.execLua(LuaScripts.STATUS_LINE, List.of()));
+            // And its line numbers, if the user's config has them on (LuaScripts.LINE_NUMBERS).
+            await(api.execLua(LuaScripts.LINE_NUMBERS, List.of()));
             session.state.setFoldsEnabled(session.foldsEnabled);
             LOG.info(() -> "folds " + (session.foldsEnabled ? "mirrored into Neovim" : "off (g:neovim4eclipse_folds)"));
             // The same for the problems (docs/design/DIAGNOSTICS.md, "Turning it off").
@@ -1287,6 +1292,36 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
 
     public void removeBottomRowsListener(Consumer<BottomRows> listener) {
         events.removeBottomRowsListener(listener);
+    }
+
+    /**
+     * How each of Neovim's windows numbers its lines ({@code 'number'}, {@code 'relativenumber'}) and
+     * the colors for it, as Neovim last sent them ({@link LuaScripts#LINE_NUMBERS}). Any thread.
+     */
+    public LineNumbers.State lineNumbers() {
+        return lineNumbers;
+    }
+
+    /**
+     * Hears that {@link #lineNumbers()} changed, or that an editor asked for it again
+     * ({@link #announceLineNumbersAsync}); on a session thread, with {@code null}.
+     */
+    public void addLineNumbersListener(Consumer<Void> listener) {
+        events.addLineNumbersListener(listener);
+    }
+
+    public void removeLineNumbersListener(Consumer<Void> listener) {
+        events.removeLineNumbersListener(listener);
+    }
+
+    /**
+     * Tells the line number listeners once more, after the work queued before this. For an editor that
+     * attaches: Neovim sends a new window's options as it opens, which can arrive before the answer
+     * that says which id the window has ({@link EditorWindow#winid}), and then no editor was theirs.
+     * Example: queued behind the document's push, it runs when the window is open and its id known.
+     */
+    public void announceLineNumbersAsync() {
+        runAsync("line numbers", events::lineNumbers);
     }
 
     /**
@@ -3563,6 +3598,12 @@ public final class NeovimSession implements AutoCloseable, KeyRouter.Neovim, Buf
         @Override
         public void onStatusLines(List<StatusLines.Stamped> lines) {
             lines.forEach(each -> status.publishStatusLine(each.line(), each.stamp()));
+        }
+
+        @Override
+        public void onLineNumbers(LineNumbers.State state) {
+            lineNumbers = state;
+            events.lineNumbers();
         }
 
         @Override

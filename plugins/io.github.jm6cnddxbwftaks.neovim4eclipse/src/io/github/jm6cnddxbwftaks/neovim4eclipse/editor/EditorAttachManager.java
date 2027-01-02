@@ -1962,7 +1962,7 @@ public final class EditorAttachManager {
     }
 
     /**
-     * Detaches, and takes the editor's status row away with it: Neovim leaves this editor for
+     * Detaches, and takes the editor's status row and line numbers away with it: Neovim leaves this editor for
      * good, not for another editor (where {@link #detachQuietly} keeps the row, as Neovim keeps a
      * background window's status line). Example: Detach Neovim, or a form page. Guarded by {@code this}.
      */
@@ -1970,7 +1970,7 @@ public final class EditorAttachManager {
         NeovimEditorController leaving = activeController;
         detachQuietly();
         if (leaving != null) {
-            leaving.releaseStatusRow();
+            leaving.releaseWindowViews();
         }
     }
 }

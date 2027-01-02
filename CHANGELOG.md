@@ -12,6 +12,13 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Added
+
+- Neovim's line numbers: `'number'` and `'relativenumber'`, from your `init.lua` or a `:set rnu`, show
+  beside the editor's text, in your colorscheme's colors. Eclipse's own line numbers stay as you have
+  them: with them on, `'relativenumber'` adds the distances in a column beside them
+  ([Line numbers](docs/USER_GUIDE.md#line-numbers-set-number-set-relativenumber)).
+
 ### Fixed
 
 - An abbreviation at the end of a `:` line works for the commands Eclipse carries out, as everywhere

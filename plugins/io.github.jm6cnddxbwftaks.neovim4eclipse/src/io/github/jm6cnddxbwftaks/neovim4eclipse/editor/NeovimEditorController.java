@@ -18,6 +18,7 @@ import org.eclipse.jface.text.ITextOperationTarget;
 import org.eclipse.jface.text.ITextViewer;
 import org.eclipse.jface.text.ITextViewerExtension;
 import org.eclipse.jface.text.Position;
+import org.eclipse.jface.text.source.SourceViewer;
 import org.eclipse.jface.text.source.projection.ProjectionViewer;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
@@ -65,6 +66,7 @@ import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NvimKeys;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimCtrlKeys;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.OverlayColors;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineComposition;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineNumbers;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.VimModes;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HostCommand;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
@@ -152,6 +154,10 @@ public final class NeovimEditorController implements AutoCloseable {
     private static final StatusRows STATUS_ROWS = new StatusRows(SwtUiExecutor.INSTANCE);
     /** Neovim's status line of this editor's window, under the text: {@link #STATUS_ROWS}'s, not closed with this. */
     private final StatusLineRow statusLineRow;
+    /** Every editor's column of Neovim's line numbers ({@link LineNumberColumns}), kept like {@link #STATUS_ROWS}. */
+    private static final LineNumberColumns LINE_NUMBER_COLUMNS = new LineNumberColumns(SwtUiExecutor.INSTANCE,
+            AbstractDecoratedTextEditorPreferenceConstants.EDITOR_LINE_NUMBER_RULER,
+            AbstractDecoratedTextEditorPreferenceConstants.EDITOR_LINE_NUMBER_RULER_COLOR);
     private final CursorStyleController cursorStyle;
     /** Paints Neovim's search matches; {@code null} when search highlighting is off or the viewer cannot. */
     private final SearchHighlighter searchHighlighter;
@@ -378,6 +384,9 @@ public final class NeovimEditorController implements AutoCloseable {
                 () -> !closed && neovimModeActive ? session.pluginFloat() : -1, session::moveOutOfFloatAsync);
         cleanup.add("the watch on the focus", lineOnFocusLoss::dispose);
         this.statusLineRow = STATUS_ROWS.rowFor(styledText, window, window::winid, new SessionStatusLines(session));
+        if (textViewer instanceof SourceViewer viewer) { // an editor with a ruler at its left, as every text editor has
+            LINE_NUMBER_COLUMNS.follow(viewer, window::winid, new SessionLineNumbers(session), EditorsUI.getPreferenceStore());
+        }
         // Under Neovim's floats, highest first: the q: panel, then the status line's row.
         commandWindowPanel.lieUnder(floatingWindows);
         floatingWindows.keepUnder(statusLineRow::control, false);
@@ -546,6 +555,7 @@ public final class NeovimEditorController implements AutoCloseable {
         // window's line is asked for).
         STATUS_ROWS.showLastLines();
         session.refreshStatusLinesAsync();
+        session.announceLineNumbersAsync(); // the same for the column of line numbers
         Consumer<NeovimEditorController> hook = startedHookForTests;
         if (hook != null) {
             hook.accept(this);
@@ -1031,7 +1041,7 @@ public final class NeovimEditorController implements AutoCloseable {
             } catch (RuntimeException | Error closing) {
                 e.addSuppressed(closing);
             } finally {
-                controller.releaseStatusRow(); // never attached: no Neovim line, no command line row
+                controller.releaseWindowViews(); // never attached: no Neovim line, no command line row
             }
             throw e;
         }
@@ -1039,22 +1049,28 @@ public final class NeovimEditorController implements AutoCloseable {
     }
 
     /**
-     * Takes this editor's status row away ({@link StatusRows#release}): Neovim leaves the editor for
-     * good (Detach Neovim, a form page, a failed attach), not for another editor, where the row
-     * stays. Close the controller first. UI thread.
+     * Takes away what shows this editor's Neovim window beyond the controller's life, its status row
+     * ({@link StatusRows#release}) and its line numbers ({@link LineNumberColumns}): Neovim leaves the
+     * editor for good (Detach Neovim, a form page, a failed attach), not for another editor, where
+     * both stay. Close the controller first. UI thread.
      */
-    void releaseStatusRow() {
+    void releaseWindowViews() {
         STATUS_ROWS.release(styledText);
+        LINE_NUMBER_COLUMNS.release(styledText);
     }
 
     /**
-     * Takes away the rows that show {@code session}'s lines, once it has ended (shut down, restarted
-     * or the plug-in stopped): its window ids mean nothing any more. Rows of a newer session stay.
+     * Takes away the rows and line numbers that show {@code session}'s windows, once it has ended
+     * (shut down, restarted or the plug-in stopped): its window ids mean nothing any more. Those of a
+     * newer session stay.
      * Any thread; the work is queued on the UI thread.
      */
-    public static void releaseStatusRows(NeovimSession session) {
+    public static void releaseWindowViews(NeovimSession session) {
         if (SwtUiExecutor.INSTANCE.isAvailable()) { // not once the workbench has closed: the rows went with it
-            SwtUiExecutor.INSTANCE.asyncExec(() -> STATUS_ROWS.release(new SessionStatusLines(session)));
+            SwtUiExecutor.INSTANCE.asyncExec(() -> {
+                STATUS_ROWS.release(new SessionStatusLines(session));
+                LINE_NUMBER_COLUMNS.release(new SessionLineNumbers(session));
+            });
         }
     }
 
@@ -1144,6 +1160,7 @@ public final class NeovimEditorController implements AutoCloseable {
             session.endCompletionAsync(); // Neovim would wait for the list's next key, which it no longer gets
             cursorStyle.updateForMode("i"); // thin caret for normal typing
             selectionView.clearBlock();
+            LINE_NUMBER_COLUMNS.visualCursor(styledText, 0); // a selection made now is Eclipse's
             if (searchHighlighter != null) {
                 searchHighlighter.clear(); // Neovim's search is not Eclipse's: nothing of it stays
             }
@@ -1556,6 +1573,11 @@ public final class NeovimEditorController implements AutoCloseable {
         }
     }
 
+    /** The line numbers beside {@code text}, an editor in the background too, or {@code null}. */
+    static LineNumberColumn lineNumberColumnForTests(StyledText text) {
+        return LINE_NUMBER_COLUMNS.columnOf(text);
+    }
+
     /** This editor's status row, for tests (the rows it keeps under the text). UI thread. */
     StatusLineRow statusLineRowForTests() {
         return statusLineRow;
@@ -1835,6 +1857,7 @@ public final class NeovimEditorController implements AutoCloseable {
                 IDocument doc = documentOf(editor);
                 if (doc != null) {
                     selectionView.show(doc, sel);
+                    LINE_NUMBER_COLUMNS.visualCursor(styledText, sel.active() && neovimModeActive ? sel.cursorLine1Based() : 0);
                 }
             } catch (Exception e) {
                 LOG.log(Level.FINE, "Visual selection apply failed", e);
@@ -1919,6 +1942,24 @@ public final class NeovimEditorController implements AutoCloseable {
         @Override
         public void setStatusLineWidthAsync(int window, int columns) {
             session.setStatusLineWidthAsync(window, columns);
+        }
+    }
+
+    /** {@link LineNumberColumns.Source} on a session: one value for one Neovim, as a record of it is. */
+    private record SessionLineNumbers(NeovimSession session) implements LineNumberColumns.Source {
+        @Override
+        public void addLineNumbersListener(Consumer<Void> changed) {
+            session.addLineNumbersListener(changed);
+        }
+
+        @Override
+        public void removeLineNumbersListener(Consumer<Void> changed) {
+            session.removeLineNumbersListener(changed);
+        }
+
+        @Override
+        public LineNumbers.State lineNumbers() {
+            return session.lineNumbers();
         }
     }
 

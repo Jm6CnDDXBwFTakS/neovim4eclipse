@@ -160,6 +160,17 @@ How do you get from the editor to the viewer? Through *adapters*. `editor.getAda
 asks the editor for an object of that type, and the editor returns one if it can. Adapters are how
 Eclipse lets objects offer other interfaces without hard dependencies (`NeovimEditorController.viewerExtensionOf`).
 
+**The ruler** is the strip left of the text, made of *columns*, each a widget of its own: the
+annotations, the line numbers, the folds. A `SourceViewer` takes another with
+`addVerticalRulerColumn(column)` and gives it up with `removeVerticalRulerColumn(column)`: the ruler
+(`CompositeRuler`) then calls the column's `createControl` or disposes its widget, and lays itself and
+the text out again. A column draws beside lines by asking the text widget where they are
+(`getLinePixel`), and turns a widget line into the document's with `JFaceTextUtil.widgetLine2ModelLine`,
+since folded lines are missing from the widget. Example: `editor/LineNumberColumn`, Neovim's
+`'relativenumber'`, which also shows when to draw: as the caret changes its line, the text scrolls or
+changes, its lines move (a paint listener on the text, since no other event tells of a wrapped line) or
+the document changes (a closed fold hides the change, not its effect on the numbers below).
+
 **The annotation model** is a fifth object next to the document: the marks drawn over the text and
 in the rulers (problems, tasks, bookmarks, search results, occurrences), each an `Annotation` with a
 *type* and a `Position` (offset and length) that moves as the document is edited. The document

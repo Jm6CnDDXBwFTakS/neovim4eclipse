@@ -93,6 +93,15 @@ class StateSnapshotTest {
         assertEquals("V", s.mode());
     }
 
+    /** {@code vj0} with {@code 'selection'} exclusive: the last character selected is the line break before the cursor's line. */
+    @Test
+    void theCursorsLineIsItsOwnWhereTheSelectionEndsBeforeIt() {
+        VisualSelection s = StateSnapshot.selection(List.of(2, 0, 1, 1, 1, 4, "v"), "v");
+        assertEquals(1, s.endLine1Based());
+        assertEquals(2, s.cursorLine1Based());
+        assertEquals(3, new VisualSelection(true, "V", 1, 0, 3, 0).cursorLine1Based(), "the end's by default");
+    }
+
     /** Ctrl-V j l from the start of "abc" / "def": Neovim's getregionpos lines, flat. */
     @Test
     void aBlockCarriesItsLinesAsNeovimReportsThem() {

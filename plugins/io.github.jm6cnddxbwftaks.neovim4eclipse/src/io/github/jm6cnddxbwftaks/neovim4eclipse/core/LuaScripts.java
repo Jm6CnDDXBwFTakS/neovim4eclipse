@@ -2422,4 +2422,12 @@ final class LuaScripts {
      * code and its comments: {@code core/lua/statusline.lua}.
      */
     static final String STATUS_LINE = LuaModules.script("statusline.lua");
+
+    /**
+     * {@code 'number'} and {@code 'relativenumber'} of each window and the colors of the numbers, for
+     * the column an editor shows beside its text ({@code editor/LineNumberColumn};
+     * docs/ARCHITECTURE.md, "Neovim's line numbers"). The code and its comments:
+     * {@code core/lua/line_numbers.lua}.
+     */
+    static final String LINE_NUMBERS = LuaModules.script("line_numbers.lua");
 }

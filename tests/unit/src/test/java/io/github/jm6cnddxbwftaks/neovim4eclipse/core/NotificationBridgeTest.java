@@ -16,6 +16,7 @@ import java.util.logging.Level;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.HandFolds;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineEndings;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.util.LineNumbers;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ViewportSize;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.JumpLabels;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.NeovimHighlight;
@@ -84,6 +85,7 @@ class NotificationBridgeTest {
                 events.add("statuslines:" + lines.stream().map(s -> s.line().window() + "="
                         + (s.line().height() == 0 ? "-" : s.line().row(0)) + "#" + s.stamp()).toList());
             }
+            @Override public void onLineNumbers(LineNumbers.State state) { events.add("linenumbers:" + state.windows().keySet()); }
             @Override public void onEcho(int bufnr, boolean starts) { events.add("echo@" + bufnr + ":" + starts); }
             @Override public void onBufferClosed(int bufnr, int winid) { events.add("closed:" + bufnr + (winid < 0 ? "" : "@" + winid)); }
             @Override public void onWrap(int bufnr, boolean wrap, int winid) { events.add("wrap@" + bufnr + ":" + wrap + (winid == EditorWindow.UNKNOWN ? "" : "#" + winid)); }
@@ -472,6 +474,14 @@ class NotificationBridgeTest {
         notify("eclipse_status_lines", List.of(List.of(1000L, line, 4L), List.of(1001L, List.of(false), 5L)));
         notify("eclipse_status_lines");
         assertEquals(List.of("statuslines:[1000=ab#4, 1001=-#5]", "statuslines:[]"), events);
+    }
+
+    /** LuaScripts.LINE_NUMBERS' whole state, the windows it names ({@code util/LineNumbers}); no argument, none. */
+    @Test
+    void lineNumbersArePassedOnPerWindow() {
+        notify("eclipse_line_numbers", List.of(List.of(1000L, true, false, 4L, false)), List.of());
+        notify("eclipse_line_numbers");
+        assertEquals(List.of("linenumbers:[1000]", "linenumbers:[]"), events);
     }
 
     /** The two notifications around Eclipse's write of a buffer (LuaScripts.SET_DOCUMENT_LINES). */

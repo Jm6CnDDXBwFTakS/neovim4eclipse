@@ -10,7 +10,6 @@ import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
 import org.eclipse.swt.graphics.Color;
 import org.eclipse.swt.graphics.Font;
-import org.eclipse.swt.graphics.FontData;
 import org.eclipse.swt.graphics.GC;
 import org.eclipse.swt.graphics.Point;
 import org.eclipse.swt.graphics.Rectangle;
@@ -130,10 +129,7 @@ final class GridCanvas extends Canvas {
     private final Look look;
     private GridSnapshot grid;
     private boolean insertCursor;
-    private Font bold;
-    private Font italic;
-    private Font boldItalic;
-    private Font fontOfStyles; // the host font the styled ones were made from
+    private final StyledFonts fonts = new StyledFonts(getDisplay());
 
     GridCanvas(Composite parent, StyledText host) {
         this(parent, host, SWT.NONE);
@@ -153,7 +149,7 @@ final class GridCanvas extends Canvas {
         super(parent, SWT.NO_BACKGROUND | SWT.DOUBLE_BUFFERED | style);
         this.look = look;
         addPaintListener(e -> paint(e.gc));
-        addDisposeListener(e -> disposeFonts());
+        addDisposeListener(e -> fonts.dispose());
     }
 
     /** Shows {@code snapshot} (a new state of the grid), redrawn at once. */
@@ -293,7 +289,7 @@ final class GridCanvas extends Canvas {
                     continue; // blank, or the right half of a double-width character drawn before
                 }
                 GridEvent.HlAttr attr = grid.attr(grid.hlAt(row, col));
-                Font font = fontFor(attr.bold(), attr.italic());
+                Font font = fonts.of(look.font(), attr.bold(), attr.italic());
                 gc.setFont(font);
                 int x = cells.x(col);
                 // A word at a time where the font allows it (see the class comment, "Text").
@@ -334,43 +330,6 @@ final class GridCanvas extends Canvas {
     private int[] cellColors(int row, int col, int editorFg, int editorBg) {
         int[] colors = grid.colors(grid.hlAt(row, col), editorFg, editorBg);
         return isBlockCursor(row, col) ? new int[] { colors[1], colors[0] } : colors;
-    }
-
-    private Font fontFor(boolean isBold, boolean isItalic) {
-        Font base = look.font();
-        if (!isBold && !isItalic) {
-            return base;
-        }
-        if (fontOfStyles != base) {
-            disposeFonts();
-            fontOfStyles = base;
-        }
-        if (isBold && isItalic) {
-            return boldItalic != null ? boldItalic : (boldItalic = styled(base, SWT.BOLD | SWT.ITALIC));
-        }
-        if (isBold) {
-            return bold != null ? bold : (bold = styled(base, SWT.BOLD));
-        }
-        return italic != null ? italic : (italic = styled(base, SWT.ITALIC));
-    }
-
-    private Font styled(Font base, int style) {
-        FontData[] data = base.getFontData();
-        for (FontData d : data) {
-            d.setStyle(d.getStyle() | style);
-        }
-        return new Font(getDisplay(), data);
-    }
-
-    private void disposeFonts() {
-        for (Font f : new Font[] { bold, italic, boldItalic }) {
-            if (f != null && !f.isDisposed()) {
-                f.dispose();
-            }
-        }
-        bold = null;
-        italic = null;
-        boldItalic = null;
     }
 
     /**

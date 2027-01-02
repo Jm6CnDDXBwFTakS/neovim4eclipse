@@ -157,7 +157,7 @@ final class StateSnapshot {
         return null;
     }
 
-    /** The visual selection, with the lines of a block ({@link #blockLines}). */
+    /** The visual selection, with the lines of a block ({@link #blockLines}) and the cursor's line. */
     static VisualSelection selection(Object raw, String fallbackMode) {
         if (!(raw instanceof List<?> list) || list.size() < VISUAL_BOUNDS + 4) {
             return visualBounds(null, fallbackMode);
@@ -165,7 +165,8 @@ final class StateSnapshot {
         VisualSelection base = visualBounds(
                 list.subList(VISUAL_BOUNDS, Math.min(list.size(), VISUAL_BOUNDS + 5)), fallbackMode);
         return new VisualSelection(base.active(), base.mode(), base.startLine1Based(), base.startCol0Based(),
-                base.endLine1Based(), base.endCol0Based(), list.size() > BLOCK ? blockLines(list.get(BLOCK)) : List.of());
+                base.endLine1Based(), base.endCol0Based(), list.size() > BLOCK ? blockLines(list.get(BLOCK)) : List.of(),
+                toInt(list.get(CURSOR_LINE), base.endLine1Based()));
     }
 
     /**

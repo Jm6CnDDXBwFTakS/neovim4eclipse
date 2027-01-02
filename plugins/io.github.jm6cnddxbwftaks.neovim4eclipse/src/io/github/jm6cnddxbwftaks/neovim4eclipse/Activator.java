@@ -379,8 +379,9 @@ public class Activator extends AbstractUIPlugin {
     private synchronized void shutdownSession() {
         if (session != null) {
             session.shutdown();
-            // Background editors' status rows showed this Neovim's windows (editor/StatusRows).
-            NeovimEditorController.releaseStatusRows(session);
+            // Background editors' status rows and line numbers showed this Neovim's windows
+            // (editor/StatusRows, editor/LineNumberColumns).
+            NeovimEditorController.releaseWindowViews(session);
             session = null;
         }
     }
