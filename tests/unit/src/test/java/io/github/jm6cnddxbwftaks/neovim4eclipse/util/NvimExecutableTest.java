@@ -220,8 +220,8 @@ class NvimExecutableTest {
     }
 
     /**
-     * The guard variable first, as init.lua reads it, then each reader's "already loaded" variable, then the insert's
-     * end. No double quote: Windows would lose it.
+     * The guard variable first, as init.lua reads it, then each reader's "already loaded" variable, then the
+     * autocommands that come before the user's. No double quote: Windows would lose it.
      */
     @Test
     void theStartCommandSetsTheGuardAndTurnsTheReadersOff() {
@@ -229,7 +229,7 @@ class NvimExecutableTest {
         assertEquals("let g:neovim4eclipse=1 | let g:loaded_netrw=1 | let g:loaded_netrwPlugin=1"
                 + " | let g:loaded_nvim_net_plugin=1 | let g:loaded_nvim_zip_plugin=1 | let g:loaded_zipPlugin=1"
                 + " | let g:loaded_tarPlugin=1"
-                + " | let g:loaded_nvim_dir_plugin=1 | " + NvimExecutable.INSERT_END_HOOK,
+                + " | let g:loaded_nvim_dir_plugin=1 | " + NvimExecutable.FIRST_HOOKS,
                 NvimExecutable.startCommand());
     }
 

@@ -16,7 +16,7 @@ Neovim that runs the test, and what they send to Eclipse is recorded instead of 
   * vim.rpcnotify is replaced by a recorder (t.sent), vim.rpcrequest by answers the test gives
     (t.answer). The scripts look these functions up when they call them, so the stubs apply.
   * Keys are typed with nvim_feedkeys(keys, 'xt'): 'x' runs them to the end before it returns,
-    't' makes them count as typed, so mappings, the command line and its autocmds (CmdlineLeavePre)
+    't' makes them count as typed, so mappings, the command line and its autocmds (CmdlineLeave)
     behave as when a person types. No waiting, no race: when t.type returns, everything is done.
 
 One limit: when the keys run out, 'x' ends a pending mode as Esc would (an operator, the command
@@ -229,14 +229,15 @@ function t.script(name)
   return assert(generated.scripts[name], name)
 end
 
---- The autocommand Neovim is started with for an insert's end (util/NvimExecutable), for a t.typing_neovim().
-t.insert_end_hook = generated.insert_end_hook
+--- The autocommands Neovim is started with (util/NvimExecutable.FIRST_HOOKS), for a t.typing_neovim().
+t.first_hooks = generated.first_hooks
 
 --- Runs SETUP with the test channel, as the session does first (g:neovim4eclipse_channel included),
 --- then IDE_KEYS with core/IdeKeys's table (gd, K, the gr* keys), as the session does next. Before them the
---- autocommand for an insert's end, which --cmd makes in the plug-in's Neovim (util/NvimExecutable).
+--- autocommands --cmd makes in the plug-in's Neovim before any config (util/NvimExecutable.FIRST_HOOKS): a test
+--- about a handler of the user's makes it between t.setup() and the script it runs.
 function t.setup()
-  vim.cmd(generated.insert_end_hook)
+  vim.cmd(generated.first_hooks)
   local result = t.run('SETUP', tostring(t.channel))
   t.run('IDE_KEYS', unpack(generated.ide_keys))
   return result

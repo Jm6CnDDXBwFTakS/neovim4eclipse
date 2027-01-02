@@ -642,7 +642,7 @@ plug-in does. Lines are 1-based.
   Neovim keeps that text only while a UI is attached, so the watcher is tested through a session
   (`NeovimFoldsIntegrationTest`), not in `fold_keys_spec.lua`.
 - **`:fold`** (with its abbreviations and ranges): a built-in command cannot be mapped, but every
-  `:` line already passes through `HOST_COMMANDS`' `CmdlineLeavePre`, which parses it with
+  `:` line already passes through `HOST_COMMANDS`' `CmdlineLeave`, which parses it with
   `nvim_parse_cmd`. The catch is a hook, not a rule in the Java table of host commands: that table
   lists the commands Eclipse carries out by name, and `:fold` is caught only in mirrored buffers,
   which only Lua knows. So `HOST_COMMANDS` offers

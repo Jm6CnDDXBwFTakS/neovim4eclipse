@@ -6,7 +6,7 @@
 -- else why it is off.
 --
 -- Why: Ex mode runs each line itself (`nvim_exec2`, `vim.cmd`), not through the command line, so
--- the `:` line's gate (LuaScripts.HOST_COMMANDS, `CmdlineLeavePre`) never sees it. Left alone,
+-- the `:` line's gate (LuaScripts.HOST_COMMANDS, `CmdlineLeave`) never sees it. Left alone,
 -- `:e other.txt` there opens the file in Neovim behind Eclipse's back, `:qa!` ends the embedded
 -- Neovim, and once Neovim has moved to another window, the next lines typed are typed into that
 -- file, in Insert mode.

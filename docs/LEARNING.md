@@ -1003,7 +1003,7 @@ clears it.
 
 `test.txt` is open and attached; the user types `:vsplit` and Enter.
 
-1. Neovim's `CmdlineLeavePre` parses the line (`nvim_parse_cmd()`: `cmd = 'vsplit'`). Its
+1. Neovim's `CmdlineLeave` parses the line (`nvim_parse_cmd()`: `cmd = 'vsplit'`). Its
    `translate` hook, from `LuaScripts.WINDOW_COMMANDS`, reads `'splitright'` (off: the left) and
    sees no file, so its form is `:Eclipse window split left same`, which sends
    `eclipse_command` with those words (the line itself runs as `:Eclipse ++run 7673706c6974`, `vsplit`

@@ -234,7 +234,7 @@ local function in_an_insert(in_terminal)
     vim.cmd(%s)
     assert(load(%s))(%d)
     assert(load(%s))(unpack(%s))
-  ]]):format(vim.inspect(t.insert_end_hook), vim.inspect(t.script('SETUP')), child.channel,
+  ]]):format(vim.inspect(t.first_hooks), vim.inspect(t.script('SETUP')), child.channel,
     vim.inspect(t.script('TYPED_KEYS')), vim.inspect(t.keys_together)))
   child.type('i')
   return child

@@ -16,7 +16,7 @@ import java.util.TreeMap;
  *
  * <h2>Who parses: Neovim</h2>
  * The plug-in no longer reads what was typed after {@code :}. When a command line is about to run,
- * Neovim's {@code CmdlineLeavePre} autocommand parses it with {@code nvim_parse_cmd()} (so
+ * Neovim's {@code CmdlineLeave} autocommand parses it with {@code nvim_parse_cmd()} (so
  * abbreviations, {@code !}, ranges and {@code |} are Neovim's own rules) and, for a command in
  * {@link #TABLE} alone on its line, replaces the line with {@code :Eclipse ++run {the line, in hex}},
  * a user command that decides it when it runs and sends {@code eclipse_command} to Eclipse with

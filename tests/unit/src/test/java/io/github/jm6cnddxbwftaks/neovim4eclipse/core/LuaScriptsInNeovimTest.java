@@ -265,13 +265,13 @@ class LuaScriptsInNeovimTest {
 
     /**
      * The Lua module the harness loads: every {@code static final String} of {@link LuaScripts}, the
-     * host-command rules, the autocommand {@code --cmd} makes for an insert's end
-     * ({@link NvimExecutable#INSERT_END_HOOK}), and the IDE keys' arguments ({@link IdeKeys#toLuaArgs}), as the
+     * host-command rules, the autocommands {@code --cmd} makes before any config
+     * ({@link NvimExecutable#FIRST_HOOKS}), and the IDE keys' arguments ({@link IdeKeys#toLuaArgs}), as the
      * session passes them.
      */
     static String scriptsModule() throws IllegalAccessException {
         StringBuilder lua = new StringBuilder("return {\n  host_rules = ").append(LuaModules.longString(HostCommand.rulesForNeovim()))
-                .append(",\n  insert_end_hook = ").append(LuaModules.longString(NvimExecutable.INSERT_END_HOOK))
+                .append(",\n  first_hooks = ").append(LuaModules.longString(NvimExecutable.FIRST_HOOKS))
                 .append(",\n  ide_keys = {");
         for (String arg : IdeKeys.toLuaArgs()) {
             lua.append(' ').append(LuaModules.longString(arg)).append(',');

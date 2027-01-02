@@ -10,7 +10,7 @@ Why a table
 -----------
 A command reaches Neovim by many routes: typed after `:`, from a mapping, a macro, `@:`, `:normal`,
 a `<Cmd>` mapping, `:execute`, a plug-in's Lua. The plug-in catches the first five in one place,
-CmdlineLeavePre (host_commands.lua), every `:` line passes there; the last three never reach the
+CmdlineLeave (host_commands.lua), every `:` line passes there; the last three never reach the
 `:` line, and Neovim runs them itself, with safety nets for what closes an editor (QuitPre,
 BufDelete, BufWipeout). A change to the command line is safe when every cell here still says the
 same, and a review can check the table rather than hunt for the route nobody thought of. A command
@@ -128,10 +128,15 @@ local ROWS = {
 }
 
 -- The routes, in the order of the report. `line` is true for the ones that pass the `:` line
--- (CmdlineLeavePre), whose outcome is always 'eclipse'.
+-- (CmdlineLeave), whose outcome is always 'eclipse'.
 local ROUTES = {
   { name = 'typed', line = true, run = function(l)
     t.type(':' .. l .. '<CR>')
+  end },
+  { name = 'an abbreviation', line = true, run = function(l)
+    -- Expanded by the Enter that ends the line, after CmdlineLeavePre: `cnoreabbrev Q q`, `:Q`.
+    vim.cmd('cnoreabbrev Zz ' .. l)
+    t.type(':Zz<CR>')
   end },
   { name = 'a mapping', line = true, run = function(l)
     vim.cmd('nnoremap <F20> :' .. l .. '<CR>')

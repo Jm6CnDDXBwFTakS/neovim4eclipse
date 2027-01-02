@@ -140,7 +140,7 @@ vim.api.nvim_create_autocmd('InsertEnter', {
     end
   end
 })
--- Run at InsertLeavePre by an autocommand made before the user's init.lua (util/NvimExecutable.INSERT_END_HOOK):
+-- Run at InsertLeavePre by an autocommand made before the user's init.lua (util/NvimExecutable.FIRST_HOOKS):
 -- autocommands run in the order they were made, and the typed text must be there for the user's handlers too.
 package.loaded['neovim4eclipse.insert_ending'] = function()
   open_inserts = open_inserts - 1

@@ -26,7 +26,7 @@ Read first: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (design), [docs/LEARNIN
   ends, not the route to it (the real path through `util/FilePaths`, not each link on the way);
   allow a known set instead of refusing a list of bad cases (`NewFiles.internalOr` lets only
   Eclipse's own text editors open a file); filter in the one place everything passes through, not on
-  each route to it (every `:` line passes `CmdlineLeavePre`, every jump `followNeovimIntoFile`); act
+  each route to it (every `:` line passes `CmdlineLeave`, every jump `followNeovimIntoFile`); act
   only on what the code found itself, never on text a program printed; decide from the state itself,
   read at the check (Neovim's current window, asked of Neovim), not from a copy kept up to date
   along the way. Say what the option costs (what it refuses that the other allowed) and what the

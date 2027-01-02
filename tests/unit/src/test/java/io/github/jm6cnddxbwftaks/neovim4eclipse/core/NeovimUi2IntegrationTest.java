@@ -110,9 +110,16 @@ class NeovimUi2IntegrationTest {
         }
     }
 
+    /** The command row's text; ui2 draws a {@code :} line with one cell more, for the cursor. */
+    private static String row(NeovimSession s) throws Exception {
+        return String.valueOf(s.lua(
+                "return vim.api.nvim_buf_get_lines(require('vim._core.ui2').bufs.cmd, 0, -1, false)[1] or ''"))
+                .stripTrailing();
+    }
+
     /**
-     * A line Eclipse carries out is run as its {@code :Eclipse} replacement; the command row then
-     * shows the line as typed, as Neovim leaves a line that ran, not the replacement's words.
+     * A line Eclipse carries out is run as its {@code :Eclipse} replacement; the command row keeps
+     * the line as typed, as Neovim leaves a line that ran, not the replacement's words.
      */
     @Test
     void theRowShowsTheLineAsTypedNotItsEclipseReplacement() throws Exception {
@@ -120,14 +127,8 @@ class NeovimUi2IntegrationTest {
             for (String key : List.of(":", "w", "i", "n", "c", "m", "d", " ", "l", "<CR>")) {
                 s.input(key);
             }
-            String lua = "return vim.api.nvim_buf_get_lines(require('vim._core.ui2').bufs.cmd, 0, -1, false)[1] or ''";
-            waitFor(() -> {
-                try {
-                    return ":wincmd l".equals(s.lua(lua));
-                } catch (Exception e) {
-                    return false;
-                }
-            }, "':wincmd l' on the command row: " + Ui2Text.shown(s));
+            NeovimBarrier.pass(s);
+            assertEquals(":wincmd l", row(s));
             assertEquals("wincmd l", s.lua("return vim.fn.histget(':', -1)"), "the history holds it as typed too");
         }
     }
@@ -139,14 +140,35 @@ class NeovimUi2IntegrationTest {
             for (String key : List.of(":", "e", "!", "<CR>")) {
                 s.input(key);
             }
-            String lua = "return vim.api.nvim_buf_get_lines(require('vim._core.ui2').bufs.cmd, 0, -1, false)[1] or ''";
+            NeovimBarrier.pass(s);
+            assertEquals(":e!", row(s));
+        }
+    }
+
+    /**
+     * A plug-in that redraws as the line ends, after the plug-in replaced it, has Neovim draw the
+     * replacement ({@code :Eclipse ++run 77696e...}); the line as typed is put back over it.
+     */
+    @Test
+    void theRowShowsTheLineAsTypedWhenAPluginRedrawsAsItEnds() throws Exception {
+        try (NeovimSession s = start("--clean")) {
+            s.lua("vim.api.nvim_create_autocmd('CmdlineLeave', { callback = function()"
+                    + " vim.cmd.redraw()"
+                    + " vim.g.drawn = vim.api.nvim_buf_get_lines(require('vim._core.ui2').bufs.cmd, 0, -1, false)[1]"
+                    + " end })");
+            for (String key : List.of(":", "w", "i", "n", "c", "m", "d", " ", "l", "<CR>")) {
+                s.input(key);
+            }
+            NeovimBarrier.pass(s);
+            String drawn = String.valueOf(s.lua("return vim.g.drawn"));
+            assertTrue(drawn.startsWith(":Eclipse "), "the replacement was drawn: " + drawn);
             waitFor(() -> {
                 try {
-                    return ":e!".equals(s.lua(lua));
+                    return ":wincmd l".equals(row(s));
                 } catch (Exception e) {
                     return false;
                 }
-            }, "':e!' on the command row: " + Ui2Text.shown(s));
+            }, "the line as typed on the command row");
         }
     }
 

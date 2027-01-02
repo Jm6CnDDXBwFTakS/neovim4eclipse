@@ -1447,7 +1447,7 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   "Neovim's windows drawn from their grids" below.
 - **Ex mode** (`1q:`, `:exmode`) is a command-line window too, but runs each line itself
   (`nvim_exec2`, `vim.cmd`, and `ex_docmd` to learn whether a block is complete), so no
-  `CmdlineLeavePre` fires for it. `LuaScripts.EX_MODE`
+  `CmdlineLeave` fires for it. `LuaScripts.EX_MODE`
   (`core/lua/ex_mode/`) passes each line through the same gate as the `:` line's, in two files: an
   adapter (`neovim.lua`), the one place that knows Neovim's Ex mode inside, which turns Ex mode off
   on a Neovim whose code it does not know (a fingerprint of it), and the policy (`init.lua`): the
@@ -1482,8 +1482,11 @@ abbreviations all apply, and nothing in Eclipse edits a text of its own.
   since stays. Not into a name with a `$`, which `chdir()` would expand. A project moved to another place on
   disk under its old name sends no `PRE_DELETE`, so Neovim neither leaves the old place nor follows.
 - **Host commands are parsed by Neovim** (`LuaScripts.HOST_COMMANDS`): Enter on a `:` line goes to Neovim
-  like any key. Just before the line runs, a `CmdlineLeavePre` autocommand parses it with
-  `nvim_parse_cmd()`. One gate decides it: a command Eclipse carries out (`:q`, `:wq`, `:e`, `:tabn`
+  like any key. Just before the line runs, a `CmdlineLeave` autocommand parses it with
+  `nvim_parse_cmd()` (not `CmdlineLeavePre`: a typed Enter fires that before it expands an abbreviation,
+  so with `cnoreabbrev Q q` it has `:Q` where `:q` runs). The autocommand is made before `init.lua` is read
+  (`NvimExecutable.FIRST_HOOKS`): an error in one `CmdlineLeave` handler makes Neovim skip those after it and
+  still run the line. One gate decides it: a command Eclipse carries out (`:q`, `:wq`, `:e`, `:tabn`
   ..., the table in `util/HostCommand`) runs only alone on its line. A line with no line break that
   the parser reads as one such command (`:tabn 3`, and `:terminal make | tee log`, whose `|` is the
   command's) is replaced with `setcmdline()` by `:Eclipse ++run {the line, in hex}`, a user command
@@ -1922,7 +1925,7 @@ it. `InsertLeavePre` is the first event of an insert's end; an autocommand on it
 the plug-in's next command, `u`, works on the text the user sees, as in a Neovim that typed it itself. The rules:
 
 - **Before any handler.** The autocommand is made by `--cmd`, before `init.lua` is read
-  (`NvimExecutable.INSERT_END_HOOK`), since Neovim runs an event's autocommands in the order they were made.
+  (`NvimExecutable.FIRST_HOOKS`), since Neovim runs an event's autocommands in the order they were made.
 - **Only for an insert Eclipse may have typed**: one in which Neovim has waited for a key. A macro's inserts never
   do, and ten thousand of them must not wait for ten thousand answers. Their end is a notification,
   `eclipse_insert_ending`.

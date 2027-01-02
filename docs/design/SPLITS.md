@@ -55,7 +55,7 @@ each stack. Eclipse asks about saving only when the last editor of a document cl
 ## 2. Neovim decides what a command means
 
 A typed `:split` reaches Eclipse as `:Eclipse window split above same`, through the host commands'
-`translate` hook (`LuaScripts.HOST_COMMANDS`): `CmdlineLeavePre` parses the line with
+`translate` hook (`LuaScripts.HOST_COMMANDS`): `CmdlineLeave` parses the line with
 `nvim_parse_cmd()`, and a translated command becomes the `:Eclipse` line, so the history keeps the
 line as typed and `@:` repeats it. A `Ctrl-W` key sends the same words itself.
 `LuaScripts.WINDOW_COMMANDS` writes the words and `util/WindowCommand` reads them.

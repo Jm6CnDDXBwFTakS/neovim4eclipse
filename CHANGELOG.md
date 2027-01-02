@@ -12,6 +12,12 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
 
 ## [Unreleased]
 
+### Fixed
+
+- An abbreviation at the end of a `:` line works for the commands Eclipse carries out, as everywhere
+  else: with `cnoreabbrev Q q` in your `init.lua`, `:Q` is Eclipse's `:q`. Before, Neovim ran the command
+  itself: one for `:tabnew` ended in "Window closed", and one for `:qa` could end Neovim.
+
 ## [0.4.5] - 2027-01-01
 
 ### Changed

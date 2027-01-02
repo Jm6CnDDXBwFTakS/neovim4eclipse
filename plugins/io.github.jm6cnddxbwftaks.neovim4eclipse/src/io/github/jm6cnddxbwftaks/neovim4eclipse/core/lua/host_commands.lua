@@ -19,7 +19,7 @@
 --    buffer it ran in (`HostCommand.buffer`: `:q!` right after `:e b.txt` is b.txt's editor's, before
 --    Eclipse has followed there). One that opens or switches editors then waits until Eclipse has
 --    done it ("The wait", below). Anyone can use it, in a mapping too.
--- 2. Just before a `:` line runs, `CmdlineLeavePre` passes it through one gate (gate()): a command
+-- 2. Just before a `:` line runs, `CmdlineLeave` passes it through one gate (gate()): a command
 --    that may be Eclipse's runs only alone on its line. Two checks, in order:
 --    a. A line with no line break that Neovim's parser (`nvim_parse_cmd()`) reads as one command,
 --       one that may be Eclipse's, is that command: `:tabn 3`, and also `:terminal make | tee log`
@@ -95,7 +95,7 @@
 --    editor's document. The command line (eclipse_form), `ZZ` and `ZQ` (LuaScripts.SETUP), the
 --    `Ctrl-W q` and `c` keys and `:wincmd q` (LuaScripts.WINDOW_COMMANDS) all ask it.
 --
--- Why replace the line rather than cancel it (`v:event.abort` in `CmdlineLeave`): a cancelled line
+-- Why replace the line rather than cancel it (set `v:event.abort` in `CmdlineLeave`): a cancelled line
 -- is not "the last command line", so `@:` would fail with E30, while the replaced one is, and `@:`
 -- repeats it. Only `:reg :` shows the replacement. (Checked on Neovim 0.12.6.)
 --
@@ -114,12 +114,24 @@
 -- (`:3,5bd`, `:%bd`) becomes the listed buffers it covers, and a count in front of a tab command
 -- (`:3tabn`) its argument.
 --
--- `CmdlineLeavePre` fires whichever key ends the line (`v:char`). Enter runs it, and so does Esc but
--- for one that is typed (`:help c_<Esc>`: in a mapping or a macro, and with `x` in 'cpoptions', Esc
--- runs the line: `nnoremap <Space>q :q<Esc>`). The event does not say which Esc it is, so a line
--- that ends in any Esc passes the gate: one abandoned is replaced and never runs, and put_back
--- gives the history the line as typed. No other key runs a line (Ctrl-C, Ctrl-\ Ctrl-N, Backspace
--- on the empty one). It fires for `:` typed by a mapping, a macro, `:normal` and `feedkeys()` as
+-- Why `CmdlineLeave`, and not `CmdlineLeavePre` just before it. Both let the line be replaced, but only
+-- this one always has the line that runs. The Enter that ends a line can still change it: with
+-- `cnoreabbrev Q q`, it expands `:Q` to `:q`. A typed Enter fires `CmdlineLeavePre` before that, and
+-- Neovim does not fire it again, so a gate there reads `:Q`, no command it knows, and lets Neovim run
+-- the `:q` itself. `CmdlineLeave` fires once, when nothing more can change the line but a handler of
+-- the event.
+--
+-- The handler is the first of its event, made before init.lua is read (util/NvimExecutable.FIRST_HOOKS):
+-- an error in one handler of `CmdlineLeave` makes Neovim skip those after it and run the line all the
+-- same, so behind a broken one of the user's this gate would never be asked. The price: a line that a
+-- later handler changes runs as that one left it, unread here.
+--
+-- It also says whether the line runs: `v:event.abort` is true for one given up. Enter runs a line, and
+-- so does Esc but for one that is typed (`:help c_<Esc>`: in a mapping or a macro, and with `x` in
+-- 'cpoptions', Esc runs the line: `nnoremap <Space>q :q<Esc>`). A line given up (a typed Esc, Ctrl-C,
+-- Ctrl-\ Ctrl-N) is left as it is, and so is its entry in the history.
+--
+-- It fires for `:` typed by a mapping, a macro, `:normal` and `feedkeys()` as
 -- well, each line on its own, but not for `<Cmd>`, for the commands `:bufdo`, `:windo`, `:tabdo`, `:g` or `:exe`
 -- run (`:windo q`, `:exe "q"`), for Lua, for a `:normal` command that is no `:` line (`:normal
 -- ZZ`): those reach Neovim. A line Ex mode runs (`1q:`, `:exmode`) does not fire it either (Neovim
@@ -200,10 +212,6 @@ local NL = string.char(10)
 -- q). A pattern class, for the gate's split.
 local SEPARATORS = '|' .. string.char(13, 10)
 local LINE_BREAK = '[' .. string.char(13, 10) .. ']'
--- The keys a : line may run at: Enter (CR or NL), and Esc, which runs it in a mapping or a macro.
--- Spelled as string.char because a backslash escape is Java's too.
-local ESC = string.char(27)
-local RUNNING_KEYS = { [string.char(13)] = true, [string.char(10)] = true, [ESC] = true }
 -- :Eclipse ++run {command}: the one command of a : line, as typed, decided when it runs (see
 -- "When the command is decided" above). Written by the gate for a line that is one command that
 -- may be Eclipse's; the word after it is the line, in hex.
@@ -307,10 +315,11 @@ end
 package.loaded['neovim4eclipse.host_commands'].open_at = function(file, line, col)
   open_commands[canonical(file)] = ('call cursor(%d, %d)'):format(line, col)
 end
--- ui2 leaves a line that ran on the command row, as Neovim does (:set nu stays shown).
--- For a line :Eclipse replaced that would be the replacement (:Eclipse window focus l 0
--- for :wincmd l), so the line as typed is put back. Scheduled: ui2 draws the replacement
--- after the command runs. Only while the row still holds the replacement: a message
+-- ui2 leaves a line that ran on the command row, as Neovim does (:set nu stays shown). The
+-- replacement comes too late to be drawn (CmdlineLeave), so the row keeps the line as typed. Only a
+-- plug-in that redraws in a CmdlineLeave of its own, after this one, has it drawn
+-- (:Eclipse ++run 77696e636d64206c for :wincmd l); then the line as typed is put back. Scheduled, to
+-- come after that drawing. Only while the row still holds the replacement: a message
 -- the command gave since (an error, Eclipse's answer) stays. Plain text: ui2's colors
 -- for a : line are its own drawing's.
 local function show_typed(line)
@@ -587,10 +596,11 @@ local any_part_eclipse
 local expansions -- defined below with expand(): one expansion per name while a command is decided
 
 -- Puts the line as typed back into the history in place of its replacement (step 3), when Neovim
--- recorded the replacement and nothing has been added since. Twice for each line, harmlessly: in
--- its :Eclipse, so that the line it runs sees the history right, and once the line has run (a
--- scheduled call from CmdlineLeavePre), in case its :Eclipse never ran. A replaced line is one
--- :Eclipse, so that is only a net (a plug-in's CmdlineLeave changing the line, say).
+-- recorded the replacement and nothing has been added since. More than once for a line, harmlessly: in
+-- its :Eclipse, so that the line it runs sees the history right; and, in case its :Eclipse never ran,
+-- once the line has run (a scheduled call from CmdlineLeave) or as the next one begins (CmdlineEnter),
+-- whichever is first. It never runs for a line Neovim skips (the q in `:if 0`, `q`, `endif`), and for one
+-- that a plug-in's own CmdlineLeave, run after this one, changes or gives up.
 local function put_back(entry)
   if vim.fn.histnr(':') ~= entry.hist and vim.fn.histget(':', -1) == entry.cmd then
     vim.fn.histdel(':', -1)
@@ -1424,8 +1434,9 @@ vim.api.nvim_create_autocmd('VimLeavePre', {
   end,
 })
 
--- An abandoned line has no :Eclipse to put it back in the history, and the next line may come before
--- Neovim's next loop (`:tabn 3<Esc>:<Up>` typed ahead): put back before that one begins.
+-- A replaced line whose :Eclipse never ran (the q in `:if 0`, `q`, `endif`) is put back by the
+-- scheduled call below, but the next line may come before Neovim's next loop (a mapping, keys typed
+-- ahead), and would then be the last entry: put back before that one begins.
 local replaced
 vim.api.nvim_create_autocmd('CmdlineEnter', {
   pattern = ':',
@@ -1438,27 +1449,24 @@ vim.api.nvim_create_autocmd('CmdlineEnter', {
   end,
 })
 
-vim.api.nvim_create_autocmd('CmdlineLeavePre', {
-  desc = 'Eclipse carries out :w, :q, :e, :tabn ...',
-  callback = function()
-    -- Only a : line, and only when Neovim may run it (v:char is the key that ends the line).
-    if vim.fn.getcmdtype() ~= ':' or not RUNNING_KEYS[vim.v.char] then
-      return
-    end
-    local line = vim.fn.getcmdline()
-    typed = nil -- a net: left only by a line whose :Eclipse never ran
-    if vim.v.char ~= ESC then -- a line typed and abandoned says nothing of the one before
-      open_commands = {} -- +cmds whose files Eclipse never showed
-    end
-    local cmd = gate(line)
-    if cmd then
-      typed = { line = line, cmd = cmd, hist = vim.fn.histnr(':') }
-      local entry = typed
-      replaced = entry
-      vim.schedule(function()
-        put_back(entry)
-      end)
-      vim.fn.setcmdline(cmd)
-    end
-  end,
-})
+-- Eclipse carries out :w, :q, :e, :tabn ... Run at CmdlineLeave by an autocommand made before the
+-- user's init.lua (util/NvimExecutable.FIRST_HOOKS).
+package.loaded['neovim4eclipse.line_ending'] = function()
+  -- Only a : line, and only one that runs: one given up (a typed Esc) is left alone.
+  if vim.fn.getcmdtype() ~= ':' or vim.v.event.abort then
+    return
+  end
+  local line = vim.fn.getcmdline()
+  typed = nil -- a net: left only by a line whose :Eclipse never ran
+  open_commands = {} -- +cmds whose files Eclipse never showed
+  local cmd = gate(line)
+  if cmd then
+    typed = { line = line, cmd = cmd, hist = vim.fn.histnr(':') }
+    local entry = typed
+    replaced = entry
+    vim.schedule(function()
+      put_back(entry)
+    end)
+    vim.fn.setcmdline(cmd)
+  end
+end

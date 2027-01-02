@@ -2078,7 +2078,7 @@ class NeovimSessionIntegrationTest {
 
     /**
      * Neovim asks for the typed text as an insert ends, before the user's own handlers run, those of {@code init.lua}
-     * included ({@link NvimExecutable#INSERT_END_HOOK}), and takes it for the attached editor's window only.
+     * included ({@link NvimExecutable#FIRST_HOOKS}), and takes it for the attached editor's window only.
      */
     @Test
     void theTypedTextIsThereBeforeTheHandlersOfInitLua() throws Exception {
@@ -2110,6 +2110,20 @@ class NeovimSessionIntegrationTest {
             NeovimBarrier.pass(s);
             assertEquals("", s.lua("return vim.api.nvim_get_current_line()"));
             assertEquals(1, written.size());
+        }
+    }
+
+    /**
+     * A {@code :} line for Eclipse is replaced before the handlers of {@code init.lua} run
+     * ({@link NvimExecutable#FIRST_HOOKS}): Neovim skips those after one that fails, and runs the line.
+     */
+    @Test
+    void aFailingCmdlineLeaveHandlerOfInitLuaLetsNoLinePast() throws Exception {
+        try (NeovimSession s = start(List.of("--clean", "--cmd", "autocmd CmdlineLeave * call Nope()"))) {
+            keys(s, ":tabn 3<CR>");
+            NeovimBarrier.pass(s);
+            String ran = String.valueOf(s.lua("return vim.fn.getreg(':')"));
+            assertTrue(ran.startsWith("Eclipse ++run "), "the line that ran: " + ran);
         }
     }
 

@@ -2,7 +2,7 @@
 -- SPDX-License-Identifier: EPL-2.0
 
 -- LuaScripts.HOST_COMMANDS: which : lines Eclipse carries out. Neovim parses the line
--- (nvim_parse_cmd), CmdlineLeavePre swaps it for ":Eclipse <name> <args>", and that command sends
+-- (nvim_parse_cmd), CmdlineLeave swaps it for ":Eclipse <name> <args>", and that command sends
 -- eclipse_command (name, bang, args, the window it ran in) to Eclipse. What Eclipse then does with it is HostCommandTest
 -- and HostCommandRunnerTest (tests/unit, no Neovim). See harness.lua for how these tests run.
 
@@ -417,7 +417,7 @@ t.test('a :quit Neovim runs itself (<Cmd>q) tells Eclipse through the QuitPre sa
   vim.cmd('nnoremap <Space>q <Cmd>q<CR>')
   local win = vim.api.nvim_get_current_win()
   t.type('<Space>q')
-  t.eq({}, t.commands(), '<Cmd> lines never reach CmdlineLeavePre')
+  t.eq({}, t.commands(), '<Cmd> lines never reach CmdlineLeave')
   t.eq({ { buf, win } }, t.sent('eclipse_buffer_closed'))
 end)
 
@@ -1344,7 +1344,7 @@ t.test('a command left to Neovim keeps an escaped line break in its name: no sec
   start()
   vim.cmd('enew') -- a scratch buffer: :file here is Neovim's own
   vim.g.pwn = nil
-  -- Typed, such a line is refused for its line break (CmdlineLeavePre). :Eclipse ++run itself
+  -- Typed, such a line is refused for its line break (CmdlineLeave). :Eclipse ++run itself
   -- must hold too: it runs the text as one command line (nvim_command), where vim.cmd split it
   -- at the line break and ran the second line.
   local text = 'file a' .. string.char(92, 10) .. 'let g:pwn = 1'
@@ -1493,6 +1493,72 @@ t.test('an autocommand\'s error in a command left to Neovim lets a hand-written 
   run_by_hand('file taken', 'let g:after = 2') -- E95: a buffer with that name exists
   t.ok(vim.v.errmsg:find('E95', 1, true), vim.v.errmsg)
   t.eq(nil, vim.g.after, 'the error stopped the line')
+end)
+
+-- `cnoreabbrev Q q`: the Enter that ends the line `:Q` expands it first, so the line that runs is not
+-- the line typed. Once the gate read the typed one (CmdlineLeavePre fires before the expansion, and not
+-- again), and Neovim ran the :q itself.
+-- One such line to a test: keys fed by t.type (feedkeys 'x') expand no second abbreviation after one
+-- that an Enter expanded. Keys typed one at a time do.
+t.test('a line whose last word is an abbreviation is decided as it runs, expanded', function()
+  start()
+  vim.cmd('cnoreabbrev Q q')
+  vim.cmd('split')
+  t.type(':Q<CR>')
+  t.eq({ { 'quit', false, {} } }, t.commands())
+  t.eq(2, vim.fn.winnr('$'), 'Neovim closed nothing')
+  t.eq('q', vim.fn.histget(':', -1), 'the history has the expanded line, as in Vim')
+  t.type('@:')
+  t.eq({ { 'quit', false, {} }, { 'quit', false, {} } }, t.commands(), '@: repeats it')
+end)
+
+t.test('an <expr> abbreviation may choose a command for Eclipse by the file', function()
+  start()
+  vim.cmd('file query.sql')
+  vim.cmd([[cnoreabbrev <expr> T getcmdline() ==# 'T' && expand('%:e') ==# 'sql' ? 'tabn 3' : 'T']])
+  t.type(':T<CR>')
+  t.eq({ { 'tabnext', false, { '3' } } }, t.commands())
+end)
+
+t.test('an abbreviation that puts a command for Eclipse beside another is refused', function()
+  start()
+  vim.g.ran = 0
+  vim.cmd('cnoreabbrev Both let g:ran = 1 <Bar> q')
+  pcall(t.type, ':Both<CR>')
+  t.eq({}, t.commands())
+  t.eq(0, vim.g.ran, 'nothing of it ran')
+  t.ok(vim.v.errmsg:find('must be alone on its line', 1, true), 'refused: ' .. vim.v.errmsg)
+end)
+
+t.test('an abbreviation that hides a command for Eclipse leaves the line to Neovim', function()
+  start()
+  vim.cmd('cnoreabbrev q let g:ran = 1')
+  t.type(':q<CR>')
+  t.eq({}, t.commands())
+  t.eq(1, vim.g.ran)
+end)
+
+-- Neovim skips the handlers of CmdlineLeave after one that fails, and runs the line: the gate comes first.
+t.test('a CmdlineLeave handler of the user that fails does not let a line past', function()
+  for _, handler in ipairs({ 'call Nope()', 'throw "x"', 'lua error("x")', 'let v:event.abort = 0' }) do
+    t.setup()
+    vim.cmd('autocmd! CmdlineLeave')
+    vim.cmd('autocmd CmdlineLeave * ' .. handler)
+    t.run('HOST_COMMANDS', t.host_rules)
+    vim.cmd('split')
+    local before = #t.commands()
+    pcall(t.type, ':q<CR>')
+    t.eq({ 'quit', false, {} }, t.commands()[before + 1], handler)
+    t.eq(2, vim.fn.winnr('$'), 'Neovim closed nothing: ' .. handler)
+    vim.cmd('only')
+  end
+end)
+
+t.test('a line that Neovim skips stays in the history as typed, with the next ones typed ahead', function()
+  start()
+  t.type(':if 0<CR>q<CR>endif<CR>')
+  t.eq({}, t.commands())
+  t.eq({ 'if 0', 'q', 'endif' }, { vim.fn.histget(':', -3), vim.fn.histget(':', -2), vim.fn.histget(':', -1) })
 end)
 
 -- Esc abandons a : line only when it is typed: in a mapping or a macro, and with 'x' in
