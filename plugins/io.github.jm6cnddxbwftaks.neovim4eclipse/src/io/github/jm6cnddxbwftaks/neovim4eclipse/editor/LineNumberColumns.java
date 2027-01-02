@@ -168,9 +168,14 @@ final class LineNumberColumns {
         LineNumbers shown = entry.numbers == null ? null : entry.numbers.beside(preferences.getBoolean(eclipseNumbersKey));
         if (shown == null || !shown.shown()) {
             removeColumn(entry);
-        } else if (entry.column == null) {
+            return;
+        }
+        if (entry.column != null && !entry.column.isBesideTheText()) {
+            removeColumn(entry); // added again below, as the last one
+        }
+        if (entry.column == null) {
             entry.column = new LineNumberColumn(entry.viewer, shown, state.looks(), color,
-                    () -> entry.visualCursorLine);
+                    () -> entry.visualCursorLine, () -> update(entry));
             entry.viewer.addVerticalRulerColumn(entry.column);
         } else {
             entry.column.show(shown, state.looks(), color);

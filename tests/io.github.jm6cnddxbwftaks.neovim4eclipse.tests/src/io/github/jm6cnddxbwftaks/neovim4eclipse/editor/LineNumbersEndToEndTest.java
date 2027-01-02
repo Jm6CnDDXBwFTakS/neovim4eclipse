@@ -122,7 +122,7 @@ class LineNumbersEndToEndTest extends EndToEndTestBase {
         tenLines();
         typeSlowly(":set relativenumber\r");
         moveAndExpect("5GV", "moveLineDown", 6);
-        // More lines than one: Eclipse puts its caret at the start of what it moved, and so Neovim's cursor.
+        // Eclipse puts its caret at the start of the lines it moved, and so Neovim's cursor: 4 here, not 5.
         moveAndExpect("5GVj", "moveLineUp", 4);
         moveAndExpect("5GVk", "moveLineUp", 3);
         moveAndExpect("5GVk", "moveLineDown", 5);
@@ -201,6 +201,48 @@ class LineNumbersEndToEndTest extends EndToEndTestBase {
         preferences().setValue(ECLIPSE_NUMBERS, false);
         expectNumbers(widget, "1 2 3 4");
         assertFalse(preferences().getBoolean(ECLIPSE_NUMBERS));
+    }
+
+    /**
+     * The column stands right beside the text, also when Eclipse adds its own later. Without its Quick Diff
+     * (the marks of changed lines, in the column of its line numbers) Eclipse has no such column until the
+     * numbers are turned on, and would put it last, between ours and the text.
+     */
+    @Test
+    void theColumnStaysBesideTheText() throws Exception {
+        String quickDiff = AbstractDecoratedTextEditorPreferenceConstants.QUICK_DIFF_ALWAYS_ON;
+        boolean before = preferences().getBoolean(quickDiff);
+        preferences().setValue(quickDiff, false); // read as an editor opens
+        try {
+            ITextEditor plain = openFile("plain.txt", "one\ntwo\nthree\n");
+            StyledText text = widgetOf(plain);
+            typeSlowly(text, ":set relativenumber\r");
+            expectNumbers(text, "0 1 2");
+            int alone = gapToTheText(text);
+            int left = columnsLeft(text);
+            preferences().setValue(ECLIPSE_NUMBERS, true);
+            waitUntil("Eclipse's numbers left of ours", TIMEOUT_MS,
+                    () -> columnsLeft(text) > left && Math.abs(gapToTheText(text) - alone) <= 1, // a scaled screen rounds
+                    () -> "; ours starts at " + columnsLeft(text) + ", before " + left + "; to the text "
+                            + gapToTheText(text) + ", before " + alone);
+            expectNumbers(text, "0 1 2");
+            page().closeEditor(plain, false);
+        } finally {
+            preferences().setValue(quickDiff, before);
+        }
+    }
+
+    /** Where our column starts, in the ruler. */
+    private static int columnsLeft(StyledText text) {
+        LineNumberColumn column = NeovimEditorController.lineNumberColumnForTests(text);
+        return column == null ? -1 : column.getControl().getLocation().x;
+    }
+
+    /** From our column's right edge to the text. */
+    private static int gapToTheText(StyledText text) {
+        LineNumberColumn column = NeovimEditorController.lineNumberColumnForTests(text);
+        return column == null ? -1
+                : text.toDisplay(0, 0).x - column.getControl().toDisplay(column.getControl().getSize().x, 0).x;
     }
 
     /** Each window has its options, and an editor in the background keeps its column. */

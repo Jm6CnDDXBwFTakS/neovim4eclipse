@@ -1165,7 +1165,8 @@ Each code editor draws its Neovim window's status line in a row under its text
 - **The rules:** Eclipse's own line number column and its preference are read, never changed or
   hidden. An editor has our column exactly when its window has `'relativenumber'` on, or `'number'` on
   while Eclipse's numbers are off. One that has no window for a moment (`Ctrl-O` into another file takes
-  it along) keeps what it had until its next one. What stands beside a line is what Neovim would put there
+  it along) keeps what it had until its next one. Our column is the ruler's last, beside the text: when
+  another comes after it (folding turned on, say), it is added again. What stands beside a line is what Neovim would put there
   (`util/LineNumbers`).
 - **Why a column of our own:** the other two ways were to turn Eclipse's preference on and off, which
   is one setting for every editor and the user's, or to subclass JFace's `LineNumberRulerColumn`. That

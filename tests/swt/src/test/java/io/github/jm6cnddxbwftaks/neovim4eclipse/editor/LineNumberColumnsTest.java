@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -303,6 +304,34 @@ class LineNumberColumnsTest {
         source.set(WINDOW, false, false);
         assertFalse(eclipses.getControl().isDisposed(), "Eclipse's column is Eclipse's");
         assertFalse(preferences.getBoolean(ECLIPSE_NUMBERS));
+    }
+
+    /**
+     * Whatever column joins the ruler later, ours stays the one beside the text: the viewer adds a column at
+     * the ruler's end, as folding's when it is turned on. The cursor's line of a visual selection, which
+     * Neovim does not say again, survives the move.
+     */
+    @Test
+    void aColumnAddedLaterDoesNotComeInBetween() {
+        follow();
+        source.set(WINDOW, false, true);
+        text.setSelection(text.getOffsetAtLine(0), text.getOffsetAtLine(2));
+        columns.visualCursor(text, 2);
+        for (int added = 1; added <= 2; added++) {
+            LineNumberColumn before = columns.columnOf(text);
+            LineNumberRulerColumn later = new LineNumberRulerColumn();
+            viewer.addVerticalRulerColumn(later);
+            EventLoop.until("ours the last again", () -> columns.columnOf(text) != before && oursIsLast());
+            assertTrue(before.getControl().isDisposed(), "one column of ours, not two");
+            assertFalse(later.getControl().isDisposed(), "the other one is not ours to remove");
+            assertEquals(List.of("1", "0", "1"), labels(3));
+        }
+    }
+
+    /** Whether no other column of the ruler stands between ours and the text. */
+    private boolean oursIsLast() {
+        Control ours = columns.columnOf(text).getControl();
+        return Arrays.stream(ours.getParent().getChildren()).noneMatch(c -> c.getLocation().x > ours.getLocation().x);
     }
 
     /** Each editor as its own window says; one in the background keeps its column. */

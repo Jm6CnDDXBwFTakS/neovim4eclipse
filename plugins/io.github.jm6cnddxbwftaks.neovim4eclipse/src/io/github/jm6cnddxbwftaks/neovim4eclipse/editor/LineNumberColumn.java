@@ -4,6 +4,7 @@
 package io.github.jm6cnddxbwftaks.neovim4eclipse.editor;
 
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntSupplier;
 import java.util.stream.IntStream;
@@ -35,6 +36,7 @@ import org.eclipse.swt.widgets.Canvas;
 import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Display;
+import org.eclipse.swt.widgets.Listener;
 
 import io.github.jm6cnddxbwftaks.neovim4eclipse.sync.FinalNewlines;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridEvent;
@@ -77,6 +79,8 @@ final class LineNumberColumn implements IVerticalRulerColumn {
     private Color eclipseColor;
     /** Neovim's cursor line in a visual selection, 1-based; 0 without one. */
     private final IntSupplier visualCursorLine;
+    /** Told when another column came between this one and the text ({@link #isBesideTheText}). */
+    private final Runnable displaced;
     private int width;
     /** {@link LineNumbers#cells} the width was measured for. */
     private int cells;
@@ -102,6 +106,8 @@ final class LineNumberColumn implements IVerticalRulerColumn {
      * own columns go by too (JFace's {@code VisibleLinesTracker}).
      */
     private final PaintListener textPaintListener = e -> queueCheck();
+    /** The text became narrower or wider, as it does when a column joins the ruler ({@link #isBesideTheText}). */
+    private final Listener textResizeListener = e -> queueCheck();
     /**
      * Lines were added or removed inside a closed fold: nothing in the widget changes, so nothing is
      * drawn and no text event comes, but the lines below have other numbers. Example: Organize Imports
@@ -133,7 +139,7 @@ final class LineNumberColumn implements IVerticalRulerColumn {
     private final ITextListener textListener = e -> fitWidth();
 
     LineNumberColumn(SourceViewer viewer, LineNumbers numbers, LineNumbers.Looks looks, Color eclipseColor,
-            IntSupplier visualCursorLine) {
+            IntSupplier visualCursorLine, Runnable displaced) {
         this.viewer = viewer;
         this.text = viewer.getTextWidget();
         this.display = text.getDisplay();
@@ -141,6 +147,7 @@ final class LineNumberColumn implements IVerticalRulerColumn {
         this.looks = looks;
         this.eclipseColor = eclipseColor;
         this.visualCursorLine = visualCursorLine;
+        this.displaced = displaced;
         this.width = measureWidth();
     }
 
@@ -166,6 +173,7 @@ final class LineNumberColumn implements IVerticalRulerColumn {
             if (!text.isDisposed()) {
                 text.removeCaretListener(caretListener);
                 text.removePaintListener(textPaintListener);
+                text.removeListener(SWT.Resize, textResizeListener);
             }
             fonts.dispose();
         });
@@ -175,6 +183,7 @@ final class LineNumberColumn implements IVerticalRulerColumn {
         listenTo(viewer.getDocument());
         text.addCaretListener(caretListener);
         text.addPaintListener(textPaintListener);
+        text.addListener(SWT.Resize, textResizeListener);
         return canvas;
     }
 
@@ -203,12 +212,14 @@ final class LineNumberColumn implements IVerticalRulerColumn {
         }
     }
 
-    /** Draws the numbers again if they or their places are no longer those drawn. */
+    /** Draws the numbers again if they or their places are no longer those drawn, or the column has lost its own. */
     private void check() {
         if (canvas.isDisposed() || text.isDisposed()) {
             return; // removed or closed since this was queued
         }
-        if (numbers.cells(neovimLines()) != cells) {
+        if (!isBesideTheText()) {
+            displaced.run(); // removes this column and adds another
+        } else if (numbers.cells(neovimLines()) != cells) {
             fitWidth();
         } else if (cursorLine() != drawnCursorLine || !Arrays.equals(shownLines(), drawnLines)) {
             redraw();
@@ -366,6 +377,23 @@ final class LineNumberColumn implements IVerticalRulerColumn {
             }
         }
         return text.getLineAtOffset(Math.min(text.getCaretOffset(), text.getCharCount()));
+    }
+
+    /**
+     * Whether this is the ruler's last column. One added later can come after it: Eclipse adds its folding
+     * column at the end, and places its line numbers and Quick Diff by the columns it knows, which ours is
+     * not. Example: {@code :set rnu}, then folding turned on. Every column added makes the text narrower, so
+     * {@link #textResizeListener} has this checked whatever added it.
+     */
+    boolean isBesideTheText() {
+        if (ruler == null) {
+            return true; // not in a ruler yet, so nothing is in between
+        }
+        IVerticalRulerColumn last = null;
+        for (Iterator<IVerticalRulerColumn> columns = ruler.getDecoratorIterator(); columns.hasNext();) {
+            last = columns.next();
+        }
+        return last == this;
     }
 
     private int neovimLines() {
