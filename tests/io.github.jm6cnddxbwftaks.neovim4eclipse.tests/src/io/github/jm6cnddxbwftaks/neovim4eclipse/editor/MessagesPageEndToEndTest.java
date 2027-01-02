@@ -20,6 +20,7 @@ import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.e4.ui.model.application.ui.basic.MPart;
 import org.eclipse.jface.action.IStatusLineManager;
+import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.swt.SWT;
 import org.eclipse.swt.custom.StyledText;
@@ -38,8 +39,10 @@ import org.eclipse.ui.texteditor.ITextEditor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import io.github.jm6cnddxbwftaks.neovim4eclipse.Activator;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.EditorWindow;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.core.SessionProbe;
+import io.github.jm6cnddxbwftaks.neovim4eclipse.prefs.PreferenceConstants;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.GridSnapshot;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.PageKind;
 import io.github.jm6cnddxbwftaks.neovim4eclipse.util.ScreenInput;
@@ -58,6 +61,28 @@ class MessagesPageEndToEndTest extends EndToEndTestBase {
             page().closeEditor(page, false);
         }
         settle();
+    }
+
+    /** The pages have an item of their own in the status bar: one that is open follows the preference too. */
+    @Test
+    void anOpenPageFollowsTheStatusBarPreference() {
+        IPreferenceStore store = Activator.getDefault().getPreferenceStore();
+        NeovimPageEditor messages = messagesShowing("the mode in the status bar");
+        UiTestSupport.requireKeyboardFocus(messages.canvasForTests(), TIMEOUT_MS);
+        try {
+            expectModeShown(messages, true);
+            store.setValue(PreferenceConstants.STATUS_MODE, false);
+            expectModeShown(messages, false);
+            store.setValue(PreferenceConstants.STATUS_MODE, true);
+            expectModeShown(messages, true);
+        } finally {
+            store.setToDefault(PreferenceConstants.STATUS_MODE);
+        }
+    }
+
+    private static void expectModeShown(NeovimPageEditor page, boolean shown) {
+        waitUntil("NORMAL in the status bar: " + shown, TIMEOUT_MS,
+                () -> statusLineTexts(page).contains("NORMAL") == shown, () -> "; it shows " + statusLineTexts(page));
     }
 
     /** Every open messages editor (a split has two). */

@@ -1062,13 +1062,14 @@ editors on one file (`:vsplit`), each paints only its own window's flash and mat
 (`util/StatusItem`), and `ECLIPSE` while Neovim mode is off: `editor/StatusBarLabels` owns the
 label and sizes it to the mode's widest text as drawn. `util/ModeLabels` is one table of every
 Neovim mode string with its label (`V-REPLACE`), its tooltip in Vim's wording
-(`-- VREPLACE --`) and its group, which picks the color. The item is the bar's first
-(`StatusBarLabels.addFirst`, JFace's `BEGIN_GROUP`): a bar too narrow cuts its last item first, and
-added last, the mode was missing in DBeaver's SQL editor, whose bar holds more than a text
-editor's. Neovim's own `-- INSERT --` on ui2's line is `'showmode'`'s, which the plug-in leaves to
+(`-- VREPLACE --`) and its group, which picks the color. The item goes after
+Eclipse's (`ModeStatusContribution.addTo`): a bar too narrow cuts its last item first, and in DBeaver's
+SQL editor, whose bar holds more than a text editor's, that was DBeaver's own while the mode came
+first. Neovim's own `-- INSERT --` on ui2's line is `'showmode'`'s, which the plug-in leaves to
 `init.lua` (`core/lua/setup.lua`). Design and the mode table:
 [design/STATUS_BAR.md](design/STATUS_BAR.md). A preference change reaches the item through
-`Activator.applyStatusItems` and redraws via `EditorAttachManager.refreshStatusLine`.
+`Activator.applyStatusItems` and redraws via `EditorAttachManager.refreshStatusLine`,
+the pages' own item (`editor/PageStatus`) too.
 
 The pending command (`showcmd`), the message text, the error flash and Neovim's `'statusline'`
 left the status bar in 0.3.0: Neovim shows the first three on its own line (ui2, "Messages and

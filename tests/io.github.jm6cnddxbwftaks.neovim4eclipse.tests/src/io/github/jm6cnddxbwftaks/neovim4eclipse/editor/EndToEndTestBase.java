@@ -39,6 +39,7 @@ import org.eclipse.swt.widgets.Display;
 import org.eclipse.swt.widgets.Event;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.ui.IEditorInput;
+import org.eclipse.ui.IEditorPart;
 import org.eclipse.ui.IEditorReference;
 import org.eclipse.ui.IFileEditorInput;
 import org.eclipse.ui.IURIEditorInput;
@@ -782,7 +783,7 @@ abstract class EndToEndTestBase {
      * through the editor's action bars, a {@code SubStatusLineManager}; its parent is the window's
      * {@link StatusLineManager}, whose control holds the message as a {@link CLabel}.
      */
-    static List<String> statusLineTexts(ITextEditor target) {
+    static List<String> statusLineTexts(IEditorPart target) {
         IContributionManager manager = target.getEditorSite().getActionBars().getStatusLineManager();
         while (manager instanceof SubContributionManager sub) {
             manager = sub.getParent();

@@ -47,8 +47,11 @@ mode; the change applies immediately:
 `ECLIPSE` shows while Neovim mode is off, even with `mode` turned off. Hovering the mode shows
 Vim's own wording.
 
-The mode is the first item, before Eclipse's (`Writable`, `Insert`). When a window is too narrow for
-all of them, Eclipse cuts the last one first, so the mode is the one that stays.
+The mode is the last item, after Eclipse's (`Writable`, `Insert`) and those of a program built on
+Eclipse. When a window is too narrow for all of them, Eclipse cuts the last one first: the mode, or
+`ECLIPSE`. In DBeaver's SQL editor, whose bar holds more items, that is nearly every window. Neovim's
+line under the editor still names Insert, Replace, Visual and Select mode (next paragraph), and the
+toolbar button's gray logo says that Neovim mode is off.
 
 Neovim names the mode too, on its line under the editor: `-- INSERT --`, `-- VISUAL LINE --`, and
 nothing in Normal mode, as in a terminal. `'showmode'` decides (on by default). Example: with
@@ -1507,8 +1510,8 @@ gives the keys back to Eclipse.
 `io.github.jm6cnddxbwftaks.neovim4eclipse/showWelcome=false` in the product's
 `plugin_customization.ini`.
 
-*Window → Preferences → Neovim → Status Bar*: which parts of the Vim status appear in the status bar,
-and how wide the statusline may be (see [Status bar](#status-bar)).
+*Window → Preferences → Neovim → Status Bar*: whether the mode shows in Eclipse's status bar
+(see [Status bar](#status-bar)).
 
 *Window → Preferences → Neovim → Ctrl Keys*: two check boxes per letter, each with Vim's meaning
 beside it. Ticked `Ctrl+letter` keys go to Neovim, in normal and visual mode (**Normal**) or in

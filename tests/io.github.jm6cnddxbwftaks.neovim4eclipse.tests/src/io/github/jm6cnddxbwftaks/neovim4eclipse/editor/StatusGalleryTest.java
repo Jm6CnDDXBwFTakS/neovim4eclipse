@@ -99,7 +99,7 @@ class StatusGalleryTest extends EndToEndTestBase {
                             + "right. Each number stands on its line's baseline, in the text's font, dimmer than "
                             + "the text but readable. No number beside the two rows under the text."),
             new Picture("numbers-beside", "The same beside Eclipse's own line numbers",
-                    "With Eclipse's Show line numbers on as well: its numbers 1 to 20 at the left, as without "
+                    "With Eclipse's Show line numbers on as well: its numbers at the left, as without "
                             + "the plug-in, and the distances in a column of their own between them and the text, 0 "
                             + "beside the cursor's line. (Eclipse's go on beside the rows under the text, where "
                             + "the lines they belong to are covered.)"));
@@ -245,9 +245,13 @@ class StatusGalleryTest extends EndToEndTestBase {
         enlarge(taken, 4, out.resolve(file(theme, "sideways-zoom")));
     }
 
-    /** Twenty lines with {@code 'number'} and {@code 'relativenumber'}, without and with Eclipse's own numbers. */
+    /**
+     * {@code 'number'} and {@code 'relativenumber'}, without and with Eclipse's own numbers. The file
+     * has more lines than the editor shows, so that some lie behind the rows under the text, which
+     * must have no number beside them.
+     */
     private void takeNumbers() throws Exception {
-        ITextEditor lines = openFile("lines.txt", IntStream.rangeClosed(1, 20).mapToObj(n -> "The text of line " + n)
+        ITextEditor lines = openFile("lines.txt", IntStream.rangeClosed(1, 60).mapToObj(n -> "The text of line " + n)
                 .collect(Collectors.joining("\n", "", "\n")));
         StyledText text = widgetOf(lines);
         UiTestSupport.focusWithoutTakingTheFront(text, TIMEOUT_MS);

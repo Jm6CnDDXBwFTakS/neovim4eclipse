@@ -8,12 +8,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
 import org.eclipse.jface.action.ContributionItem;
-import org.eclipse.jface.action.IStatusLineManager;
 import org.eclipse.jface.action.StatusLineContributionItem;
 import org.eclipse.jface.action.StatusLineLayoutData;
 import org.eclipse.jface.action.StatusLineManager;
@@ -156,13 +156,13 @@ class StatusBarLabelsTest {
     }
 
     /**
-     * In a bar too narrow for its items the mode stays whole and another item is cut: JFace takes
-     * the width from the last item first. The bar is an editor's own part of the window's
+     * In a bar too narrow for its items the mode is cut and Eclipse's stay whole: JFace takes the
+     * width from the last item first. The bar is an editor's own part of the window's
      * ({@link SubStatusLineManager}), as in Eclipse, with the other items there before the mode's, as
      * an attach finds them.
      */
     @Test
-    void theModeStaysWholeInANarrowBar() {
+    void eclipsesItemsStayWholeInANarrowBar() {
         SubStatusLineManager editors = new SubStatusLineManager(window);
         editors.setVisible(true);
         for (String id : List.of("Writable", "Smart Insert", "1 : 1 : 0", "Sel: 0 | 0")) {
@@ -170,34 +170,25 @@ class StatusBarLabelsTest {
             item.setText(id);
             editors.add(item);
         }
-        StatusBarLabels.addFirst(editors, modeItem());
+        editors.add(modeItem()); // as ModeStatusContribution.addTo
         window.update(true);
         // Laid out from the event loop: the manager only asks for a layout.
         EventLoop.until("the mode as wide as its text", () -> labels.label(StatusItem.MODE).getSize().x == width());
         CLabel mode = labels.label(StatusItem.MODE);
-        CLabel last = (CLabel) bar.getChildren()[bar.getChildren().length - 1];
-        assertEquals("Sel: 0 | 0", last.getText(), "the other items come after the mode");
-        int whole = mode.getSize().x;
-        int lastWhole = last.getSize().x;
-        int others = bar.getClientArea().width - mode.getBounds().x - whole; // right of the mode
+        List<CLabel> others = Arrays.stream(bar.getChildren()).filter(c -> c instanceof CLabel && c != mode)
+                .map(CLabel.class::cast).filter(c -> !c.getText().isEmpty()).toList();
+        assertEquals(List.of("Writable", "Smart Insert", "1 : 1 : 0", "Sel: 0 | 0"),
+                others.stream().map(CLabel::getText).toList());
+        List<Integer> whole = others.stream().map(c -> c.getSize().x).toList();
+        int modeWhole = mode.getSize().x;
+        int items = mode.getBounds().x + modeWhole - others.get(0).getBounds().x; // from the first to the last
 
-        // Two thirds of this width are for the items: short of what they need by half the last one's.
-        int narrow = (whole + others - lastWhole / 2) * 3 / 2;
+        // Two thirds of this width are for the items: short of what they need by half the mode's.
+        int narrow = (items - modeWhole / 2) * 3 / 2;
         shell.setSize(shell.getSize().x - bar.getClientArea().width + narrow, shell.getSize().y);
-        EventLoop.until("the last item cut", () -> last.getSize().x < lastWhole,
-                () -> "; it is " + last.getSize().x + " of " + lastWhole + " wide, the mode " + mode.getSize().x);
+        EventLoop.until("the mode cut", () -> mode.getSize().x < modeWhole,
+                () -> "; it is " + mode.getSize().x + " of " + modeWhole + " wide");
 
-        assertEquals(whole, mode.getSize().x, "the mode is not");
-    }
-
-    /** A bar without JFace's group markers (a program's own) gets the mode at its end, not an error. */
-    @Test
-    void aBarWithoutGroupsTakesTheModeAtItsEnd() {
-        IStatusLineManager own = new StatusLineManager();
-        own.removeAll();
-        own.add(new StatusLineContributionItem("other"));
-        ContributionItem mode = modeItem();
-        StatusBarLabels.addFirst(own, mode);
-        assertEquals(mode, own.getItems()[1]);
+        assertEquals(whole, others.stream().map(c -> c.getSize().x).toList(), "the others are not");
     }
 }

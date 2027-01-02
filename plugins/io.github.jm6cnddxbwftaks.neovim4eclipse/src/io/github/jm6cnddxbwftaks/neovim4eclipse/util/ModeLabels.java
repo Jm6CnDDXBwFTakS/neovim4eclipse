@@ -170,7 +170,7 @@ public final class ModeLabels {
     /**
      * Every text the mode label may show, each with {@code rec @a} after it while
      * {@code recording}: the label is as wide as the widest of them as its font draws them
-     * ({@code editor/StatusBarLabels}), so it keeps its size (and the labels after it their places) as
+     * ({@code editor/StatusBarLabels}), so it keeps its size (and the items before it their places) as
      * the mode changes, and widens for a recording only while one runs. Example: {@code NORMAL},
      * {@code O-PENDING}, ... {@code (S) V-BLOCK}.
      */

@@ -1311,9 +1311,10 @@ widgets in `fill(Composite)`; Eclipse disposes them and calls `fill` again whene
 (`manager.update(true)`). Size them with `StatusLineLayoutData.widthHint` from the font, not fixed
 pixels: characters times the average width for free text, `GC.textExtent` of the widest text for a
 known set of texts (capitals are wider than the average). Leave Eclipse room: when the bar is too full it
-cuts the rightmost items first, after its message area is down to a third (`util/StatusBarWidths`).
-`manager.add` puts an item there; one the user must always see goes to the front with
-`manager.appendToGroup(StatusLineManager.BEGIN_GROUP, item)` (`StatusBarLabels.addFirst`).
+cuts the rightmost items first, after its message area is down to a third (JFace's `StatusLineLayout`).
+`manager.add` puts an item there, the polite place: a narrow bar then cuts yours and not one that was
+there before. One the user must always see goes to the front, at the cost of theirs, with
+`manager.appendToGroup(StatusLineManager.BEGIN_GROUP, item)`.
 Example: `editor/ModeStatusContribution` with `editor/StatusBarLabels`; a new mode text goes in the
 one table of `util/ModeLabels` and its test.
 

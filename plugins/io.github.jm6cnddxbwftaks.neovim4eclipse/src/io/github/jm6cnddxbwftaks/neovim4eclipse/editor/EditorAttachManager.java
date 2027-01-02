@@ -307,12 +307,16 @@ public final class EditorAttachManager {
         return INSTANCE;
     }
 
-    /** Redraws the status bar of the attached editor (a status bar preference changed). */
+    /**
+     * Redraws the mode in the status bar, the attached editor's and the one of the pages
+     * ({@code :messages}, {@code :help}), which have an item of their own (a status bar preference changed).
+     */
     public void refreshStatusLine() {
         NeovimEditorController controller = liveController();
         if (controller != null) {
             controller.refreshStatusLine();
         }
+        PageStatus.refreshAll();
     }
 
     /** Re-applies the Ctrl-key choices to the attached editor (a Ctrl-key preference changed). */

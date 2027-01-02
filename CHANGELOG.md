@@ -19,8 +19,17 @@ stops if the section is missing (see CONTRIBUTING.md, "Releasing").
   them: with them on, `'relativenumber'` adds the distances in a column beside them
   ([Line numbers](docs/USER_GUIDE.md#line-numbers-set-number-set-relativenumber)).
 
+### Changed
+
+- The mode is the last item in Eclipse's status bar again, after Eclipse's own, as before 0.4.5. In a
+  bar too narrow for everything, such as the one of DBeaver's SQL editor, the mode is cut off (there in
+  nearly every window) and not another item. Neovim's line under the editor still says `-- INSERT --`
+  or `-- VISUAL --`.
+
 ### Fixed
 
+- Turning the mode in Eclipse's status bar on or off also reaches a `:messages` or `:help` page that is
+  open. Before, the page kept the old choice until it was closed.
 - An abbreviation at the end of a `:` line works for the commands Eclipse carries out, as everywhere
   else: with `cnoreabbrev Q q` in your `init.lua`, `:Q` is Eclipse's `:q`. Before, Neovim ran the command
   itself: one for `:tabnew` ended in "Window closed", and one for `:qa` could end Neovim.

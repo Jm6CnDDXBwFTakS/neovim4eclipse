@@ -54,6 +54,11 @@ final class PageStatus {
         this.shared = found;
     }
 
+    /** A status bar preference changed: every item here reads it, whether its page is in front or not. Any thread. */
+    static void refreshAll() {
+        SwtUiExecutor.INSTANCE.asyncExec(() -> SHARED.values().forEach(shared -> shared.item.refreshNow()));
+    }
+
     void setMode(String mode) {
         shared.item.setMode(mode);
     }

@@ -77,15 +77,15 @@ class StatusBarEndToEndTest extends EndToEndTestBase {
     }
 
     /**
-     * The mode comes before Eclipse's own items ({@code Writable}), so that a bar too narrow for all
-     * cuts one of them and not the mode ({@code StatusBarLabelsTest} narrows one).
+     * The mode comes after Eclipse's own items ({@code Writable}), so that a bar too narrow for all
+     * cuts the mode and not one of them ({@code StatusBarLabelsTest} narrows one).
      */
     @Test
-    void theModeIsTheFirstItem() {
+    void theModeIsTheLastItem() {
         waitForLabel("NORMAL");
         List<String> texts = statusLineTexts(editor);
-        assertTrue(texts.contains("Writable") && texts.indexOf("NORMAL") < texts.indexOf("Writable"),
-                "the mode, then Eclipse's items: " + texts);
+        assertTrue(texts.contains("Writable") && texts.indexOf("NORMAL") == texts.size() - 1,
+                "Eclipse's items, then the mode: " + texts);
     }
 
     /**

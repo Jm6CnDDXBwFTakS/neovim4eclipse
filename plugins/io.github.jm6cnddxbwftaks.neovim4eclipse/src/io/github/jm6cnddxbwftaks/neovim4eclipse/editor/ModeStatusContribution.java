@@ -83,6 +83,13 @@ public final class ModeStatusContribution extends ContributionItem {
      * Adds this item to the status line of the editor's window, unless an item with the same id is
      * already there (another editor of this plug-in put it there and has not removed it yet).
      *
+     * <p>It goes after Eclipse's items, and those of a program built on Eclipse. A bar too narrow for
+     * all of them keeps a third of its width for the message and takes the rest from the items, the
+     * last one first (JFace's {@code StatusLine.StatusLineLayout}), so it cuts this one and not theirs.
+     * Example: DBeaver's SQL editor, whose last item, the size of the selection, was cut while the mode
+     * came first. What is left then: with {@code 'showmode'} on, its default, Neovim's line under the
+     * editor says {@code -- INSERT --}, and {@code ECLIPSE} has the toolbar's gray logo beside it.
+     *
      * @param site the editor's site; {@code null} (an editor that is not fully created) does nothing
      */
     public void addTo(IEditorSite site) {
@@ -93,7 +100,7 @@ public final class ModeStatusContribution extends ContributionItem {
             IStatusLineManager statusLine = site.getActionBars().getStatusLineManager();
             if (statusLine.find(getId()) == null) {
                 manager = statusLine;
-                StatusBarLabels.addFirst(statusLine, this); // cut last when the bar is too narrow
+                statusLine.add(this);
                 statusLine.update(true);
             }
         } catch (Exception e) {

@@ -10,10 +10,12 @@ Removed). What follows was written for the three parts of before; the mode's nam
 width (sections on the mode) are unchanged, the statusline's label, its width and the cap are
 history.
 
-The mode is the bar's first item: a bar too narrow for everything cuts its last item first
-(section 3), which was the mode while it was added last. Example: DBeaver's SQL editor, whose bar
-holds two items more than a text editor's, showed no mode in a window 1300 pixels wide. Neovim's
-`'showmode'` is the user's: on, its default, ui2's line says `-- INSERT --` as well.
+The mode is the bar's last item: a bar too narrow for everything cuts its last item first
+(section 3). Example: DBeaver's SQL editor, whose bar holds more items than a text editor's, shows no
+mode even in a window 2240 pixels wide. In 0.4.5 the mode came first, and DBeaver's last item, the size
+of the selection, was cut instead. An item of ours should not cost the program one of its own, and the
+mode has a second place: Neovim's `'showmode'` is the user's, and on, its default, ui2's line under the
+editor says `-- INSERT --` as well.
 
 Before 0.3.0 the Eclipse status bar showed Vim's mode, the pending command and Neovim's statusline in three
 labels. A single bold, centered label 420 pixels wide, holding all three joined, did not work:
@@ -101,7 +103,7 @@ area its 246, and the plug-in's labels were left 112.
 ### The rules (`util/StatusBarWidths`, `editor/StatusBarLabels`)
 
 - Mode: as wide as its widest text as the font draws it (`GC.textExtent` over
-  `ModeLabels.texts`), so the labels after it keep their place as the mode changes. Counting
+  `ModeLabels.texts`), so the items before it keep their place as the mode changes. Counting
   characters of the average width is not enough: mode texts are nearly all capitals, wider than the
   average, and the widest would be cut. While a macro is recorded the texts carry
   ` rec @a`, so the label widens only then.

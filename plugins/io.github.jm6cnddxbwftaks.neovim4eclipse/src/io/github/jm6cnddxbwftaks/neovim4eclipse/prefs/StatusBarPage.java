@@ -22,7 +22,8 @@ class StatusBarPage extends FieldEditorPreferencePage {
     StatusBarPage(IPreferenceStore store) {
         super(GRID);
         setPreferenceStore(store);
-        setDescription("Parts of Vim's status information shown in the Eclipse status bar. Neovim shows its status line, messages and pending command itself, at the bottom of the editor.");
+        setDescription("Parts of Vim's status information shown in the Eclipse status bar. Neovim shows its status line, messages and pending command itself, at the bottom of the editor.\n\n"
+                + "In a status bar too narrow for everything, the mode is cut off first.");
     }
 
     @Override
